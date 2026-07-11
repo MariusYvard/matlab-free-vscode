@@ -1,16 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
-    <img src="docs/banner.svg" alt="matlab-free-vscode, MATLAB / Octave environment for VS Code, no MathWorks license." width="100%">
+    <img src="docs/banner.svg" alt="matlab-free-vscode" width="100%">
   </picture>
 </p>
 
-<p align="center">
-  <img alt="version" src="https://img.shields.io/github/v/release/MariusYvard/matlab-free-vscode?color=102857&label=version">
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-215876">
-  <img alt="octave" src="https://img.shields.io/badge/octave-7.0%2B-BF9B6F">
-  <img alt="vscode" src="https://img.shields.io/badge/vscode-1.85%2B-D97F30">
-</p>
+# matlab-free-vscode
 
 **Environnement MATLAB complet dans VS Code — sans licence MathWorks, sans abonnement.**
 
@@ -35,9 +30,6 @@ Vous écrivez un fichier `.m` normal. Vous appuyez sur `Ctrl+Enter`. Octave exé
 
 ## Fonctionnalités
 
-<details>
-<summary><b>Tableau des fonctionnalites (15 lignes)</b></summary>
-
 | Fonctionnalité | État |
 |---|---|
 | Coloration syntaxique `.m` complète | ✅ |
@@ -55,7 +47,6 @@ Vous écrivez un fichier `.m` normal. Vous appuyez sur `Ctrl+Enter`. Octave exé
 | Correctifs compatibilité MATLAB→Octave automatiques | ✅ |
 | Débogueur | ⚠️ via [vscOctaveDebugger](https://github.com/paulo-fernando-silva/vscOctaveDebugger) |
 | Simulink / Toolboxes MathWorks propriétaires | ❌ |
-</details>
 
 ---
 
@@ -182,9 +173,6 @@ camlight;
 
 La grande majorité du code MATLAB scientifique fonctionne directement. Quelques différences à connaître :
 
-<details>
-<summary><b>Compatibilite MATLAB vers Octave</b></summary>
-
 | Construct | Statut |
 |---|---|
 | `textscan`, `regexp`, `strsplit`, `strtrim` | ✅ identique |
@@ -196,7 +184,6 @@ La grande majorité du code MATLAB scientifique fonctionne directement. Quelques
 | `isstr` | ✅ alias de `ischar` dans Octave |
 | Toolboxes MathWorks (Statistics, Signal…) | ❌ non disponibles |
 | Simulink | ❌ non supporté |
-</details>
 
 L'extension applique ces correctifs au démarrage via `octave_compat.m`, sans toucher à vos fichiers sources.
 
