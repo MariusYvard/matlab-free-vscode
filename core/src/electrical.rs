@@ -1,0 +1,389 @@
+//! Modified nodal analysis for a bounded subset of linear electrical Foundation blocks.
+//! Sharp step changes use the left limit during integration, then the right limit for observation.
+use crate::{simulation::scalar, Result};
+use nalgebra::{DMatrix, DVector};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Pin = Option<usize>;
+#[derive(Clone, Copy)]
+enum Element {
+    Resistor(f64),
+    Capacitor { c: f64, r: f64, g: f64 },
+    Inductor { l: f64, r: f64 },
+    Voltage,
+    Current,
+    Probe,
+}
+struct Branch {
+    p: Pin,
+    n: Pin,
+    kind: Element,
+    state: f64,
+}
+impl Branch {
+    fn voltage(&self, v: &DVector<f64>) -> f64 {
+        self.p.map_or(0., |i| v[i]) - self.n.map_or(0., |i| v[i])
+    }
+    fn equation(&self, h: f64, source: f64) -> (f64, f64, f64) {
+        // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
+        match self.kind {
+            Element::Resistor(r) => (1., -r, 0.),
+            Element::Capacitor { c, r, g } => {
+                (1., -r - h / (c + h * g), self.state * c / (c + h * g))
+            }
+            Element::Inductor { l, r } => (h, -l - h * r, -l * self.state),
+            Element::Voltage => (1., 0., source),
+            Element::Current => (1., 0., 0.),
+            Element::Probe => (0., 1., 0.),
+        }
+    }
+}
+fn factor(branches: &[Branch], nodes: usize, h: f64) -> Result<DMatrix<f64>> {
+    let mut m = DMatrix::zeros(nodes + branches.len(), nodes + branches.len());
+    for (i, b) in branches.iter().enumerate() {
+        let row = nodes + i;
+        let (a, k, _) = b.equation(h, 0.);
+        for (pin, sign) in [(b.p, 1.), (b.n, -1.)] {
+            if let Some(j) = pin {
+                m[(j, row)] += sign;
+                m[(row, j)] += sign * a;
+            }
+        }
+        m[(row, row)] = k;
+    }
+    m.try_inverse()
+        .ok_or("Réseau électrique singulier ou conditions initiales incompatibles".into())
+}
+fn solve(
+    branches: &[Branch],
+    nodes: usize,
+    h: f64,
+    source: f64,
+    inv: &DMatrix<f64>,
+) -> Result<DVector<f64>> {
+    let mut rhs = DVector::zeros(inv.nrows());
+    for (i, b) in branches.iter().enumerate() {
+        rhs[nodes + i] = b.equation(h, source).2;
+    }
+    let v = inv * rhs;
+    if !v.iter().all(|v| v.is_finite()) {
+        return Err("Solution électrique non finie".into());
+    }
+    Ok(v)
+}
+fn param(p: &Value, key: &str, default: f64, bindings: &Value) -> Result<f64> {
+    let Some(s) = p[key].as_str() else {
+        return Ok(default);
+    };
+    let unit = p[format!("{key}_unit")].as_str().unwrap_or("");
+    let factor = match unit {
+        "" | "F" | "H" | "Ohm" | "V" | "A" | "1/Ohm" | "S" => 1.,
+        "kOhm" => 1e3,
+        "MOhm" => 1e6,
+        "mOhm" | "mF" | "mH" | "mV" | "mA" => 1e-3,
+        "uF" | "uH" => 1e-6,
+        "nF" | "nH" => 1e-9,
+        "pF" => 1e-12,
+        _ => return Err(format!("Unité électrique non prise en charge · {unit}")),
+    };
+    Ok(scalar(s, bindings)? * factor)
+}
+fn endpoint(id: &str, port: &str) -> String {
+    format!("{id}#{port}")
+}
+fn ports(sys: &Value) -> Result<BTreeMap<String, usize>> {
+    let mut groups = BTreeMap::<String, usize>::new();
+    for link in sys["links"].as_array().ok_or("Connexions absentes")? {
+        if link["physical"] != true {
+            continue;
+        }
+        let a = link["from"].as_str().ok_or("Borne absente")?;
+        let b = link["to"].as_str().ok_or("Borne absente")?;
+        let next = groups.len();
+        let k = *groups.entry(a.into()).or_insert(next);
+        if let Some(previous) = groups.insert(b.into(), k) {
+            if previous != k {
+                for v in groups.values_mut() {
+                    if *v == previous {
+                        *v = k
+                    }
+                }
+            }
+        }
+    }
+    Ok(groups)
+}
+fn kind(block: &Value) -> String {
+    if block["type"] == "Reference" {
+        block["params"]["SourceType"]
+            .as_str()
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        block["type"].as_str().unwrap_or("").into()
+    }
+}
+pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> {
+    let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
+    let links = sys["links"].as_array().ok_or("Connexions absentes")?;
+    if raw.len() > 80 || links.len() > 256 {
+        return Err("Réseau physique trop grand".into());
+    }
+    let pins = ports(sys)?;
+    let net = |id: &str, port: &str| {
+        pins.get(&endpoint(id, port))
+            .copied()
+            .ok_or_else(|| format!("Borne absente · {id}#{port}"))
+    };
+    let mut blocks = BTreeMap::new();
+    let mut grounds = BTreeSet::new();
+    let mut incoming = BTreeMap::new();
+    for link in links {
+        if link["physical"] == true {
+            continue;
+        }
+        let src = link["from"]
+            .as_str()
+            .and_then(|v| v.strip_suffix("#out:1"))
+            .ok_or("Sortie scalaire attendue")?;
+        let dst = link["to"].as_str().ok_or("Entrée absente")?;
+        if incoming.insert(dst, src).is_some() {
+            return Err("Entrée électrique dupliquée".into());
+        }
+    }
+    let source = |id: &str, port: usize| {
+        incoming
+            .get(endpoint(id, &format!("in:{port}")).as_str())
+            .copied()
+            .ok_or("Signal du convertisseur ou de la sortie absent")
+    };
+    for b in raw {
+        let id = b["id"].as_str().ok_or("Identifiant absent")?;
+        if blocks.insert(id, b).is_some() {
+            return Err("Identifiant physique dupliqué".into());
+        }
+        if kind(b) == "Electrical Reference" {
+            grounds.insert(net(id, "lconn:1")?);
+        }
+    }
+    if grounds.is_empty() {
+        return Err("Référence électrique requise".into());
+    }
+    let mut nodes = BTreeMap::new();
+    let mut pin = |id: &str, port: &str| -> Result<Pin> {
+        let k = net(id, port)?;
+        let n = nodes.len();
+        Ok(if grounds.contains(&k) {
+            None
+        } else {
+            Some(*nodes.entry(k).or_insert(n))
+        })
+    };
+    let mut branches = vec![];
+    let mut sensors = BTreeMap::new();
+    let mut drive = None;
+    let bindings = &sys["bindings"];
+    let mut states = 0;
+    for (&id, b) in &blocks {
+        let p = &b["params"];
+        let get = |key, default| param(p, key, default, bindings);
+        let mut neg = "rconn:1";
+        let (element, state) = match kind(b).as_str() {
+            "Electrical Reference"
+            | "Solver Configuration"
+            | "Scope"
+            | "Outport"
+            | "Step"
+            | "Inport"
+            | "Constant"
+            | "Terminator" => continue,
+            "Simulink-PS Converter" | "PS-Simulink Converter" => {
+                if !matches!(
+                    p["Unit"].as_str().unwrap_or("inherit"),
+                    "inherit" | "1" | "V" | "A"
+                ) {
+                    return Err("Conversion d’unité non prise en charge".into());
+                }
+                continue;
+            }
+            "Resistor" => {
+                let r = get("R", 1.)?;
+                if r <= 0. {
+                    return Err("Résistance positive attendue".into());
+                }
+                (Element::Resistor(r), 0.)
+            }
+            "Capacitor" => {
+                let (c, r, g) = (get("c", 1e-6)?, get("r", 0.)?, get("g", 0.)?);
+                if c <= 0. || r < 0. || g < 0. {
+                    return Err("Capacité ou pertes invalides".into());
+                }
+                states += 1;
+                (Element::Capacitor { c, r, g }, get("vc", 0.)?)
+            }
+            "Inductor" => {
+                let l = if p["l"].is_string() {
+                    get("l", 1.)?
+                } else {
+                    get("L", 1e-3)?
+                };
+                let r = get("r", 0.)?;
+                if l <= 0. || r < 0. {
+                    return Err("Inductance ou résistance invalide".into());
+                }
+                states += 1;
+                (Element::Inductor { l, r }, get("i_L", 0.)?)
+            }
+            "Voltage Sensor" | "Current Sensor" => {
+                neg = "rconn:2";
+                if sensors
+                    .insert(net(id, "rconn:1")?, (branches.len(), b))
+                    .is_some()
+                {
+                    return Err("Signaux physiques superposés".into());
+                }
+                (
+                    if kind(b) == "Voltage Sensor" {
+                        Element::Probe
+                    } else {
+                        Element::Current
+                    },
+                    0.,
+                )
+            }
+            "Controlled Voltage Source" => {
+                if drive.is_some() {
+                    return Err("Une seule source commandée prise en charge".into());
+                }
+                let port = net(id, "rconn:1")?;
+                let converter = blocks
+                    .iter()
+                    .find(|(k, v)| {
+                        kind(v) == "Simulink-PS Converter" && net(k, "rconn:1") == Ok(port)
+                    })
+                    .ok_or("Convertisseur d’entrée absent")?
+                    .0;
+                let signal = blocks
+                    .get(source(converter, 1)?)
+                    .ok_or("Commande introuvable")?;
+                let read = |k, d| param(&signal["params"], k, d, bindings);
+                drive = Some(match kind(signal).as_str() {
+                    "Step" => (read("Time", 1.)?, read("Before", 0.)?, read("After", 1.)?),
+                    "Constant" => (0., 0., read("Value", 1.)?),
+                    "Inport" => (0., 0., input),
+                    _ => return Err("La commande physique attend Step, Constant ou Inport".into()),
+                });
+                neg = "rconn:2";
+                (Element::Voltage, 0.)
+            }
+            other => return Err(format!("Composant physique non pris en charge · {other}")),
+        };
+        branches.push(Branch {
+            kind: element,
+            state,
+            p: pin(id, "lconn:1")?,
+            n: pin(id, neg)?,
+        });
+    }
+    let (at, before, after) = drive.ok_or("Source de tension commandée absente")?;
+    let mut traces = vec![];
+    for b in raw {
+        if !matches!(kind(b).as_str(), "Scope" | "Outport") {
+            continue;
+        }
+        let count = b["params"]["NumInputPorts"]
+            .as_str()
+            .unwrap_or("1")
+            .parse::<usize>()
+            .map_err(|_| "Nombre de ports invalide")?;
+        if count == 0 || count > 16 - traces.len() {
+            return Err("1 à 16 signaux maximum".into());
+        }
+        for j in 1..=count {
+            let converter = source(b["id"].as_str().unwrap(), j)?;
+            if !blocks
+                .get(converter)
+                .is_some_and(|b| kind(b) == "PS-Simulink Converter")
+            {
+                return Err("Convertisseur de sortie requis".into());
+            }
+            let &(i, sensor) = sensors
+                .get(&net(converter, "lconn:1")?)
+                .ok_or("Capteur non connecté")?;
+            traces.push((
+                b["name"].clone(),
+                j,
+                format!(
+                    "{} ({})",
+                    sensor["name"].as_str().unwrap_or("Capteur"),
+                    if matches!(branches[i].kind, Element::Current) {
+                        "A"
+                    } else {
+                        "V"
+                    }
+                ),
+                i,
+                Vec::new(),
+            ));
+        }
+    }
+    if traces.is_empty() {
+        return Err("Aucun capteur relié à un Scope ou Outport".into());
+    }
+    let n = nodes.len();
+    if n + branches.len() > 64 {
+        return Err("Réseau limité à 64 inconnues".into());
+    }
+    let initial = factor(&branches, n, 0.)?;
+    let regular = factor(&branches, n, h)?;
+    let mut start = 0.;
+    for &t in time {
+        for end in [at.min(t), t] {
+            if end <= start {
+                continue;
+            }
+            let dt = end - start;
+            let inv = if (dt / h - 1.).abs() < 1e-9 {
+                &regular
+            } else {
+                &factor(&branches, n, dt)?
+            };
+            let v = solve(
+                &branches,
+                n,
+                dt,
+                if start < at { before } else { after },
+                inv,
+            )?;
+            for (j, b) in branches.iter_mut().enumerate() {
+                match b.kind {
+                    Element::Capacitor { c, g, .. } => {
+                        b.state = (c * b.state + dt * v[n + j]) / (c + dt * g)
+                    }
+                    Element::Inductor { .. } => b.state = v[n + j],
+                    _ => {}
+                }
+            }
+            start = end;
+        }
+        let v = solve(
+            &branches,
+            n,
+            0.,
+            if t < at { before } else { after },
+            &initial,
+        )?;
+        for (_, _, _, j, y) in &mut traces {
+            y.push(if matches!(branches[*j].kind, Element::Current) {
+                v[n + *j]
+            } else {
+                branches[*j].voltage(&v)
+            })
+        }
+    }
+    let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
+    Ok(json!({"time":time,"traces":traces,"states":states,"method":"Électrique · Euler implicite"}))
+}

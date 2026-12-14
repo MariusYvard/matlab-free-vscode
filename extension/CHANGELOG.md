@@ -1,5 +1,12 @@
 # Historique
 
+## 0.11.0
+
+- Systèmes échantillonnés, PID, représentations d’état et discrétisation par maintien d’ordre zéro.
+- Diagrammes de Bode et de Nyquist interactifs avec lecture des valeurs au clavier.
+- Simulation de sous-systèmes virtuels imbriqués et de circuits électriques simples avec composants R, L et C.
+- Lecture des marqueurs, de l’épaisseur des traits et des axes logarithmiques ou inversés sur les courbes FIG compatibles.
+
 ## 0.10.1
 
 - Saisie des paramètres scalaires nommés du modèle avant simulation. Les coefficients simples comme `1/R` et `2*K` sont calculés dans le moteur Rust.

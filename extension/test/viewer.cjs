@@ -147,7 +147,22 @@ async function main(){
         assert.equal(await page.locator('.plane:visible').count(),1)
         await action('shrink').first().click()
         assert.equal(await page.locator('.plane:visible').count(),6)
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl',...process.argv.slice(2)]){
+        for(const name of ['sampled','frequency']){
+            await tools.run(fs.readFileSync('../examples/'+name+'.m','utf8'),{path:name+'.m'})
+            await display(panels[0])
+            assert.equal(await page.locator('.plane svg').count(),name==='frequency'?3:2)
+            if(process.env.MFV_PREVIEW)fs.writeFileSync(process.env.MFV_PREVIEW.replace('figures.png',name+'.html'),panels[0].webview.html)
+            if(name==='frequency'){
+                const nyquist=page.locator('svg[data-spectrum]').last()
+                await nyquist.press('ArrowRight')
+                assert.match(await page.locator('.probe:visible').innerText(),/rad\/s/)
+                await nyquist.press('Escape')
+                await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0)})
+                await frame()
+            }
+            await shot(name,true)
+        }
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl',...process.argv.slice(2)]){
             let clean
             const panel={
                 onDidDispose:cb=>{clean=cb},
@@ -198,6 +213,15 @@ async function main(){
                     await page.locator('#simulate').click()
                     assert.ok(await page.locator('#scope').isHidden())
                     assert.match(await page.locator('#status').innerText(),/positif/)
+                }else if(file==='../examples/nested.mdl'){
+                    await page.locator('#simulate').click()
+                    await page.locator('#scope').waitFor({timeout:5000})
+                    assert.match(await page.locator('#status').innerText(),/échantillonnage/)
+                    await shot('nested',true)
+                    await page.locator('.system:visible [data-target]').first().click()
+                    assert.equal(await page.locator('#systems').inputValue(),'1')
+                    await page.locator('.system:visible [data-target]').first().click()
+                    assert.equal(await page.locator('#systems').inputValue(),'2')
                 }else if(path.basename(file)==='RLC.slx'){
                     await page.locator('#simulate').click()
                     assert.match(await page.locator('#status').innerText(),/numérique requise/)
@@ -211,11 +235,14 @@ async function main(){
                     assert.match(await page.locator('#samples').innerText(),/0.99988/)
                     await shot('circuit',true)
                 }else if(path.basename(file)==='RLC_ssc.slx'){
-                    for(const [name,value] of Object.entries({V0:0,VF:1,stepTime:.5})){
+                    for(const [name,value] of Object.entries({R:2,C:.25,V0:0,VF:1,stepTime:.5})){
                         await page.fill('input[name="'+name+'"]',String(value))
                     }
                     await page.locator('#simulate').click()
-                    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('indisponible'),undefined,{timeout:5000})
+                    await page.locator('#scope').waitFor({timeout:5000})
+                    assert.match(await page.locator('#status').innerText(),/Euler implicite/)
+                    assert.equal(await page.locator('#signals button').count(),6)
+                    await shot('electrical',true)
                 }
                 clean()
             }

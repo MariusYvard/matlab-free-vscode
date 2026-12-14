@@ -137,3 +137,15 @@ test('continuous simulation through WebAssembly, independent of script variables
     await assert.rejects(s.call('simulate',JSON.stringify([systems[0],5,0,1])),/pas/)
     assert.equal((await s.call('run','disp(gain)')).text,'1\n')
 })
+
+test('worker: frequency plots and nested sampled feedback', async t => {
+    const { RustSession } = bundle('RustSession')
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    const { plots } = await s.call('run',readFileSync('../examples/frequency.m','utf8'))
+    assert.equal(plots.length,3)
+    assert.ok(plots[0].logX && plots[1].logX && plots[2].nyquist)
+    const { systems } = await s.call('diagram',readFileSync('../examples/nested.mdl'))
+    const result = await s.call('simulate',JSON.stringify([systems[0],1,0.01,1]))
+    assert.ok(Math.abs(result.traces[1].values[5]-1.2)<1e-10)
+})

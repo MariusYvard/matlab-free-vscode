@@ -911,6 +911,18 @@ impl<'a> Parser<'a> {
                         self.vars.remove(name);
                     }
                 }
+            } else if matches!(self.peek(), "bode" | "nyquist")
+                && !self.functions.contains_key(self.peek())
+                && self.t[self.at + 1].s == "("
+            {
+                let cmd = self.next();
+                self.next();
+                let args = self.args()?;
+                let plots = crate::control::plots(cmd, args)?;
+                if self.plots.len() + plots.len() > 8 {
+                    return Err("Huit figures maximum".into());
+                }
+                self.plots.extend(plots);
             } else if matches!(self.peek(), "step" | "impulse" | "lsim")
                 && !self.functions.contains_key(self.peek())
                 && self.t[self.at + 1].s == "("
@@ -918,9 +930,10 @@ impl<'a> Parser<'a> {
                 let cmd = self.next();
                 self.next();
                 let args = self.args()?;
+                let sampled = matches!(args.first(),Some(V::Record(r)) if r.get("Ts").is_some_and(|v|v.clone().number().unwrap_or(0.)>0.));
                 let mut out = crate::control::call(cmd, args, 2)?;
                 out.reverse();
-                self.chart("plot", out)?;
+                self.chart(if sampled { "stairs" } else { "plot" }, out)?;
                 self.chart("xlabel", vec![V::Text("Temps (s)".into())])?;
             } else if matches!(
                 self.peek(),

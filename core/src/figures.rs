@@ -27,6 +27,20 @@ fn decorate(plot: &mut Value, p: &Workspace) {
     if let Some(style) = text(p, "LineStyle").filter(|s| matches!(*s, "-" | "--" | ":" | "-.")) {
         plot["style"] = json!(style);
     }
+    if let Some(w) = numeric(p, "LineWidth").filter(|v| v.data.len() == 1) {
+        plot["width"] = json!((w.data[0].re * 4. / 3.).clamp(0.5, 10.));
+    }
+    if let Some(marker) =
+        text(p, "Marker").filter(|s| matches!(*s, "o" | "." | "+" | "x" | "square" | "s"))
+    {
+        plot["marker"] = json!(marker);
+        if let Some(m) = numeric(p, "MarkerSize").filter(|v| v.data.len() == 1) {
+            plot["markerSize"] = json!((m.data[0].re * 2. / 3.).clamp(1., 12.));
+        }
+        if text(p, "LineStyle") == Some("none") && plot["kind"] == "plot" {
+            plot["kind"] = json!("scatter")
+        }
+    }
     if let Some(rgb) = numeric(p, "Color").or_else(|| numeric(p, "FaceColor")) {
         if rgb.data.len() == 3 && rgb.data.iter().all(|v| (0.0..=1.0).contains(&v.re)) {
             let bytes = rgb
@@ -160,6 +174,18 @@ fn node(r: &Workspace, out: &mut Vec<Value>) {
     }
     if kind.ends_with("axes") {
         if let Some(V::Record(p)) = props {
+            for (key, field, expected) in [
+                ("XScale", "logX", "log"),
+                ("YScale", "logY", "log"),
+                ("XDir", "reverseX", "reverse"),
+                ("YDir", "reverseY", "reverse"),
+            ] {
+                if text(p, key) == Some(expected) {
+                    for plot in &mut out[first..] {
+                        plot[field] = json!(true);
+                    }
+                }
+            }
             for (key, field) in [
                 ("XLabel", "xlabel"),
                 ("YLabel", "ylabel"),

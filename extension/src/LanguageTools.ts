@@ -2,7 +2,10 @@ import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 
 const signatures: Record<string,string> = {
-    tf:'tf(num,den)',feedback:'feedback(G,H,sign)',dcgain:'dcgain(sys)',filter:'filter(b,a,x)',
+    ss:'ss(A,B,C,D,Ts)',ssdata:'[A,B,C,D,Ts] = ssdata(sys)',pid:'pid(Kp,Ki,Kd,Tf,Ts)',
+    series:'series(sys1,sys2)',c2d:"c2d(sys,Ts,'zoh')",freqresp:'freqresp(sys,w)',logspace:'logspace(a,b,n)',
+    bode:'[mag,phase,w] = bode(sys,w)',nyquist:'[re,im,w] = nyquist(sys,w)',
+    tf:'tf(num,den,Ts)',feedback:'feedback(G,H,sign)',dcgain:'dcgain(sys)',filter:'filter(b,a,x)',
     step:'[y,t] = step(sys,t)',impulse:'[y,t] = impulse(sys,t)',lsim:'[y,t] = lsim(sys,u,t)',
     eig:'[V,D] = eig(A)',svd:"[U,S,V] = svd(A,'econ')",rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
     ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',

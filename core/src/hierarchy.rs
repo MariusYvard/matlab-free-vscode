@@ -1,0 +1,130 @@
+//! Flatten virtual subsystem interfaces without leaking local block IDs.
+use crate::Result;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct Ports {
+    sources: BTreeMap<usize, usize>,
+    sinks: BTreeMap<usize, usize>,
+}
+#[derive(Default)]
+struct Graph {
+    blocks: Vec<Value>,
+    links: Vec<Value>,
+    visits: usize,
+}
+impl Graph {
+    fn expand(&mut self, systems: &[Value], idx: usize, path: &str, depth: usize) -> Result<Ports> {
+        self.visits += 1;
+        if depth > 16 || self.visits > 256 || path.len() > 1024 {
+            return Err("Hiérarchie trop profonde ou cyclique".into());
+        }
+        let sys = &systems[idx];
+        let mut map = BTreeMap::new();
+        let mut interface = Ports::default();
+        for b in sys["blocks"].as_array().unwrap() {
+            let id = b["id"].as_str().unwrap();
+            let kind = b["type"].as_str().unwrap();
+            let name = format!("{path}{}", b["name"].as_str().unwrap());
+            let mut ports = Ports::default();
+            if kind == "SubSystem" {
+                let target = b["ref"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_default();
+                let mut matches = systems
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s["name"] == target);
+                let child = matches
+                    .next()
+                    .ok_or_else(|| format!("{name} · système introuvable"))?
+                    .0;
+                if matches.next().is_some() {
+                    return Err(format!("{name} · référence ambiguë"));
+                }
+                ports = self.expand(systems, child, &format!("{name}/"), depth + 1)?;
+            } else {
+                let index = self.blocks.len();
+                if index >= 256 || name.len() > 2048 || b.to_string().len() > 16384 {
+                    return Err("Sous-système trop grand".into());
+                }
+                let mut block = b.clone();
+                block["name"] = json!(name);
+                block["id"] = json!(index.to_string());
+                if depth > 0 && matches!(kind, "Inport" | "Outport") {
+                    let pin = b["params"]["Port"]
+                        .as_str()
+                        .unwrap_or("1")
+                        .parse::<usize>()
+                        .map_err(|_| "Port de sous-système invalide")?;
+                    let target = if kind == "Inport" {
+                        &mut interface.sinks
+                    } else {
+                        &mut interface.sources
+                    };
+                    if pin == 0 || target.insert(pin, index).is_some() {
+                        return Err("Numéro de port nul ou dupliqué".into());
+                    }
+                    block["type"] = json!("Gain");
+                    block["params"] = json!({"Gain":"1"});
+                }
+                self.blocks.push(block);
+                ports.sources.insert(0, index);
+                ports.sinks.insert(0, index);
+            }
+            if map.insert(id, ports).is_some() {
+                return Err("Identifiant de bloc dupliqué".into());
+            }
+        }
+        let translate = |s: &Value, src: bool| -> Result<String> {
+            let raw = s.as_str().ok_or("Extrémité absente")?;
+            let dir = if src { "out:" } else { "in:" };
+            let (id, port) = crate::simulation::endpoint(raw, dir)?;
+            let ports = map.get(id).ok_or("Bloc de sous-système inconnu")?;
+            let pins = if src { &ports.sources } else { &ports.sinks };
+            if let Some(i) = pins.get(&0) {
+                return Ok(format!("{i}#{dir}{}", port + 1));
+            }
+            pins.get(&(port + 1))
+                .map(|i| format!("{i}#{dir}1"))
+                .ok_or_else(|| format!("Port de sous-système non résolu · {raw}"))
+        };
+        for link in sys["links"].as_array().unwrap() {
+            if self.links.len() >= 1024 || link["physical"] == true {
+                return Err("Hiérarchie physique ou trop de connexions".into());
+            }
+            self.links.push(json!({"from":translate(&link["from"],true)?,"to":translate(&link["to"],false)?,"physical":false}));
+        }
+        Ok(interface)
+    }
+}
+pub fn prepare(systems: &mut [Value]) {
+    let mut budget = 8 * 1024 * 1024;
+    for i in 0..systems.len() {
+        if !systems[i]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["type"] == "SubSystem")
+        {
+            continue;
+        }
+        let mut g = Graph::default();
+        match g.expand(systems, i, "", 0) {
+            Ok(_) => {
+                let size = g.blocks.iter().map(|b| b.to_string().len()).sum::<usize>()
+                    + g.links.len() * 100;
+                if size > budget {
+                    systems[i]["expansionError"] = json!("Hiérarchie trop grande");
+                    continue;
+                }
+                budget -= size;
+                systems[i]["parameters"] = json!(crate::simulation::parameters(&g.blocks));
+                systems[i]["expanded"] = json!({"blocks":g.blocks,"links":g.links});
+            }
+            Err(error) => systems[i]["expansionError"] = json!(error),
+        }
+    }
+}

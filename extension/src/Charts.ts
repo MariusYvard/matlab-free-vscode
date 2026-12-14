@@ -9,6 +9,15 @@ export interface Chart {
     title?:string
     style?:string
     color?:string
+    logX?:boolean
+    logY?:boolean
+    reverseX?:boolean
+    reverseY?:boolean
+    nyquist?:boolean
+    omega?:number[]
+    width?:number
+    marker?:string
+    markerSize?:number
     xlabel?:string
     ylabel?:string
     zlabel?:string
@@ -96,43 +105,84 @@ function grid(p:Chart) {
     return `<svg role="img" aria-label="${p.kind}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
-function plane({kind,x,y,style='',color}:Chart) {
+function plane(p:Chart) {
+    const {kind,x,y,style='',color,nyquist}=p
     const bars=kind==='bar'||kind==='histogram'
     const origin=bars||kind==='area'||kind==='stem'
-    const [left,right]=limits(x),[low,high]=limits(origin?[...y,0]:y)
+    const logX=p.logX&&x.every(v=>v>0)&&!bars
+    const logY=p.logY&&y.every(v=>v>0)&&!origin
+    const tx=(v:number)=>logX?Math.log10(v):v
+    const ty=(v:number)=>logY?Math.log10(v):v
+    let [left,right]=limits(x.map(tx)),[low,high]=limits(origin?[...y,0]:y.map(ty))
+    if(nyquist){
+        left=Math.min(-1,left);right=Math.max(0,right)
+        const pad=(right-left)*.07
+        left-=pad;right+=pad
+        high=Math.max(Math.abs(low),Math.abs(high),pad)*1.12;low=-high
+    }
     const pad=bars?(right===left ? .5:(right-left)/(2*(x.length-1))):0
-    const sx=(v:number)=>80+670*scale(v,left-pad,right+pad)
-    const sy=(v:number)=>330-300*scale(v,low,high)
+    left-=pad;right+=pad
+    if(p.reverseX)[left,right]=[right,left]
+    if(p.reverseY)[low,high]=[high,low]
+    const sx=(v:number)=>80+670*scale(tx(v),left,right)
+    const sy=(v:number)=>330-300*scale(ty(v),low,high)
+    const tick=(v:number,log?:boolean)=>label(log?10**v:v)
     const coords=x.map((v,i)=>[sx(v),sy(y[i])])
-    const ticks=Array.from({length:5},(_,i)=>`
-        ${low!==high||i===2?`<span class="y" style="bottom:${i*25}%">${label(low+(high-low)*i/4)}</span>`:''}
-        ${left!==right||pad||i===2?`<span class="x${i%2?' minor':''}" style="left:${i*25}%">${label(left-pad+(right-left+2*pad)*i/4)}</span>`:''}`).join('')
-    const grid=Array.from({length:5},(_,i)=>`<path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h670 M${80+i*167.5} 30v300"/>`).join('')
+    const ticksY=Array.from({length:5},(_,i)=>`
+        ${low!==high||i===2?`<span class="y" style="bottom:${i*25}%">${tick(low+(high-low)*i/4,logY)}</span>`:''}`).join('')
+    const decades=logX&&right-left>=2&&right-left<=9
+    const columns=decades?Array.from({length:Math.floor(right)-Math.ceil(left)+1},(_,i)=>scale(Math.ceil(left)+i,left,right)):[0,.25,.5,.75,1]
+    const ticks=ticksY+columns.map((t,i)=>left!==right||i===2?`<span class="x${i%2&&columns.length>4?' minor':''}" style="left:${t*100}%">${tick(left+(right-left)*t,logX)}</span>`:'').join('')
+    let grid=Array.from({length:5},(_,i)=>`<path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h670"/>`).join('')
+    grid+=columns.map(t=>`<path stroke="currentColor" opacity=".2" d="M${80+t*670} 30v300"/>`).join('')
+    if(decades)for(let k=Math.floor(left);k<right;k++)for(let n=2;n<10;n++){
+        const t=scale(k+Math.log10(n),left,right)
+        if(t>0&&t<1)grid+=`<path stroke="currentColor" opacity=".07" d="M${80+t*670} 30v300"/>`
+    }
     const ink=lineColor(style,color)??'var(--vscode-charts-blue,#3286de)'
+    const marker=(a:number,b:number,i:number)=>{
+        const title=`<title>${x[i]}, ${y[i]}</title>`
+        const r=p.markerSize??(p.marker==='.'?2:4)
+        if(!p.marker)return `<circle cx="${a}" cy="${b}" r="4" fill="${ink}">${title}</circle>`
+        const shape=p.marker==='+'?`M-${r} 0H${r}M0 -${r}V${r}`:p.marker==='x'?`M-${r} -${r}L${r} ${r}M-${r} ${r}L${r} -${r}`:`M-${r} -${r}h${2*r}v${2*r}h-${2*r}Z`
+        return p.marker==='o'||p.marker==='.'?`<circle cx="${a}" cy="${b}" r="${r}" fill="${p.marker==='o'?'var(--paper)':ink}" stroke="${ink}">${title}</circle>`:
+            `<g transform="translate(${a} ${b})"><path class="symbol" d="${shape}" stroke="${ink}" fill="none">${title}</path></g>`
+    }
     let data=''
     if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
         data=coords.map(([a,b],i)=>`<rect x="${a-w/2}" y="${Math.min(b,sy(0))}" width="${w}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
     } else if(kind==='scatter'||kind==='stem'||x.length===1){
         data=coords.map(([a,b],i)=>(kind==='stem'?`<path d="M${a} ${sy(0)} V${b}" stroke="${ink}"/>`:'')+
-            `<circle cx="${a}" cy="${b}" r="4" fill="${ink}"><title>${x[i]}, ${y[i]}</title></circle>`).join('')
+            marker(a,b,i)).join('')
     } else {
         const line=coords.map(([a,b],i)=>i===0?`M${a} ${b}`:kind==='stairs'?`H${a}V${b}`:`L${a} ${b}`).join('')
         const dash=style.includes('-.')?'9 4 2 4':style.includes('--')?'9 5':style.includes(':')?'2 4':'none'
         if(kind==='area')data+=`<path d="${line}V${sy(0)}H${sx(x[0])}Z" fill="${ink}" opacity=".28"/>`
-        data+=`<path d="${line}" stroke="${ink}" stroke-dasharray="${dash}" stroke-width="2" fill="none"/>`
+        data+=`<path d="${line}" stroke="${ink}" stroke-dasharray="${dash}" stroke-width="${p.width??2}" fill="none"/>`
+        if(p.marker)data+=coords.map(([a,b],i)=>marker(a,b,i)).join('')
+        if(nyquist){
+            const reflected=x.map((v,i)=>`${i?'L':'M'}${sx(v)} ${sy(-y[i])}`).join('')
+            data=`<path d="M80 ${sy(0)}h670 M${sx(0)} 30v300" stroke="currentColor" opacity=".45"/>
+                <text x="747" y="${sy(0)-7}" text-anchor="end" class="axis">Re</text>
+                <text x="${sx(0)+7}" y="42" class="axis">Im</text>
+                <path d="${reflected}" fill="none" stroke="var(--green)" stroke-width="1.8" stroke-dasharray="6 4"/>
+                <g transform="translate(${sx(-1)} ${sy(0)})"><path class="symbol" d="M-5 -5L5 5M-5 5L5 -5" stroke="#e25345" stroke-width="2"><title>Point critique (−1, 0)</title></path></g>`+data
+        }
     }
-    return `<svg role="img" aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
+    const probe=p.omega||logX?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist}))}" tabindex="0"`:''
+    return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
 }
 
 export function charts(plots:Chart[], file='', reconstructed=false) {
-    const cols=plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
+    const frequency=plots.length===3&&plots[0].logX&&plots[1].logX&&plots[2].nyquist&&!plots.some(p=>p.layout)
+    const cols=frequency?2:plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
     const cameras=plots.filter(is3D).length
     const panels=plots.map((p,i)=>{
         const slot=plots.length>1?p.layout?.[2]:undefined
-        const pos=slot ? `grid-row:${Math.ceil(slot/cols)};grid-column:${1+(slot-1)%cols}` : 'grid-column:1/-1'
+        const pos=frequency?(i===2?'grid-row:1/3;grid-column:2':`grid-row:${i+1};grid-column:1`):slot ? `grid-row:${Math.ceil(slot/cols)};grid-column:${1+(slot-1)%cols}` : 'grid-column:1/-1'
         const raster=['heatmap','imagesc','contour'].includes(p.kind)
-        const caption=html([p.xlabel,p.ylabel].filter(Boolean).join(' · '))
+        const caption=p.nyquist?'<span class="positive">ω &gt; 0</span><span class="negative">ω &lt; 0</span><span class="critical">× &nbsp;−1 + 0i</span>':html([p.xlabel,p.ylabel].filter(Boolean).join(' · '))
         const mark=p.kind==='scatter3'||p.kind==='scatter'?'scatter':p.kind==='bar'||p.kind==='histogram'?'bar':raster?'grid':is3D(p)?p.kind as Icon:'line'
         const count=(raster?p.z!:p.x).length
         const title=html(p.title||titles[p.kind]||p.kind)
@@ -154,7 +204,7 @@ export function charts(plots:Chart[], file='', reconstructed=false) {
     <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survoler un point</dd>
     <dt>Réinitialiser</dt><dd>Double-clic ou 0</dd>${cameras>1?'<dt>Synchroniser</dt><dd>Lier les caméras 3D</dd>':''}</dl></aside></div>
     ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
-    <div class="gallery" style="--cols:${cols};--rows:${Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
+    <div class="gallery" style="--cols:${cols};--rows:${frequency?2:Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
 }
 interface Block {params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
 interface System {name:string;parameters:string[];blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
@@ -186,16 +236,16 @@ function systemGraph(s:System,index:number,systems:System[]) {
     }).join('')
     const blocks=nodes.map(b=>{
         const cx=b.x+b.w/2
-        const target=systems.findIndex(t=>t.name===(b.ref||b.name))
+        const target=b.type==='SubSystem'?systems.findIndex(t=>t.name===(b.ref||b.name)):-1
         const p=b.params||{}
-        const symbol=({Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
+        const symbol=({UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:p.SourceType||'Réf.',Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
         const text=(typeof symbol==='string'?symbol:b.type).slice(0,Math.max(2,Math.floor(b.w/5.6)))
         return `<g ${target>=0&&target!==index?`data-target="${target}" role="button" tabindex="0" style="cursor:pointer"`:''}><title>${html([b.name,b.type,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
         <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/>
         <text x="${cx}" y="${b.y+b.h/2+3}" text-anchor="middle" font-size="12">${html(text)}</text>
         <text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(b.name.slice(0,32))}</text></g>`
     }).join('')
-    return `<section class="interactive system" data-inport="${s.blocks.some(b=>b.type==='Inport')}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
+    return `<section class="interactive system" data-inport="${s.blocks.filter(b=>b.type==='Inport').length===1}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg></section>`
@@ -208,7 +258,7 @@ export function diagrams(systems:System[]) {
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
     <button id="simulate">▶ Simuler</button></div>
     ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
-    <p id="status" role="status">Simulation locale · RK4 à pas fixe · Schéma en lecture seule</p>
+    <p id="status" role="status">Simulation locale · Pas fixe · Schéma en lecture seule</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
     <div class="actions"><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>

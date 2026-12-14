@@ -34,7 +34,18 @@ Survolez un point en 3D pour lire ses coordonnées. Activez **Synchroniser** pou
 
 Ouvrez un fichier `.slx` ou `.mdl`, sélectionnez un système et réglez la durée et le pas en secondes. **Simuler** calcule les signaux des blocs Scope et Outport. Dans l’oscilloscope, cliquez sur la légende pour masquer une voie, faites glisser pour sélectionner une période et cliquez pour fixer le curseur. Les flèches changent d’échantillon.
 
-Le moteur RK4 prend en charge les signaux réels scalaires, les intégrateurs, gains, sommes, fonctions de transfert continues et certaines sources. Renseignez les champs des paramètres nommés, par exemple R pour un gain `1/R`. Le moteur n’évalue aucun script du modèle. Le pas est fixe. Répétez le calcul avec un pas plus petit pour vérifier la convergence. Le moteur ignore les réglages du solveur d’origine et n’exécute aucun callback.
+Sélectionnez le système racine pour simuler aussi ses sous-systèmes virtuels. Le moteur utilise RK4 pour les états continus et met à jour les états discrets à leurs instants d’échantillonnage. Pour les intégrateurs, PID, fonctions de transfert et représentations d’état compatibles, utilisez des signaux scalaires et un pas qui divise chaque période. Un solveur électrique distinct traite certains circuits RLC simples à source de tension commandée, par Euler arrière.
+
+Pour une analyse fréquentielle, lancez par exemple ce script et utilisez les flèches du clavier sur les graphiques.
+
+```matlab
+G = tf([1],[1 2 1]);
+w = logspace(-2,2,201);
+bode(G,w)
+nyquist(G,w)
+```
+
+Renseignez les champs des paramètres nommés, par exemple R pour un gain `1/R`. Le moteur n’évalue aucun script du modèle. Le pas est fixe. Répétez le calcul avec un pas plus petit pour vérifier la convergence. Le moteur ignore les réglages du solveur d’origine et n’exécute aucun callback.
 
 Pour comparer avec une fonction de transfert, lancez ce script.
 
@@ -59,7 +70,7 @@ Les fichiers, les sections et les sélections partagent la même session locale.
 - **Fichiers MAT**. Ouvrez un fichier pour l'inspecter. L'import remplace la session Rust après confirmation. L'écriture utilise le format Level 5. La lecture v7.3 est partielle. Pour exporter des résultats sans les fonctions anonymes, retirez les variables concernées avec `clear nom`.
 - **Live Scripts**. L'extension extrait les paragraphes de code dans un nouveau document. Relisez le code avant de l'exécuter.
 
-Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. Les classes, les modèles physiques ou discrets, la couverture complète des toolboxes et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
+Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. Les classes, les modèles physiques multidomaines, la couverture complète des toolboxes et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
 
 Extension indépendante et non officielle.
 

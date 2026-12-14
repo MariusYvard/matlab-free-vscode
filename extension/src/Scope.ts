@@ -1,6 +1,6 @@
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 interface Trace {scope:string;port:number;source:string;values:number[]}
-interface Result {time:number[];traces:Trace[];states:number}
+interface Result {method:string;time:number[];traces:Trace[];states:number}
 
 const byId=(id:string)=>document.getElementById(id)!
 const fmt=(n:number)=>String(+n.toPrecision(5))
@@ -186,7 +186,7 @@ export function setupScope(select:HTMLSelectElement){
             return
         }
         display(data.result)
-        status.textContent=`RK4 · ${data.result.states} état${data.result.states===1?'':'s'} · ${data.result.time.length} échantillons par signal`
+        status.textContent=`${data.result.method} · ${data.result.states} état${data.result.states===1?'':'s'} · ${data.result.time.length} échantillons par signal`
     })
     return reset
 }

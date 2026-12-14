@@ -1,12 +1,16 @@
 //! Continuous scalar signal graphs. No source evaluation or external dependencies.
-use crate::Result;
+use crate::{
+    linear::{self, State},
+    matrix::Matrix,
+    Result,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 
 pub(crate) struct Transfer {
     pub direct: f64,
-    a: Vec<f64>,
-    c: Vec<f64>,
+    pub a: Vec<f64>,
+    pub c: Vec<f64>,
 }
 impl Transfer {
     pub fn new(mut num: Vec<f64>, den: Vec<f64>) -> Result<Self> {
@@ -33,16 +37,6 @@ impl Transfer {
     }
     pub fn order(&self) -> usize {
         self.a.len()
-    }
-    pub fn output(&self, x: &[f64], u: f64) -> f64 {
-        self.direct * u + self.c.iter().zip(x).map(|(c, v)| c * v).sum::<f64>()
-    }
-    pub fn derivative(&self, x: &[f64], u: f64, dx: &mut [f64]) {
-        let n = self.order();
-        if n > 0 {
-            dx[..n - 1].copy_from_slice(&x[1..n]);
-            dx[n - 1] = u - self.a.iter().zip(x).map(|(a, v)| a * v).sum::<f64>();
-        }
     }
 }
 
@@ -76,8 +70,14 @@ enum Op {
     Step(f64, f64, f64),
     Sine(f64, f64, f64, f64),
     Gain(f64),
+    Saturate(f64, f64),
     Sum(Vec<f64>),
-    Dynamic(Transfer, usize),
+    Dynamic {
+        sys: State,
+        start: usize,
+        stride: usize,
+        held: f64,
+    },
     Sink,
 }
 struct Block {
@@ -88,8 +88,8 @@ struct Block {
 impl Block {
     fn feedthrough(&self) -> bool {
         match &self.op {
-            Op::Dynamic(tf, _) => tf.direct != 0.,
-            Op::Gain(_) | Op::Sum(_) => true,
+            Op::Dynamic { sys, .. } => sys.direct != 0.,
+            Op::Gain(_) | Op::Sum(_) | Op::Saturate(..) => true,
             _ => false,
         }
     }
@@ -118,7 +118,13 @@ fn symbolic(s: &str) -> Option<(&str, f64, bool)> {
 
 pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
     let mut keys = std::collections::BTreeSet::new();
+    let separate = blocks.iter().filter(|b| b["type"] == "Inport").count() > 1;
     for b in blocks {
+        if separate && b["type"] == "Inport" {
+            if let Some(name) = b["name"].as_str() {
+                keys.insert(format!("In:{name}"));
+            }
+        }
         for key in [
             "Gain",
             "Value",
@@ -130,6 +136,22 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "Frequency",
             "Phase",
             "InitialCondition",
+            "LowerLimit",
+            "UpperLimit",
+            "P",
+            "I",
+            "D",
+            "N",
+            "SampleTime",
+            "OutPortSampleTime",
+            "gainval",
+            "R",
+            "c",
+            "L",
+            "l",
+            "vc",
+            "i_L",
+            "V",
         ] {
             if let Some((name, _, _)) = b["params"][key].as_str().and_then(symbolic) {
                 keys.insert(name.to_string());
@@ -145,7 +167,7 @@ fn number(s: &str) -> Result<f64> {
         .filter(|v| v.is_finite())
         .ok_or_else(|| "Nombre réel fini attendu".into())
 }
-fn scalar(s: &str, bindings: &Value) -> Result<f64> {
+pub(crate) fn scalar(s: &str, bindings: &Value) -> Result<f64> {
     let Some((name, factor, reciprocal)) = symbolic(s) else {
         return number(s);
     };
@@ -176,7 +198,30 @@ fn vector(s: &str) -> Result<Vec<f64>> {
         .map(number)
         .collect()
 }
-fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Result<Block> {
+fn matrix(s: &str) -> Result<Matrix> {
+    let s = s.trim();
+    if s.len() > 8192 {
+        return Err("Matrice de bloc trop grande".into());
+    }
+    let body = if let Some(raw) = s.strip_prefix('[') {
+        raw.strip_suffix(']').ok_or("Matrice incomplète")?
+    } else {
+        s
+    };
+    let rows = body.split(';').map(vector).collect::<Result<Vec<_>>>()?;
+    let n = rows[0].len();
+    if rows.len() > 16 || n == 0 || n > 16 || rows.iter().any(|r| r.len() != n) {
+        return Err("Matrice de bloc invalide".into());
+    }
+    Matrix::new(rows.len(), n, |i, j| rows[i][j])
+}
+fn parse(
+    b: &Value,
+    bindings: &Value,
+    state: &mut Vec<f64>,
+    input: f64,
+    step: f64,
+) -> Result<Block> {
     let p = &b["params"];
     let prop = |k: &str| p[k].as_str();
     let num = |key: &str, fallback: f64| {
@@ -185,7 +230,32 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
             .unwrap_or(Ok(fallback))
     };
     let name = b["name"].as_str().unwrap_or("").to_string();
-    let kind = b["type"].as_str().unwrap_or("");
+    let mut kind = b["type"].as_str().unwrap_or("");
+    if kind == "Reference"
+        && prop("SourceBlock").is_some_and(|v| {
+            v.ends_with("/PID Controller") || v.ends_with("/Discrete PID Controller")
+        })
+    {
+        kind = if prop("SourceBlock").unwrap().contains("Discrete") {
+            "DiscretePIDController"
+        } else {
+            "PIDController"
+        };
+    }
+    if kind == "Reference" && prop("SourceBlock") == Some("simulink/Discrete/Discrete Derivative") {
+        kind = "DiscreteDerivative"
+    }
+    let theta = |key: &str| -> Result<f64> {
+        match prop(key)
+            .unwrap_or("Forward Euler")
+            .trim_start_matches("Integration: ")
+        {
+            "Forward Euler" => Ok(0.),
+            "Backward Euler" => Ok(1.),
+            "Trapezoidal" => Ok(0.5),
+            _ => Err(format!("Méthode non prise en charge · {key}")),
+        }
+    };
     for (key, expected) in [
         ("ExternalReset", "none"),
         ("InitialConditionSource", "internal"),
@@ -200,14 +270,56 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
     }
     let fixed_constant =
         kind == "Constant" && prop("SampleTime").is_some_and(|s| s.eq_ignore_ascii_case("inf"));
-    if !fixed_constant && !matches!(num("SampleTime", -1.)?, -1. | 0.) {
-        return Err("Seuls les blocs continus sont pris en charge".into());
+    if kind == "RateTransition" {
+        if prop("OutPortSampleTime").is_none() {
+            return Err("RateTransition exige une période de sortie explicite".into());
+        }
+        kind = "ZeroOrderHold";
+    }
+    let discrete = kind.starts_with("Discrete")
+        || matches!(kind, "UnitDelay" | "ZeroOrderHold")
+        || prop("TimeDomain") == Some("Discrete-time");
+    let sample = if fixed_constant {
+        -1.
+    } else if let Some(s) = prop("OutPortSampleTime").or_else(|| prop("SampleTime")) {
+        if s.trim().starts_with('[') {
+            let pair = vector(s)?;
+            if pair.len() != 2 || pair[1] != 0. {
+                return Err("Décalage d’échantillonnage non pris en charge".into());
+            }
+            pair[0]
+        } else {
+            scalar(s, bindings)?
+        }
+    } else {
+        -1.
+    };
+    let boundary = matches!(kind, "Inport" | "Outport") && (sample / step - 1.).abs() < 1e-8;
+    let period = if discrete {
+        if sample == -1. {
+            step
+        } else {
+            sample
+        }
+    } else {
+        0.
+    };
+    let ratio = period / step;
+    if discrete && (ratio < 1. - 1e-9 || ratio > 1e9 || (ratio - ratio.round()).abs() > 1e-8) {
+        return Err("La période doit être un multiple entier positif du pas".into());
+    }
+    let stride = ratio.round() as usize;
+    if !discrete && !boundary && !matches!(sample, -1. | 0.) {
+        return Err("Période explicite sur un bloc sans traitement discret".into());
     }
     if kind == "Inport" && !matches!(num("PortDimensions", -1.)?, -1. | 1.) {
         return Err("Entrée scalaire attendue".into());
     }
     let (op, n) = match kind {
-        "Inport" => (Op::Constant(input), 0),
+        "Inport" => (
+            Op::Constant(bindings[format!("In:{name}")].as_f64().unwrap_or(input)),
+            0,
+        ),
         "Constant" => (Op::Constant(num("Value", 1.)?), 0),
         "Clock" => (Op::Clock, 0),
         "Step" => (
@@ -223,6 +335,14 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
             ),
             0,
         ),
+        "Saturate" => {
+            let lo = num("LowerLimit", -0.5)?;
+            let hi = num("UpperLimit", 0.5)?;
+            if lo > hi {
+                return Err("Limites de saturation inversées".into());
+            }
+            (Op::Saturate(lo, hi), 1)
+        }
         "Gain" => (Op::Gain(num("Gain", 1.)?), 1),
         "Sum" | "Add" => {
             let signs = prop("Inputs").unwrap_or("++").trim();
@@ -248,20 +368,116 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
             }
             (Op::Sum(weights), n)
         }
-        "Integrator" | "TransferFcn" => {
+        "StateSpace"
+        | "DiscreteStateSpace"
+        | "Integrator"
+        | "TransferFcn"
+        | "DiscreteTransferFcn"
+        | "UnitDelay"
+        | "ZeroOrderHold"
+        | "DiscreteDerivative"
+        | "DiscreteIntegrator"
+        | "PIDController"
+        | "DiscretePIDController"
+        | "PID" => {
             let start = state.len();
-            let tf = if kind == "Integrator" {
-                state.push(num("InitialCondition", 0.)?);
-                Transfer::new(vec![1.], vec![1., 0.])?
-            } else {
-                let tf = Transfer::new(
+            let tf = |a, b| Transfer::new(a, b).map(State::companion);
+            let sys = match kind {
+                "StateSpace" | "DiscreteStateSpace" => State::from_matrices(
+                    matrix(prop("A").unwrap_or("1"))?,
+                    matrix(prop("B").unwrap_or("1"))?,
+                    matrix(prop("C").unwrap_or("1"))?,
+                    num("D", 0.)?,
+                )?,
+                "Integrator" => tf(vec![1.], vec![1., 0.])?,
+                "UnitDelay" => tf(vec![1.], vec![1., 0.])?,
+                "ZeroOrderHold" => tf(vec![1.], vec![1.])?,
+                "DiscreteDerivative" => {
+                    let k = num("gainval", 1.)? / period;
+                    tf(vec![k, -k], vec![1., 0.])?
+                }
+                "DiscreteIntegrator" => {
+                    let k = num("gainval", 1.)? * period;
+                    let fraction = theta("IntegratorMethod")?;
+                    State::from_matrices(
+                        Matrix::scalar(1.),
+                        Matrix::scalar(k),
+                        Matrix::scalar(1.),
+                        fraction * k,
+                    )?
+                }
+                "PIDController" | "DiscretePIDController" | "PID" => {
+                    if prop("Form").is_some_and(|s| s != "Parallel")
+                        || num("InitialConditionForIntegrator", 0.)? != 0.
+                        || num("InitialConditionForFilter", 0.)? != 0.
+                    {
+                        return Err("PID parallèle à états initiaux nuls attendu".into());
+                    }
+                    let controller = prop("Controller").unwrap_or("PID");
+                    if !matches!(controller, "P" | "I" | "PI" | "PD" | "PID") {
+                        return Err("Type PID non pris en charge".into());
+                    }
+                    let coefficient = |key: &str, default| {
+                        if controller.contains(key) {
+                            num(key, default)
+                        } else {
+                            Ok(0.)
+                        }
+                    };
+                    let n = num("N", 100.)?;
+                    if n <= 0. {
+                        return Err("Coefficient de filtre N positif attendu".into());
+                    }
+                    let (p, i, d) = (
+                        coefficient("P", 1.)?,
+                        coefficient("I", 0.)?,
+                        coefficient("D", 0.)?,
+                    );
+                    if discrete {
+                        State::sampled_pid(
+                            p,
+                            i,
+                            d,
+                            n,
+                            period,
+                            theta("IntegratorMethod")?,
+                            theta("FilterMethod")?,
+                        )
+                    } else {
+                        let (a, b) = linear::pid(p, i, d, 1. / n, 0.)?;
+                        tf(linear::trim(a), linear::trim(b))?
+                    }
+                }
+                _ => tf(
                     vector(prop("Numerator").unwrap_or("[1]"))?,
                     vector(prop("Denominator").unwrap_or("[1 1]"))?,
-                )?;
-                state.resize(start + tf.order(), 0.);
-                tf
+                )?,
             };
-            (Op::Dynamic(tf, start), 1)
+            let n = sys.order();
+            let initial = prop("InitialCondition")
+                .or_else(|| prop("InitialStates"))
+                .or_else(|| prop("X0"))
+                .unwrap_or("0");
+            let initial = if initial.trim().starts_with('[') {
+                vector(&initial.replace(';', " "))?
+            } else {
+                vec![scalar(initial, bindings)?]
+            };
+            if initial.len() != 1 && initial.len() != n {
+                return Err("Dimension de l’état initial incorrecte".into());
+            }
+            for i in 0..n {
+                state.push(initial[if initial.len() == 1 { 0 } else { i }])
+            }
+            (
+                Op::Dynamic {
+                    sys,
+                    start,
+                    stride,
+                    held: 0.,
+                },
+                1,
+            )
         }
         "Scope" => {
             let count = prop("NumInputPorts")
@@ -274,11 +490,7 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
             (Op::Sink, count)
         }
         "Outport" | "Terminator" => (Op::Sink, 1),
-        _ => {
-            return Err(format!(
-                "Bloc {kind} non pris en charge par le simulateur continu"
-            ))
-        }
+        _ => return Err(format!("Bloc {kind} non pris en charge par le simulateur")),
     };
     Ok(Block {
         op,
@@ -287,7 +499,7 @@ fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Resul
     })
 }
 
-fn endpoint<'a>(s: &'a str, direction: &str) -> Result<(&'a str, usize)> {
+pub(crate) fn endpoint<'a>(s: &'a str, direction: &str) -> Result<(&'a str, usize)> {
     if let Some((id, suffix)) = s.rsplit_once('#') {
         let port = suffix
             .strip_prefix(direction)
@@ -306,7 +518,7 @@ struct Network {
     values: Vec<f64>,
 }
 impl Network {
-    fn new(sys: &Value, state: &mut Vec<f64>, input: f64) -> Result<Self> {
+    fn new(sys: &Value, state: &mut Vec<f64>, input: f64, step: f64) -> Result<Self> {
         let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
         let links = sys["links"].as_array().ok_or("Connexions absentes")?;
         if raw.is_empty() || raw.len() > 256 || links.len() > 1024 {
@@ -320,7 +532,7 @@ impl Network {
                 return Err("Identifiant vide ou dupliqué".into());
             }
             blocks.push(
-                parse(b, &sys["bindings"], state, input)
+                parse(b, &sys["bindings"], state, input, step)
                     .map_err(|e| format!("{} · {e}", b["name"].as_str().unwrap_or(id)))?,
             );
         }
@@ -381,7 +593,7 @@ impl Network {
             blocks,
         })
     }
-    fn eval(&mut self, t: f64, event_time: f64, x: &[f64]) {
+    fn eval(&mut self, t: f64, event_time: f64, x: &[f64], tick: Option<usize>) {
         let v = &mut self.values;
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
@@ -396,21 +608,60 @@ impl Network {
                     }
                 }
                 Op::Sine(a, w, p, b) => a * (w * t + p).sin() + b,
+                Op::Saturate(lo, hi) => v[inputs[0]].clamp(*lo, *hi),
                 Op::Gain(g) => v[inputs[0]] * g,
                 Op::Sum(weights) => weights.iter().zip(inputs).map(|(s, &j)| s * v[j]).sum(),
-                Op::Dynamic(tf, k) => {
-                    tf.output(&x[*k..], if tf.direct == 0. { 0. } else { v[inputs[0]] })
+                Op::Dynamic {
+                    sys,
+                    start,
+                    stride,
+                    held,
+                } => {
+                    if *stride != 0 && !tick.is_some_and(|i| i % stride == 0) {
+                        *held
+                    } else {
+                        sys.output(
+                            &x[*start..],
+                            if sys.direct == 0. { 0. } else { v[inputs[0]] },
+                        )
+                    }
                 }
                 Op::Sink => 0.,
+            }
+        }
+    }
+    // All simultaneous updates use the same pre-update signal values.
+    fn latch(&mut self, x: &mut [f64], tick: usize) {
+        let mut next = [0.; 16];
+        for (i, b) in self.blocks.iter_mut().enumerate() {
+            if let Op::Dynamic {
+                sys,
+                start,
+                stride,
+                held,
+            } = &mut b.op
+            {
+                if *stride != 0 && tick.is_multiple_of(*stride) {
+                    *held = self.values[i];
+                    let state = &mut x[*start..*start + sys.order()];
+                    sys.derivative(state, self.values[b.inputs[0]], &mut next);
+                    state.copy_from_slice(&next[..sys.order()]);
+                }
             }
         }
     }
     fn step(&mut self, x: &mut [f64], t: f64, end: f64) -> Result<()> {
         let h = end - t;
         advance(x, h, |fraction, state, dx| {
-            self.eval(t + fraction * h, t + h / 2., state);
+            self.eval(t + fraction * h, t + h / 2., state, None);
             for b in &self.blocks {
-                if let Op::Dynamic(tf, k) = &b.op {
+                if let Op::Dynamic {
+                    sys: tf,
+                    start: k,
+                    stride: 0,
+                    ..
+                } = &b.op
+                {
                     tf.derivative(&state[*k..], self.values[b.inputs[0]], &mut dx[*k..]);
                 }
             }
@@ -429,8 +680,30 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     {
         return Err("Durée et pas positifs attendus, 1 à 20 000 pas".into());
     }
+    if let Some(error) = system["expansionError"].as_str() {
+        return Err(error.to_string());
+    }
+    if system["expanded"].is_object() {
+        let mut flat = system["expanded"].clone();
+        flat["bindings"] = system["bindings"].clone();
+        return simulate(&flat, duration, step, input);
+    }
+    let mut time = vec![0.];
+    for i in 1..(duration / step).ceil() as usize {
+        let t = i as f64 * step;
+        if t < duration {
+            time.push(t)
+        }
+    }
+    time.push(duration);
+    if system["links"]
+        .as_array()
+        .is_some_and(|links| links.iter().any(|l| l["physical"] == true))
+    {
+        return crate::electrical::simulate(system, &time, step, input);
+    }
     let mut x = vec![];
-    let mut model = Network::new(system, &mut x, input)?;
+    let mut model = Network::new(system, &mut x, input, step)?;
     let mut signals = vec![];
     let mut events = vec![];
     for (i, b) in model.blocks.iter().enumerate() {
@@ -446,22 +719,22 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
             }
         }
     }
+    if signals.is_empty() {
+        // Block probes are read-only and do not alter the signal graph.
+        for (i, b) in model.blocks.iter().enumerate() {
+            if matches!(b.op, Op::Dynamic { .. }) {
+                signals.push(("Sonde".to_owned(), signals.len() + 1, i, Vec::new()));
+            }
+        }
+    }
     if signals.is_empty() || signals.len() > 16 {
         return Err("Reliez 1 à 16 signaux à un Scope ou Outport".into());
     }
     events.sort_by(f64::total_cmp);
     events.dedup();
-    let mut time = vec![0.];
-    for i in 1..(duration / step).ceil() as usize {
-        let t = i as f64 * step;
-        if t < duration {
-            time.push(t)
-        }
-    }
-    time.push(duration);
     let mut event = 0;
     let mut start = 0.;
-    for &t in &time {
+    for (sample, &t) in time.iter().enumerate() {
         // Split each RK4 interval at discontinuities, sample the right limit.
         while event < events.len() && events[event] <= t {
             let at = events[event];
@@ -475,7 +748,11 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
             model.step(&mut x, start, t)?
         }
         start = t;
-        model.eval(t, t, &x);
+        let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
+        model.eval(t, t, &x, tick);
+        if let Some(i) = tick {
+            model.latch(&mut x, i)
+        }
         if !model.values.iter().all(|v| v.is_finite()) {
             return Err("Signal non fini. Vérifiez le modèle et le pas.".into());
         }
@@ -484,5 +761,11 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         }
     }
     let traces:Vec<_>=signals.into_iter().map(|(scope,port,i,values)|json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values})).collect();
-    Ok(json!({"time":time,"traces":traces,"states":x.len()}))
+    let sampled = model
+        .blocks
+        .iter()
+        .any(|b| matches!(b.op,Op::Dynamic{stride,..} if stride>0));
+    Ok(
+        json!({"time":time,"traces":traces,"states":x.len(),"method":if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
+    )
 }

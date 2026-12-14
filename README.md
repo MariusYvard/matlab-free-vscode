@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.10.1 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.11.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Essayer en deux minutes
 
@@ -28,7 +28,7 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
 | `.csv`, `.xlsx` | Commandes d'import et d'export de matrices numériques. Première feuille Excel. |
 | `.fig` | Séries numériques HG compatibles, colonnes, titres, libellés, couleurs et styles simples. |
-| `.slx`, `.mdl` | Schémas en lecture seule et simulation de systèmes continus scalaires compatibles avec oscilloscope. |
+| `.slx`, `.mdl` | Schémas en lecture seule et simulation de blocs continus et discrets, sous-systèmes virtuels et circuits RLC compatibles avec oscilloscope. |
 
 ## Simuler une boucle de régulation
 
@@ -40,7 +40,11 @@ Cliquez sur une légende pour masquer un signal, faites glisser le pointeur sur 
 
 ![Simulation Rust de la boucle et des trois signaux dans VS Code](docs/simulation.png)
 
-Le [script de commande](examples/control.m) illustre `tf`, `feedback`, `dcgain`, `step`, `impulse`, `lsim` et `filter`. Le moteur utilise des coefficients numériques et un vecteur de temps explicite. Consultez le [périmètre du solveur](docs/rust.md#simulation-continue-en-version-0100) avant d’interpréter un résultat.
+Le [script de commande](examples/control.m) illustre `tf`, `feedback`, `dcgain`, `step`, `impulse`, `lsim` et `filter`. Le moteur utilise des coefficients numériques et un vecteur de temps explicite. Consultez le [périmètre du solveur](docs/rust.md#simulation-et-automatique) avant d’interpréter un résultat.
+
+Pour explorer les nouveaux calculs, ouvrez [la représentation d’état échantillonnée](examples/sampled.m) ou [les diagrammes de Bode et de Nyquist](examples/frequency.m) et lancez le script dans VS Code. Dans [le modèle à deux niveaux](examples/nested.mdl), sélectionnez la racine et lancez la simulation avec un pas de 0,01 s pour observer les signaux du régulateur et du procédé.
+
+![Gain, phase et lieu de Nyquist dans la galerie de VS Code](docs/frequency.png)
 
 ## Explorer les résultats dans VS Code
 
@@ -90,7 +94,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Les décompositions ciblent les matrices 2D. Le solveur simule un système continu scalaire à la fois avec un pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées, les modèles physiques et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Les décompositions ciblent les matrices 2D. Les modèles de commande sont à une entrée et une sortie. Les blocs échangent des signaux scalaires à pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées, les réseaux physiques multidomaines et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Installation
 

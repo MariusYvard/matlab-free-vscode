@@ -1,0 +1,182 @@
+use mfv_core::{diagram, simulate, Session};
+use serde_json::{json, Value};
+
+fn chain(kind: &str, params: Value) -> Value {
+    json!({"blocks":[{"id":"s","name":"u","type":"Step","params":{"Time":"0"}},
+        {"id":"d","name":"G","type":kind,"params":params},{"id":"out","name":"y","type":"Scope"}],
+        "links":[{"from":"s","to":"d"},{"from":"d","to":"out"}]})
+}
+#[test]
+fn delays_hold_and_reject_fractional_clocks() {
+    let model = chain(
+        "UnitDelay",
+        json!({"InitialCondition":"-2","SampleTime":"0.2"}),
+    );
+    let r = simulate(&model, 0.5, 0.1, 0.).unwrap();
+    assert_eq!(r["traces"][0]["values"], json!([-2., -2., 1., 1., 1., 1.]));
+    assert!(simulate(&model, 1., 0.03, 0.).is_err());
+    let m = chain(
+        "DiscreteIntegrator",
+        json!({"SampleTime":"0.2","gainval":"2"}),
+    );
+    assert_eq!(
+        simulate(&m, 0.5, 0.1, 0.).unwrap()["traces"][0]["values"],
+        json!([0., 0., 0.4, 0.4, 0.8, 0.8])
+    );
+    let m = chain(
+        "DiscreteTransferFcn",
+        json!({"SampleTime":"0.1","Numerator":"[1]","Denominator":"[1 -0.5]"}),
+    );
+    assert_eq!(
+        simulate(&m, 0.3, 0.1, 0.).unwrap()["traces"][0]["values"],
+        json!([0., 1., 1.5, 1.75])
+    );
+}
+#[test]
+fn state_space_and_filtered_pid() {
+    let m = chain(
+        "StateSpace",
+        json!({"A":"-2","B":"1","C":"1","D":"2","X0":"1"}),
+    );
+    let r = simulate(&m, 1., 0.01, 0.).unwrap();
+    assert!(
+        (r["traces"][0]["values"][100].as_f64().unwrap() - (2.5 + 0.5 * (-2f64).exp())).abs()
+            < 1e-8
+    );
+    let p = chain("PIDController", json!({"P":"2","I":"3","D":"0.1","N":"10"}));
+    let r = simulate(&p, 1., 0.001, 0.).unwrap();
+    assert!((r["traces"][0]["values"][1000].as_f64().unwrap() - 5. - (-10f64).exp()).abs() < 1e-8);
+    let s = chain(
+        "DiscreteStateSpace",
+        json!({"A":"0.5","B":"1","C":"2","D":"1","X0":"1","SampleTime":"0.1"}),
+    );
+    assert_eq!(
+        simulate(&s, 0.2, 0.1, 0.).unwrap()["traces"][0]["values"],
+        json!([3., 4., 4.5])
+    );
+}
+#[test]
+fn two_nested_subsystems_with_feedback() {
+    let m = diagram(include_bytes!("../../examples/nested.mdl")).unwrap();
+    assert_eq!(m["systems"].as_array().unwrap().len(), 3);
+    let r = simulate(&m["systems"][0], 1., 0.01, 0.).unwrap();
+    assert_eq!(r["states"], 4);
+    let u = &r["traces"][1]["values"];
+    assert_eq!(u[4], 0.);
+    assert_eq!(u[5], 1.2);
+    assert!((u[10].as_f64().unwrap() - 1.225).abs() < 1e-12);
+}
+#[test]
+fn frequency_and_sampled_examples() {
+    let mut s = Session::default();
+    let r = s.run(include_str!("../../examples/frequency.m")).unwrap();
+    assert_eq!(r["plots"].as_array().unwrap().len(), 3);
+    assert_eq!(r["plots"][0]["logX"], true);
+    assert_eq!(r["plots"][2]["nyquist"], true);
+    let r = s.run(include_str!("../../examples/sampled.m")).unwrap();
+    assert_eq!(r["plots"][1]["y"].as_array().unwrap().len(), 121);
+    for code in [
+        "ss([1 2],1,1,1);",
+        "c2d(G,0);",
+        "t=step(Gd,[0 0.1]);",
+        "feedback(Gd,G);",
+        "bode(G,[0 1]);",
+        "a=step(pid(1,1,1),t);",
+    ] {
+        assert!(s.run(code).is_err(), "{code}")
+    }
+}
+
+#[test]
+fn separate_pid_methods_and_no_scope_probe() {
+    let mut m = chain(
+        "DiscretePIDController",
+        json!({"P":"2","I":"1","D":"0.2","N":"5","SampleTime":"0.1","IntegratorMethod":"Backward Euler","FilterMethod":"Forward Euler"}),
+    );
+    m["blocks"][2]["type"] = json!("Terminator");
+    let r = simulate(&m, 0.2, 0.1, 0.).unwrap();
+    assert_eq!(r["traces"][0]["scope"], "Sonde");
+    for (i, y) in [3.1, 2.7, 2.55].iter().enumerate() {
+        assert!((r["traces"][0]["values"][i].as_f64().unwrap() - y).abs() < 1e-10)
+    }
+    m["blocks"][1]["params"]["IntegratorMethod"] = json!("Unknown");
+    assert!(simulate(&m, 0.2, 0.1, 0.).is_err());
+}
+fn electrical(element: &str) -> Value {
+    let mut blocks = vec![
+        json!({"id":"u","type":"Step","params":{"Time":"0"}}),
+        json!({"id":"out","type":"Scope","name":"wave"}),
+    ];
+    for (id, kind) in [
+        ("s", "Controlled Voltage Source"),
+        ("in", "Simulink-PS Converter"),
+        ("r", "Resistor"),
+        ("load", element),
+        ("g", "Electrical Reference"),
+        ("v", "Voltage Sensor"),
+        ("y", "PS-Simulink Converter"),
+    ] {
+        blocks.push(json!({"id":id,"name":id,"type":"Reference","params":{"SourceType":kind,"R":"2","c":"0.25","l":"1"}}));
+    }
+    let links: Vec<_> = [
+        ("u#out:1", "in#in:1"),
+        ("in#rconn:1", "s#rconn:1"),
+        ("s#lconn:1", "r#lconn:1"),
+        ("r#rconn:1", "load#lconn:1"),
+        ("v#lconn:1", "load#lconn:1"),
+        ("s#rconn:2", "g#lconn:1"),
+        ("g#lconn:1", "load#rconn:1"),
+        ("v#rconn:2", "g#lconn:1"),
+        ("v#rconn:1", "y#lconn:1"),
+        ("y#out:1", "out#in:1"),
+    ]
+    .into_iter()
+    .map(|(from, to)| json!({"from":from,"to":to,"physical":from.contains("conn")}))
+    .collect();
+    json!({"blocks":blocks,"links":links})
+}
+#[test]
+fn topology_drives_electrical_response() {
+    for kind in ["Capacitor", "Inductor"] {
+        let m = electrical(kind);
+        let r = simulate(&m, 1., 0.001, 0.).unwrap();
+        for (i, y) in r["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let decay = (1.002f64).powi(-(i as i32));
+            let exact = if kind == "Capacitor" {
+                1. - decay
+            } else {
+                decay
+            };
+            assert!((y.as_f64().unwrap() - exact).abs() < 1e-10);
+        }
+    }
+    let mut m = electrical("Capacitor");
+    m["links"].as_array_mut().unwrap().remove(5);
+    m["links"].as_array_mut().unwrap().remove(5);
+    m["links"].as_array_mut().unwrap().remove(5);
+    assert!(simulate(&m, 1., 0.01, 0.).is_err());
+    assert!(simulate(&electrical("Motor"), 1., 0.01, 0.).is_err());
+}
+
+#[test]
+fn explicit_rate_and_zero_offset_ports() {
+    let mut m = chain("RateTransition", json!({"OutPortSampleTime":"0.2"}));
+    m["blocks"][0]["type"] = json!("Clock");
+    let r = simulate(&m, 0.5, 0.1, 1.).unwrap();
+    assert_eq!(
+        r["traces"][0]["values"],
+        json!([0., 0., 0.2, 0.2, 0.4, 0.4])
+    );
+    m["blocks"][1]["type"] = json!("Outport");
+    m["blocks"][1]["params"] = json!({"SampleTime":"[0.1,0]"});
+    m["blocks"].as_array_mut().unwrap().pop();
+    m["links"].as_array_mut().unwrap().pop();
+    assert!(simulate(&m, 0.5, 0.1, 0.).is_ok());
+    m["blocks"][1]["params"]["SampleTime"] = json!("[0.1,0.01]");
+    assert!(simulate(&m, 0.5, 0.1, 0.).is_err());
+}

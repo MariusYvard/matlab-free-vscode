@@ -16,25 +16,229 @@ fn vector(v: V) -> Result<Vec<f64>> {
 fn column(v: &[f64]) -> Result<V> {
     Ok(V::Num(Matrix::new(v.len(), 1, |i, _| v[i])?))
 }
-fn tf(num: Vec<f64>, den: Vec<f64>) -> Result<V> {
-    Transfer::new(num.clone(), den.clone())?;
-    let mut r = Workspace::new();
-    for (name, data) in [("Numerator", num), ("Denominator", den)] {
-        r.insert(
-            name.into(),
-            V::Num(Matrix::new(1, data.len(), |_, j| data[j])?),
-        );
-    }
-    Ok(V::Record(r))
-}
-fn system(v: V) -> Result<(Vec<f64>, Vec<f64>)> {
-    if let V::Record(mut r) = v {
-        let a = vector(r.remove("Numerator").ok_or("Numérateur absent")?)?;
-        let b = vector(r.remove("Denominator").ok_or("Dénominateur absent")?)?;
-        Transfer::new(a.clone(), b.clone())?;
-        Ok((a, b))
+use crate::{
+    linear::{self, State},
+    matrix::Z,
+};
+use serde_json::{json, Value};
+use std::f64::consts::PI;
+
+fn period(x: f64) -> Result<f64> {
+    if x.is_finite() && x > 0. {
+        Ok(x)
     } else {
-        Ok((vec![v.number()?], vec![1.]))
+        Err("Période d’échantillonnage strictement positive attendue".into())
+    }
+}
+fn row(v: &[f64]) -> Result<V> {
+    Ok(V::Num(Matrix::new(1, v.len(), |_, j| v[j])?))
+}
+fn record(fields: Vec<(&str, V)>, ts: f64) -> V {
+    let mut r: Workspace = fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+    r.insert("Ts".into(), V::scalar(ts));
+    V::Record(r)
+}
+fn tf(num: Vec<f64>, den: Vec<f64>, ts: f64) -> Result<V> {
+    let num = linear::trim(num);
+    let den = linear::trim(den);
+    if num.is_empty()
+        || den.is_empty()
+        || den[0] == 0.
+        || den.len() > 17
+        || num.len() > 18
+        || !num.iter().chain(&den).all(|n| n.is_finite())
+    {
+        return Err("Polynômes réels finis attendus, dénominateur non nul d’ordre ≤ 16".into());
+    }
+    Ok(record(
+        vec![("Numerator", row(&num)?), ("Denominator", row(&den)?)],
+        ts,
+    ))
+}
+fn ss(s: &State, ts: f64) -> Result<V> {
+    let n = s.order();
+    if n == 0 {
+        return tf(vec![s.direct], vec![1.], ts);
+    }
+    Ok(record(
+        vec![
+            ("A", V::Num(Matrix::new(n, n, |i, j| s.a[(i, j)])?)),
+            ("B", column(s.b.as_slice())?),
+            ("C", row(s.c.as_slice())?),
+            ("D", V::scalar(s.direct)),
+        ],
+        ts,
+    ))
+}
+struct Model {
+    num: Vec<f64>,
+    den: Vec<f64>,
+    ts: f64,
+    state: Option<State>,
+}
+impl Model {
+    fn read(value: V) -> Result<Self> {
+        let V::Record(mut r) = value else {
+            return Ok(Self {
+                num: vec![value.number()?],
+                den: vec![1.],
+                ts: 0.,
+                state: None,
+            });
+        };
+        let ts = r.remove("Ts").map(V::number).transpose()?.unwrap_or(0.);
+        if ts != 0. {
+            period(ts)?;
+        }
+        let mut get = |key: &str| r.remove(key).ok_or_else(|| format!("Champ {key} absent"));
+        if let Ok(a) = get("A") {
+            let state = State::from_matrices(
+                a.matrix()?,
+                get("B")?.matrix()?,
+                get("C")?.matrix()?,
+                get("D")?.number()?,
+            )?;
+            let (num, den) = state.polynomials();
+            return Ok(Self {
+                num,
+                den,
+                ts,
+                state: Some(state),
+            });
+        }
+        let num = vector(get("Numerator")?)?;
+        let den = vector(get("Denominator")?)?;
+        if den[0] == 0. || den.len() > 17 || num.len() > 18 {
+            return Err("Polynômes invalides".into());
+        }
+        Ok(Self {
+            num,
+            den,
+            ts,
+            state: None,
+        })
+    }
+    fn dynamics(self) -> Result<State> {
+        if let Some(s) = self.state {
+            Ok(s)
+        } else {
+            Ok(State::companion(Transfer::new(self.num, self.den)?))
+        }
+    }
+    fn at(&self, w: f64) -> Result<Z> {
+        let z = if self.ts > 0. {
+            Z::from_polar(1., w * self.ts)
+        } else {
+            Z::new(0., w)
+        };
+        let poly = |p: &[f64]| p.iter().fold(Z::default(), |acc, &c| acc * z + c);
+        let h = if let Some(s) = &self.state {
+            s.frequency(z)?
+        } else {
+            poly(&self.num) / poly(&self.den)
+        };
+        if !h.is_finite() {
+            return Err("Réponse non finie ou pôle sur la fréquence demandée".into());
+        }
+        Ok(h)
+    }
+}
+fn log_grid(a: f64, b: f64, n: usize) -> Result<Vec<f64>> {
+    if !(1..=20000).contains(&n) {
+        return Err("1 à 20 000 fréquences attendues".into());
+    }
+    Ok((0..n)
+        .map(|k| {
+            10f64.powf(if k + 1 == n {
+                b
+            } else {
+                a + (b - a) * k as f64 / (n - 1) as f64
+            })
+        })
+        .collect())
+}
+struct Spectrum {
+    w: Vec<f64>,
+    h: Vec<Z>,
+}
+impl Spectrum {
+    fn new(mut args: Vec<V>) -> Result<Self> {
+        if !(1..=2).contains(&args.len()) {
+            return Err("Système et fréquences facultatives attendus".into());
+        }
+        let sys = Model::read(args.remove(0))?;
+        let w = if let Some(w) = args.pop() {
+            vector(w)?
+        } else {
+            let end = if sys.ts > 0. {
+                (PI / sys.ts).log10()
+            } else {
+                3.
+            };
+            log_grid(end - 6., end, 401)?
+        };
+        if w.iter().any(|v| !v.is_finite() || *v < 0.) {
+            return Err("Pulsations positives ou nulles attendues".into());
+        }
+        let h = w.iter().map(|&v| sys.at(v)).collect::<Result<_>>()?;
+        Ok(Self { w, h })
+    }
+    fn polar(&self) -> (Vec<f64>, Vec<f64>) {
+        let mut phase = Vec::new();
+        let mut previous = 0.;
+        let mut offset = 0.;
+        for (i, z) in self.h.iter().enumerate() {
+            let angle = z.arg().to_degrees();
+            if i > 0 {
+                if angle - previous > 180. {
+                    offset -= 360.
+                }
+                if angle - previous < -180. {
+                    offset += 360.
+                }
+            }
+            phase.push(angle + offset);
+            previous = angle;
+        }
+        (self.h.iter().map(|z| z.norm()).collect(), phase)
+    }
+    fn cartesian(&self) -> (Vec<f64>, Vec<f64>) {
+        (
+            self.h.iter().map(|v| v.re).collect(),
+            self.h.iter().map(|v| v.im).collect(),
+        )
+    }
+}
+pub fn plots(name: &str, args: Vec<V>) -> Result<Vec<Value>> {
+    let response = Spectrum::new(args)?;
+    if name == "nyquist" {
+        let (x, y) = response.cartesian();
+        return Ok(vec![
+            json!({"kind":"plot","title":"Nyquist","xlabel":"Partie réelle","ylabel":"Partie imaginaire","x":x,"y":y,"nyquist":true,"omega":response.w}),
+        ]);
+    }
+    if response.w[0] <= 0. || response.w.windows(2).any(|p| p[0] >= p[1]) {
+        return Err("Bode exige des pulsations croissantes strictement positives".into());
+    }
+    let (mut gain, phase) = response.polar();
+    for v in &mut gain {
+        if *v == 0. {
+            return Err("Gain nul non représentable en décibels".into());
+        }
+        *v = 20. * v.log10();
+    }
+    let plot = |title: &str, y: &[f64], color: &str| json!({"kind":"plot","title":title,"xlabel":"Pulsation (rad/s)","logX":true,"x":response.w,"y":y,"color":color});
+    Ok(vec![
+        plot("Bode · Gain (dB)", &gain, "#317fee"),
+        plot("Bode · Phase (°)", &phase, "#0aa78c"),
+    ])
+}
+fn response(v: &[Z]) -> Result<V> {
+    let m = Matrix::new(1, v.len(), |_, j| v[j])?;
+    if v.len() == 1 {
+        Ok(V::Num(m))
+    } else {
+        Ok(V::Tensor(vec![1, 1, v.len()], m))
     }
 }
 fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
@@ -77,11 +281,88 @@ fn filter(mut args: Vec<V>) -> Result<V> {
 pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     match (name, args.len(), nout) {
         ("filter", 3, 1) => return Ok(vec![filter(args)?]),
-        ("tf", 2, 1) => {
-            let den = vector(args.pop().unwrap())?;
-            return Ok(vec![tf(vector(args.pop().unwrap())?, den)?]);
+        ("logspace", 2 | 3, 1) => {
+            let n = if args.len() == 3 {
+                crate::matrix::count(args.pop().unwrap().number()?)?
+            } else {
+                50
+            };
+            let b = args.pop().unwrap().number()?;
+            return Ok(vec![row(&log_grid(args.pop().unwrap().number()?, b, n)?)?]);
         }
-        ("feedback", 2 | 3, 1) => {
+        ("tf" | "ss", 1, 1) => {
+            let m = Model::read(args.remove(0))?;
+            let ts = m.ts;
+            return Ok(vec![if name == "ss" {
+                ss(&m.dynamics()?, ts)?
+            } else {
+                tf(m.num, m.den, ts)?
+            }]);
+        }
+        ("tf", 2 | 3, 1) => {
+            let ts = if args.len() == 3 {
+                period(args.pop().unwrap().number()?)?
+            } else {
+                0.
+            };
+            let den = vector(args.pop().unwrap())?;
+            if den.first() == Some(&0.) {
+                return Err("Le premier coefficient du dénominateur doit être non nul".into());
+            }
+            return Ok(vec![tf(vector(args.pop().unwrap())?, den, ts)?]);
+        }
+        ("ss", 4 | 5, 1) => {
+            let ts = if args.len() == 5 {
+                period(args.pop().unwrap().number()?)?
+            } else {
+                0.
+            };
+            let s = State::from_matrices(
+                args.remove(0).matrix()?,
+                args.remove(0).matrix()?,
+                args.remove(0).matrix()?,
+                args.remove(0).number()?,
+            )?;
+            return Ok(vec![ss(&s, ts)?]);
+        }
+        ("ssdata", 1, 1..=5) => {
+            let m = Model::read(args.remove(0))?;
+            let ts = m.ts;
+            let V::Record(mut r) = ss(&m.dynamics()?, ts)? else {
+                unreachable!()
+            };
+            return ["A", "B", "C", "D", "Ts"]
+                .iter()
+                .take(nout)
+                .map(|&k| r.remove(k).ok_or("Pas d’état dynamique".into()))
+                .collect();
+        }
+        ("pid", 1..=5, 1) => {
+            let mut v = [0.; 5];
+            for (i, p) in args.into_iter().enumerate() {
+                v[i] = p.number()?;
+            }
+            let (n, d) = linear::pid(v[0], v[1], v[2], v[3], v[4])?;
+            return Ok(vec![tf(n, d, v[4])?]);
+        }
+        ("c2d", 2 | 3, 1) => {
+            if args.len() == 3 && !args.pop().unwrap().text()?.eq_ignore_ascii_case("zoh") {
+                return Err("Seule la méthode zoh est disponible".into());
+            }
+            let ts = period(args.pop().unwrap().number()?)?;
+            let m = Model::read(args.remove(0))?;
+            if m.ts > 0. {
+                return Err("Système continu attendu".into());
+            }
+            let as_ss = m.state.is_some();
+            let discrete = m.dynamics()?.zoh(ts)?;
+            if as_ss {
+                return Ok(vec![ss(&discrete, ts)?]);
+            }
+            let (num, den) = discrete.polynomials();
+            return Ok(vec![tf(num, den, ts)?]);
+        }
+        ("series", 2, 1) | ("feedback", 2 | 3, 1) => {
             let sign = if args.len() == 3 {
                 args.pop().unwrap().number()?
             } else {
@@ -90,60 +371,141 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             if sign.abs() != 1. {
                 return Err("Signe de rétroaction ±1 attendu".into());
             }
-            let (c, d) = system(args.pop().unwrap())?;
-            let (a, b) = system(args.pop().unwrap())?;
-            let mut den = product(&b, &d);
-            let loop_num = product(&a, &c);
-            for (p, q) in den.iter_mut().rev().zip(loop_num.iter().rev()) {
+            let a = Model::read(args.remove(0))?;
+            let b = Model::read(args.remove(0))?;
+            if a.ts != b.ts && (a.den.len() > 1 || a.ts > 0.) && (b.den.len() > 1 || b.ts > 0.) {
+                return Err("Périodes incompatibles".into());
+            }
+            let ts = a.ts.max(b.ts);
+            let mut den = product(&a.den, &b.den);
+            let mut loop_num = product(&a.num, &b.num);
+            if name == "series" {
+                return Ok(vec![tf(loop_num, den, ts)?]);
+            }
+            let n = loop_num.len().max(den.len());
+            den.reverse();
+            den.resize(n, 0.);
+            loop_num.reverse();
+            for (p, q) in den.iter_mut().zip(loop_num) {
                 *p -= sign * q
             }
-            return Ok(vec![tf(product(&a, &d), den)?]);
+            den.reverse();
+            return Ok(vec![tf(product(&a.num, &b.den), den, ts)?]);
         }
-        ("dcgain", 1, 1) => {
-            let (a, b) = system(args.pop().unwrap())?;
-            if *b.last().unwrap() == 0. {
-                return Err("Gain statique non défini à zéro".into());
-            }
-            return Ok(vec![V::scalar(a.last().unwrap() / b.last().unwrap())]);
+        ("dcgain", 1, 1) => return Ok(vec![V::scalar(Model::read(args.remove(0))?.at(0.)?.re)]),
+        ("bode" | "nyquist", 1 | 2, 1..=3) | ("freqresp", 1 | 2, 1 | 2) => {
+            let spec = Spectrum::new(args)?;
+            let mut out = if name == "freqresp" {
+                vec![response(&spec.h)?]
+            } else {
+                let (x, y) = if name == "bode" {
+                    spec.polar()
+                } else {
+                    spec.cartesian()
+                };
+                [x, y]
+                    .into_iter()
+                    .map(|v| response(&v.into_iter().map(Z::from).collect::<Vec<_>>()))
+                    .collect::<Result<Vec<_>>>()?
+            };
+            out.push(column(&spec.w)?);
+            out.truncate(nout);
+            return Ok(out);
         }
-        ("step" | "impulse", 2, 1 | 2) | ("lsim", 3, 1 | 2) => {}
+        ("step" | "impulse", 1 | 2, 1..=3) | ("lsim", 3 | 4, 1..=3) => {}
         _ => return Err(format!("Signature non prise en charge pour {name}")),
     }
-    let time = vector(args.pop().unwrap())?;
-    if time.len() < 2 || time[0] != 0. || time.windows(2).any(|p| p[1] <= p[0]) {
-        return Err("Temps croissants à partir de zéro attendus".into());
-    }
-    let u = match name {
-        "lsim" => vector(args.pop().unwrap())?,
-        "step" => vec![1.; time.len()],
-        _ => vec![0.; time.len()],
+    let model = Model::read(args.remove(0))?;
+    let ts = model.ts;
+    let original_state = model.state.is_some();
+    let sys = model.dynamics()?;
+    let command = if name == "lsim" {
+        Some(vector(args.remove(0))?)
+    } else {
+        None
     };
+    let mut time = if args.is_empty() {
+        vec![if ts > 0. { ts * 100. } else { 10. }]
+    } else {
+        vector(args.remove(0))?
+    };
+    if time.len() == 1 && name != "lsim" && time[0] > 0. {
+        let stop = time[0];
+        let h = if ts == 0. { stop / 1000. } else { ts };
+        if stop / h > 20000. {
+            return Err("Durée supérieure à 20 000 pas".into());
+        }
+        time = (0..=(stop / h + 1e-10).floor() as usize)
+            .map(|i| i as f64 * h)
+            .collect();
+    }
+    if time.len() < 2
+        || time[0] != 0.
+        || time
+            .windows(2)
+            .any(|p| p[1] <= p[0] || (ts > 0. && ((p[1] - p[0]) / ts - 1.).abs() > 1e-7))
+    {
+        return Err("Temps croissants à partir de zéro, espacés de Ts en discret".into());
+    }
+    let mut u = command.unwrap_or_else(|| vec![if name == "step" { 1. } else { 0. }; time.len()]);
     if u.len() != time.len() {
         return Err("La commande et le temps doivent avoir la même longueur".into());
     }
-    let (a, b) = system(args.pop().unwrap())?;
-    let tf = Transfer::new(a, b)?;
-    let mut x = vec![0.; tf.order()];
-    if name == "impulse" {
-        if tf.direct != 0. {
-            return Err("Réponse impulsionnelle avec terme direct non prise en charge".into());
+    let mut x = if args.is_empty() {
+        vec![0.; sys.order()]
+    } else {
+        if !original_state {
+            return Err("Utilisez ss pour fixer l’état initial".into());
         }
-        if let Some(last) = x.last_mut() {
-            *last = 1.
+        vector(args.remove(0))?
+    };
+    if x.len() != sys.order() {
+        return Err("Dimension de l’état initial incorrecte".into());
+    }
+    if name == "impulse" {
+        if ts > 0. {
+            u[0] = 1. / ts
+        } else {
+            if sys.direct != 0. {
+                return Err("Impulsion continue avec terme direct non prise en charge".into());
+            }
+            x.copy_from_slice(sys.b.as_slice());
         }
     }
     let mut y = vec![];
+    let mut states = vec![];
+    let mut next = x.clone();
     for (i, &t) in time.iter().enumerate() {
         if i > 0 {
-            advance(&mut x, t - time[i - 1], |f, x, dx| {
-                tf.derivative(x, (1. - f) * u[i - 1] + f * u[i], dx)
-            })?;
+            if ts > 0. {
+                sys.derivative(&x, u[i - 1], &mut next);
+                std::mem::swap(&mut x, &mut next)
+            } else {
+                advance(&mut x, t - time[i - 1], |f, x, dx| {
+                    sys.derivative(x, (1. - f) * u[i - 1] + f * u[i], dx)
+                })?
+            }
         }
-        y.push(tf.output(&x, u[i]))
+        let v = sys.output(&x, u[i]);
+        if !v.is_finite() {
+            return Err("Réponse non finie".into());
+        }
+        y.push(v);
+        if nout == 3 {
+            states.extend_from_slice(&x)
+        }
     }
     let mut out = vec![column(&y)?];
-    if nout == 2 {
+    if nout >= 2 {
         out.push(column(&time)?)
+    }
+    if nout == 3 {
+        if !original_state {
+            return Err("La sortie d’état exige un système ss".into());
+        }
+        out.push(V::Num(Matrix::new(time.len(), x.len(), |i, j| {
+            states[i * x.len() + j]
+        })?))
     }
     Ok(out)
 }

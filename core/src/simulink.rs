@@ -22,6 +22,7 @@ const PARAMETERS: &[&str] = &[
     "Frequency",
     "Phase",
     "SampleTime",
+    "OutPortSampleTime",
     "ExternalReset",
     "InitialConditionSource",
     "LimitOutput",
@@ -30,6 +31,48 @@ const PARAMETERS: &[&str] = &[
     "TimeSource",
     "NumInputPorts",
     "PortDimensions",
+    "InitialConditionForIntegrator",
+    "InitialConditionForFilter",
+    "UpperLimit",
+    "LowerLimit",
+    "Port",
+    "SourceBlock",
+    "SourceType",
+    "ComponentPath",
+    "P",
+    "I",
+    "D",
+    "N",
+    "A",
+    "B",
+    "C",
+    "X0",
+    "InitialStates",
+    "gainval",
+    "IntegratorMethod",
+    "FilterMethod",
+    "Controller",
+    "Form",
+    "TimeDomain",
+    "R",
+    "c",
+    "l",
+    "L",
+    "r",
+    "g",
+    "vc",
+    "i_L",
+    "V",
+    "R_unit",
+    "c_unit",
+    "l_unit",
+    "L_unit",
+    "Unit",
+    "vc_unit",
+    "r_unit",
+    "g_unit",
+    "i_L_unit",
+    "V_unit",
 ];
 
 #[derive(Default)]
@@ -88,11 +131,13 @@ impl Node {
                     } else {
                         b.prop("SID")
                     };
-                    let nested = b
-                        .children
-                        .iter()
-                        .find(|c| c.kind == "System")
-                        .map(|c| c.prop("Ref"));
+                    let nested = b.children.iter().find(|c| c.kind == "System").map(|c| {
+                        if c.prop("Ref").is_empty() {
+                            format!("{label}/{}", b.prop("Name"))
+                        } else {
+                            c.prop("Ref").to_owned()
+                        }
+                    });
                     let params: BTreeMap<_, _> = b
                         .props
                         .iter()
@@ -123,8 +168,10 @@ impl Node {
                 );
             }
         }
+        let child_path;
         let label = if self.kind == "Block" && !self.prop("Name").is_empty() {
-            self.prop("Name")
+            child_path = format!("{label}/{}", self.prop("Name"));
+            &child_path
         } else {
             label
         };
@@ -151,6 +198,8 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
         {
             parent.props.insert(key.into(), child.prop("value").into());
         }
+    } else if child.kind == "InstanceData" && parent.kind == "Block" {
+        parent.props.extend(child.props);
     } else if !child.children.is_empty()
         || matches!(child.kind.as_str(), "Block" | "System" | "Line" | "Branch")
     {
@@ -273,5 +322,6 @@ pub fn diagram(bytes: &[u8]) -> Result<Value> {
     if systems.is_empty() {
         return Err("Aucun système avec blocs lisibles".into());
     }
+    crate::hierarchy::prepare(&mut systems);
     Ok(json!({"systems":systems}))
 }

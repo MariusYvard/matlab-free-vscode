@@ -111,7 +111,21 @@ impl<'a> Parser<'a> {
         let Some(f) = self.functions.get(name).cloned() else {
             if matches!(
                 name,
-                "tf" | "feedback" | "dcgain" | "step" | "impulse" | "lsim" | "filter"
+                "ss" | "ssdata"
+                    | "pid"
+                    | "c2d"
+                    | "series"
+                    | "freqresp"
+                    | "bode"
+                    | "nyquist"
+                    | "logspace"
+                    | "tf"
+                    | "feedback"
+                    | "dcgain"
+                    | "step"
+                    | "impulse"
+                    | "lsim"
+                    | "filter"
             ) {
                 return crate::control::call(name, args, nout);
             }

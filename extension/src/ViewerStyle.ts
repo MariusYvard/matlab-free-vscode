@@ -73,6 +73,13 @@ small {font-size:12px;white-space:nowrap;color:var(--muted)}
 .plane {margin:24px 30px 44px 62px;min-height:145px;color:var(--muted);font-size:11px}
 .plane:not(.matrix) svg {overflow:visible}
 .plane path {vector-effect:non-scaling-stroke}
+.plane .axis {font-size:12px;transform-box:fill-box;transform-origin:left center;transform:var(--marker-size)}
+.plane .axis[text-anchor=end] {transform-origin:right center}
+.positive::before,.negative::before {content:"";width:20px;border-top:2px solid var(--accent)}
+.negative::before {border-top:2px dashed var(--green)}
+.critical {color:#dc5d4e}
+.plane .symbol {transform:var(--marker-size)}
+.plane [data-spectrum] {cursor:crosshair}
 .plane circle {transform-box:fill-box;transform-origin:center;transform:var(--marker-size)}
 .plane span {position:absolute;white-space:nowrap;pointer-events:none}
 .plane .x {top:calc(100% + 9px);transform:translateX(-50%)}

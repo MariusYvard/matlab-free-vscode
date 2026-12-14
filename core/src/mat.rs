@@ -185,6 +185,13 @@ fn decode(
                             key,
                             "Color"
                                 | "LineStyle"
+                                | "LineWidth"
+                                | "Marker"
+                                | "MarkerSize"
+                                | "XScale"
+                                | "YScale"
+                                | "XDir"
+                                | "YDir"
                                 | "FaceColor"
                                 | "DisplayName"
                                 | "String"

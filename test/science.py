@@ -129,3 +129,77 @@ f=filter([1 -0.5],[1 0.1 0.2],u);""")
     assert plots[0]['kind']=='stairs' and plots[1]['style']=='--' and plots[1]['title']=='Test · 2'
     assert plots[0]['xlabel']=='time' and plots[0]['color']=='#ff0080'
     print('Multi-column FIG series, labels and styles verified')
+
+    # Independent state space, sampled response and complex frequency checks.
+    a = np.array([[0.,1.],[-4.,-1.]])
+    b = np.array([[0.],[4.]])
+    c = np.array([[1.,0.]])
+    d = np.zeros((1,1))
+    sample_file = folder / 'sampled.mat'
+    cli(root/'examples'/'sampled.m','--save',sample_file)
+    data = io.loadmat(sample_file)
+    ad,bd,cd,dd,ts=signal.cont2discrete((a,b,c,d),.05)
+    for name,value in [('Ad',ad),('Bd',bd),('Cd',cd),('Dd',dd)]:
+        close(data[name],value)
+    dt,dy,dx=signal.dlsim((ad,bd,cd,dd,ts),np.ones(121))
+    close(data['x'],dx)
+    close(data['y'],dy)
+    close(data['tout'][:,0],dt)
+    freq_file = folder/'frequency.mat'
+    cli(root/'examples'/'frequency.m','--save',freq_file)
+    data = io.loadmat(freq_file)
+    w = np.logspace(-1,2,401)
+    s = 1j*w
+    ref=(1.2+.5/s+.08*s/(1+.02*s))*4/(s*s+s+4)
+    for key,value in [('re',ref.real),('im',ref.imag),('mag',abs(ref)),('phase',np.unwrap(np.angle(ref))*180/np.pi)]:
+        assert data[key].shape == (1,1,len(w))
+        close(data[key].ravel(),value)
+    close(data['omega'].ravel(),w)
+    script.write_text("""G=ss([0 1;-4 -1],[0;4],[1 0],0);
+t=0:0.005:3;
+[y,tout,x]=lsim(G,cos(t),t,[1;0]);
+H=c2d(tf(4,[1 1 4]),0.05);
+w=logspace(-1,1,100);
+resp=freqresp(H,w);
+[re,im]=nyquist(G,w);""")
+    ssfile=folder/'ss.mat'
+    cli(script,'--save',ssfile)
+    data=io.loadmat(ssfile)
+    t=np.linspace(0,3,601)
+    _,y,x=signal.lsim((a,b,c,d),np.cos(t),t,X0=[1.,0.])
+    close(data['x'],x)
+    close(data['y'].ravel(),y)
+    w=np.logspace(-1,1,100)
+    def state_frequency(a,b,c,d,z):
+        return np.array([(c@np.linalg.solve(point*np.eye(len(a))-a,b)+d).item() for point in z])
+    close(data['resp'].ravel(),state_frequency(ad,bd,cd,dd,np.exp(1j*w*ts)))
+    close(data['re'].ravel()+1j*data['im'].ravel(),state_frequency(a,b,c,d,1j*w))
+    print('Continuous and sampled state trajectories, ZOH, PID, Bode and Nyquist verified')
+
+    # Two independent XML systems within one SLX, nested port numbers and local IDs.
+    with ZipFile(model,'w',compression=ZIP_DEFLATED) as z:
+        z.writestr('simulink/systems/system_root.xml',"""<System>
+          <Block SID="1" Name="A" BlockType="Constant"><P Name="Value">2</P></Block>
+          <Block SID="2" Name="B" BlockType="Constant"><P Name="Value">7</P></Block>
+          <Block SID="3" Name="Delta" BlockType="SubSystem"><System Ref="system_3"/></Block>
+          <Block SID="4" Name="Signal" BlockType="Scope"/>
+          <Line><P Name="Src">1#out:1</P><P Name="Dst">3#in:2</P></Line>
+          <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line>
+          <Line><P Name="Src">3#out:1</P><P Name="Dst">4#in:1</P></Line></System>""")
+        z.writestr('simulink/systems/system_3.xml',"""<System>
+          <Block SID="1" Name="Left" BlockType="Inport"/>
+          <Block SID="2" Name="Right" BlockType="Inport"><P Name="Port">2</P></Block>
+          <Block SID="3" Name="Diff" BlockType="Sum"><P Name="Inputs">+-</P></Block>
+          <Block SID="4" Name="Result" BlockType="Outport"/>
+          <Line><P Name="Src">1#out:1</P><P Name="Dst">3#in:1</P></Line>
+          <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:2</P></Line>
+          <Line><P Name="Src">3#out:1</P><P Name="Dst">4#in:1</P></Line></System>""")
+    result=json.loads(subprocess.check_output([exe,'simulate',model,'1','.1']))
+    close(result['traces'][0]['values'],np.full(11,5.))
+    io.savemat(fig, {'hgS_070000': {'type':'axes', 'properties':{'XScale':'log','YDir':'reverse'},
+        'children':{'type':'line','properties':{'LineWidth':1.5,'Marker':'o','MarkerSize':6.,
+        'XData':[1,10,100],'YData':[4,5,6]}}}})
+    plot=json.loads(subprocess.check_output([exe,'figure',fig]))['plots'][0]
+    assert plot['marker']=='o' and plot['markerSize']==4 and plot['width']==2
+    assert plot['logX'] and plot['reverseY']
+    print('SLX subsystem interfaces and FIG axis scales and markers verified')

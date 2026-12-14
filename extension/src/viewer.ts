@@ -313,3 +313,50 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     draw()
 }
+
+// Read the sampled response without evaluating expressions from chart labels.
+for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
+    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean}=JSON.parse(svg.dataset.spectrum!)
+    const parent=svg.parentElement!
+    const label=document.createElement('div')
+    label.className='probe'
+    label.hidden=true
+    const dot=document.createElement('i')
+    dot.className='marker'
+    parent.append(label,dot)
+    let selected=0
+    const show=(index:number,mirror=false)=>{
+        selected=index
+        const rect=svg.getBoundingClientRect()
+        const [u,v]=data.coords[index]
+        const x=(u-80)/670*rect.width,y=((mirror?360-v:v)-30)/300*rect.height
+        const sign=mirror?-1:1
+        label.textContent=data.w?`ω  ${fmt(data.w[index]*sign)} rad/s\nRe  ${fmt(data.x[index])}    Im  ${fmt(data.y[index]*sign)}`:
+            `${fmt(data.x[index])}  ·  ${fmt(data.y[index])}`
+        label.hidden=false
+        label.style.left=Math.max(0,Math.min(x+10,rect.width-label.offsetWidth))+'px'
+        label.style.top=(y<65?y+12:y-label.offsetHeight-8)+'px'
+        dot.style.left=x+'px';dot.style.top=y+'px'
+    }
+    svg.onpointermove=e=>{
+        const rect=svg.getBoundingClientRect()
+        let index=0,distance=Infinity,mirror=false
+        data.coords.forEach(([u,v],i)=>{
+            const dx=(u-80)*rect.width/670-(e.clientX-rect.left)
+            for(const sign of data.mirror?[1,-1]:[1]){
+                const dy=((sign<0?360-v:v)-30)*rect.height/300-(e.clientY-rect.top)
+                const d=dx*dx+(data.mirror?dy*dy:0)
+                if(d<distance){index=i;distance=d;mirror=sign<0}
+            }
+        })
+        show(index,mirror)
+    }
+    svg.onpointerleave=svg.onblur=()=>label.hidden=true
+    svg.onkeydown=e=>{
+        if(e.key==='Escape'){label.hidden=true;return}
+        if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+            e.preventDefault()
+            show(Math.min(data.x.length-1,Math.max(0,selected+(e.key==='ArrowRight'?1:-1))))
+        }
+    }
+}

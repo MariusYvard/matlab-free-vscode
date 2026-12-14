@@ -1,9 +1,12 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
 mod arrays;
 mod control;
+mod electrical;
 mod figures;
 mod fourier;
+mod hierarchy;
 mod linalg;
+mod linear;
 mod mat;
 mod matrix;
 mod mlx;

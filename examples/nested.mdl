@@ -1,0 +1,141 @@
+Model {
+  Name "SampledLoop"
+  System {
+    Block {
+      BlockType Step
+      Name "Consigne"
+      Time "0"
+      After "1"
+      Position [30, 70, 100, 120]
+    }
+    Block {
+      BlockType Sum
+      Name "Erreur"
+      Inputs "+-"
+      Position [158, 70, 212, 120]
+    }
+    Block {
+      BlockType SubSystem
+      Name "Commande"
+      Position [272, 60, 412, 130]
+      System {
+        Block {
+          BlockType Inport
+          Name "Erreur"
+          Port "1"
+          Position [24, 40, 90, 90]
+        }
+        Block {
+          BlockType DiscretePIDController
+          Name "PI"
+          Controller "PI"
+          P "1.2"
+          I "0.5"
+          SampleTime "0.05"
+          Position [160, 40, 244, 90]
+        }
+        Block {
+          BlockType SubSystem
+          Name "Calcul"
+          Position [310, 40, 434, 90]
+          System {
+            Block {
+              BlockType Inport
+              Name "Signal"
+              Position [20, 40, 80, 90]
+            }
+            Block {
+              BlockType UnitDelay
+              Name "Retard"
+              SampleTime "0.05"
+              InitialCondition "0"
+              Position [160, 40, 244, 90]
+            }
+            Block {
+              BlockType Outport
+              Name "Sortie"
+              Position [320, 40, 390, 90]
+            }
+            Line {
+              SrcBlock "Signal"
+              DstBlock "Retard"
+            }
+            Line {
+              SrcBlock "Retard"
+              DstBlock "Sortie"
+            }
+          }
+        }
+        Block {
+          BlockType Outport
+          Name "Action"
+          Position [500, 40, 568, 90]
+        }
+        Line {
+          SrcBlock "Erreur"
+          DstBlock "PI"
+        }
+        Line {
+          SrcBlock "PI"
+          DstBlock "Calcul"
+        }
+        Line {
+          SrcBlock "Calcul"
+          DstBlock "Action"
+        }
+      }
+    }
+    Block {
+      BlockType StateSpace
+      Name "Procédé"
+      A "[0 1;-4 -1]"
+      B "[0;4]"
+      C "[1 0]"
+      D "0"
+      X0 "[0;0]"
+      Position [484, 60, 594, 130]
+    }
+    Block {
+      BlockType Scope
+      Name "Signaux"
+      NumInputPorts "3"
+      Position [750, 70, 820, 150]
+    }
+    Line {
+      SrcBlock "Consigne"
+      Branch {
+        DstBlock "Erreur"
+        DstPort 1
+      }
+      Branch {
+        DstBlock "Signaux"
+        DstPort 3
+      }
+    }
+    Line {
+      SrcBlock "Erreur"
+      DstBlock "Commande"
+    }
+    Line {
+      SrcBlock "Commande"
+      Branch {
+        DstBlock "Procédé"
+      }
+      Branch {
+        DstBlock "Signaux"
+        DstPort 2
+      }
+    }
+    Line {
+      SrcBlock "Procédé"
+      Branch {
+        DstBlock "Erreur"
+        DstPort 2
+      }
+      Branch {
+        DstBlock "Signaux"
+        DstPort 1
+      }
+    }
+  }
+}
