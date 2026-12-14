@@ -14,6 +14,24 @@ export class RustSession {
         return task
     }
 
+    project(code: string, resolve: (name:string) => Promise<string | undefined>) {
+        const task = this.queue.then(async () => {
+            const files: Record<string,string> = Object.create(null)
+            for (;;) {
+                const report = await this.execute('project', JSON.stringify([code,files]))
+                if (!report.missing) return report
+                const name: string = report.missing
+                if (!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) || name in files || Object.keys(files).length >= 16)
+                    throw Error(report.error)
+                const body = await resolve(name)
+                if (!body) throw Error(report.error)
+                files[name] = body
+            }
+        })
+        this.queue = task.then(() => {}, () => {})
+        return task
+    }
+
     private execute(operation: Operation, data: Uint8Array | string): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
         const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'))

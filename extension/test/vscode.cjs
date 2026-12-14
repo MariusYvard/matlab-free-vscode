@@ -15,6 +15,14 @@ exports.run = async function () {
     const file = await commands.executeCommand('matlab-free.runFile')
     assert.deepEqual(file.plots[0].y,[2,3])
     await commands.executeCommand('matlab-free.clearWorkspace')
-    console.log('VS Code extension host: section, persistent selection, file and figure OK')
+
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
+    const root = require('node:path').resolve(__dirname, '../../examples')
+    for (const [file,expected] of [['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/]]) {
+        const sample = await workspace.openTextDocument(vscode.Uri.file(root + '/' + file))
+        await window.showTextDocument(sample)
+        const result = await commands.executeCommand('matlab-free.runRust')
+        assert.match(result.text,expected)
+    }
+    console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT OK')
 }

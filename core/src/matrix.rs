@@ -1,11 +1,36 @@
 use crate::Result;
+pub use rustfft::num_complex::Complex64 as Z;
+
+fn divide(x: Z, y: Z) -> Z {
+    if y.im == 0. {
+        if x.im == 0. {
+            Z::from(x.re / y.re)
+        } else {
+            x / y.re
+        }
+    } else {
+        x / y
+    }
+}
+
+fn power(x: Z, y: Z) -> Z {
+    if y.im == 0. {
+        if x.im == 0. && (x.re >= 0. || y.re.fract() == 0.) {
+            return Z::from(x.re.powf(y.re));
+        }
+        if y.re.fract() == 0. && y.re.abs() < 1e6 {
+            return x.powi(y.re as i32);
+        }
+    }
+    x.powc(y)
+}
 
 pub const MAX: usize = 1_000_000;
 #[derive(Clone, Debug)]
 pub struct Matrix {
     pub rows: usize,
     pub cols: usize,
-    pub data: Vec<f64>, // MATLAB column order
+    pub data: Vec<Z>, // MATLAB column order
 }
 
 pub fn count(n: f64) -> Result<usize> {
@@ -16,27 +41,42 @@ pub fn count(n: f64) -> Result<usize> {
 }
 
 impl Matrix {
-    pub fn new(rows: usize, cols: usize, f: impl Fn(usize, usize) -> f64) -> Result<Self> {
+    pub fn new<T: Into<Z>>(
+        rows: usize,
+        cols: usize,
+        f: impl Fn(usize, usize) -> T,
+    ) -> Result<Self> {
         if rows == 0 || cols == 0 || rows > MAX / cols {
             return Err("Dimensions vides ou trop grandes".into());
         }
-        let data = (0..rows * cols).map(|k| f(k % rows, k / rows)).collect();
+        let data = (0..rows * cols)
+            .map(|k| f(k % rows, k / rows).into())
+            .collect();
         Ok(Self { rows, cols, data })
     }
-    pub fn scalar(x: f64) -> Self {
+    pub fn scalar(x: impl Into<Z>) -> Self {
         Self {
             rows: 1,
             cols: 1,
-            data: vec![x],
+            data: vec![x.into()],
         }
     }
     pub fn number(&self) -> Result<f64> {
-        if self.data.len() != 1 {
-            return Err("Scalaire attendu".into());
+        if self.data.len() != 1 || self.data[0].im != 0. {
+            return Err("Scalaire réel attendu".into());
         }
-        Ok(self.data[0])
+        Ok(self.data[0].re)
     }
-    pub fn get(&self, r: usize, c: usize) -> f64 {
+    pub fn complex(&self) -> bool {
+        self.data.iter().any(|z| z.im != 0.)
+    }
+    pub fn real_data(&self) -> Result<Vec<f64>> {
+        if self.complex() {
+            return Err("Vecteur réel attendu. Utilisez abs, real ou imag.".into());
+        }
+        Ok(self.data.iter().map(|z| z.re).collect())
+    }
+    pub fn get(&self, r: usize, c: usize) -> Z {
         self.data[c * self.rows + r]
     }
     pub fn transpose(&self) -> Result<Self> {
@@ -49,7 +89,12 @@ impl Matrix {
                 if c > 0 {
                     s.push('\t')
                 }
-                s.push_str(&self.get(r, c).to_string());
+                let z = self.get(r, c);
+                if z.im == 0. {
+                    s.push_str(&z.re.to_string())
+                } else {
+                    s.push_str(&z.to_string())
+                }
             }
             if self.cols > 10 {
                 s.push_str("\t…")
@@ -91,11 +136,11 @@ impl Matrix {
         for k in 0..n {
             let mut pivot = k;
             for i in k + 1..n {
-                if self.get(i, k).abs() > self.get(pivot, k).abs() {
+                if self.get(i, k).norm() > self.get(pivot, k).norm() {
                     pivot = i
                 }
             }
-            if self.get(pivot, k) == 0.0 {
+            if self.get(pivot, k) == Z::default() {
                 return Err("Matrice singulière".into());
             }
             for m in [&mut self, &mut b] {
@@ -104,19 +149,19 @@ impl Matrix {
                 }
             }
             for i in k + 1..n {
-                let ratio = self.get(i, k) / self.get(k, k);
+                let ratio = divide(self.get(i, k), self.get(k, k));
                 for j in k + 1..n {
-                    self.data[j * n + i] -= ratio * self.get(k, j)
+                    self.data[j * n + i] = self.get(i, j) - ratio * self.get(k, j)
                 }
                 for j in 0..b.cols {
-                    b.data[j * n + i] -= ratio * b.get(k, j)
+                    b.data[j * n + i] = b.get(i, j) - ratio * b.get(k, j)
                 }
             }
         }
         for j in 0..b.cols {
             for i in (0..n).rev() {
-                let tail: f64 = (i + 1..n).map(|k| self.get(i, k) * b.get(k, j)).sum();
-                b.data[j * n + i] = (b.get(i, j) - tail) / self.get(i, i);
+                let tail: Z = (i + 1..n).map(|k| self.get(i, k) * b.get(k, j)).sum();
+                b.data[j * n + i] = divide(b.get(i, j) - tail, self.get(i, i));
             }
         }
         Ok(b)
@@ -130,7 +175,7 @@ impl Matrix {
                     return Err("Produit matriciel incompatible ou trop grand".into());
                 }
                 return Self::new(a.rows, b.cols, |i, j| {
-                    (0..a.cols).map(|k| a.get(i, k) * b.get(k, j)).sum()
+                    (0..a.cols).map(|k| a.get(i, k) * b.get(k, j)).sum::<Z>()
                 });
             }
             "\\" if a.data.len() != 1 => return a.solve(b),
@@ -154,42 +199,84 @@ impl Matrix {
         {
             return Err("Dimensions incompatibles".into());
         }
-        let m = Self::new(a.rows.max(b.rows), a.cols.max(b.cols), |i, j| {
+        if matches!(op, "min" | "max" | "<" | ">" | "<=" | ">=" | "complex")
+            && (a.complex() || b.complex())
+        {
+            return Err(format!("Arguments réels attendus pour {op}"));
+        }
+        Self::new(a.rows.max(b.rows), a.cols.max(b.cols), |i, j| {
             let x = a.get(i % a.rows, j % a.cols);
             let y = b.get(i % b.rows, j % b.cols);
             match op {
                 "+" => x + y,
                 "-" => x - y,
                 "*" | ".*" => x * y,
-                "/" | "./" => x / y,
-                "\\" | ".\\" => y / x,
-                "^" | ".^" => x.powf(y),
-                "max" => x.max(y),
-                "min" => x.min(y),
-                _ => {
+                "/" | "./" => divide(x, y),
+                "\\" | ".\\" => divide(y, x),
+                "^" | ".^" => power(x, y),
+                "complex" => Z::new(x.re, y.re),
+                "min" => Z::from(x.re.min(y.re)),
+                "max" => Z::from(x.re.max(y.re)),
+                _ => Z::from(
                     (match op {
                         "==" => x == y,
                         "~=" => x != y,
-                        ">" => x > y,
-                        "<" => x < y,
-                        ">=" => x >= y,
-                        "<=" => x <= y,
+                        ">" => x.re > y.re,
+                        "<" => x.re < y.re,
+                        ">=" => x.re >= y.re,
+                        "<=" => x.re <= y.re,
                         _ => unreachable!(),
-                    }) as u8 as f64
-                }
+                    }) as u8 as f64,
+                ),
             }
-        })?;
-        if matches!(op, "^" | ".^") && m.data.iter().any(|v| v.is_nan()) {
-            return Err("Puissance indéfinie ou complexe".into());
-        }
-        Ok(m)
+        })
     }
+}
+
+pub fn extrema(name: &str, m: Matrix, dim: usize) -> Result<Vec<Matrix>> {
+    if !(1..=2).contains(&dim) {
+        return Err("Dimension 1 ou 2 attendue".into());
+    }
+    let mut values = Matrix::new(
+        if dim == 1 { 1 } else { m.rows },
+        if dim == 1 { m.cols } else { 1 },
+        |_, _| 0.,
+    )?;
+    let mut indices = values.clone();
+    let complex = m.complex();
+    for k in 0..values.data.len() {
+        let get = |j| if dim == 1 { m.get(j, k) } else { m.get(k, j) };
+        let mut best = 0;
+        for j in 1..if dim == 1 { m.rows } else { m.cols } {
+            let a = get(j);
+            let b = get(best);
+            let order = if complex {
+                (a.norm(), a.arg()).partial_cmp(&(b.norm(), b.arg()))
+            } else {
+                a.re.partial_cmp(&b.re)
+            };
+            if b.is_nan()
+                || order.is_some_and(|o| if name == "max" { o.is_gt() } else { o.is_lt() })
+            {
+                best = j
+            }
+        }
+        values.data[k] = get(best);
+        indices.data[k] = Z::from((best + 1) as f64);
+    }
+    Ok(vec![values, indices])
 }
 
 pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
     let arity = args.len();
+    if arity == 0 {
+        return Err(format!("Arguments manquants pour {name}"));
+    }
     let mut a = args.remove(0);
-    let scalar = Matrix::scalar;
+    if a.complex() && matches!(name, "min" | "max") {
+        return Err(format!("Argument réel attendu pour {name}"));
+    }
+    let scalar = |x: f64| Matrix::scalar(x);
     let arg = |i: usize| args[i].number();
     match (name, arity) {
         ("zeros" | "ones" | "eye", 1 | 2) => {
@@ -229,10 +316,16 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         ("numel", 1) => Ok(scalar(a.data.len() as f64)),
         ("inv", 1) => a.binary("^", scalar(-1.)),
         ("transpose", 1) => a.transpose(),
-        ("min" | "max", 2) => a.binary(name, args.remove(0)),
-        ("norm", 1) if a.rows == 1 || a.cols == 1 => {
-            Ok(scalar(a.data.iter().fold(0.0_f64, |acc, &v| acc.hypot(v))))
+        ("complex", 1) => Ok(a),
+        ("isreal", 1) => Ok(scalar((!a.complex()) as u8 as f64)),
+        ("ctranspose", 1) => Matrix::new(a.cols, a.rows, |i, j| a.get(j, i).conj()),
+        ("fft" | "ifft" | "fft2" | "ifft2" | "fftshift" | "ifftshift", _) => {
+            crate::fourier::transform(name, a, &args)
         }
+        ("min" | "max" | "complex", 2) => a.binary(name, args.remove(0)),
+        ("norm", 1) if a.rows == 1 || a.cols == 1 => Ok(scalar(
+            a.data.iter().fold(0.0_f64, |acc, &v| acc.hypot(v.norm())),
+        )),
         ("distance_points", 1 | 2) => {
             let b = if arity == 1 {
                 a.clone()
@@ -244,7 +337,7 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             }
             Matrix::new(a.rows, b.rows, |i, j| {
                 (0..a.cols)
-                    .map(|k| (a.get(i, k) - b.get(j, k)).powi(2))
+                    .map(|k| (a.get(i, k) - b.get(j, k)).norm_sqr())
                     .sum::<f64>()
                     .sqrt()
             })
@@ -267,38 +360,46 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                 |i, j| {
                     let v = (0..n).map(|k| if dim == 1 { a.get(k, j) } else { a.get(i, k) });
                     match name {
-                        "mean" => v.sum::<f64>() / n as f64,
-                        "prod" => v.product(),
-                        "min" => v.fold(f64::INFINITY, f64::min),
-                        "max" => v.fold(f64::NEG_INFINITY, f64::max),
-                        "norm2" => v.map(|x| x * x).sum::<f64>().sqrt(),
+                        "mean" => v.sum::<Z>() / n as f64,
+                        "prod" => v.product::<Z>(),
+                        "min" => Z::from(v.map(|x| x.re).fold(f64::INFINITY, f64::min)),
+                        "max" => Z::from(v.map(|x| x.re).fold(f64::NEG_INFINITY, f64::max)),
+                        "norm2" => Z::from(v.map(|x| x.norm_sqr()).sum::<f64>().sqrt()),
                         "std" => {
-                            let m = v.clone().sum::<f64>() / n as f64;
-                            (v.map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1).max(1) as f64).sqrt()
+                            let m = v.clone().sum::<Z>() / n as f64;
+                            Z::from(
+                                (v.map(|x| (x - m).norm_sqr()).sum::<f64>()
+                                    / (n - 1).max(1) as f64)
+                                    .sqrt(),
+                            )
                         }
-                        _ => v.sum(),
+                        _ => v.sum::<Z>(),
                     }
                 },
             )
         }
         (_, 1) => {
-            let f: fn(f64) -> f64 = match name {
-                "sin" => f64::sin,
-                "cos" => f64::cos,
-                "tan" => f64::tan,
-                "exp" => f64::exp,
-                "sqrt" => f64::sqrt,
-                "abs" => f64::abs,
-                "log" => f64::ln,
-                "log10" => f64::log10,
-                "round" => f64::round,
-                "floor" => f64::floor,
-                "ceil" => f64::ceil,
+            let f: fn(Z) -> Z = match name {
+                "exp" => Z::exp,
+                "sin" => Z::sin,
+                "cos" => Z::cos,
+                "tan" => Z::tan,
+                "abs" => |x| Z::from(x.norm()),
+                "angle" => |x| Z::from(x.arg()),
+                "conj" => |x| x.conj(),
+                "real" => |x| Z::from(x.re),
+                "imag" => |x| Z::from(x.im),
+                "sqrt" => Z::sqrt,
+                "log" => Z::ln,
+                "log10" => |x| x.ln() / std::f64::consts::LN_10,
+                "round" => |x| Z::new(x.re.round(), x.im.round()),
+                "ceil" => |x| Z::new(x.re.ceil(), x.im.ceil()),
+                "floor" => |x| Z::new(x.re.floor(), x.im.floor()),
                 _ => return Err(format!("Fonction ou signature inconnue : {name}")),
             };
             for x in &mut a.data {
-                if *x < 0. && matches!(name, "log" | "log10" | "sqrt") {
-                    return Err("Résultat complexe non géré".into());
+                if x.im == 0. {
+                    x.im = 0.
                 }
                 *x = f(*x)
             }

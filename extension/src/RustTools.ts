@@ -56,10 +56,19 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.figure?.dispose()
     }
 
-    async run(source: string) {
+    async run(source: string, uri?: vscode.Uri) {
         this.output.show(true)
         try {
-            const report = await this.engine.call('run', source)
+            const report = await this.engine.project(source, async name => {
+                if (uri?.scheme !== 'file') return
+                const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
+                try {
+                    const stat = await workspace.fs.stat(sibling)
+                    if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
+                    const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
+                    return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
+                } catch { return undefined }
+            })
             this.vars = report.vars
             VariableExplorerPanel.update(this.vars)
             this.output.append(report.text || `Rust · ${this.vars.length} variable(s)\n`)
@@ -91,7 +100,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const data = await file(uri)
         const { entries }: {entries: Entry[]} = await this.engine.call('inspect', data)
         const names = entries.filter(e => e.loaded).map(e => e.name)
-        if (!names.length) throw Error('Aucune matrice numérique réelle importable.')
+        if (!names.length) throw Error('Aucune variable compatible à importer.')
         const message = `Remplacer les variables Rust par ${names.length} sur ${entries.length} variable(s) de ${basename(uri.path)} ?`
         if (!await window.showWarningMessage(message, {modal:true,detail:names.join(', ')}, 'Importer')) return
         const result = await this.engine.call('load', data)

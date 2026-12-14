@@ -47,9 +47,55 @@ T=mean(A,2);
                      'L': np.array([True, False]), 'S': {'name':'test'},
                      'huge':np.array([2**63+1], dtype='uint64')}, do_compression=True)
     info = {e['name']: e for e in json.loads(cli('inspect', src))}
-    assert {k for k, e in info.items() if e['loaded']} == {'I', 'L'}
+    assert {k for k, e in info.items() if e['loaded']} == {'I', 'L', 'C', 'S'}
     assert info['C']['complex'] and info['S']['class'] == 'struct'
     assert info['I']['preview'] == '3\t-9\n'
+    # Real/imaginary planes, function scope, cells, structures, and FFT axes.
+    (folder/'analyse.m').write_text("""function [s, inverse] = analyse(A)
+s = struct('title', 'essai');
+s.spectrum = fft(A);
+s.row = fft(A,[],2);
+s.padded = fft(A,11,1);
+s.crop = fft(A,2,2);
+s.shift = fftshift(A);
+s.unshift = ifftshift(A);
+s.image = fft2(A,8,7);
+s.phase = angle(A);
+s.hermitian = A';
+s.plain = A.';
+inverse = ifft2(fft2(A));
+end
+""", encoding='utf-8')
+    script.write_text("""[s,back] = analyse(A);
+C = {'phase',s;back,A};
+p = C{1,2}.spectrum;
+z = complex(real(A),imag(A));
+""",encoding='utf-8')
+    for i, shape in enumerate([(3, 5), (5, 1), (1, 17), (8, 4), (13, 7), (7, 3)]):
+        a = rng.normal(size=shape) + 1j*rng.normal(size=shape)
+        io.savemat(src, {'A':a},format='4' if i%3==0 else '5',do_compression=i%3==1)
+        dst = folder/f'spectrum{i}.mat'
+        cli('run',script,'--load',src,'--save',dst)
+        data = io.loadmat(dst,struct_as_record=False)
+        fields = data['C'][0,1][0,0]
+        axis = 0 if shape[0] != 1 else 1
+        for key, expected in {
+            'spectrum':np.fft.fft(a,axis=axis), 'row':np.fft.fft(a,axis=1),
+            'padded':np.fft.fft(a,n=11,axis=0), 'crop':np.fft.fft(a,n=2,axis=1),
+            'shift':np.fft.fftshift(a), 'unshift':np.fft.ifftshift(a),
+            'image':np.fft.fft2(a,s=(8,7),axes=(0,1)), 'phase':np.angle(a),
+            'hermitian':a.conj().T,'plain':a.T
+        }.items():
+            np.testing.assert_allclose(getattr(fields,key),expected,rtol=1e-10,atol=1e-10)
+        np.testing.assert_array_equal(data['z'],a)
+        np.testing.assert_allclose(data['C'][1,0],a,rtol=1e-10,atol=1e-10)
+    script.write_text("disp(payload.cells{1,2}.name);disp(imag(payload.cells{1,1}));",encoding='utf-8')
+    cells = np.empty((1,2),dtype=object)
+    cells[0,0] = np.array([3+5j])
+    cells[0,1] = {'name':'été'}
+    io.savemat(src,{'payload':{'cells':cells}},do_compression=True)
+    assert cli('run',script,'--load',src)=='été\n5\n'
+    print('72 complex and Fourier comparisons, nested structures and cell arrays OK')
     book = folder / 'exemple.mlx'
     with zipfile.ZipFile(book, 'w', compression=zipfile.ZIP_DEFLATED) as z:
         z.writestr('matlab/document.xml', """
@@ -59,13 +105,35 @@ T=mean(A,2);
         z.writestr('matlab/output.xml', 'ignore()')
     assert cli('extract', book) == 'A=1;disp(A<2)\n'
     with h5py.File(src, 'w', userblock_size=512) as h:
-        ds = h.create_dataset('A', data=a.T, compression='gzip')
+        ds = h.create_dataset('A', data=a.real.T, compression='gzip')
         ds.attrs['MATLAB_class'] = np.bytes_('double')
+        for key,dtype,kind in [('B','<f8','double'),('D','<f4','single')]:
+            values = np.empty(a.T.shape,dtype=[('real',dtype),('imag',dtype)])
+            values['real'],values['imag'] = a.real.T,a.imag.T
+            h.create_dataset(key,data=values,compression='gzip').attrs['MATLAB_class']=np.bytes_(kind)
     with src.open('r+b') as out:
-        out.write(b'MATLAB 7.3 MAT-file'.ljust(124) + b'\\0\\x02IM')
-    script.write_text('disp(A(2,1))')
-    assert float(cli('run', script, '--load', src)) == a[1, 0]
+        out.write(b'MATLAB 7.3 MAT-file'.ljust(124) + b'\0\x02IM')
+    script.write_text('disp(A(2,1));disp(imag(B(2,1)));disp(real(D(2,1)))')
+    result=cli('run', script, '--load', src)
+    np.testing.assert_allclose(np.fromstring(result,sep=' '),[a.real[1,0],a.imag[1,0],np.float32(a.real[1,0])],rtol=1e-10)
     print('168 NumPy comparisons, mixed types, overwrite protection, MLX OK')
+
+def compare_mat(a,b):
+    # A scalar struct without any fields is represented by SciPy as [[None]].
+    if a is None or b is None:
+        assert a is None and b is None
+        return
+    if a.dtype.names:
+        assert set(a.dtype.names)==set(b.dtype.names)
+        for key in a.dtype.names:
+            compare_mat(a[key],b[key])
+    elif a.dtype.kind=='O':
+        assert a.shape==b.shape
+        for av,bv in zip(a.flat,b.flat):
+            compare_mat(av,bv)
+    else:
+        np.testing.assert_array_equal(a,b)
+
 
 # Fixtures shipped with the SciPy wheel, including files produced on Solaris.
 corpus = Path(io.__file__).parent / 'matlab/tests/data'
@@ -96,5 +164,5 @@ for path in files:
             for entry in entries:
                 if entry['loaded']:
                     key = entry['name']
-                    np.testing.assert_array_equal(got[key], expected[key])
+                    compare_mat(got[key], expected[key])
 print(f'{opened}/{len(files)} MAT inspected, {imported} round-tripped, modern v7.3 import checked separately')

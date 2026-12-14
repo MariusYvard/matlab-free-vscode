@@ -66,7 +66,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 name === 'runSelection' ? (editor.selection.isEmpty ?
                     doc.lineAt(editor.selection.active.line).text : doc.getText(editor.selection)) : doc.getText()
             if (!code.trim()) return
-            if (useRust || name === 'runRust') return rust.run(code)
+            if (useRust || name === 'runRust') return rust.run(code, doc.uri)
             if (!octave) throw Error('Octave indisponible. Utilisez la commande Exécuter le fichier en Rust.')
             if (name === 'runFile' && doc.uri.scheme === 'file' && !doc.isDirty) {
                 const file = doc.uri.fsPath.replace(/\\/g,'/').replace(/'/g,"''")

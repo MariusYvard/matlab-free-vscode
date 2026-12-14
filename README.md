@@ -7,25 +7,48 @@
 
 # matlab-free-vscode
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.6.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer MATLAB, Octave, Rust ou Python. L'intégration GNU Octave reste disponible pour les usages avancés.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.7.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer MATLAB, Octave, Rust ou Python. L'intégration GNU Octave reste disponible pour les usages avancés.
 
 ## Essayer en deux minutes
 
 1. Installez le VSIX puis ouvrez [examples/signal.m](examples/signal.m) dans un dossier de confiance.
 2. Lancez **MATLAB: Exécuter le fichier en Rust**. Une courbe de 201 points s'ouvre à côté du script. Le système linéaire donne `x = [2; 3]` et un résidu nul.
 3. Lancez **MATLAB: Enregistrer les variables Rust en MAT**. Choisissez un nouveau fichier, puis ouvrez-le pour voir les noms, dimensions et premières valeurs.
-4. Utilisez **MATLAB: Importer un fichier MAT dans Rust** pour charger ses matrices. L'extension annonce les variables retenues avant de remplacer la session Rust. Calculez ensuite `disp(A*x)` dans la même session pour retrouver `[9; 8]`.
+4. Utilisez **MATLAB: Importer un fichier MAT dans Rust** pour charger ses variables compatibles. L'extension annonce les variables retenues avant de remplacer la session Rust. Calculez ensuite `disp(A*x)` dans la même session pour retrouver `[9; 8]`.
 
 Dans les réglages, `"matlab-free.engine": "auto"` utilise Octave lorsqu'il est détecté et Rust sinon. Choisissez `"rust"` ou `"octave"` et rechargez la fenêtre pour imposer un moteur. La barre d'état indique celui des raccourcis. Les deux espaces de variables sont distincts et les erreurs ne déclenchent aucune réexécution dans l'autre moteur.
 
 | Fichier | Accès avec le moteur embarqué |
 |---|---|
 | `.m` | Fichier, sélection, ligne et section `%%` via Ctrl+Alt+Entrée. Les modifications en mémoire sont incluses. |
-| `.mat` v4, v6, v7 | Aperçu en lecture seule. Import des matrices denses réelles compatibles, compression zlib incluse. Sauvegarde des variables Rust en Level 5 double. |
+| `.mat` v4, v6, v7 | Aperçu en lecture seule. Matrices doubles réelles et complexes. En Level 5, texte, cellules et structures scalaires, y compris les blocs zlib. Sauvegarde des données compatibles en Level 5. |
 | `.mat` v7.3 | Import partiel de jeux de données HDF5 numériques racine portant `MATLAB_class`. Certains anciens stockages restent en aperçu de métadonnées. |
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
 
-**Limites** — Le moteur Rust travaille en double précision réelle sur des tableaux 2D non vides. Les cellules, structures, tableaux complexes et matrices creuses sont signalés par leurs métadonnées lorsque le format le permet. Pour les fonctions utilisateur, le calcul complexe, les chaînes et les graphiques avancés, utilisez Octave selon sa compatibilité. Les toolboxes propriétaires et Simulink restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+## Analyser un signal complexe
+
+Ouvrez [spectrum.m](examples/spectrum.m) et lancez **MATLAB: Exécuter le fichier en Rust**. Une fonction locale renvoie un rapport et le signal reconstruit. Le rapport est stocké dans un tableau de cellules. Le maximum du spectre se situe à **5 Hz**.
+
+```matlab
+fs = 64;
+t = (0:63)/fs;
+x = exp(2i*pi*5*t);
+[report, recovered] = analyse(x,fs);
+history = {'entrée', x; 'spectre', report};
+peak = history{2,2}.frequency
+errorNorm = norm(x - recovered)
+
+function [s, reconstructed] = analyse(x,fs)
+    s.spectrum = fft(x);
+    [amplitude, index] = max(abs(s.spectrum));
+    s.frequency = (index-1)*fs/numel(x);
+    reconstructed = ifft(s.spectrum);
+end
+```
+
+[measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
+
+**Limites** — Le moteur cible le calcul 2D et les fonctions MATLAB courantes. Les tableaux de structures, les classes, les fonctions anonymes ou imbriquées et les toolboxes propriétaires restent hors périmètre. Octave reste disponible pour les usages avancés. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Avec GNU Octave
 

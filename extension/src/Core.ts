@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames'] as const
+const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project'] as const
 export type Operation = typeof operations[number]
 interface Exports {
     memory: WebAssembly.Memory

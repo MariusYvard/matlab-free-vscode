@@ -48,7 +48,26 @@ fn command() -> Result<(), String> {
                     _ => return Err(usage.into()),
                 }
             }
-            let report = session.run(std::str::from_utf8(&input).map_err(|e| e.to_string())?)?;
+            let code = std::str::from_utf8(&input).map_err(|e| e.to_string())?;
+            let mut files = std::collections::BTreeMap::new();
+            let report = loop {
+                let result = session.project(code, &files)?;
+                let Some(name) = result["missing"].as_str() else {
+                    break result;
+                };
+                let sibling = std::path::Path::new(&path).with_file_name(format!("{name}.m"));
+                if !sibling
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
+                    || files.contains_key(name)
+                {
+                    return Err(result["error"].as_str().unwrap().into());
+                }
+                files.insert(
+                    name.to_string(),
+                    fs::read_to_string(sibling).map_err(|e| e.to_string())?,
+                );
+            };
             print!("{}", report["text"].as_str().unwrap());
             if let Some(dest) = save {
                 let bytes = session.save()?;

@@ -1,7 +1,9 @@
 //! MAT Level 4 and Level 5. Unknown array classes remain visible but are never executed.
 use crate::{
-    matrix::{Matrix, MAX},
-    script, Result, Workspace,
+    matrix::{Matrix, MAX, Z},
+    script,
+    value::{Data, MAX_CELLS},
+    Result, Workspace,
 };
 use flate2::read::ZlibDecoder;
 use serde_json::{json, Value};
@@ -89,6 +91,147 @@ pub struct File {
     values: usize,
 }
 
+fn combine(re: Vec<f64>, im: Option<Vec<f64>>) -> Vec<Z> {
+    re.into_iter()
+        .enumerate()
+        .map(|(i, x)| Z::new(x, im.as_ref().map_or(0., |y| y[i])))
+        .collect()
+}
+
+fn child(parent: &mut Reader, depth: usize, budget: &mut usize) -> Result<Data> {
+    let (kind, mut body) = parent.element()?;
+    if kind != 14 {
+        return Err("Sous-matrice MAT attendue".into());
+    }
+    if body.bytes.is_empty() {
+        return Ok(Data::Empty);
+    }
+    let (ft, mut flags) = body.element()?;
+    let (dt, mut dims) = body.element()?;
+    let (nt, _) = body.element()?;
+    if ft != 6 || dt != 5 || nt != 1 || dims.bytes.len() != 8 {
+        return Err("Sous-matrice 2D attendue".into());
+    }
+    let bits = flags.word()?;
+    let rows = dims.word()? as usize;
+    let cols = dims.word()? as usize;
+    decode(
+        body,
+        (bits & 255) as usize,
+        bits & 0x800 != 0,
+        rows,
+        cols,
+        depth + 1,
+        budget,
+    )
+}
+
+fn decode(
+    mut d: Reader,
+    class: usize,
+    complex: bool,
+    rows: usize,
+    cols: usize,
+    depth: usize,
+    budget: &mut usize,
+) -> Result<Data> {
+    let n = rows.saturating_mul(cols);
+    if depth > 16 || n > MAX {
+        return Err("Valeur MAT trop grande ou trop imbriquée".into());
+    }
+    let cost = match class {
+        1 if n <= MAX_CELLS => 8 * n + 1,
+        2 if n == 1 => 1,
+        4 if rows <= 1 => 4 * n + 1,
+        6..=15 => n.max(1),
+        _ => return Err("Classe ou dimensions non prises en charge".into()),
+    };
+    *budget = budget.checked_sub(cost).ok_or("Budget MAT dépassé")?;
+    match class {
+        1 => Ok(Data::Cells(
+            rows,
+            cols,
+            (0..n)
+                .map(|_| child(&mut d, depth, budget))
+                .collect::<Result<Vec<_>>>()?,
+        )),
+        2 => {
+            let (lt, mut length) = d.element()?;
+            let stride = length.word()? as usize;
+            let (nt, names) = d.element()?;
+            if lt != 5
+                || nt != 1
+                || !(1..=128).contains(&stride)
+                || names.bytes.len() % stride != 0
+                || names.bytes.len() / stride > 256
+            {
+                return Err("Table de champs MAT invalide".into());
+            }
+            let mut fields = Workspace::new();
+            for field in names.bytes.chunks_exact(stride) {
+                *budget = budget.checked_sub(8).ok_or("Budget MAT dépassé")?;
+                let key = std::str::from_utf8(field.split(|b| *b == 0).next().unwrap())
+                    .map_err(|e| e.to_string())?;
+                if !script::valid_name(key) || fields.contains_key(key) {
+                    return Err("Nom de champ MAT invalide".into());
+                }
+                fields.insert(key.into(), child(&mut d, depth, budget)?);
+            }
+            Ok(Data::Record(fields))
+        }
+        4 => {
+            if n == 0 {
+                return Ok(Data::Text(String::new()));
+            }
+            let (kind, raw) = d.element()?;
+            let text = match kind {
+                1 | 2 | 16 => std::str::from_utf8(raw.bytes)
+                    .map_err(|e| e.to_string())?
+                    .to_string(),
+                3 | 4 | 17 => String::from_utf16(
+                    &raw.numbers(4, n)?
+                        .into_iter()
+                        .map(|v| v as u16)
+                        .collect::<Vec<_>>(),
+                )
+                .map_err(|e| e.to_string())?,
+                18 => raw
+                    .numbers(6, n)?
+                    .into_iter()
+                    .map(|v| char::from_u32(v as u32).ok_or("Code Unicode invalide"))
+                    .collect::<std::result::Result<String, _>>()?,
+                _ => return Err("Encodage MAT inconnu".into()),
+            };
+            if text.chars().count() != n && text.encode_utf16().count() != n {
+                return Err("Longueur du texte incorrecte".into());
+            }
+            Ok(Data::Text(text))
+        }
+        _ => {
+            if n == 0 {
+                return if rows == 0 && cols == 0 {
+                    Ok(Data::Empty)
+                } else {
+                    Err("Matrice vide non carrée".into())
+                };
+            }
+            let (kind, raw) = d.element()?;
+            let re = raw.numbers(kind, n)?;
+            let im = if complex {
+                let (kind, raw) = d.element()?;
+                Some(raw.numbers(kind, n)?)
+            } else {
+                None
+            };
+            Ok(Data::Num(Matrix {
+                rows,
+                cols,
+                data: combine(re, im),
+            }))
+        }
+    }
+}
+
 impl File {
     fn matrix(&mut self, mut d: Reader) -> Result<()> {
         if self.info.len() >= 1024 {
@@ -138,31 +281,19 @@ impl File {
             json!({"name":name,"shape":shape,"class":kind,"complex":complex,"loaded":false});
         let (rows, cols) = (shape[0], shape[1]);
         let n = rows.saturating_mul(cols);
-        if (6..=15).contains(&class)
-            && !complex
-            && shape.len() == 2
-            && (1..=MAX).contains(&n)
-            && self.values + n <= 2 * MAX
-            && self.vars.len() < 256
-            && script::valid_name(&name)
-        {
-            let (format, raw) = d.element()?;
-            let data = match raw.numbers(format, n) {
-                Ok(data) => data,
-                Err(e) if matches!(class, 14 | 15) => {
-                    item["reason"] = json!(e);
-                    self.info.push(item);
-                    return Ok(());
+        if shape.len() == 2 && n <= MAX && self.vars.len() < 256 && script::valid_name(&name) {
+            let mut budget = 2 * MAX - self.values;
+            match decode(d, class, complex, rows, cols, 0, &mut budget) {
+                Ok(v) => {
+                    self.values = 2 * MAX - budget;
+                    item["preview"] = json!(v.display());
+                    item["loaded"] = json!(true);
+                    if self.vars.insert(name.to_string(), v).is_some() {
+                        return Err(format!("Variable MAT ambiguë : {name}"));
+                    }
                 }
-                Err(e) => return Err(e),
-            };
-            let m = Matrix { rows, cols, data };
-            item["preview"] = json!(m.display());
-            item["loaded"] = json!(true);
-            if self.vars.insert(name.to_string(), m).is_some() {
-                return Err(format!("Variable MAT ambiguë : {name}"));
+                Err(e) => item["reason"] = json!(e),
             }
-            self.values += n;
         }
         self.info.push(item);
         Ok(())
@@ -241,9 +372,14 @@ fn level4(bytes: &[u8]) -> Result<File> {
             bytes: r.take(size)?,
             be,
         };
-        if imag == 1 {
-            r.take(size)?;
-        }
+        let imaginary = if imag == 1 {
+            Some(Reader {
+                bytes: r.take(size)?,
+                be,
+            })
+        } else {
+            None
+        };
         let label = match class {
             1 => "char",
             2 => "sparse",
@@ -252,7 +388,6 @@ fn level4(bytes: &[u8]) -> Result<File> {
         let shape = if class == 2 { vec![] } else { vec![rows, cols] };
         let mut item = json!({"name":name,"shape":shape,"class":label,"complex":imag==1||class==2&&cols==4,"loaded":false});
         if class == 0
-            && imag == 0
             && (1..=MAX).contains(&n)
             && f.values + n <= 2 * MAX
             && f.vars.len() < 256
@@ -261,11 +396,14 @@ fn level4(bytes: &[u8]) -> Result<File> {
             let m = Matrix {
                 rows,
                 cols,
-                data: body.numbers(kind, n)?,
+                data: combine(
+                    body.numbers(kind, n)?,
+                    imaginary.map(|part| part.numbers(kind, n)).transpose()?,
+                ),
             };
             item["preview"] = json!(m.display());
             item["loaded"] = json!(true);
-            if f.vars.insert(name.to_string(), m).is_some() {
+            if f.vars.insert(name.to_string(), Data::Num(m)).is_some() {
                 return Err("Nom MAT v4 dupliqué".into());
             }
             f.values += n;
@@ -273,6 +411,42 @@ fn level4(bytes: &[u8]) -> Result<File> {
         f.info.push(item);
     }
     Ok(f)
+}
+
+// HDF5 tuple decoding expects fields named "0" and "1". MATLAB uses
+// "real" and "imag", possibly with padding. Decode the declared offsets.
+fn hdf_complex(ds: &hdf5_pure::Dataset, dt: &hdf5_pure::Datatype) -> Result<Vec<Z>> {
+    use hdf5_pure::{CompoundField, Datatype};
+    let Datatype::Compound { size, members, .. } = dt else {
+        return Err("Format complexe invalide".into());
+    };
+    if *size == 0 || members.len() != 2 {
+        return Err("Taille complexe invalide".into());
+    }
+    let bytes = ds.read_raw().map_err(|e| e.to_string())?;
+    if bytes.len() % (*size as usize) != 0 {
+        return Err("Enregistrement tronqué".into());
+    }
+    bytes
+        .chunks_exact(*size as usize)
+        .map(|row| {
+            let field = |i: usize| -> Result<f64> {
+                let member = &members[i];
+                let offset = usize::try_from(member.byte_offset).map_err(|e| e.to_string())?;
+                let width = member.datatype.type_size() as usize;
+                let data = row
+                    .get(offset..offset.saturating_add(width))
+                    .ok_or("Position de champ invalide")?;
+                match width {
+                    8 => f64::decode_field(&member.datatype, data),
+                    4 => f32::decode_field(&member.datatype, data).map(f64::from),
+                    _ => return Err("Précision complexe inconnue".into()),
+                }
+                .map_err(|e| e.to_string())
+            };
+            Ok(Z::new(field(0)?, field(1)?))
+        })
+        .collect()
 }
 
 // MATLAB reverses the dimensions in HDF5 so the payload stays column-major.
@@ -304,7 +478,13 @@ fn level73(bytes: &[u8]) -> Result<File> {
         let mut shape = ds.shape().map_err(|e| e.to_string())?;
         shape.reverse();
         let dt = ds.datatype().map_err(|e| e.to_string())?;
-        let complex = matches!(dt, Datatype::Compound { .. });
+        let complex = matches!(&dt,Datatype::Compound{members,..} if members.len()==2 && members[0].name=="real" && members[1].name=="imag" && members.iter().all(|m|matches!(m.datatype,Datatype::FloatingPoint(_))));
+        let supported = if complex {
+            matches!(kind, "single" | "double") && dt.type_size() <= 16
+        } else {
+            matches!(dt, Datatype::FixedPoint(_) | Datatype::FloatingPoint(_))
+                && dt.type_size() <= 8
+        };
         let mut item =
             json!({"name":name,"class":kind,"shape":shape,"complex":complex,"loaded":false});
         if let [r, c] = shape[..] {
@@ -320,15 +500,21 @@ fn level73(bytes: &[u8]) -> Result<File> {
                     | "uint16"
                     | "int32"
                     | "uint32"
-            ) && !complex
+            ) && supported
                 && !attrs.contains_key("MATLAB_empty")
-                && dt.type_size() <= 8
                 && script::valid_name(&name)
                 && (1..=MAX as u64).contains(&n)
                 && f.vars.len() < 256
                 && f.values + n as usize <= 2 * MAX
             {
-                let data = match ds.read_f64() {
+                let values = if complex {
+                    hdf_complex(&ds, &dt)
+                } else {
+                    ds.read_f64()
+                        .map(|v| combine(v, None))
+                        .map_err(|e| e.to_string())
+                };
+                let data = match values {
                     Ok(v) => v,
                     Err(e) => {
                         item["reason"] = json!(format!("Lecture HDF5 non disponible : {e}"));
@@ -346,7 +532,7 @@ fn level73(bytes: &[u8]) -> Result<File> {
                 };
                 item["preview"] = json!(m.display());
                 item["loaded"] = json!(true);
-                f.vars.insert(name, m);
+                f.vars.insert(name, Data::Num(m));
                 f.values += n as usize;
             }
         }
@@ -389,24 +575,69 @@ pub fn write(vars: &Workspace) -> Vec<u8> {
     out.resize(116, b' ');
     out.resize(124, 0);
     out.extend(b"\0\x01IM");
-    for (name, m) in vars {
-        let mut body = vec![];
-        emit(&mut body, 6, &6u64.to_le_bytes());
-        emit(
-            &mut body,
-            5,
-            &[(m.rows as u32).to_le_bytes(), (m.cols as u32).to_le_bytes()].concat(),
-        );
-        emit(&mut body, 1, name.as_bytes());
-        emit(
-            &mut body,
-            9,
-            &m.data
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-                .collect::<Vec<_>>(),
-        );
-        emit(&mut out, 14, &body)
+    for (name, v) in vars {
+        write_value(&mut out, name, v)
     }
     out
+}
+
+fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) {
+    let (rows, cols) = v.shape();
+    let class: u64 = match v {
+        Data::Cells(..) => 1,
+        Data::Record(_) => 2,
+        Data::Text(_) => 4,
+        Data::Num(m) if m.complex() => 6 | 0x800,
+        _ => 6,
+    };
+    let mut body = vec![];
+    emit(&mut body, 6, &class.to_le_bytes());
+    emit(
+        &mut body,
+        5,
+        &[(rows as u32).to_le_bytes(), (cols as u32).to_le_bytes()].concat(),
+    );
+    emit(&mut body, 1, name.as_bytes());
+    match v {
+        Data::Num(m) => {
+            emit(
+                &mut body,
+                9,
+                &m.data
+                    .iter()
+                    .flat_map(|x| x.re.to_le_bytes())
+                    .collect::<Vec<_>>(),
+            );
+            if class & 0x800 != 0 {
+                emit(
+                    &mut body,
+                    9,
+                    &m.data
+                        .iter()
+                        .flat_map(|x| x.im.to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )
+            }
+        }
+        Data::Text(t) => emit(&mut body, 16, t.as_bytes()),
+        Data::Cells(_, _, cells) => {
+            for item in cells {
+                write_value(&mut body, "", item)
+            }
+        }
+        Data::Record(fields) => {
+            let width = 1 + fields.keys().map(String::len).max().unwrap_or(0);
+            emit(&mut body, 5, &(width as u32).to_le_bytes());
+            let mut names = vec![0; fields.len() * width];
+            for (slot, key) in names.chunks_exact_mut(width).zip(fields.keys()) {
+                slot[..key.len()].copy_from_slice(key.as_bytes())
+            }
+            emit(&mut body, 1, &names);
+            for item in fields.values() {
+                write_value(&mut body, "", item)
+            }
+        }
+        Data::Empty => emit(&mut body, 9, &[]),
+    }
+    emit(out, 14, &body)
 }

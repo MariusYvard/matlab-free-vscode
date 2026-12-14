@@ -2,6 +2,7 @@ name: Build & Release VSIX
 
 on:
   push:
+    branches: [main, 'feat/**']
     tags:
       - 'v*'
   pull_request:
@@ -18,7 +19,7 @@ jobs:
       - name: Install GNU Octave
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y octave
+          sudo apt-get install -y octave gnuplot-nox fonts-freefont-otf ghostscript
 
       - name: Run compatibility tests
         run: octave --no-gui --eval "run('test/test_compat.m')"
@@ -27,7 +28,6 @@ jobs:
         run: octave --no-gui --eval "run('test/test_figures.m')"
 
   build:
-    needs: test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -48,6 +48,8 @@ jobs:
       - name: Check Rust and build native CLI
         working-directory: core
         run: |
+          rustup update stable --no-self-update
+          rustup default stable
           rustup target add wasm32-unknown-unknown
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
@@ -75,7 +77,7 @@ jobs:
           retention-days: 14
 
   release:
-    needs: build
+    needs: [test, build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

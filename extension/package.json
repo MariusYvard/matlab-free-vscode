@@ -2,7 +2,7 @@
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free · Rust & Octave",
   "description": "Calcul matriciel en Rust, lecture MAT et MLX, exécution de scripts .m et intégration GNU Octave.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {

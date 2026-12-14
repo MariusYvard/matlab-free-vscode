@@ -51,7 +51,7 @@ fn session_rollback() {
         "A(end+1)",
         "ones(1000000)",
         "A=1;error",
-        "sqrt(-1)",
+        "A(1i)",
         "for i=1:10\n",
         "1:0:2",
         "A(1.5)",

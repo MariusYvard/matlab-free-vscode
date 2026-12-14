@@ -45,3 +45,26 @@ test('MFV: every byte boundary including UTF-8 and marker splits', () => {
         assert.equal(text,'débutfin')
     }
 })
+
+test('project: sibling function, isolation, MAT types and complex FFT', async t => {
+    const { RustSession } = bundle('RustSession')
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    const run = await s.project(readFileSync('../examples/measure.m','utf8'), async name => {
+        assert.equal(name,'bandPower')
+        return readFileSync('../examples/bandPower.m','utf8')
+    })
+    assert.match(run.text,/^2\n/)
+    assert.equal(run.vars.find(v=>v.name==='record').class,'struct')
+    assert.equal(run.vars.find(v=>v.name==='spectrum').class,'complex double')
+    assert.ok(!run.vars.some(v=>v.name==='signal'))
+    const saved = await s.call('save')
+    await s.call('run','clear')
+    await s.call('load',saved)
+    assert.equal((await s.call('run','disp(-imag(record.channels{2}(2)))')).text,'2\n')
+    await assert.rejects(s.project('energy=9; x=missing(3);',async ()=>'energy=4;'),/fonction attendu/)
+    assert.equal((await s.call('run','disp(energy)')).text,'2\n')
+    const local = await s.call('run',readFileSync('../examples/spectrum.m','utf8'))
+    assert.match(local.text,/peak =\n5\n/)
+    assert.ok(Math.abs(local.plots[0].y[5]-1)<1e-12)
+})

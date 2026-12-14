@@ -1,12 +1,14 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
+mod fourier;
 mod mat;
 mod matrix;
 mod mlx;
 mod script;
+mod value;
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-type Workspace = BTreeMap<String, matrix::Matrix>;
+type Workspace = BTreeMap<String, value::Data>;
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Default)]
@@ -16,9 +18,23 @@ pub struct Session {
 
 impl Session {
     pub fn run(&mut self, code: &str) -> Result<Value> {
+        let report = self.project(code, &BTreeMap::new())?;
+        if let Some(e) = report["error"].as_str() {
+            return Err(e.into());
+        }
+        Ok(report)
+    }
+
+    pub fn project(&mut self, code: &str, files: &BTreeMap<String, String>) -> Result<Value> {
+        if files.len() > 16 {
+            return Err("Limite de 16 fichiers de fonctions".into());
+        }
         // A failed selection never commits its partial assignments.
         let mut next = self.vars.clone();
-        let mut report = script::run(code, &mut next)?;
+        let mut report = script::run(code, &mut next, files)?;
+        if report.get("missing").is_some() {
+            return Ok(report);
+        }
         report["vars"] = summary(&next);
         self.vars = next;
         Ok(report)
@@ -28,9 +44,9 @@ impl Session {
         let file = mat::read(bytes)?;
         if import {
             if file.vars.is_empty() {
-                return Err("Aucune matrice numérique réelle importable".into());
+                return Err("Aucune variable compatible à importer".into());
             }
-            script::check(&file.vars)?;
+            value::check(&file.vars)?;
             self.vars = file.vars;
         }
         Ok(json!({"entries":file.info,"vars":summary(&self.vars)}))
@@ -44,7 +60,14 @@ impl Session {
 }
 
 fn summary(vars: &Workspace) -> Value {
-    Value::Array(vars.iter().map(|(name,m)|json!({"name":name,"size":format!("{} × {}",m.rows,m.cols),"class":"double","bytes":m.data.len()*8})).collect())
+    Value::Array(
+        vars.iter()
+            .map(|(name, v)| {
+                let (r, c) = v.shape();
+                json!({"name":name,"size":format!("{r} × {c}"),"class":v.kind(),"bytes":v.bytes()})
+            })
+            .collect(),
+    )
 }
 
 pub fn extract(bytes: &[u8]) -> Result<String> {
@@ -105,6 +128,11 @@ mod wasm {
             3 => return session.save(),
             4 => json!({"code":extract(bytes)?}),
             5 => frames(text()?),
+            6 => {
+                let (code, files): (String, BTreeMap<String, String>) =
+                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+                session.project(&code, &files)?
+            }
             _ => return Err("Opération inconnue".into()),
         };
         Ok(reply.to_string().into_bytes())
