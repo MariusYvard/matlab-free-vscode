@@ -25,7 +25,7 @@ canvas:active,.interactive svg:active{cursor:grabbing}
 canvas:focus,.interactive svg:focus{outline:1px solid var(--vscode-focusBorder,#398cda)}
 ${nonce?viewerStyle:''}</style></head><body>${body}${nonce?'<script nonce="'+nonce+'">'+readFileSync(join(__dirname,'viewer.js'),'utf8')+'</script>':''}</body></html>`
 
-function showInteractive(panel:vscode.WebviewPanel,body:string) {
+export function showInteractive(panel:vscode.WebviewPanel,body:string) {
     panel.webview.options={enableScripts:true,localResourceRoots:[]}
     panel.webview.html=page(body,randomBytes(18).toString('base64'))
 }

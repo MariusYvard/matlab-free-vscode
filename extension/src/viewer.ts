@@ -1,8 +1,10 @@
 // Only model panels request solver runs from the extension.
+import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { type Chart, ramp, swatches, lineColor } from './Charts'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
-if (systems) {
+if(systems&&document.getElementById('builder'))studio(systems)
+else if (systems) {
     const change=setupScope(systems)
     const select=()=>{
         change()

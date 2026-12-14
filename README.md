@@ -9,7 +9,20 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.12.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.13.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Créer un diagramme de blocs dans VS Code
+
+Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**. Sélectionnez un système de départ ou un diagramme vide et choisissez un nouveau fichier local `.mdl`. Vous pouvez aussi télécharger [le schéma de départ](examples/diagramme.mdl) et utiliser **MATLAB: Modifier un diagramme de blocs**.
+
+1. Glissez un bloc depuis la bibliothèque vers la grille ou double-cliquez sur une zone vide pour y insérer un bloc. Appuyez sur `/` pour chercher un nom français ou un type anglais, puis sur Entrée pour le placer. Sélectionnez le bloc pour régler ses propriétés.
+2. Cliquez sur une sortie à droite, puis sur une entrée à gauche. Un clic sur un fil le retire. Plusieurs fils peuvent partir d’une même sortie. Un nouveau fil sur une entrée remplace le précédent.
+3. Reliez un oscilloscope, choisissez la durée et le pas, puis cliquez sur **Simuler**. Dans l’exemple, avec un gain de 2, la sortie à 5 s est proche de 1,978.
+4. Cliquez sur **Enregistrer**. Pour reprendre le travail, faites un clic droit sur le fichier dans l’explorateur et choisissez **MATLAB: Modifier un diagramme de blocs**.
+
+![Éditeur de blocs et simulation intégrée](docs/editor.png)
+
+La version 0.13.0 édite les schémas plats produits par cet éditeur. Les autres `.mdl` et les archives `.slx` restent disponibles dans la visionneuse. La réouverture des fichiers générés dans le logiciel propriétaire n’a pas été vérifiée.
 
 ## Nouveautés de la version 0.12.0
 

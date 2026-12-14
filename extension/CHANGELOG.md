@@ -1,5 +1,12 @@
 # Historique
 
+## 0.13.0
+
+- Bibliothèque illustrée avec cinq familles, recherche bilingue, insertion au clavier et glisser-déposer.
+- Création et modification de schémas de blocs plats dans VS Code, avec 17 types de blocs, propriétés, déplacement, câblage et simulation dans le panneau.
+- Enregistrement dans un fichier local `.mdl` et réouverture des schémas de l’éditeur. Les documents étrangers restent protégés en lecture seule.
+- Bornes distinctes et noms accessibles au clavier dans la visionneuse de schémas physiques.
+
 ## 0.12.0
 
 - Modèles d’état à plusieurs entrées et sorties. La galerie sépare les réponses par canal.

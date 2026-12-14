@@ -4,6 +4,16 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Créer un diagramme de blocs
+
+Ouvrez la palette de commandes et choisissez **MATLAB: Nouveau diagramme de blocs**. Partez d’un diagramme vide ou d’un exemple prêt à simuler, puis choisissez un nouveau fichier local `.mdl`.
+
+- Glissez un bloc depuis la **Bibliothèque**, cliquez sur son symbole ou double-cliquez sur la grille pour choisir le point d’insertion. Le raccourci `/` ouvre la recherche. Essayez `somme`, `Sum`, `PID discret` ou `scope`. Utilisez les flèches et Entrée pour choisir un résultat. Sélectionnez-le pour régler ses propriétés. Utilisez **Ajuster** pour faire tenir le schéma dans le panneau.
+- Cliquez sur la sortie droite puis sur l’entrée gauche. Une entrée accepte un fil, une sortie peut alimenter plusieurs blocs. Cliquez sur un fil pour le retirer. Un oscilloscope affiche jusqu’à quatre entrées.
+- Cliquez sur **Simuler** puis sur **Enregistrer**. Pour modifier à nouveau le fichier, utilisez **MATLAB: Modifier un diagramme de blocs** dans le menu contextuel de l’explorateur.
+
+Seuls les fichiers au format texte produit par cet éditeur sont modifiables. L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers générés avec l’éditeur Simulink d’origine n’a pas été vérifiée.
+
 ## Nouveautés de la version 0.12.0
 
 - Utilisez `ss(A,B,C,D)` pour les systèmes multivariables et `step(G,t)` pour tracer la réponse de chaque sortie à chaque entrée. Pour `lsim`, fournissez une ligne de commande par instant et une colonne par entrée.

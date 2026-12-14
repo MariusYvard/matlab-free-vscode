@@ -1,12 +1,12 @@
 {
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free",
-  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et simulez des modèles continus simples.",
+  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et créez et simulez des diagrammes de blocs.",
   "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -59,6 +59,14 @@
       }
     ],
     "commands": [
+      {
+        "command": "matlab-free.newDiagram",
+        "title": "MATLAB: Nouveau diagramme de blocs"
+      },
+      {
+        "command": "matlab-free.editDiagram",
+        "title": "MATLAB: Modifier un diagramme de blocs"
+      },
       {
         "command": "matlab-free.runSelection",
         "title": "MATLAB: Exécuter la sélection",
@@ -156,6 +164,11 @@
       ],
       "explorer/context": [
         {
+          "command": "matlab-free.editDiagram",
+          "when": "resourceExtname == .mdl",
+          "group": "navigation"
+        },
+        {
           "command": "matlab-free.openMat",
           "when": "resourceExtname == .mat",
           "group": "navigation"
@@ -185,6 +198,12 @@
       ]
     },
     "customEditors": [
+      {
+        "viewType": "matlab-free.blocks",
+        "displayName": "MATLAB Free · Éditeur de blocs",
+        "selector": [{ "filenamePattern": "*.mdl" }],
+        "priority": "option"
+      },
       {
         "viewType": "matlab-free.files",
         "displayName": "MATLAB Free",

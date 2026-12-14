@@ -6,8 +6,7 @@ const byId=(id:string)=>document.getElementById(id)!
 const fmt=(n:number)=>String(+n.toPrecision(5))
 const colors=['#3278ef','#0cad91','#ee8a31','#ab68e6','#e55470','#039ecb']
 
-export function setupScope(select:HTMLSelectElement){
-    const api=acquireVsCodeApi()
+export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<string,unknown>):void}=acquireVsCodeApi(),stamp?:()=>number){
     const status=byId('status'),scope=byId('scope'),run=byId('simulate') as HTMLButtonElement
     const canvas=byId('wave') as HTMLCanvasElement
     const c=canvas.getContext('2d')!
@@ -179,7 +178,7 @@ export function setupScope(select:HTMLSelectElement){
     window.addEventListener('message',({data})=>{
         if(data?.type!=='result')return
         busy(false)
-        if(data.index!==select.selectedIndex)return
+        if(data.index!==select.selectedIndex||(stamp&&stamp()!==data.stamp))return
         if(data.error){
             scope.hidden=true
             status.textContent='Simulation indisponible · '+data.error

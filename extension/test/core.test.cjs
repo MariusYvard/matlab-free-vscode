@@ -170,3 +170,46 @@ test('worker: MIMO, class files, error bars and referenced model files',async t=
     assert.deepEqual(missing.missingModels,['Regulateur'])
     await assert.rejects(s.call('models',Buffer.from([0,5,0,0,0,6])),/incomplet/)
 })
+
+test('diagram editor: round trip, all block types, feedback, foreign and unsafe input',async t=>{
+    const { RustSession }=bundle('RustSession')
+    const { starter,encode,decode,makeBlock,ports,catalog }=bundle('BlockModel')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const read=source=>s.call('diagram',source)
+    const source=readFileSync('../examples/diagramme.mdl','utf8').replace(/\r\n/g,'\n')
+    assert.equal(source,encode(starter()))
+    assert.equal(encode(await decode(source,read)),source)
+    const empty={blocks:[],wires:[]}
+    assert.deepEqual(await decode(encode(empty),read),empty)
+    await assert.rejects(decode(source.replace('    Block {','    Unrecognized 42\n    Block {'),read),/supplémentaires/)
+    await assert.rejects(decode(readFileSync('../examples/feedback.mdl','utf8'),read),/uniquement/)
+    const bad=starter()
+    bad.blocks[0].name='bad"\n    Block {'
+    assert.throws(()=>encode(bad))
+    const invalid=starter()
+    invalid.blocks[1].params.Gain='system(1)'
+    assert.throws(()=>encode(invalid))
+    const fan=starter()
+    fan.wires.push([0,2,1])
+    assert.throws(()=>encode(fan))
+    for(const kind of Object.keys(catalog)){
+        if(kind==='Scope')continue
+        const tested=makeBlock(kind,200,20)
+        const model={blocks:[tested,makeBlock('Scope',400,20)],wires:[[0,1,1]]}
+        if(ports(tested)){
+            model.blocks.push(makeBlock('Constant',10,20))
+            model.wires.push([2,0,1])
+            if(ports(tested)>1)model.wires.push([2,0,2])
+        }
+        const src=encode(model)
+        assert.equal(encode(await decode(src,read)),src,kind)
+        const {systems}=await read(src)
+        const out=await s.call('simulate',JSON.stringify([systems[0],1,.01,1]))
+        assert.equal(out.traces.length,1,kind)
+    }
+    const model={blocks:['Constant','Sum','Integrator','Scope'].map((k,i)=>makeBlock(k,i*160,40)),wires:[[0,1,1],[1,2,1],[2,1,2],[2,3,1]]}
+    const {systems}=await read(encode(model))
+    const out=await s.call('simulate',JSON.stringify([systems[0],1,.01,1]))
+    assert.ok(Math.abs(out.traces[0].values[100]-1+Math.exp(-1))<1e-8)
+})

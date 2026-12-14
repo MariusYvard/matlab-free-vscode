@@ -1,3 +1,4 @@
+import { BlockEditor,createDiagram,editorType } from './BlockEditor'
 import * as vscode from 'vscode'
 import { registerLanguageTools } from './LanguageTools'
 import { RustTools } from './RustTools'
@@ -48,6 +49,12 @@ export async function activate(context: vscode.ExtensionContext) {
         })
     }
 
+    context.subscriptions.push(window.registerCustomEditorProvider(editorType,new BlockEditor(),{webviewOptions:{retainContextWhenHidden:true}}))
+    register('newDiagram',()=>createDiagram())
+    register('editDiagram',async uri=>{
+        uri??=(await window.showOpenDialog({canSelectMany:false,filters:{'Diagramme MATLAB Free':['mdl']}}))?.[0]
+        if(uri)await commands.executeCommand('vscode.openWith',uri,editorType)
+    })
     register('importTable', uri => rust.importTable(uri))
     register('exportTable', () => rust.exportTable())
     register('openMat', uri => rust.load(uri))

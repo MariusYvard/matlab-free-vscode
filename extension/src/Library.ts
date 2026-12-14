@@ -1,0 +1,140 @@
+import { catalog } from './BlockModel'
+
+// All paths use the same local 28 × 24 grid as the miniature signal previews.
+const paths:Record<string,string>={
+    Step:'M3 19H12V5H25',
+    Constant:'M3 18V6M3 12H25',
+    Sin:'M2 12Q8 -5 14 12T26 12',
+    Sum:'M4 5H10M7 2V8M4 19H10M14 5L24 12L14 19Z',
+    Gain:'M5 3V21L24 12Z',
+    Integrator:'M20 3C10 0 18 24 8 21',
+    TransferFcn:'M5 12H23M12 5L14 3V9M10 16H14L10 21H14M19 16V21M16.5 18.5H21.5',
+    Saturate:'M2 19H8L20 5H26',
+    UnitDelay:'M4 10H13L4 20H13M15 6H19M21 5L23 3V9',
+    ZeroOrderHold:'M2 19H10V12H18V5H26',
+    DiscreteIntegrator:'M20 5H8L15 12L8 19H20',
+    Scope:'M3 4H25V19H3ZM7 12L11 12L14 7L17 16L20 11M11 22H17',
+    PIDController:'M2 20C6 20 7 3 12 3S16 13 20 10L26 10',
+    StateSpace:'M9 4H5V20H9M19 4H23V20H19M10 9H12M16 9H18M10 15H12M16 15H18'
+}
+const groups=[
+    ['Sources','Step','Constant','Sin'],
+    ['Calcul','Gain','Sum','Saturate'],
+    ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
+    ['Temps discret','UnitDelay','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
+    ['Mesure','Scope']
+]
+const aliases:Record<string,string>={
+    Step:'marche transition instant',Constant:'valeur fixe',Sin:'sinus sine wave onde',
+    Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',
+    Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
+    UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
+    StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'
+}
+const icons:Record<string,string>={DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteStateSpace:'StateSpace'}
+const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+export function library(){
+    return `<aside id="library" aria-label="Bibliothèque de blocs">
+    <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">17</small>
+    <label><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12L17 17"/></svg><input id="query" type="search" aria-label="Rechercher un bloc" placeholder="Rechercher un bloc" autocomplete="off"><kbd>/</kbd></label></div>
+    <div id="families">${groups.map(([group,...keys],index)=>`<details open class="family f${index}"><summary>${group}<small>${keys.length}</small></summary>
+        ${keys.map(key=>{
+            const spec=catalog[key],base=icons[key]||key
+            return `<button type="button" class="tile" data-block="${key}" draggable="true" aria-label="Ajouter ${spec.label}" title="${spec.label} · ${key} · ${spec.inputs} entrée(s) · ${key==='Scope'?0:1} sortie">
+                <svg viewBox="0 0 28 24" aria-hidden="true"><path d="${paths[base]}"/>${index===3?'<path d="M1 22h2m2 0h2m2 0h2"/>':''}</svg><span>${spec.label}</span><b aria-hidden="true">+</b></button>`
+        }).join('')}</details>`).join('')}
+        <div id="no-block" hidden>Aucun bloc trouvé.<button id="clear-query">Voir tous les blocs</button></div>
+    </div></aside>`
+}
+export function attachLibrary(area:HTMLElement,add:(kind:string,x?:number,y?:number)=>void,zoom:()=>number){
+    const $=(key:string)=>document.getElementById(key)!
+    const builder=$('builder'),query=$('query') as HTMLInputElement,toggle=$('toggle-library')
+    const groups=Array.from(document.querySelectorAll<HTMLDetailsElement>('#families details'))
+    const cards=Array.from(document.querySelectorAll<HTMLButtonElement>('.tile'))
+    const mobile=matchMedia('(max-width:760px)')
+    let point:number[]|undefined
+    const open=(enabled:boolean)=>{
+        builder.classList.toggle('no-library',!enabled)
+        toggle.setAttribute('aria-expanded',String(enabled))
+        if(!enabled)point=undefined
+    }
+    open(!mobile.matches)
+    mobile.onchange=()=>open(!mobile.matches)
+    const search=()=>{open(true);query.focus();query.select()}
+    toggle.onclick=()=>builder.classList.contains('no-library')?search():open(false)
+    const filter=()=>{
+        const words=normalize(query.value).split(/\s+/)
+        let n=0
+        for(const group of groups){
+            const name=group.querySelector('summary')!.firstChild!.textContent!
+            let count=0
+            for(const tile of Array.from(group.querySelectorAll<HTMLButtonElement>('.tile'))){
+                const k=tile.dataset.block!,base=icons[k]||k
+                const haystack=normalize([name,k,catalog[k].label,catalog[k].symbol,aliases[base]].join(' '))
+                tile.hidden=!words.every(w=>haystack.includes(w))
+                if(!tile.hidden)count++
+            }
+            n+=count
+            group.hidden=!count
+            group.open=true
+            group.querySelector('summary small')!.textContent=String(count)
+        }
+        $('matches').textContent=String(n)
+        $('no-block').hidden=n>0
+        $('families').scrollTop=0
+    }
+    query.oninput=filter
+    $('clear-query').onclick=()=>{query.value='';filter();query.focus()}
+    function insert(k:string){
+        add(k,point?.[0],point?.[1])
+        point=undefined
+        if(mobile.matches)open(false)
+    }
+    document.addEventListener('keydown',e=>{
+        if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!(e.target as Element).closest('input,select,textarea')){
+            e.preventDefault();point=undefined;search();return
+        }
+        if(!(e.target as Element).closest('#library'))return
+        const options=cards.filter(b=>!b.hidden&&b.closest('details')?.open)
+        const i=options.indexOf(document.activeElement as HTMLButtonElement)
+        if(e.key==='Enter'&&e.target===query){e.preventDefault();options[0]?.click()}
+        if(e.key==='ArrowDown'){e.preventDefault();options[Math.min(i+1,options.length-1)]?.focus()}
+        if(e.key==='ArrowUp'){e.preventDefault();if(i<=0)query.focus();else options[i-1].focus()}
+        if(e.key==='Escape'){
+            e.preventDefault();point=undefined;query.value='';filter();toggle.focus();if(mobile.matches)open(false)
+        }
+    })
+    for(const tile of cards){
+        const k=tile.dataset.block!
+        tile.onclick=()=>insert(k)
+        tile.ondragstart=e=>{
+            if(!e.dataTransfer)return
+            e.dataTransfer.effectAllowed='copy'
+            e.dataTransfer.setData('application/x-mfv-block',k)
+            area.classList.add('receiving')
+        }
+        tile.ondragend=()=>area.classList.remove('receiving')
+    }
+    const coords=(e:MouseEvent)=>{
+        const rect=$('sheet').getBoundingClientRect()
+        return [(e.clientX-rect.left)/zoom()-65,(e.clientY-rect.top)/zoom()-32]
+    }
+    area.ondragover=e=>{
+        if(e.dataTransfer?.types.includes('application/x-mfv-block')){
+            e.preventDefault();e.dataTransfer.dropEffect='copy'
+        }
+    }
+    area.ondrop=e=>{
+        e.preventDefault()
+        area.classList.remove('receiving')
+        const k=e.dataTransfer?.getData('application/x-mfv-block')
+        if(!k||!Object.prototype.hasOwnProperty.call(catalog,k))return
+        point=coords(e);insert(k)
+    }
+    area.ondblclick=e=>{
+        if((e.target as Element).closest('[data-wire],.box'))return
+        point=coords(e);query.value='';filter();search()
+        $('guide').textContent='Choisissez un bloc pour le placer ici.'
+    }
+    area.addEventListener('pointerdown',()=>{point=undefined;if(mobile.matches)open(false)})
+}

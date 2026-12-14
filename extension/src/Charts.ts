@@ -1,3 +1,4 @@
+import { library } from './Library'
 export interface Chart {
     kind: 'plot'|'scatter'|'mesh'|'surf'|'stairs'|'area'|'stem'|'bar'|'histogram'|'plot3'|'scatter3'|'imagesc'|'heatmap'|'contour'
     x: number[]
@@ -295,15 +296,23 @@ function systemGraph(s:System,index:number,systems:System[]) {
     <g class="diagram">${lines}${blocks}</g></svg>
     ${compact?'<div class="component-info" role="status">Survolez un bloc ou utilisez Tab pour lire son nom.</div>':''}</section>`
 }
-export function diagrams(systems:System[]) {
-    return `<main class="models">
-    <div class="sim-controls"><label>Système<select id="systems">${systems.map((s,i)=>`<option value="${i}">${html(s.name)}</option>`).join('')}</select></label>
+export function diagrams(systems:System[],editing=false) {
+    const builder=`<section class="builder" id="builder">
+        <header><span class="mark">▦</span><h2>Diagramme de blocs</h2><small id="total"></small>
+        <span id="notice"></span><div class="magnify"><button id="smaller" aria-label="Réduire">−</button><button id="fit-board" title="Ajuster au panneau">Ajuster</button><button id="bigger" aria-label="Agrandir">+</button></div><button id="save-model">Enregistrer</button></header>
+        <div class="bar"><button id="toggle-library" aria-controls="library" aria-expanded="true">▥ &nbsp; Bibliothèque</button>
+        <span id="guide" role="status">Ouverture du fichier…</span></div>
+        <div class="work">${library()}<div id="board"><div id="sheet"></div></div><aside id="tools"></aside></div>
+    </section>`
+    return `<main class="models">${editing?builder:''}
+    <div class="sim-controls"><label ${editing?'hidden':''}>Système<select id="systems">${editing?'<option>Modèle</option>':''}${systems.map((s,i)=>`<option value="${i}">${html(s.name)}</option>`).join('')}</select></label>
     <label>Durée (s)<input id="duration" type="number" value="5" min="0" step="any"></label>
     <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
     <button id="simulate">▶ Simuler</button></div>
+    ${editing?'<div class="bindings" hidden></div>':''}
     ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
-    <p id="status" role="status">Simulation locale · Pas fixe · Schéma en lecture seule</p>
+    <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
     <div class="actions"><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>

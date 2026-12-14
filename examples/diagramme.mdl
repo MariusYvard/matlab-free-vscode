@@ -1,0 +1,50 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Échelon"
+      Position [50, 100, 180, 164]
+      Time "0.5"
+      Before "0"
+      After "1"
+    }
+    Block {
+      BlockType Gain
+      Name "Gain"
+      Position [245, 100, 375, 164]
+      Gain "2"
+    }
+    Block {
+      BlockType TransferFcn
+      Name "Transfert"
+      Position [440, 100, 570, 164]
+      Numerator "[1]"
+      Denominator "[1 1]"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [635, 100, 765, 164]
+      NumInputPorts "1"
+    }
+    Line {
+      SrcBlock "Échelon"
+      SrcPort 1
+      DstBlock "Gain"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Gain"
+      SrcPort 1
+      DstBlock "Transfert"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Transfert"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+  }
+}

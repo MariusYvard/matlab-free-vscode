@@ -37,6 +37,14 @@ plot(v)
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
 
+## Éditeur de blocs 0.13.0
+
+Le fournisseur d’éditeur de texte personnalisé `matlab-free.blocks` s’appuie sur le document VS Code et sur les modifications versionnées. L’enregistrement et l’historique du document appartiennent à VS Code. Le bouton de simulation envoie la description des blocs au processus de l’extension. Il valide les types, les paramètres, les positions et les ports, produit le texte MDL puis utilise les mêmes opérations Rust `diagram` et `simulate` que la visionneuse. Aucun script du modèle n’est évalué.
+
+Le format éditable accepte 100 blocs et 256 liaisons au maximum sur un plan. Il est identifié par le nom de modèle `MATLABFreeDiagram`. Une lecture suivie d’une réécriture doit restituer le même texte, hors fins de ligne. Les noms de bloc sont uniques. Les paramètres sont numériques, avec un point comme séparateur décimal. Les matrices utilisent les espaces et les points-virgules de la syntaxe MATLAB. Les ports de somme sont ordonnés de haut en bas. Les boucles algébriques directes sont refusées à la simulation.
+
+Depuis `extension`, `npm test` vérifie le passage par WebAssembly avec tous les blocs. Avec Playwright et Chrome disponibles, `node test/studio.cjs` exerce le panneau interactif et un adaptateur local de document. Le test `test/vscode.cjs` contrôle aussi l’ouverture du fournisseur dans VS Code.
+
 ## Périmètre de la version 0.12.0
 
 **Systèmes multivariables.** Pour `ss(A,B,C,D)`, chaque dimension est limitée à 16. Les matrices doivent être réelles, finies et compatibles. `ssdata` et `c2d` par maintien d’ordre zéro conservent les canaux. `lsim` reçoit une matrice temps × entrées, utilise une interpolation linéaire et RK4 en continu, et accepte un état initial. `step` et `impulse` produisent des données temps × sorties × entrées. L’impulsion continue avec terme direct est refusée. `freqresp`, `bode` et `nyquist` retournent des tableaux sorties × entrées × pulsations. `dcgain` renvoie une matrice. Jusqu’à huit graphiques sont disponibles par exécution. `tf`, `series` et `feedback` restent SISO.
