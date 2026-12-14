@@ -1,5 +1,9 @@
 # Historique
 
+## 0.8.1
+
+- Le VSIX utilise exclusivement le moteur Rust intégré. Les raccourcis et commandes partagent la même session.
+
 ## 0.8.0
 
 - Filtrage par masques logiques, affectations conditionnelles et recherche avec `find`.

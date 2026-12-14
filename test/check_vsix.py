@@ -26,8 +26,15 @@ with zipfile.ZipFile(package) as archive:
             sys.exit(f'Empty file: {path}')
     if not archive.read('extension/out/mfv_core.wasm').startswith(b'\x00asm'):
         sys.exit('Missing WebAssembly module')
-    if not any(path.startswith('extension/runtime/') and path.endswith('.m') for path in archive.namelist()):
-        sys.exit('Missing Octave runtime')
+    if metadata.get('author') != 'Marius Yvard':
+        sys.exit('Unexpected author')
+    for path in archive.namelist():
+        if path.startswith(('extension/runtime/', 'extension/legacy/')) or path.endswith('.m'):
+            sys.exit(f'Unexpected compatibility module: {path}')
+        if path.endswith(('.js', '.json', '.md', '.vsixmanifest')):
+            data = archive.read(path).lower()
+            if any(key in data for key in (b'octave', b'child_process', b'vscode-languageclient')):
+                sys.exit(f'External interpreter reference in {path}')
     if any(path.endswith(('.vsix', '.map', '.env')) or '/node_modules/' in path for path in archive.namelist()):
         sys.exit('Unexpected development files')
 print(f'{package.name} SHA256 {hashlib.sha256(package.read_bytes()).hexdigest()}')

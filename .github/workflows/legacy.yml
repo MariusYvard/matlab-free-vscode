@@ -1,0 +1,30 @@
+name: Legacy compatibility tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'feat/**']
+    paths: ['legacy/**', '.github/workflows/legacy.yml']
+  pull_request:
+    paths: ['legacy/**', '.github/workflows/legacy.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install GNU Octave
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y octave gnuplot-nox fonts-freefont-otf ghostscript
+
+      - name: Run compatibility tests
+        run: octave --no-gui --eval "run('legacy/test/test_compat.m')"
+
+      - name: Run figure interception tests (headless)
+        run: octave --no-gui --eval "run('legacy/test/test_figures.m')"

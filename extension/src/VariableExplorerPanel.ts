@@ -1,9 +1,3 @@
-/**
- * VariableExplorerPanel.ts — matlab-free-vscode
- * Panneau Webview affichant les variables du workspace Octave en temps réel.
- * Mis à jour après chaque exécution de code via le message MFV 'workspace'.
- */
-
 import * as vscode from 'vscode'
 
 export interface WorkspaceVar {
@@ -215,7 +209,7 @@ function sort(key) {
   render(allVars)
 }
 
-// Mise à jour live via postMessage depuis OctaveSession
+// Actualisation de la liste des variables.
 window.addEventListener('message', e => {
   if (e.data?.type === 'update' && e.data.vars) {
     allVars = e.data.vars

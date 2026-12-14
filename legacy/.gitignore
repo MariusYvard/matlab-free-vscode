@@ -1,0 +1,10 @@
+out/
+*.vsix
+LICENSE
+syntaxes/
+language-configuration.json
+src/Core.ts
+src/RustSession.ts
+src/RustTools.ts
+src/VariableExplorerPanel.ts
+src/worker.ts

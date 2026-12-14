@@ -1,10 +1,12 @@
 {
   "name": "matlab-free-vscode",
-  "displayName": "MATLAB Free · Rust & Octave",
-  "description": "Exécutez des scripts MATLAB (.m) dans VS Code, explorez les données MAT et extrayez le code MLX. Moteur Rust intégré et GNU Octave en option.",
+  "displayName": "MATLAB Free",
+  "description": "Exécutez vos scripts MATLAB (.m) dans VS Code, explorez les données MAT et extrayez le code MLX avec le moteur Rust intégré.",
   "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
-  "bugs": { "url": "https://github.com/MariusYvard/matlab-free-vscode/issues" },
-  "version": "0.8.0",
+  "bugs": {
+    "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
+  },
+  "version": "0.8.1",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -21,7 +23,6 @@
   ],
   "keywords": [
     "matlab",
-    "octave",
     "mat",
     "mlx",
     "fft",
@@ -30,9 +31,7 @@
     "webassembly"
   ],
   "activationEvents": [
-    "onLanguage:matlab",
-    "onLanguage:octave",
-    "workspaceContains:**/*.m"
+    "onLanguage:matlab"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -41,9 +40,7 @@
         "id": "matlab",
         "aliases": [
           "MATLAB",
-          "Octave",
-          "matlab",
-          "octave"
+          "matlab"
         ],
         "extensions": [
           ".m"
@@ -171,52 +168,6 @@
         }
       ]
     },
-    "configuration": {
-      "title": "MATLAB Free",
-      "properties": {
-        "matlab-free.octavePath": {
-          "type": "string",
-          "default": "octave",
-          "description": "Chemin vers le binaire octave (ex: /usr/bin/octave ou C:\\Octave\\bin\\octave.exe)"
-        },
-        "matlab-free.showFiguresInWebview": {
-          "type": "boolean",
-          "default": true,
-          "description": "Afficher les figures dans des panneaux Webview intégrés à VS Code"
-        },
-        "matlab-free.defaultColormap": {
-          "type": "string",
-          "default": "jet",
-          "enum": [
-            "jet",
-            "hot",
-            "cool",
-            "gray",
-            "parula",
-            "viridis"
-          ],
-          "description": "Colormap par défaut pour les figures 3D"
-        },
-        "matlab-free.extraPath": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Dossiers supplémentaires ajoutés au path Octave au démarrage"
-        },
-        "matlab-free.engine": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "rust",
-            "octave"
-          ],
-          "default": "auto",
-          "description": "Auto utilise Octave si disponible, sinon Rust intégré. Recharger la fenêtre après modification."
-        }
-      }
-    },
     "customEditors": [
       {
         "viewType": "matlab-free.files",
@@ -242,9 +193,6 @@
     "lint": "eslint src --ext .ts",
     "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs"
   },
-  "dependencies": {
-    "vscode-languageclient": "^9.0.1"
-  },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
@@ -256,5 +204,6 @@
     "untrustedWorkspaces": {
       "supported": false
     }
-  }
+  },
+  "author": "Marius Yvard"
 }

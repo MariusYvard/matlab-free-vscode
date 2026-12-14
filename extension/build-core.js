@@ -8,7 +8,6 @@ execFileSync('cargo', ['build', '--locked', '--release', '--lib', '--target', ta
 })
 fs.mkdirSync('out', { recursive: true })
 fs.copyFileSync(path.join(root, 'core', 'target', target, 'release', 'mfv_core.wasm'), 'out/mfv_core.wasm')
-fs.cpSync(path.join(root, 'runtime'), 'runtime', { recursive: true })
 fs.copyFileSync(path.join(root, 'LICENSE'), 'LICENSE')
 
 // Include notices from the exact versions linked into the portable runtime.

@@ -30,22 +30,6 @@ test('worker: selection, plot, MAT import/export, error recovery', async t => {
     assert.equal((await s.call('run','disp(x)')).text,'2\n3\n')
 })
 
-test('MFV: every byte boundary including UTF-8 and marker splits', () => {
-    const { MsgParser } = bundle('MsgParser')
-    const data = Buffer.from('début__MFV__{"type":"title","text":"été"}__MFV__fin')
-    for(let i=0;i<=data.length;i++){
-        const parser=new MsgParser()
-        const messages=[]
-        let text=''
-        parser.on('mfv',msg=>messages.push(msg))
-        parser.on('text',part=>text+=part)
-        parser.feed(data.subarray(0,i))
-        parser.feed(data.subarray(i))
-        assert.deepEqual(messages,[{type:'title',text:'été'}])
-        assert.equal(text,'débutfin')
-    }
-})
-
 test('project: sibling function, isolation, MAT types and complex FFT', async t => {
     const { RustSession } = bundle('RustSession')
     const s = new RustSession()

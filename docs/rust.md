@@ -1,6 +1,6 @@
 # Moteur Rust de MATLAB Free
 
-Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Les sessions Rust et Octave ne partagent aucune variable.
+Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
 ## Scripts
 
@@ -67,11 +67,10 @@ python test/interop.py
 cd extension
 npm ci
 npm test
-node test/differential.cjs
 npm run package
 ```
 
-La commande `run` accepte aussi `--load entree.mat` et refuse d'écraser une sortie existante. Pour lire un Live Script, exécuter `mfv-core extract cours.mlx`. Pour tester les commandes VS Code, indiquer le dossier `extension` comme `--extensionDevelopmentPath` et le chemin absolu de [test/vscode.cjs](../extension/test/vscode.cjs) comme `--extensionTestsPath`, dans un profil de test sans Octave.
+La commande `run` accepte aussi `--load entree.mat` et refuse d'écraser une sortie existante. Pour lire un Live Script, exécuter `mfv-core extract cours.mlx`. Pour tester les commandes VS Code, indiquer le dossier `extension` comme `--extensionDevelopmentPath` et le chemin absolu de [test/vscode.cjs](../extension/test/vscode.cjs) comme `--extensionTestsPath`, dans un profil de test isolé.
 
 ### Vérifications 0.8.0
 
@@ -88,7 +87,7 @@ La commande `run` accepte aussi `--load entree.mat` et refuse d'écraser une sor
 
 ### Référence historique 0.6.0 du 14 décembre 2026
 
-- [Rust Anything](https://github.com/erkamyaman/rust-anything) 6.0.0 a analysé les six modules TypeScript de la révision `2c12a1f`. Les cinq modules liés à l'interface et aux processus restent en TypeScript. Le décodage des trames MFV a été isolé en Rust. Le [rejeu différentiel](../extension/test/differential.cjs) utilise directement le parseur Git de référence et le module compilé. Sur 379 découpages, 339 donnent le même résultat et 40 corrigent une coupure UTF-8 ou de délimiteur. Le test suppose un historique Git complet. Aucun score de parité MATLAB ne découle de cette analyse.
+- [Rust Anything](https://github.com/erkamyaman/rust-anything) 6.0.0 a analysé les six modules TypeScript de la révision `2c12a1f`. Les cinq modules liés à l'interface et aux processus restent en TypeScript. Le décodage des trames MFV a été isolé en Rust. Le [rejeu différentiel](../legacy/test/differential.cjs) utilise directement le parseur Git de référence et le module compilé. Sur 379 découpages, 339 donnent le même résultat et 40 corrigent une coupure UTF-8 ou de délimiteur. Le test suppose un historique Git complet. Aucun score de parité MATLAB ne découle de cette analyse.
 - [Interopérabilité](../test/interop.py) avec SciPy 1.18.1, NumPy 2.5.5 et h5py 3.16.0 sur Windows. Les 168 comparaisons numériques couvrent 24 paires de matrices. Sur les 93 fichiers `test*.mat` de SciPy, le lecteur renvoie un inventaire pour 93 et réexporte des valeurs vérifiées pour 22. Les autres inventaires comprennent notamment des structures, tableaux complexes et chaînes. Le fichier historique `testhdf5_7.4_GLNX86.mat` permet de voir le nom et les dimensions uniquement. Une matrice HDF5 compressée produite par h5py a été importée séparément.
 - Extraction contrôlée sur [numericalErrors.mlx](https://github.com/MathWorks-Teaching-Resources/Computational-Fluid-Dynamics/blob/HEAD/FiniteDifferenceMethods/numericalErrors.mlx) et refus explicite d'un document sans code. Le code extrait peut nécessiter un autre moteur.
 - Aucun test de cette version sous MATLAB propriétaire. Les comparaisons numériques n'établissent ni une compatibilité générale ni une fidélité bit à bit.

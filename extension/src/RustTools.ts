@@ -50,6 +50,15 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private vars: WorkspaceVar[] = []
     private figure?: vscode.WebviewPanel
 
+    restart() {
+        this.engine.dispose()
+        this.engine = new RustSession()
+        this.vars = []
+        VariableExplorerPanel.update(this.vars)
+        this.figure?.dispose()
+        this.output.clear()
+    }
+
     dispose() {
         this.engine.dispose()
         this.output.dispose()

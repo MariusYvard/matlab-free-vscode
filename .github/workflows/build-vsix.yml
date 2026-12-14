@@ -38,4 +38,4 @@ jobs:
             1. Téléchargez le fichier `.vsix` ci-dessous
             2. Dans VS Code / Antigravity : `Ctrl+Shift+P` → **Extensions: Install from VSIX**
             3. Ouvrez un fichier .m puis utilisez Ctrl+Shift+Enter.
-            Le moteur Rust est inclus. GNU Octave reste disponible pour les scripts avancés.
+            Le moteur Rust est inclus.
