@@ -115,26 +115,19 @@ fn child(parent: &mut Reader, depth: usize, budget: &mut usize) -> Result<Data> 
     let bits = flags.word()?;
     let rows = dims.word()? as usize;
     let cols = dims.word()? as usize;
-    decode(
-        body,
-        (bits & 255) as usize,
-        bits & 0x800 != 0,
-        rows,
-        cols,
-        depth + 1,
-        budget,
-    )
+    decode(body, bits, rows, cols, depth + 1, budget)
 }
 
 fn decode(
     mut d: Reader,
-    class: usize,
-    complex: bool,
+    bits: u32,
     rows: usize,
     cols: usize,
     depth: usize,
     budget: &mut usize,
 ) -> Result<Data> {
+    let class = (bits & 255) as usize;
+    let complex = bits & 0x800 != 0;
     let n = rows.saturating_mul(cols);
     if depth > 16 || n > MAX {
         return Err("Valeur MAT trop grande ou trop imbriquée".into());
@@ -224,6 +217,7 @@ fn decode(
                 None
             };
             Ok(Data::Num(Matrix {
+                logical: bits & 0x200 != 0,
                 rows,
                 cols,
                 data: combine(re, im),
@@ -283,7 +277,7 @@ impl File {
         let n = rows.saturating_mul(cols);
         if shape.len() == 2 && n <= MAX && self.vars.len() < 256 && script::valid_name(&name) {
             let mut budget = 2 * MAX - self.values;
-            match decode(d, class, complex, rows, cols, 0, &mut budget) {
+            match decode(d, bits, rows, cols, 0, &mut budget) {
                 Ok(v) => {
                     self.values = 2 * MAX - budget;
                     item["preview"] = json!(v.display());
@@ -394,6 +388,7 @@ fn level4(bytes: &[u8]) -> Result<File> {
             && script::valid_name(&name)
         {
             let m = Matrix {
+                logical: false,
                 rows,
                 cols,
                 data: combine(
@@ -526,6 +521,7 @@ fn level73(bytes: &[u8]) -> Result<File> {
                     return Err("Dimensions HDF5 incompatibles".into());
                 }
                 let m = Matrix {
+                    logical: kind == "logical",
                     rows: r as usize,
                     cols: c as usize,
                     data,
@@ -570,23 +566,24 @@ fn emit(out: &mut Vec<u8>, kind: u32, data: &[u8]) {
     out.extend(data);
     out.resize(out.len().next_multiple_of(8), 0);
 }
-pub fn write(vars: &Workspace) -> Vec<u8> {
+pub fn write(vars: &Workspace) -> Result<Vec<u8>> {
     let mut out = b"MATLAB 5.0 MAT-file, written by mfv-core".to_vec();
     out.resize(116, b' ');
     out.resize(124, 0);
     out.extend(b"\0\x01IM");
     for (name, v) in vars {
-        write_value(&mut out, name, v)
+        write_value(&mut out, name, v)?
     }
-    out
+    Ok(out)
 }
 
-fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) {
+fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
     let (rows, cols) = v.shape();
     let class: u64 = match v {
         Data::Cells(..) => 1,
         Data::Record(_) => 2,
         Data::Text(_) => 4,
+        Data::Num(m) if m.logical => 9 | 0x200,
         Data::Num(m) if m.complex() => 6 | 0x800,
         _ => 6,
     };
@@ -599,6 +596,14 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) {
     );
     emit(&mut body, 1, name.as_bytes());
     match v {
+        Data::Num(m) if m.logical => emit(
+            &mut body,
+            2,
+            &m.data
+                .iter()
+                .map(|x| (x.re != 0.) as u8)
+                .collect::<Vec<_>>(),
+        ),
         Data::Num(m) => {
             emit(
                 &mut body,
@@ -622,7 +627,7 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) {
         Data::Text(t) => emit(&mut body, 16, t.as_bytes()),
         Data::Cells(_, _, cells) => {
             for item in cells {
-                write_value(&mut body, "", item)
+                write_value(&mut body, "", item)?
             }
         }
         Data::Record(fields) => {
@@ -634,10 +639,17 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) {
             }
             emit(&mut body, 1, &names);
             for item in fields.values() {
-                write_value(&mut body, "", item)
+                write_value(&mut body, "", item)?
             }
+        }
+        Data::Handle(_) => {
+            return Err(
+                "Export MAT des fonctions non pris en charge. Retirez la variable avec clear nom."
+                    .into(),
+            )
         }
         Data::Empty => emit(&mut body, 9, &[]),
     }
-    emit(out, 14, &body)
+    emit(out, 14, &body);
+    Ok(())
 }

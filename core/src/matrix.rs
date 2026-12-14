@@ -28,6 +28,7 @@ fn power(x: Z, y: Z) -> Z {
 pub const MAX: usize = 1_000_000;
 #[derive(Clone, Debug)]
 pub struct Matrix {
+    pub logical: bool,
     pub rows: usize,
     pub cols: usize,
     pub data: Vec<Z>, // MATLAB column order
@@ -52,14 +53,24 @@ impl Matrix {
         let data = (0..rows * cols)
             .map(|k| f(k % rows, k / rows).into())
             .collect();
-        Ok(Self { rows, cols, data })
+        Ok(Self {
+            rows,
+            cols,
+            data,
+            logical: false,
+        })
     }
     pub fn scalar(x: impl Into<Z>) -> Self {
         Self {
+            logical: false,
             rows: 1,
             cols: 1,
             data: vec![x.into()],
         }
+    }
+    pub fn typed(mut self, logical: bool) -> Self {
+        self.logical = logical;
+        self
     }
     pub fn number(&self) -> Result<f64> {
         if self.data.len() != 1 || self.data[0].im != 0. {
@@ -80,7 +91,7 @@ impl Matrix {
         self.data[c * self.rows + r]
     }
     pub fn transpose(&self) -> Result<Self> {
-        Self::new(self.cols, self.rows, |i, j| self.get(j, i))
+        Self::new(self.cols, self.rows, |i, j| self.get(j, i)).map(|m| m.typed(self.logical))
     }
     pub fn display(&self) -> String {
         let mut s = String::new();
@@ -107,6 +118,7 @@ impl Matrix {
         s
     }
     pub fn join(a: Self, b: Self, vertical: bool) -> Result<Self> {
+        let logical = a.logical && b.logical;
         if vertical && a.cols == b.cols {
             Self::new(a.rows + b.rows, a.cols, |r, c| {
                 if r < a.rows {
@@ -126,6 +138,7 @@ impl Matrix {
         } else {
             Err("Dimensions incompatibles dans le bloc".into())
         }
+        .map(|m| m.typed(logical))
     }
 
     fn solve(mut self, mut b: Self) -> Result<Self> {
@@ -167,7 +180,8 @@ impl Matrix {
         Ok(b)
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
-        let a = self;
+        let a = self.typed(false);
+        let b = b.typed(false);
         let scalar = a.data.len() == 1 || b.data.len() == 1;
         match op {
             "*" if !scalar => {
@@ -219,6 +233,9 @@ impl Matrix {
                 "max" => Z::from(x.re.max(y.re)),
                 _ => Z::from(
                     (match op {
+                        "&" => x != Z::default() && y != Z::default(),
+                        "|" => x != Z::default() || y != Z::default(),
+                        "xor" => (x != Z::default()) != (y != Z::default()),
                         "==" => x == y,
                         "~=" => x != y,
                         ">" => x.re > y.re,
@@ -229,6 +246,12 @@ impl Matrix {
                     }) as u8 as f64,
                 ),
             }
+        })
+        .map(|m| {
+            m.typed(matches!(
+                op,
+                "==" | "~=" | "<" | ">" | "<=" | ">=" | "&" | "|" | "xor"
+            ))
         })
     }
 }
@@ -273,18 +296,25 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         return Err(format!("Arguments manquants pour {name}"));
     }
     let mut a = args.remove(0);
+    if !matches!(
+        name,
+        "reshape" | "transpose" | "ctranspose" | "fftshift" | "ifftshift"
+    ) {
+        a.logical = false;
+    }
     if a.complex() && matches!(name, "min" | "max") {
         return Err(format!("Argument réel attendu pour {name}"));
     }
     let scalar = |x: f64| Matrix::scalar(x);
     let arg = |i: usize| args[i].number();
     match (name, arity) {
-        ("zeros" | "ones" | "eye", 1 | 2) => {
+        ("zeros" | "ones" | "eye" | "true" | "false", 1 | 2) => {
             let r = count(a.number()?)?;
             let c = if arity == 1 { r } else { count(arg(0)?)? };
             Matrix::new(r, c, |i, j| {
-                (name == "ones" || name == "eye" && i == j) as u8 as f64
+                (matches!(name, "ones" | "true") || name == "eye" && i == j) as u8 as f64
             })
+            .map(|m| m.typed(matches!(name, "true" | "false")))
         }
         ("linspace", 2 | 3) => {
             let n = if arity == 3 { count(arg(1)?)? } else { 100 };
@@ -317,8 +347,35 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         ("inv", 1) => a.binary("^", scalar(-1.)),
         ("transpose", 1) => a.transpose(),
         ("complex", 1) => Ok(a),
-        ("isreal", 1) => Ok(scalar((!a.complex()) as u8 as f64)),
-        ("ctranspose", 1) => Matrix::new(a.cols, a.rows, |i, j| a.get(j, i).conj()),
+        ("isreal", 1) => Ok(scalar((!a.complex()) as u8 as f64).typed(true)),
+        ("double", 1) => Ok(a),
+        ("logical" | "not" | "isnan" | "isinf" | "isfinite", 1) => {
+            for v in &mut a.data {
+                let b = match name {
+                    "isnan" => v.is_nan(),
+                    "isinf" => v.is_infinite(),
+                    "isfinite" => v.is_finite(),
+                    "not" => *v == Z::default(),
+                    _ => *v != Z::default(),
+                };
+                *v = Z::from(b as u8 as f64);
+            }
+            Ok(a.typed(true))
+        }
+        ("and" | "or" | "xor", 2) => a.binary(
+            match name {
+                "and" => "&",
+                "or" => "|",
+                _ => "xor",
+            },
+            args.remove(0),
+        ),
+        ("nnz", 1) => Ok(scalar(
+            a.data.iter().filter(|v| **v != Z::default()).count() as f64,
+        )),
+        ("ctranspose", 1) => {
+            Matrix::new(a.cols, a.rows, |i, j| a.get(j, i).conj()).map(|m| m.typed(a.logical))
+        }
         ("fft" | "ifft" | "fft2" | "ifft2" | "fftshift" | "ifftshift", _) => {
             crate::fourier::transform(name, a, &args)
         }
@@ -342,7 +399,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                     .sqrt()
             })
         }
-        ("norm2", 1) | ("sum" | "mean" | "prod", 1 | 2) | ("min" | "max" | "std", 1) => {
+        ("norm2", 1)
+        | ("any" | "all" | "sum" | "mean" | "prod", 1 | 2)
+        | ("min" | "max" | "std", 1) => {
             let dim = if arity == 2 {
                 count(arg(0)?)?
             } else if name == "norm2" || a.rows == 1 {
@@ -360,6 +419,8 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                 |i, j| {
                     let v = (0..n).map(|k| if dim == 1 { a.get(k, j) } else { a.get(i, k) });
                     match name {
+                        "any" => Z::from(v.into_iter().any(|z| z != Z::default()) as u8 as f64),
+                        "all" => Z::from(v.into_iter().all(|z| z != Z::default()) as u8 as f64),
                         "mean" => v.sum::<Z>() / n as f64,
                         "prod" => v.product::<Z>(),
                         "min" => Z::from(v.map(|x| x.re).fold(f64::INFINITY, f64::min)),
@@ -377,6 +438,7 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                     }
                 },
             )
+            .map(|m| m.typed(matches!(name, "any" | "all")))
         }
         (_, 1) => {
             let f: fn(Z) -> Z = match name {

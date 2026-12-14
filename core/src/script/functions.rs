@@ -10,14 +10,18 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn names(&mut self, close: &str) -> Result<Vec<&'a str>> {
+    pub(super) fn names(&mut self, close: &str) -> Result<Vec<&'a str>> {
         let mut names = vec![];
         while !self.take(close) {
             if names.len() == 64 {
                 return Err("64 noms maximum".into());
             }
-            let name = self.ident()?;
-            if names.contains(&name) {
+            let name = if close == "]" && self.take("~") {
+                "~"
+            } else {
+                self.ident()?
+            };
+            if name != "~" && names.contains(&name) {
                 return Err(format!("Nom en double : {name}"));
             }
             names.push(name);
@@ -98,7 +102,16 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if nout == 1
+            && matches!(name, "feval" | "arrayfun" | "cellfun")
+            && !self.functions.contains_key(name)
+        {
+            return self.map_handle(name, args).map(|v| vec![v]);
+        }
         let Some(f) = self.functions.get(name).cloned() else {
+            if name == "find" {
+                return super::find(args, nout);
+            }
             if matches!(name, "max" | "min")
                 && (args.len() == 1 || (args.len() == 3 && matches!(args[1], V::Empty)))
                 && (1..=2).contains(&nout)
@@ -156,7 +169,9 @@ impl<'a> Parser<'a> {
         let old_end = self.end.take();
         self.at = f.start;
         self.calls += 1;
+        let loops = std::mem::take(&mut self.loops);
         let status = self.block(0, f.stop);
+        self.loops = loops;
         let line = self.t[self.at.saturating_sub(1)].line;
         self.returning = false;
         self.calls -= 1;
@@ -184,6 +199,9 @@ impl<'a> Parser<'a> {
         let args = self.args()?;
         let values = self.invoke(name, args, ids.len())?;
         for (id, val) in ids.into_iter().zip(values) {
+            if id == "~" {
+                continue;
+            }
             if self.peek() != ";" {
                 self.text.push_str(&format!("{id} =\n{}", val.display()))
             }

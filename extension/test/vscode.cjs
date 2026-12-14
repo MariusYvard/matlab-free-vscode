@@ -18,11 +18,11 @@ exports.run = async function () {
 
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
     const root = require('node:path').resolve(__dirname, '../../examples')
-    for (const [file,expected] of [['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/]]) {
+    for (const [file,expected] of [['filter.m',/power =\n100\n/],['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/]]) {
         const sample = await workspace.openTextDocument(vscode.Uri.file(root + '/' + file))
         await window.showTextDocument(sample)
         const result = await commands.executeCommand('matlab-free.runRust')
         assert.match(result.text,expected)
     }
-    console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT OK')
+    console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT, masks and anonymous functions OK')
 }

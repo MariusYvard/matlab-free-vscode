@@ -55,7 +55,7 @@ impl Session {
         if self.vars.is_empty() {
             return Err("Aucune variable à enregistrer".into());
         }
-        Ok(mat::write(&self.vars))
+        mat::write(&self.vars)
     }
 }
 

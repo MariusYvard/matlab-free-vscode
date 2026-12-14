@@ -1,4 +1,5 @@
 mod functions;
+mod handles;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},
     value::{self, check, Data as V, MAX_CELLS},
@@ -7,7 +8,7 @@ use crate::{
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Token<'a> {
     s: &'a str,
     line: usize,
@@ -87,10 +88,10 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
             }
         } else if matches!(
             src.get(..2),
-            Some(".*" | "./" | ".\\" | ".^" | ".'" | "==" | "~=" | "<=" | ">=")
+            Some("&&" | "||" | ".*" | "./" | ".\\" | ".^" | ".'" | "==" | "~=" | "<=" | ">=")
         ) {
             n = 2
-        } else if !b"\n'+-*/\\^:()[]{}.;,=<>".contains(&c) {
+        } else if !b"\n'+-*/\\^:()[]{}.;,=<>~&|@".contains(&c) {
             return Err(format!(
                 "Ligne {line} — caractère non pris en charge : {}",
                 src.chars().next().unwrap()
@@ -126,7 +127,15 @@ struct Function<'a> {
     stop: usize,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum LoopFlow {
+    Break,
+    Continue,
+}
+
 struct Parser<'a> {
+    loops: usize,
+    flow: Option<LoopFlow>,
     functions: BTreeMap<&'a str, Function<'a>>,
     missing: Option<String>,
     calls: usize,
@@ -191,6 +200,18 @@ impl<'a> Parser<'a> {
         let old = self.end.replace(n);
         let ix = self.expr(0, false)?.matrix()?;
         self.end = old;
+        if ix.logical {
+            let ids: Vec<_> = ix
+                .data
+                .iter()
+                .enumerate()
+                .filter_map(|(i, z)| (*z != Z::default()).then_some(i))
+                .collect();
+            if ids.last().is_some_and(|&i| i >= n) {
+                return Err("Masque logique hors limites".into());
+            }
+            return Ok((ids, 0, 0));
+        }
         let ids = ix
             .data
             .iter()
@@ -212,9 +233,10 @@ impl<'a> Parser<'a> {
         let (r, c) = a.shape();
         let (rows, cols, ids) = self.offsets(r, c, brace)?;
         match a {
-            V::Num(m) if !brace => Ok(V::Num(M::new(rows, cols, |r, c| {
-                m.data[ids[c * rows + r]]
-            })?)),
+            V::Num(_) if !brace && ids.is_empty() => Ok(V::Empty),
+            V::Num(m) if !brace => Ok(V::Num(
+                M::new(rows, cols, |r, c| m.data[ids[c * rows + r]])?.typed(m.logical),
+            )),
             V::Cells(_, _, cells) if brace && ids.len() == 1 => Ok(cells[ids[0]].clone()),
             V::Cells(_, _, cells) if !brace && ids.len() <= MAX_CELLS => {
                 let mut weight = 0;
@@ -260,7 +282,7 @@ impl<'a> Parser<'a> {
         let out = if two {
             self.expect(",")?;
             let (c, _, _) = self.indices(cols)?;
-            if r.len() > MAX / c.len() {
+            if r.len().saturating_mul(c.len()) > MAX {
                 return Err("Trop d’indices".into());
             }
             let ids = c
@@ -269,6 +291,10 @@ impl<'a> Parser<'a> {
                 .collect();
             (r.len(), c.len(), ids)
         } else {
+            if nr == 0 && nc == 0 {
+                nr = r.len();
+                nc = 1;
+            }
             if !colon && (nr == 1 || nc == 1) {
                 if rows == 1 {
                     nr = 1;
@@ -370,8 +396,16 @@ impl<'a> Parser<'a> {
             "[" if self.take("]") => V::Empty,
             "[" => V::Num(self.literal()?),
             "{" => self.cells()?,
-            "-" => V::scalar(-1.).binary(".*", self.expr(6, block)?)?,
-            "+" => self.expr(6, block)?,
+            "@" => self.handle()?,
+            "~" => value::call("not", vec![self.expr(10, block)?])?,
+            "-" => {
+                let mut m = self.expr(10, block)?.matrix()?;
+                for v in &mut m.data {
+                    *v = -*v;
+                }
+                V::Num(m.typed(false))
+            }
+            "+" => self.expr(10, block)?,
             "end" if self.end.is_some() => V::scalar(self.end.unwrap() as f64),
             _ if s.len() >= 2 && s.starts_with(['\'', '"']) => {
                 let quote = &s[..1];
@@ -383,8 +417,10 @@ impl<'a> Parser<'a> {
                 self.invoke(s, args, 1)?.remove(0)
             }
             "pi" => V::scalar(std::f64::consts::PI),
-            "true" => V::scalar(1.),
-            "false" => V::scalar(0.),
+            "true" => V::boolean(true),
+            "false" => V::boolean(false),
+            "NaN" | "nan" => V::scalar(f64::NAN),
+            "Inf" | "inf" => V::scalar(f64::INFINITY),
             "i" | "j" => V::scalar(Z::i()),
             _ if s.ends_with(['i', 'j']) && s.len() > 1 => V::scalar(Z::new(
                 0.,
@@ -406,16 +442,26 @@ impl<'a> Parser<'a> {
             }
             if matches!(op, "(" | "{") && !(block && self.t[self.at].space) {
                 self.next();
-                a = self.index(a, op == "{")?;
+                a = match a {
+                    V::Handle(h) if op == "(" => {
+                        let args = self.args()?;
+                        self.apply(&h, args)?
+                    }
+                    _ => self.index(a, op == "{")?,
+                };
                 continue;
             }
             let prec = match op {
-                "==" | "~=" | "<" | ">" | "<=" | ">=" => 1,
-                ":" => 2,
-                "+" | "-" => 4,
-                "*" | "/" | "\\" | ".*" | "./" | ".\\" => 5,
-                "^" | ".^" => 7,
-                "'" | ".'" => 8,
+                "||" => 1,
+                "&&" => 2,
+                "|" => 3,
+                "&" => 4,
+                "==" | "~=" | "<" | ">" | "<=" | ">=" => 5,
+                ":" => 6,
+                "+" | "-" => 8,
+                "*" | "/" | "\\" | ".*" | "./" | ".\\" => 9,
+                "^" | ".^" => 11,
+                "'" | ".'" => 12,
                 _ => break,
             };
             if prec < min
@@ -427,15 +473,25 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.next();
-            if prec == 8 {
+            if prec == 12 {
                 a = value::call(if op == "'" { "ctranspose" } else { "transpose" }, vec![a])?;
+                continue;
+            }
+            if matches!(op, "&&" | "||") {
+                let left = a.number()? != 0.;
+                if left == (op == "||") {
+                    self.skip_operand(op)?;
+                    a = V::boolean(left);
+                } else {
+                    a = V::boolean(self.expr(prec + 1, block)?.number()? != 0.);
+                }
                 continue;
             }
             let b = self.expr(prec + 1, block)?;
             if op == ":" {
                 let x = a.number()?;
                 let (step, y) = if self.take(":") {
-                    (b.number()?, self.expr(3, block)?.number()?)
+                    (b.number()?, self.expr(7, block)?.number()?)
                 } else {
                     (1., b.number()?)
                 };
@@ -451,6 +507,36 @@ impl<'a> Parser<'a> {
         }
         self.depth -= 1;
         Ok(a)
+    }
+
+    // A skipped short-circuit operand must not resolve variables or call functions.
+    fn skip_operand(&mut self, op: &str) -> Result<()> {
+        let start = self.at;
+        let mut closing = vec![];
+        loop {
+            let t = self.peek();
+            if t.is_empty()
+                || closing.is_empty()
+                    && (matches!(t, ";" | "," | "\n" | ")" | "]" | "}" | "||")
+                        || t == "&&" && op == "&&")
+            {
+                break;
+            }
+            match t {
+                "(" => closing.push(")"),
+                "[" => closing.push("]"),
+                "{" => closing.push("}"),
+                ")" | "]" | "}" if closing.pop() != Some(t) => {
+                    return Err("Délimiteur inattendu".into())
+                }
+                _ => {}
+            }
+            self.next();
+        }
+        if self.at == start || !closing.is_empty() {
+            return Err("Opérande logique incomplet".into());
+        }
+        Ok(())
     }
 
     fn assignment(&self) -> bool {
@@ -521,7 +607,12 @@ impl<'a> Parser<'a> {
                     return Err("Dimensions incompatibles pour l’affectation".into());
                 }
                 for (i, pos) in ix.into_iter().enumerate() {
-                    m.data[pos] = value.data[i % value.data.len()]
+                    let z = value.data[i % value.data.len()];
+                    m.data[pos] = if m.logical {
+                        Z::from((z != Z::default()) as u8 as f64)
+                    } else {
+                        z
+                    }
                 }
                 Ok(())
             }
@@ -571,9 +662,12 @@ impl<'a> Parser<'a> {
                 return Err("Séparateur attendu après la condition".into());
             }
             if cond != 0.0 {
-                self.block(depth + 1, alt.unwrap_or(end))?;
-                if keyword == "while" && !self.returning {
-                    continue;
+                if keyword == "while" {
+                    if self.loop_body(depth, end)? {
+                        continue;
+                    }
+                } else {
+                    self.block(depth + 1, alt.unwrap_or(end))?;
                 }
             } else if let Some(i) = alt {
                 self.at = i + 1;
@@ -591,6 +685,15 @@ impl<'a> Parser<'a> {
         Err("Limite de 10 000 tours de boucle atteinte".into())
     }
 
+    // A branch propagates loop control. Only the nearest loop consumes it.
+    fn loop_body(&mut self, depth: usize, end: usize) -> Result<bool> {
+        self.loops += 1;
+        let result = self.block(depth + 1, end);
+        self.loops -= 1;
+        result?;
+        Ok(self.flow.take() != Some(LoopFlow::Break) && !self.returning)
+    }
+
     fn block(&mut self, depth: usize, stop: usize) -> Result<()> {
         if depth > 16 {
             return Err("Trop de boucles imbriquées".into());
@@ -599,7 +702,7 @@ impl<'a> Parser<'a> {
             while matches!(self.peek(), ";" | "," | "\n") {
                 self.next();
             }
-            if self.at == stop || self.returning {
+            if self.at == stop || self.returning || self.flow.is_some() {
                 return Ok(());
             }
             if self.at > stop || self.peek().is_empty() {
@@ -608,6 +711,17 @@ impl<'a> Parser<'a> {
             self.steps += 1;
             if self.steps > 100_000 || self.text.len() > 256_000 {
                 return Err("Budget de calcul ou de sortie dépassé".into());
+            }
+            if matches!(self.peek(), "break" | "continue") {
+                if self.loops == 0 {
+                    return Err(format!("{} hors boucle", self.peek()));
+                }
+                self.flow = Some(if self.next() == "break" {
+                    LoopFlow::Break
+                } else {
+                    LoopFlow::Continue
+                });
+                return Ok(());
             }
             if self.calls > 0 && self.take("return") {
                 self.returning = true;
@@ -640,15 +754,20 @@ impl<'a> Parser<'a> {
                     self.at = start;
                     self.vars.insert(id.to_string(), V::scalar(x));
                     check(self.vars)?;
-                    self.block(depth + 1, end)?;
-                    if self.returning {
+                    if !self.loop_body(depth, end)? {
                         break;
                     }
                 }
                 self.at = end + 1;
             } else if self.take("clear") {
-                self.take("all");
-                self.vars.clear()
+                if self.take("all") || !valid_name(self.peek()) {
+                    self.vars.clear()
+                } else {
+                    while valid_name(self.peek()) {
+                        let name = self.next();
+                        self.vars.remove(name);
+                    }
+                }
             } else if matches!(self.peek(), "disp" | "plot") && self.t[self.at + 1].s == "(" {
                 let cmd = self.next();
                 self.next();
@@ -732,6 +851,8 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
         functions: BTreeMap::new(),
         missing: None,
         calls: 0,
+        loops: 0,
+        flow: None,
         returning: false,
         at: 0,
         depth: 0,
@@ -775,4 +896,67 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
         return Err(format!("Ligne {} — {e}", p.t[p.at.saturating_sub(1)].line));
     }
     Ok(json!({"text":p.text,"plots":p.plots}))
+}
+
+// MATLAB find always enumerates nonzero elements in column order.
+fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    if !(1..=3).contains(&args.len()) || !(1..=3).contains(&nout) {
+        return Err("Signature incorrecte pour find".into());
+    }
+    let last = if args.len() == 3 {
+        match args[2].text()? {
+            "first" => false,
+            "last" => true,
+            _ => return Err("Direction first ou last attendue".into()),
+        }
+    } else {
+        false
+    };
+    let limit = if args.len() > 1 {
+        let n = args[1].clone().number()?;
+        if n == 0. {
+            0
+        } else {
+            matrix::count(n)?
+        }
+    } else {
+        MAX
+    };
+    if matches!(args[0], V::Empty) {
+        return Ok(vec![V::Empty; nout]);
+    }
+    let m = args.remove(0).matrix()?;
+    let mut ids: Vec<_> = m
+        .data
+        .iter()
+        .enumerate()
+        .filter_map(|(i, v)| (*v != Z::default()).then_some(i))
+        .collect();
+    if last {
+        ids.drain(..ids.len().saturating_sub(limit));
+    } else {
+        ids.truncate(limit)
+    }
+    if ids.is_empty() {
+        return Ok(vec![V::Empty; nout]);
+    }
+    let (r, c) = if m.rows == 1 {
+        (1, ids.len())
+    } else {
+        (ids.len(), 1)
+    };
+    (0..nout)
+        .map(|k| {
+            let result = M::new(r, c, |i, j| {
+                let idx = ids[i + j * r];
+                match k {
+                    0 if nout == 1 => Z::from((idx + 1) as f64),
+                    0 => Z::from((idx % m.rows + 1) as f64),
+                    1 => Z::from((idx / m.rows + 1) as f64),
+                    _ => m.data[idx],
+                }
+            })?;
+            Ok(V::Num(result.typed(k == 2 && m.logical)))
+        })
+        .collect()
 }

@@ -18,6 +18,8 @@ node_modules/**
 .gitignore
 *.md
 !README.md
+!CHANGELOG.md
+*.vsix
 
 # Misc
 .eslintrc*

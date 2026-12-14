@@ -68,3 +68,18 @@ test('project: sibling function, isolation, MAT types and complex FFT', async t 
     assert.match(local.text,/peak =\n5\n/)
     assert.ok(Math.abs(local.plots[0].y[5]-1)<1e-12)
 })
+
+test('filter: persistent closures, logical arrays and MAT flags', async t => {
+    const { RustSession } = bundle('RustSession')
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    const run = await s.call('run', readFileSync('../examples/filter.m','utf8'))
+    assert.match(run.text, /power =\n100\n/)
+    assert.equal(run.vars.find(v=>v.name==='valid').class,'logical')
+    const data = await s.call('save')
+    await s.call('load',data)
+    assert.equal((await s.call('run','disp(samples(valid))')).text, '3\t4\n')
+    await s.call('run','a=2; f=@(x) a*x; a=3;')
+    assert.equal((await s.call('run','disp(f(4))')).text, '8\n')
+    await assert.rejects(s.call('save'), /clear/)
+})

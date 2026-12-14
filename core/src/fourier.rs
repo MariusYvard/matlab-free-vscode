@@ -82,6 +82,7 @@ pub fn transform(name: &str, m: Matrix, args: &[Matrix]) -> Result<Matrix> {
             Matrix::new(m.rows, m.cols, |r, c| {
                 m.get((r + dr) % m.rows, (c + dc) % m.cols)
             })
+            .map(|out| out.typed(m.logical))
         }
         _ => Err(format!("Signature incorrecte pour {name}")),
     }

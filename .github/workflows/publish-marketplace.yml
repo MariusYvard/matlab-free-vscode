@@ -1,0 +1,48 @@
+name: Publish VS Code Marketplace
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact extension version to publish (without v)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: matlab-free-vscode-${{ github.sha }}
+          path: extension
+      - name: Verify the tested VSIX and publish with Trusted Publishing
+        working-directory: extension
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          python3 ../test/check_vsix.py "$REQUESTED_VERSION"
+          npm ci --ignore-scripts
+          ./node_modules/.bin/vsce publish --oidc --packagePath "matlab-free-vscode-$REQUESTED_VERSION.vsix"

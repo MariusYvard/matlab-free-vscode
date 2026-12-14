@@ -118,6 +118,32 @@ z = complex(real(A),imag(A));
     np.testing.assert_allclose(np.fromstring(result,sep=' '),[a.real[1,0],a.imag[1,0],np.float32(a.real[1,0])],rtol=1e-10)
     print('168 NumPy comparisons, mixed types, overwrite protection, MLX OK')
 
+# Logical flags matter: numeric 0/1 arrays are not valid substitutes for masks.
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    src, dst = folder / 'masks.mat', folder / 'values.mat'
+    script = folder / 'filter.m'
+    x = np.arange(-12., 12.).reshape(4, 6)
+    mask = (x > -4) & (x < 6)
+    io.savemat(src, {'X': x, 'M': mask, 'info': {'mask': mask}}, do_compression=True)
+    script.write_text("""selected=X(M); nested=X(info.mask); valid=X>-4 & X<6;
+[i,j,v]=find(valid); total=nnz(valid); X(~valid)=0;
+power=arrayfun(@(x) x.^2,selected);
+""")
+    cli('run', script, '--load', src, '--save', dst)
+    out = io.loadmat(dst, mat_dtype=True)
+    idx = np.flatnonzero(mask.ravel(order='F'))
+    selected = x.ravel(order='F')[idx, None]
+    for key, expected in {
+        'M': mask, 'valid': mask, 'selected': selected, 'nested': selected,
+        'i': idx[:, None] % 4 + 1, 'j': idx[:, None] // 4 + 1, 'v': mask[mask,None],
+        'total': [[mask.sum()]], 'X': np.where(mask,x,0), 'power': selected**2
+    }.items():
+        np.testing.assert_array_equal(out[key], expected, err_msg=key)
+    for logical in (out['M'], out['valid'], out['v'], out['info']['mask'][0,0]):
+        assert logical.dtype == np.bool_
+    print('10 mask, indexing and anonymous function comparisons, MAT logical flags OK')
+
 def compare_mat(a,b):
     # A scalar struct without any fields is represented by SciPy as [[None]].
     if a is None or b is None:

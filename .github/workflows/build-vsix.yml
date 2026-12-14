@@ -9,75 +9,13 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install GNU Octave
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y octave gnuplot-nox fonts-freefont-otf ghostscript
-
-      - name: Run compatibility tests
-        run: octave --no-gui --eval "run('test/test_compat.m')"
-
-      - name: Run figure interception tests (headless)
-        run: octave --no-gui --eval "run('test/test_figures.m')"
-
-  build:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: extension
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-
-      - name: Check Rust and build native CLI
-        working-directory: core
-        run: |
-          rustup update stable --no-self-update
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-          cargo build --locked --release
-
-      - name: Compare MAT files and numerical results
-        run: |
-          python -m pip install numpy scipy h5py
-          python ../test/interop.py
-
-      - name: Compile extension and exercise WebAssembly
-        run: |
-          npm ci
-          npm test
-
-      - name: Package VSIX
-        run: npm run package
-
-      - name: Upload artifact (PR / push sans tag)
-        uses: actions/upload-artifact@v4
-        with:
-          name: matlab-free-vscode-${{ github.sha }}
-          path: extension/*.vsix
-          retention-days: 14
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/checks.yml
 
   release:
-    needs: [test, build]
+    needs: checks
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

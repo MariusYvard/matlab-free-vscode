@@ -1,8 +1,10 @@
 {
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free · Rust & Octave",
-  "description": "Calcul matriciel en Rust, lecture MAT et MLX, exécution de scripts .m et intégration GNU Octave.",
-  "version": "0.7.0",
+  "description": "Exécutez des scripts MATLAB (.m) dans VS Code, explorez les données MAT et extrayez le code MLX. Moteur Rust intégré et GNU Octave en option.",
+  "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
+  "bugs": { "url": "https://github.com/MariusYvard/matlab-free-vscode/issues" },
+  "version": "0.8.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -20,10 +22,12 @@
   "keywords": [
     "matlab",
     "octave",
-    "free",
-    "antigravity",
-    "3d",
-    "vrml"
+    "mat",
+    "mlx",
+    "fft",
+    "rust",
+    "matrix",
+    "webassembly"
   ],
   "activationEvents": [
     "onLanguage:matlab",
@@ -244,7 +248,7 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^2.22.0",
+    "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.0",
     "typescript": "^5.3.0"
   },

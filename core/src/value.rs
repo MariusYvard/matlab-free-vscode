@@ -5,7 +5,18 @@ use crate::{
 pub const MAX_CELLS: usize = 16_384;
 
 #[derive(Clone, Debug)]
+pub enum Handle {
+    Named(String),
+    Anonymous {
+        inputs: Vec<String>,
+        body: String,
+        captured: Workspace,
+    },
+}
+
+#[derive(Clone, Debug)]
 pub enum Data {
+    Handle(std::sync::Arc<Handle>),
     Num(Matrix),
     Text(String),
     Record(Workspace),
@@ -16,6 +27,9 @@ pub enum Data {
 impl Data {
     pub fn scalar(x: impl Into<Z>) -> Self {
         Self::Num(Matrix::scalar(x))
+    }
+    pub fn boolean(x: bool) -> Self {
+        Self::Num(Matrix::scalar(x as u8 as f64).typed(true))
     }
     pub fn matrix(self) -> Result<Matrix> {
         match self {
@@ -37,14 +51,16 @@ impl Data {
             Self::Num(m) => (m.rows, m.cols),
             Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
-            Self::Record(_) => (1, 1),
+            Self::Handle(_) | Self::Record(_) => (1, 1),
             Self::Empty => (0, 0),
         }
     }
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Num(m) if m.logical => "logical",
             Self::Num(m) if m.complex() => "complex double",
             Self::Num(_) | Self::Empty => "double",
+            Self::Handle(_) => "function_handle",
             Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
@@ -52,11 +68,12 @@ impl Data {
     }
     pub fn bytes(&self) -> usize {
         match self {
+            Self::Num(m) if m.logical => m.data.len(),
             Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
             Self::Record(v) => v.values().map(Self::bytes).sum(),
             Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
-            Self::Empty => 0,
+            Self::Handle(_) | Self::Empty => 0,
         }
     }
     pub fn weight(&self, depth: usize) -> Result<usize> {
@@ -72,6 +89,12 @@ impl Data {
             Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
             Self::Cells(_, _, v) => v.iter().try_fold(8 * v.len() + 1, add),
             Self::Text(t) => Ok(t.len() + 1),
+            Self::Handle(h) => match h.as_ref() {
+                Handle::Named(name) => Ok(name.len() + 1),
+                Handle::Anonymous { body, captured, .. } => {
+                    captured.values().try_fold(body.len() + 1, add)
+                }
+            },
             Self::Empty => Ok(1),
         }
     }
@@ -87,6 +110,12 @@ impl Data {
     }
     pub fn display(&self) -> String {
         match self {
+            Self::Handle(h) => match h.as_ref() {
+                Handle::Named(name) => format!("@{name}\n"),
+                Handle::Anonymous { inputs, body, .. } => {
+                    format!("@({}) {body}\n", inputs.join(","))
+                }
+            },
             Self::Num(m) => m.display(),
             Self::Record(map) => map
                 .iter()
@@ -125,7 +154,7 @@ impl Data {
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
-    let bool_value = |b: bool| Ok(Data::scalar(b as u8 as f64));
+    let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
         ("struct", n) if n % 2 == 0 => {
@@ -165,7 +194,24 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("isstruct", 1) => bool_value(matches!(args[0], Record(_))),
         ("iscell", 1) => bool_value(matches!(args[0], Cells(..))),
         ("ischar", 1) => bool_value(matches!(args[0], Text(_))),
-        ("isnumeric", 1) => bool_value(matches!(args[0], Num(_) | Empty)),
+        ("islogical", 1) => bool_value(matches!(&args[0],Num(m) if m.logical)),
+        ("isnumeric", 1) => {
+            bool_value(matches!(&args[0], Empty) || matches!(&args[0],Num(m) if !m.logical))
+        }
+        ("any" | "all", 1) if matches!(args[0], Empty) => bool_value(name == "all"),
+        ("nnz" | "sum", 1) if matches!(args[0], Empty) => Ok(Data::scalar(0.)),
+        ("any" | "all", 2) if matches!(&args[1],Text(t) if t=="all") => {
+            if matches!(args[0], Empty) {
+                return bool_value(name == "all");
+            }
+            let m = args.remove(0).matrix()?;
+            let mut values = m.data.iter().map(|z| *z != Z::default());
+            bool_value(if name == "any" {
+                values.any(|b| b)
+            } else {
+                values.all(|b| b)
+            })
+        }
         ("isempty", 1) => {
             let (r, c) = args[0].shape();
             bool_value(r * c == 0)
@@ -217,6 +263,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 .map(|(i, a)| {
                     if i == 1 && matches!(name, "fft" | "ifft") && matches!(a, Empty) {
                         Ok(Matrix {
+                            logical: false,
                             rows: 0,
                             cols: 0,
                             data: vec![],

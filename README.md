@@ -7,7 +7,7 @@
 
 # matlab-free-vscode
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.7.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer MATLAB, Octave, Rust ou Python. L'intégration GNU Octave reste disponible pour les usages avancés.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.8.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer MATLAB, Octave, Rust ou Python. L'intégration GNU Octave reste disponible pour les usages avancés.
 
 ## Essayer en deux minutes
 
@@ -24,6 +24,20 @@ Dans les réglages, `"matlab-free.engine": "auto"` utilise Octave lorsqu'il est 
 | `.mat` v4, v6, v7 | Aperçu en lecture seule. Matrices doubles réelles et complexes. En Level 5, texte, cellules et structures scalaires, y compris les blocs zlib. Sauvegarde des données compatibles en Level 5. |
 | `.mat` v7.3 | Import partiel de jeux de données HDF5 numériques racine portant `MATLAB_class`. Certains anciens stockages restent en aperçu de métadonnées. |
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
+
+## Filtrer des mesures
+
+Dans [filter.m](examples/filter.m), le masque retient les positions 2 et 5. La fonction anonyme conserve le gain de 2 même après modification de la variable. L'énergie calculée vaut 100.
+
+```matlab
+samples = [-2 3 NaN 0 4 Inf];
+valid = isfinite(samples) & samples > 0;
+gain = 2;
+scale = @(x) gain*x;
+gain = 10;
+power = sum(arrayfun(scale, samples(valid)).^2)
+clear scale
+```
 
 ## Analyser un signal complexe
 
@@ -48,7 +62,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Le moteur cible le calcul 2D et les fonctions MATLAB courantes. Les tableaux de structures, les classes, les fonctions anonymes ou imbriquées et les toolboxes propriétaires restent hors périmètre. Octave reste disponible pour les usages avancés. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Le moteur cible le calcul 2D et les fonctions MATLAB courantes. Les tableaux de structures, les classes, les fonctions imbriquées et les toolboxes propriétaires restent hors périmètre. Octave reste disponible pour les usages avancés. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Avec GNU Octave
 
@@ -105,6 +119,8 @@ Vérifiez l'installation : `octave --version` doit retourner quelque chose.
 ---
 
 ## Installation
+
+Le [guide Marketplace](docs/marketplace.md) décrit le compte éditeur et la publication manuelle depuis GitHub Actions. Un VSIX produit par la CI peut être installé localement avant son référencement dans VS Code.
 
 ### Option A — VSIX pré-compilé (recommandé)
 
