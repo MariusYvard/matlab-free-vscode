@@ -9,6 +9,7 @@ let editListener,receive,page,modelText=''
 const disposable={dispose(){}}
 const doc={version:1,getText:()=>modelText,positionAt:n=>n,save:async()=>true}
 const host={
+    window:{},commands:{},
     workspace:{
         onDidChangeTextDocument(fn){editListener=fn;return disposable},
         async applyEdit(edit){
@@ -34,9 +35,43 @@ function bundle(file){
     new Function('module','require','__dirname',code)(mod,k=>k==='vscode'?host:require(k),out)
     return mod.exports
 }
-const {BlockEditor}=bundle('BlockEditor')
+const {BlockEditor,importDiagram}=bundle('BlockEditor')
 const {starter,encode}=bundle('BlockModel')
+async function importCheck(file){
+    const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-copy-'))
+    const uri=path=>({path,scheme:'file',fsPath:path})
+    const dest=uri(path.join(folder,'copy.mdl'))
+    const source=uri(path.resolve(file)),before=fs.readFileSync(source.path)
+    let opened=false
+    host.workspace.isTrusted=true
+    host.workspace.fs={stat:u=>fs.statSync(u.path),readFile:u=>fs.readFileSync(u.path)}
+    Object.assign(host.window,{showQuickPick:async list=>list[0],showSaveDialog:async()=>dest,showInformationMessage:async()=>true})
+    host.commands.executeCommand=async(cmd,u,type)=>{opened=cmd==='vscode.openWith'&&u===dest&&type==='matlab-free.blocks'}
+    const {RustSession}=bundle('RustSession')
+    const engine=new RustSession()
+    try{
+        await importDiagram(source)
+        assert.ok(opened)
+        const copy=fs.readFileSync(dest.path)
+        const read=data=>engine.diagram(data,async name=>fs.readFileSync(path.join(path.dirname(file),name+'.mdl')))
+        const run=async bytes=>{
+            const sys=(await read(bytes)).systems[0]
+            const result=await engine.call('simulate',JSON.stringify([sys,5,0.01,1]))
+            return result.traces.map(t=>t.values)
+        }
+        assert.deepEqual(await run(copy),await run(before))
+        await assert.rejects(importDiagram(source),/existe déjà/)
+        assert.deepEqual(fs.readFileSync(dest.path),copy)
+        assert.deepEqual(fs.readFileSync(source.path),before)
+        console.log('Editable copy, equivalent traces and original preserved:',path.basename(file))
+    }finally{
+        engine.dispose()
+        if(fs.existsSync(dest.path))fs.unlinkSync(dest.path)
+        fs.rmdirSync(folder)
+    }
+}
 async function main(){
+    for(const f of ['../examples/assembly.mdl',...process.argv.slice(2)])await importCheck(f)
     const browser=await chromium.launch({channel:'chrome',headless:true})
     try{
         page=await browser.newPage({viewport:{width:1250,height:940}})
@@ -64,6 +99,20 @@ async function main(){
         await run()
         assert.match(await page.locator('#samples').innerText(),/1.977/)
         await snap('studio')
+        assert.equal(await page.locator('.tile').count(),31)
+        await page.click('#copy-block')
+        assert.equal(await page.locator('[data-kind=Gain]').count(),2)
+        assert.equal(await page.locator('[data-wire]').count(),3)
+        await page.click('#undo')
+        assert.equal(await page.locator('[data-kind=Gain]').count(),1)
+        await page.keyboard.press('Control+y')
+        assert.equal(await page.locator('[data-kind=Gain]').count(),2)
+        await page.keyboard.press('Control+z')
+        await page.click('#arrange')
+        assert.equal(await page.locator('.box').first().evaluate(el=>el.offsetLeft),30)
+        await page.click('#undo')
+        await page.click('#fit-board')
+        await page.click('[data-kind=Gain]')
         await page.fill('[data-key=Gain]','3')
         await page.press('[data-key=Gain]','Enter')
         await page.waitForSelector('#scope',{state:'hidden'})
@@ -97,6 +146,16 @@ async function main(){
         await page.fill('#query','missingXYZ')
         await page.waitForSelector('#no-block')
         await page.click('#clear-query')
+        await page.fill('#query','commutateur')
+        await page.press('#query','Enter')
+        assert.equal(await page.locator('.chosen .in').count(),3)
+        await page.selectOption('[data-key=Criteria]','u2 >= Threshold')
+        await page.click('#remove-block')
+        await page.fill('#query','porte logique')
+        await page.press('#query','Enter')
+        await page.selectOption('[data-key=Operator]','NOT')
+        assert.equal(await page.locator('.chosen .in').count(),1)
+        await page.click('#remove-block')
         await page.fill('#query','sum')
         assert.equal(await page.locator('.tile:visible span').innerText(),'Somme')
         await page.fill('#query','constant')

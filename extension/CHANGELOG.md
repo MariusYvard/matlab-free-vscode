@@ -1,5 +1,12 @@
 # Historique
 
+## 0.14.0
+
+- Bibliothèque de 31 blocs, modèle de boucle PID, duplication, placement automatique et historique de vue.
+- Création d’une copie MDL modifiable depuis un schéma MDL ou SLX compatible, avec aplatissement des sous-systèmes.
+- Comparaisons, commutateurs, portes logiques, retards entiers, entrées vectorielles constantes avec sélection, PI discret limité et arrêt de simulation.
+- Saisie de scénarios scalaires et traduction de certains diagrammes de décision Stateflow sans état.
+
 ## 0.13.0
 
 - Bibliothèque illustrée avec cinq familles, recherche bilingue, insertion au clavier et glisser-déposer.

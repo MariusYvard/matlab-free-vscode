@@ -38,7 +38,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         c.setTransform(d,0,0,d,0,0)
         c.clearRect(0,0,w,h)
         const ink=getComputedStyle(canvas).color
-        const x=(i:number)=>66+(time[i]-time[lo])/(time[hi]-time[lo])*(w-100)
+        const x=(i:number)=>66+(time[i]-time[lo])/(time[hi]-time[lo]||1)*(w-100)
         let min=Infinity,max=-Infinity
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
@@ -136,6 +136,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
             fixed=true;cursor=clamp(cursor+(e.key==='ArrowLeft'?-1:1))
         }else if(['+','=','-'].includes(e.key)){
+            if(result.time.length===1)return
             const end=result.time.length-1
             const size=Math.max(1,Math.min(end,Math.round((hi-lo)*(e.key==='-'?2:.5))))
             lo=Math.max(0,Math.min(end-size,cursor-Math.floor(size/2)));hi=lo+size
@@ -165,6 +166,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         const values=[]
         for(const field of Array.from(groups[select.selectedIndex].querySelectorAll('input'))){
+            if(field.name.startsWith('Signal:')){values.push(field.value.trim());continue}
             if(!Number.isFinite(field.valueAsNumber)){
                 status.textContent='Valeur numérique requise pour '+field.name
                 field.focus()

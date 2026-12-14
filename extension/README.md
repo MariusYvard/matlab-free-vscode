@@ -12,7 +12,13 @@ Ouvrez la palette de commandes et choisissez **MATLAB: Nouveau diagramme de bloc
 - Cliquez sur la sortie droite puis sur l’entrée gauche. Une entrée accepte un fil, une sortie peut alimenter plusieurs blocs. Cliquez sur un fil pour le retirer. Un oscilloscope affiche jusqu’à quatre entrées.
 - Cliquez sur **Simuler** puis sur **Enregistrer**. Pour modifier à nouveau le fichier, utilisez **MATLAB: Modifier un diagramme de blocs** dans le menu contextuel de l’explorateur.
 
-Seuls les fichiers au format texte produit par cet éditeur sont modifiables. L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers générés avec l’éditeur Simulink d’origine n’a pas été vérifiée.
+La bibliothèque réunit **31 blocs en six familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+
+Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie aplatit les niveaux et reprend les calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion.
+
+L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers produits avec l’éditeur Simulink d’origine n’a pas été vérifiée.
+
+Dans la visionneuse, un scénario **Signal Editor** scalaire peut être fourni manuellement. Saisissez des couples temps et valeur séparés par des espaces, par exemple `0:0 1:0 1:1 5:1` pour un échelon à 1 seconde. Le fichier MAT du scénario n’est pas chargé automatiquement.
 
 ## Nouveautés de la version 0.12.0
 

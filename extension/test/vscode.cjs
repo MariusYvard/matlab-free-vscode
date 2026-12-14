@@ -41,6 +41,7 @@ exports.run = async function () {
     }
     const model = vscode.Uri.file(root + '/../examples/feedback.mdl')
     await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
+    assert.ok((await commands.getCommands()).includes('matlab-free.importDiagram'))
     const custom=()=>window.tabGroups.all.flatMap(g=>g.tabs).some(t=>t.input?.viewType==='matlab-free.files')
     for(let i=0;i<50 && !custom();i++) await new Promise(resolve=>setTimeout(resolve,100))
     assert.ok(custom(),'missing diagram editor')

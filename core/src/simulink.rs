@@ -7,7 +7,38 @@ use std::{
     io::{Cursor, Read},
 };
 
+mod decisions;
 const PARAMETERS: &[&str] = &[
+    "SFBlockType",
+    "Function",
+    "Criteria",
+    "Threshold",
+    "Operator",
+    "relop",
+    "const",
+    "Minimum",
+    "Maximum",
+    "DelayLength",
+    "DelayLengthSource",
+    "IndexOptions",
+    "IndexMode",
+    "Indices",
+    "InputPortWidth",
+    "LowerSaturationLimit",
+    "UpperSaturationLimit",
+    "AntiWindupMode",
+    "Kb",
+    "UseKiTs",
+    "TrackingMode",
+    "LimitIntegrator",
+    "SatLimitsSource",
+    "UseExternalTs",
+    "FileName",
+    "ActiveSignal",
+    "ActiveScenario",
+    "IsBus",
+    "Interpolate",
+    "OutputAfterFinalValue",
     "winding_type",
     "rotor_param",
     "pm_flux_linkage",
@@ -206,7 +237,19 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
         if PARAMETERS.contains(&key)
             || matches!(
                 key,
-                "Position" | "LineType" | "Src" | "Dst" | "Name" | "SID" | "BlockType"
+                "SSID"
+                    | "scope"
+                    | "type"
+                    | "name"
+                    | "executionOrder"
+                    | "labelString"
+                    | "Position"
+                    | "LineType"
+                    | "Src"
+                    | "Dst"
+                    | "Name"
+                    | "SID"
+                    | "BlockType"
             )
         {
             parent.props.insert(key.into(), child.prop("value").into());
@@ -214,7 +257,23 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
     } else if child.kind == "InstanceData" && parent.kind == "Block" {
         parent.props.extend(child.props);
     } else if !child.children.is_empty()
-        || matches!(child.kind.as_str(), "Block" | "System" | "Line" | "Branch")
+        || matches!(
+            child.kind.as_str(),
+            "Block"
+                | "System"
+                | "Line"
+                | "Branch"
+                | "chart"
+                | "Children"
+                | "src"
+                | "dst"
+                | "junction"
+                | "transition"
+                | "data"
+                | "state"
+                | "event"
+                | "function"
+        )
     {
         parent.children.push(child);
     }
@@ -258,7 +317,22 @@ fn xml(text: &str) -> Result<Node> {
                     .last_mut()
                     .unwrap()
                     .props
-                    .insert("value".into(), value.into_owned());
+                    .entry("value".into())
+                    .or_default()
+                    .push_str(&value);
+            }
+            // quick-xml separates references from surrounding text (e.g. &gt;=).
+            Event::GeneralRef(r) if stack.last().unwrap().kind == "P" => {
+                let name = r.decode().map_err(|e| e.to_string())?;
+                let escaped = format!("&{name};");
+                let value = quick_xml::escape::unescape(&escaped).map_err(|e| e.to_string())?;
+                stack
+                    .last_mut()
+                    .unwrap()
+                    .props
+                    .entry("value".into())
+                    .or_default()
+                    .push_str(&value);
             }
             Event::Eof => break,
             Event::DocType(_) => return Err("DTD non prise en charge".into()),
@@ -303,11 +377,14 @@ fn parse(bytes: &[u8]) -> Result<Vec<Value>> {
     let mut systems = vec![];
     if bytes.starts_with(b"PK") {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "SLX illisible")?;
+        let mut charts = vec![];
         let mut left = 16 * 1024 * 1024u64;
         for i in 0..zip.len() {
             let item = zip.by_index(i).map_err(|e| e.to_string())?;
             let name = item.name();
-            if name != "simulink/blockdiagram.xml"
+            let chart = name.starts_with("simulink/stateflow/chart_") && name.ends_with(".xml");
+            if !chart
+                && name != "simulink/blockdiagram.xml"
                 && !(name.starts_with("simulink/systems/system_") && name.ends_with(".xml"))
             {
                 continue;
@@ -325,8 +402,17 @@ fn parse(bytes: &[u8]) -> Result<Vec<Value>> {
             left = left
                 .checked_sub(s.len() as u64)
                 .ok_or("Schémas trop grands")?;
-            xml(&s)?.collect(&label, &mut systems)?;
+            if chart {
+                if charts.len() < 128 {
+                    if let Ok(doc) = xml(&s) {
+                        charts.push(doc)
+                    }
+                }
+            } else {
+                xml(&s)?.collect(&label, &mut systems)?;
+            }
         }
+        decisions::lower(&mut systems, &charts);
         systems.sort_by_key(|s| s["name"] != "system_root");
     } else {
         mdl(std::str::from_utf8(bytes).map_err(|_| "MDL UTF-8 attendu")?)?

@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.13.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.14.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Créer un diagramme de blocs dans VS Code
 
@@ -22,7 +22,11 @@ Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**.
 
 ![Éditeur de blocs et simulation intégrée](docs/editor.png)
 
-La version 0.13.0 édite les schémas plats produits par cet éditeur. Les autres `.mdl` et les archives `.slx` restent disponibles dans la visionneuse. La réouverture des fichiers générés dans le logiciel propriétaire n’a pas été vérifiée.
+La bibliothèque réunit **31 blocs en six familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+
+Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie aplatit les niveaux et reprend les calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/nested.mdl).
+
+L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers produits avec l’éditeur Simulink d’origine n’a pas été vérifiée.
 
 ## Nouveautés de la version 0.12.0
 
@@ -50,7 +54,7 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
 | `.csv`, `.xlsx` | Commandes d'import et d'export de matrices numériques. Première feuille Excel. |
 | `.fig` | Séries numériques HG compatibles, colonnes, titres, libellés, couleurs et styles simples. |
-| `.slx`, `.mdl` | Schémas en lecture seule et simulation de blocs continus et discrets, sous-systèmes virtuels et circuits RLC compatibles avec oscilloscope. |
+| `.slx`, `.mdl` | Visualisation, copie modifiable des graphes compatibles et simulation de blocs continus et discrets, sous-systèmes virtuels et circuits RLC compatibles avec oscilloscope. |
 
 ## Simuler une boucle de régulation
 

@@ -171,6 +171,37 @@ test('worker: MIMO, class files, error bars and referenced model files',async t=
     await assert.rejects(s.call('models',Buffer.from([0,5,0,0,0,6])),/incomplet/)
 })
 
+test('editable copies: flattened hierarchy, branch routing, rejected losses and new control template',async t=>{
+    const { RustSession }=bundle('RustSession')
+    const { editableCopy }=bundle('ImportModel')
+    const { feedback,encode,decode,catalog }=bundle('BlockModel')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const read=data=>s.call('diagram',data)
+    const run=sys=>s.call('simulate',JSON.stringify([sys,2,0.01,1]))
+    const compare=async sys=>{
+        const copy=editableCopy(sys)
+        const text=encode(copy)
+        assert.deepEqual(await decode(text,read),copy)
+        const projected=(await read(text)).systems[0]
+        const traces=async graph=>(await run(graph)).traces.map(t=>t.values)
+        assert.deepEqual(await traces(projected),await traces(sys))
+        return copy
+    }
+    assert.equal(Object.keys(catalog).length,31)
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
+        const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
+        await compare(systems[0])
+    }
+    const model=(await read(encode(feedback()))).systems[0]
+    assert.equal((await compare(model)).wires.length,6)
+    assert.throws(()=>editableCopy({...model,parameters:['K']}),/externes/)
+    model.links[0].physical=true
+    assert.throws(()=>editableCopy(model),/scalaires/)
+    model.blocks[1].type='Unknown'
+    assert.throws(()=>editableCopy(model),/Unknown/)
+})
+
 test('diagram editor: round trip, all block types, feedback, foreign and unsafe input',async t=>{
     const { RustSession }=bundle('RustSession')
     const { starter,encode,decode,makeBlock,ports,catalog }=bundle('BlockModel')
@@ -200,8 +231,9 @@ test('diagram editor: round trip, all block types, feedback, foreign and unsafe 
         if(ports(tested)){
             model.blocks.push(makeBlock('Constant',10,20))
             model.wires.push([2,0,1])
-            if(ports(tested)>1)model.wires.push([2,0,2])
+            for(let p=2;p<=ports(tested);p++)model.wires.push([2,0,p])
         }
+        if(kind==='Terminator')model.wires[0]=[2,1,1]
         const src=encode(model)
         assert.equal(encode(await decode(src,read)),src,kind)
         const {systems}=await read(src)

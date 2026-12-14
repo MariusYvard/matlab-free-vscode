@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -62,6 +62,10 @@
       {
         "command": "matlab-free.newDiagram",
         "title": "MATLAB: Nouveau diagramme de blocs"
+      },
+      {
+        "command": "matlab-free.importDiagram",
+        "title": "MATLAB: Créer une copie modifiable du diagramme"
       },
       {
         "command": "matlab-free.editDiagram",
@@ -163,6 +167,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "matlab-free.importDiagram",
+          "when": "resourceExtname == .mdl || resourceExtname == .slx",
+          "group": "navigation"
+        },
         {
           "command": "matlab-free.editDiagram",
           "when": "resourceExtname == .mdl",

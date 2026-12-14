@@ -1,8 +1,9 @@
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
-import { encode,decode,starter } from './BlockModel'
+import { encode,decode,starter,feedback,type Model } from './BlockModel'
 import { RustSession } from './RustSession'
-import { showInteractive } from './RustTools'
+import { editableCopy } from './ImportModel'
+import { showInteractive,file,readDiagram } from './RustTools'
 import { diagrams } from './Charts'
 
 export const editorType='matlab-free.blocks'
@@ -10,13 +11,37 @@ export const editorType='matlab-free.blocks'
 export async function createDiagram(){
     const initial=await vscode.window.showQuickPick([
         {label:'Échelon, gain et transfert',description:'Premier système prêt à simuler',model:starter()},
+        {label:'Boucle PID',description:'Comparer la consigne à la sortie du procédé',model:feedback()},
         {label:'Diagramme vide',description:'Construire une boucle bloc par bloc',model:{blocks:[],wires:[]}}
     ],{title:'Nouveau diagramme de blocs'})
     if(!initial)return
+    await saveNew(initial.model)
+}
+
+export async function importDiagram(uri?:vscode.Uri){
+    uri??=(await vscode.window.showOpenDialog({canSelectMany:false,filters:{'Diagrammes':['mdl','slx']}}))?.[0]
+    if(!uri)return
+    const engine=new RustSession()
+    try{
+        const {systems}=await readDiagram(engine,uri,await file(uri))
+        const choices=systems.map((s:{name:string},i:number)=>({label:s.name,description:i?'Sous-système':'Modèle principal',index:i}))
+        const choice=systems.length===1?choices[0]:await vscode.window.showQuickPick<{label:string;index:number}>(choices,{title:'Choisissez le système à aplatir dans la copie'})
+        if(!choice)return
+        const model=editableCopy(systems[choice.index])
+        await decode(encode(model),text=>engine.call('diagram',text))
+        const action=await vscode.window.showInformationMessage(
+            `Copier ${model.blocks.length} blocs et ${model.wires.length} liaisons dans un nouveau MDL ?`,
+            {modal:true,detail:'Seul le schéma de calcul reconnu est repris. La copie aplatit les niveaux et réorganise les blocs. Les styles, annotations, scripts et réglages du solveur restent dans l’original. Vérifiez la simulation de la copie.'},
+            'Créer la copie')
+        if(action)await saveNew(model)
+    }finally{engine.dispose()}
+}
+
+async function saveNew(model:Model){
     const uri=await vscode.window.showSaveDialog({title:'Créer un nouveau diagramme local',filters:{'Diagramme MATLAB Free':['mdl']}})
     if(!uri)return
     if(uri.scheme!=='file'||uri.authority||!uri.path.endsWith('.mdl'))throw Error('Choisissez un nouveau fichier local .mdl')
-    try{await fs.writeFile(uri.fsPath,encode(initial.model),{flag:'wx'})}
+    try{await fs.writeFile(uri.fsPath,encode(model),{flag:'wx'})}
     catch(e){
         if((e as NodeJS.ErrnoException).code==='EEXIST')throw Error('Le fichier existe déjà. Choisissez un autre nom ou ouvrez le diagramme existant.')
         throw e

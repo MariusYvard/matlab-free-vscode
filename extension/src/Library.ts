@@ -1,7 +1,15 @@
-import { catalog } from './BlockModel'
+import { catalog,makeBlock,ports,hasOutput } from './BlockModel'
 
 // All paths use the same local 28 × 24 grid as the miniature signal previews.
 const paths:Record<string,string>={
+    Clock:'M14 2a10 10 0 1 1-.01 0M14 5v7l5 3',
+    Product:'M6 4l16 16M6 20L22 4',Abs:'M3 3l11 17L25 3',Signum:'M3 18h11V6h11',
+    Bias:'M3 12h12M9 6v12M19 4v15M19 14a3 3 0 1 0 0-.1',
+    MinMax:'M3 18L9 6l6 12 6-12M3 3h22M3 21h22',
+    Logic:'M3 7h5M3 17h5M8 3h5a9 9 0 0 1 0 18H8ZM22 12h4',
+    RelationalOperator:'M21 4L6 10l15 6M6 20h15',CompareToConstant:'M4 19L23 4M2 12h4m4 0h4m4 0h4',
+    Switch:'M3 4h5M3 20h5M3 12h5M8 4l13 8h4',
+    DiscreteDerivative:'M4 18L10 6l6 12ZM20 5v14M17 8l3-3 3 3',
     Step:'M3 19H12V5H25',
     Constant:'M3 18V6M3 12H25',
     Sin:'M2 12Q8 -5 14 12T26 12',
@@ -13,34 +21,40 @@ const paths:Record<string,string>={
     UnitDelay:'M4 10H13L4 20H13M15 6H19M21 5L23 3V9',
     ZeroOrderHold:'M2 19H10V12H18V5H26',
     DiscreteIntegrator:'M20 5H8L15 12L8 19H20',
+    Terminator:'M3 12H20M20 3V21M24 7V17',
     Scope:'M3 4H25V19H3ZM7 12L11 12L14 7L17 16L20 11M11 22H17',
     PIDController:'M2 20C6 20 7 3 12 3S16 13 20 10L26 10',
     StateSpace:'M9 4H5V20H9M19 4H23V20H19M10 9H12M16 9H18M10 15H12M16 15H18'
 }
 const groups=[
-    ['Sources','Step','Constant','Sin'],
-    ['Calcul','Gain','Sum','Saturate'],
+    ['Sources','Step','Constant','Sin','Clock'],
+    ['Calcul','Gain','Sum','Product','Bias','Abs','Signum','MinMax','Saturate'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
-    ['Temps discret','UnitDelay','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
-    ['Mesure','Scope']
+    ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
+    ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
+    ['Mesure','Scope','Terminator']
 ]
 const aliases:Record<string,string>={
+    Product:'produit multiplication division quotient',Abs:'module absolute',Bias:'offset addition',
+    Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
+    Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
+    CompareToConstant:'compare constante seuil condition',Logic:'et ou non booleen logique and or xor',
     Step:'marche transition instant',Constant:'valeur fixe',Sin:'sinus sine wave onde',
     Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
     StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'
 }
-const icons:Record<string,string>={DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteStateSpace:'StateSpace'}
+const icons:Record<string,string>={DigitalClock:'Clock',Delay:'UnitDelay',DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteStateSpace:'StateSpace'}
 const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
 export function library(){
     return `<aside id="library" aria-label="Bibliothèque de blocs">
-    <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">17</small>
+    <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">${Object.keys(catalog).length}</small>
     <label><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12L17 17"/></svg><input id="query" type="search" aria-label="Rechercher un bloc" placeholder="Rechercher un bloc" autocomplete="off"><kbd>/</kbd></label></div>
     <div id="families">${groups.map(([group,...keys],index)=>`<details open class="family f${index}"><summary>${group}<small>${keys.length}</small></summary>
         ${keys.map(key=>{
             const spec=catalog[key],base=icons[key]||key
-            return `<button type="button" class="tile" data-block="${key}" draggable="true" aria-label="Ajouter ${spec.label}" title="${spec.label} · ${key} · ${spec.inputs} entrée(s) · ${key==='Scope'?0:1} sortie">
+            return `<button type="button" class="tile" data-block="${key}" draggable="true" aria-label="Ajouter ${spec.label}" title="${spec.label} · ${key} · ${ports(makeBlock(key,0,0))} entrée(s) · ${hasOutput(key)?1:0} sortie">
                 <svg viewBox="0 0 28 24" aria-hidden="true"><path d="${paths[base]}"/>${index===3?'<path d="M1 22h2m2 0h2m2 0h2"/>':''}</svg><span>${spec.label}</span><b aria-hidden="true">+</b></button>`
         }).join('')}</details>`).join('')}
         <div id="no-block" hidden>Aucun bloc trouvé.<button id="clear-query">Voir tous les blocs</button></div>

@@ -149,6 +149,7 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 .sim-controls input {width:105px}
 .bindings {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .bindings label {display:grid;gap:4px;color:var(--muted);max-width:100%;overflow-wrap:anywhere}
+.bindings input[type=text] {width:min(310px,70vw)}
 .bindings input {width:102px;height:32px;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
 #simulate {font-weight:600;background:#265cd6;padding:0 16px;color:white;height:33px;margin-left:auto}
 #simulate:hover {background:#184fc6}
@@ -233,7 +234,11 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 .family.f1 {--group:var(--purple)}
 .family.f2 {--group:var(--green)}
 .family.f3 {--group:var(--cyan)}
-.family.f4 {--group:var(--ink)}
+.family.f4 {--group:var(--purple)}
+.family.f5 {--group:var(--ink)}
+#arrange,#copy-block {background:var(--tint);color:var(--accent);padding:7px 12px;border-radius:6px;margin-right:6px}
+.builder .magnify button:disabled {opacity:.4;cursor:default}
+#undo,#redo {font-size:19px;line-height:1}
 .family summary {cursor:pointer;padding:9px 5px 7px;font-size:12px;font-weight:600;user-select:none}
 .family summary::marker {color:var(--muted);font-size:10px}
 .family small {float:right;color:var(--muted);font-weight:400;font-size:11px}

@@ -224,6 +224,21 @@ async function main(){
                     assert.equal(await page.locator('#systems').inputValue(),'1')
                     await page.locator('.system:visible [data-target]').first().click()
                     assert.equal(await page.locator('#systems').inputValue(),'2')
+                }else if(['AWU_clamping.slx','AWU_back_calculation.slx','PID_Controller.slx','ControlStudy_model.slx'].includes(path.basename(file))){
+                    const awu=path.basename(file).startsWith('AWU'),pi=path.basename(file)==='PID_Controller.slx'
+                    const values=awu?{'Signal:Signal Editor':'0:0 1:0 1:1 2:1 2:-1',TimeStep:0.01,lower_limit:-1,upper_limit:1}:
+                        pi?{'In:ref':1,'In:meas[1]':0,'In:meas[2]':0.3,'In:meas[3]':0,TimeStep:0.0001,P_gain_init:0.4,I_gain_init:0.5,ctrl_start_time:0.5,deadzone_comp_flag:0,deadzone_comp_val:0}:
+                        {SimEndTime:0.8,TimeStep:0.01,P_gain_model:1,I_gain_model:0.1,D_gain_model:0,FB_off:0,Sens_off:0,Limits:1,Sens_delay:3,Off_dist:0,System_noise:0,Sensor_noise:0}
+                    await page.fill('#duration',awu?'5':'1')
+                    if(pi)await page.fill('#step','0.0001')
+                    for(const [name,v] of Object.entries(values)){
+                        await page.fill('.bindings:visible input[name="'+name+'"]',String(v))
+                    }
+                    await page.click('#simulate')
+                    await page.waitForSelector('#scope:visible',{timeout:5000})
+                    assert.equal(await page.locator('#signals button').count(),awu?7:pi?1:12)
+                    assert.ok((await page.locator('#status').innerText()).includes((awu?501:pi?10001:81)+' échantillons'))
+                    if(path.basename(file)==='AWU_clamping.slx')await shot('clamping',true)
                 }else if(['BLDC_back_EMF.slx','DSD_control_system.slx'].includes(path.basename(file))){
                     const motor=path.basename(file)==='BLDC_back_EMF.slx'
                     if(!motor)await page.fill('input[name="ts"]','0.01')

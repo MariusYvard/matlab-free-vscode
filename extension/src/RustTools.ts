@@ -40,9 +40,21 @@ interface Entry {
     reason?: string
 }
 
-async function file(uri: vscode.Uri) {
+export async function file(uri: vscode.Uri) {
     if ((await workspace.fs.stat(uri)).size > 32*1024*1024) throw Error('Limite de 32 Mio dépassée.')
     return workspace.fs.readFile(uri)
+}
+
+export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Array){
+    return engine.diagram(data,async name=>{
+        if(!workspace.isTrusted || uri.scheme!=='file' || uri.authority)return
+        const dir=dirname(uri.fsPath)
+        const paths=['slx','mdl'].map(ext=>join(dir,`${name}.${ext}`))
+        const stats=await Promise.all(paths.map(p=>fs.lstat(p).catch(()=>undefined)))
+        if(stats.filter(Boolean).length!==1)return
+        const index=stats.findIndex(s=>s?.isFile() && s.size<=32*1024*1024)
+        if(index>=0)return fs.readFile(paths[index])
+    })
 }
 
 export class RustTools implements vscode.CustomReadonlyEditorProvider {
@@ -167,15 +179,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         try {
             const data = await file(uri)
             if (/\.(slx|mdl)$/i.test(uri.path)) {
-                const {systems}=await this.engine.diagram(data,async name=>{
-                    if(!workspace.isTrusted || uri.scheme!=='file' || uri.authority)return
-                    const dir=dirname(uri.fsPath)
-                    const paths=['slx','mdl'].map(ext=>join(dir,`${name}.${ext}`))
-                    const stats=await Promise.all(paths.map(p=>fs.lstat(p).catch(()=>undefined)))
-                    if(stats.filter(Boolean).length!==1)return
-                    const index=stats.findIndex(s=>s?.isFile() && s.size<=32*1024*1024)
-                    if(index>=0)return fs.readFile(paths[index])
-                })
+                const {systems}=await readDiagram(this.engine,uri,data)
                 // Accept numeric settings, never a graph or code supplied by the panel.
                 const solver=new RustSession()
                 let busy=false
@@ -187,7 +191,8 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     try{
                         const system=systems[index]
                         const names:string[]=system.parameters
-                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!msg.values.every(Number.isFinite))
+                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!names.every((name,i)=>name.startsWith('Signal:')?
+                            typeof msg.values[i]==='string'&&msg.values[i].length<=16384:Number.isFinite(msg.values[i])))
                             throw Error('Paramètres numériques attendus')
                         const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))
                         const result=await solver.call('simulate',JSON.stringify([{...system,bindings},msg.duration,msg.step,msg.input]))

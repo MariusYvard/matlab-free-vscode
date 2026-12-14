@@ -301,6 +301,8 @@ export function diagrams(systems:System[],editing=false) {
         <header><span class="mark">▦</span><h2>Diagramme de blocs</h2><small id="total"></small>
         <span id="notice"></span><div class="magnify"><button id="smaller" aria-label="Réduire">−</button><button id="fit-board" title="Ajuster au panneau">Ajuster</button><button id="bigger" aria-label="Agrandir">+</button></div><button id="save-model">Enregistrer</button></header>
         <div class="bar"><button id="toggle-library" aria-controls="library" aria-expanded="true">▥ &nbsp; Bibliothèque</button>
+        <div class="magnify"><button id="undo" aria-label="Annuler" title="Annuler (Ctrl+Z)" disabled>↶</button><button id="redo" aria-label="Rétablir" title="Rétablir (Ctrl+Y)" disabled>↷</button></div>
+        <button id="arrange" title="Réorganiser les blocs et ajuster la vue">Disposer</button>
         <span id="guide" role="status">Ouverture du fichier…</span></div>
         <div class="work">${library()}<div id="board"><div id="sheet"></div></div><aside id="tools"></aside></div>
     </section>`
@@ -311,7 +313,7 @@ export function diagrams(systems:System[],editing=false) {
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
     <button id="simulate">▶ Simuler</button></div>
     ${editing?'<div class="bindings" hidden></div>':''}
-    ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
+    ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>name.startsWith('Signal:')?`<label>${html(name.slice(7))} · scénario manuel (temps:valeur)<input type="text" name="${html(name)}" required maxlength="16384" placeholder="0:0 1:0 1:1 5:1"></label>`:`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
     <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>

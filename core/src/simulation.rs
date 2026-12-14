@@ -64,7 +64,18 @@ pub(crate) fn advance(
     Ok(())
 }
 
+mod operators;
+use operators::{Formula, LimitedPi};
+
 enum Op {
+    Formula(Formula),
+    Signal(operators::Signal),
+    Vector(Vec<f64>),
+    Select(usize, usize),
+    DigitalClock(usize, f64),
+    Delay(VecDeque<f64>),
+    Limited(LimitedPi),
+    Stop,
     Constant(f64),
     Clock,
     Step(f64, f64, f64),
@@ -89,7 +100,8 @@ impl Block {
     fn feedthrough(&self) -> bool {
         match &self.op {
             Op::Dynamic { sys, .. } => sys.direct != 0.,
-            Op::Gain(_) | Op::Sum(_) | Op::Saturate(..) => true,
+            Op::Gain(_) | Op::Sum(_) | Op::Saturate(..) | Op::Formula(_) | Op::Limited(_) => true,
+            Op::Delay(q) => q.is_empty(),
             _ => false,
         }
     }
@@ -120,12 +132,37 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
     let mut keys = std::collections::BTreeSet::new();
     let separate = blocks.iter().filter(|b| b["type"] == "Inport").count() > 1;
     for b in blocks {
-        if separate && b["type"] == "Inport" {
-            if let Some(name) = b["name"].as_str() {
-                keys.insert(format!("In:{name}"));
+        if b["type"] == "Reference"
+            && b["params"]["SourceBlock"] == "SignalEditorBlockLib/Signal Editor"
+        {
+            keys.insert(format!("Signal:{}", b["name"].as_str().unwrap_or_default()));
+        }
+        if b["type"] == "Inport" {
+            let name = b["name"].as_str().unwrap_or_default();
+            match b["params"]["PortDimensions"]
+                .as_str()
+                .and_then(|s| s.parse::<usize>().ok())
+            {
+                Some(n @ 2..=64) => {
+                    for i in 1..=n {
+                        keys.insert(format!("In:{name}[{i}]"));
+                    }
+                }
+                _ if separate => {
+                    keys.insert(format!("In:{name}"));
+                }
+                _ => {}
             }
         }
         for key in [
+            "Threshold",
+            "const",
+            "Minimum",
+            "Maximum",
+            "DelayLength",
+            "LowerSaturationLimit",
+            "UpperSaturationLimit",
+            "Kb",
             "Gain",
             "Value",
             "Time",
@@ -268,6 +305,17 @@ fn parse(
     if kind == "Reference" && prop("SourceBlock") == Some("simulink/Discrete/Discrete Derivative") {
         kind = "DiscreteDerivative"
     }
+    if kind == "Reference"
+        && prop("SourceBlock").is_some_and(|s| {
+            s.split_whitespace()
+                .collect::<String>()
+                .ends_with("/CompareToConstant")
+        })
+    {
+        kind = "CompareToConstant";
+    }
+    let limited = matches!(kind, "PIDController" | "DiscretePIDController" | "PID")
+        && prop("LimitOutput") == Some("on");
     let theta = |key: &str| -> Result<f64> {
         match prop(key)
             .unwrap_or("Forward Euler")
@@ -287,6 +335,9 @@ fn parse(
         ("SineType", "Time based"),
         ("TimeSource", "Use simulation time"),
     ] {
+        if limited && matches!(key, "ExternalReset" | "LimitOutput") {
+            continue;
+        }
         if prop(key).is_some_and(|s| !s.eq_ignore_ascii_case(expected)) {
             return Err(format!("Option {key} non prise en charge"));
         }
@@ -297,9 +348,7 @@ fn parse(
         // An inherited output runs on the base tick in this single-task solver.
         kind = "ZeroOrderHold";
     }
-    let discrete = kind.starts_with("Discrete")
-        || matches!(kind, "UnitDelay" | "ZeroOrderHold")
-        || prop("TimeDomain") == Some("Discrete-time");
+
     let sample = if fixed_constant {
         -1.
     } else if let Some(s) = prop("OutPortSampleTime").or_else(|| prop("SampleTime")) {
@@ -315,6 +364,13 @@ fn parse(
     } else {
         -1.
     };
+    let discrete = kind.starts_with("Discrete")
+        || matches!(
+            kind,
+            "UnitDelay" | "ZeroOrderHold" | "DigitalClock" | "Delay" | "UniformRandomNumber"
+        )
+        || kind == "Step" && sample > 0.
+        || prop("TimeDomain") == Some("Discrete-time");
     let boundary = matches!(kind, "Inport" | "Outport") && (sample / step - 1.).abs() < 1e-8;
     let period = if discrete {
         if sample == -1. {
@@ -333,10 +389,138 @@ fn parse(
     if !discrete && !boundary && !matches!(sample, -1. | 0.) {
         return Err("Période explicite sur un bloc sans traitement discret".into());
     }
-    if kind == "Inport" && !matches!(num("PortDimensions", -1.)?, -1. | 1.) {
-        return Err("Entrée scalaire attendue".into());
-    }
     let (op, n) = match kind {
+        "Inport" if !matches!(num("PortDimensions", -1.)?, -1. | 1.) => {
+            let n = num("PortDimensions", -1.)?;
+            if !(2. ..=64.).contains(&n) || n.fract() != 0. {
+                return Err("Vecteur de 2 à 64 composantes attendu".into());
+            }
+            let values = (1..=n as usize)
+                .map(|i| {
+                    let k = format!("In:{name}[{i}]");
+                    bindings[&k]
+                        .as_f64()
+                        .ok_or_else(|| format!("Renseignez {k}"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            (Op::Vector(values), 0)
+        }
+        "Selector" => {
+            let ids = vector(prop("Indices").unwrap_or("[1]"))?;
+            let width = num("InputPortWidth", -1.)?;
+            if prop("IndexOptions").is_some_and(|s| s != "Index vector (dialog)")
+                || prop("IndexMode").is_some_and(|s| s != "One-based")
+                || ids.len() != 1
+                || !(1. ..=64.).contains(&ids[0])
+                || ids[0].fract() != 0.
+                || (width != -1. && (!(1. ..=64.).contains(&width) || width.fract() != 0.))
+            {
+                return Err("Selector attend un indice scalaire à partir de 1".into());
+            }
+            (Op::Select(ids[0] as usize - 1, width as usize), 1)
+        }
+        "DigitalClock" => (Op::DigitalClock(stride, 0.), 0),
+        "Reference" if prop("SourceBlock") == Some("SignalEditorBlockLib/Signal Editor") => {
+            if prop("IsBus") == Some("on")
+                || prop("OutputAfterFinalValue").is_some_and(|s| s != "Holding final value")
+            {
+                return Err("Signal scalaire avec maintien de la dernière valeur attendu".into());
+            }
+            let key = format!("Signal:{name}");
+            let signal = bindings[&key].as_str().ok_or_else(|| {
+                format!("Fournissez les points temps:valeur pour {key} (scénario externe)")
+            })?;
+            (
+                Op::Signal(operators::Signal::parse(
+                    signal,
+                    prop("Interpolate") != Some("off"),
+                )?),
+                0,
+            )
+        }
+        "Stop" => (Op::Stop, 1),
+        "UniformRandomNumber" => {
+            let (lo, hi) = (num("Minimum", -1.)?, num("Maximum", 1.)?);
+            if lo != hi {
+                return Err("Bruit aléatoire non pris en charge. Pour une étude sans bruit, fixez les bornes à zéro.".into());
+            }
+            (Op::Constant(lo), 0)
+        }
+        "Delay" => {
+            let length = num("DelayLength", 1.)?;
+            if !(0. ..=1024.).contains(&length) || length.fract() != 0. || stride != 1 {
+                return Err("Retard entier de 0 à 1024 pas de base attendu".into());
+            }
+            let pins = match prop("DelayLengthSource").unwrap_or("Dialog") {
+                "Dialog" => 1,
+                "Input port" => 2,
+                _ => return Err("Source de retard non gérée".into()),
+            };
+            (
+                Op::Delay(VecDeque::from(vec![
+                    num("InitialCondition", 0.)?;
+                    length as usize
+                ])),
+                pins,
+            )
+        }
+        _ if limited => {
+            if !discrete
+                || prop("Controller") != Some("PI")
+                || theta("IntegratorMethod")? != 0.
+                || [
+                    ("Form", "Parallel"),
+                    ("UseKiTs", "off"),
+                    ("TrackingMode", "off"),
+                    ("LimitIntegrator", "off"),
+                    ("UseExternalTs", "off"),
+                    ("SatLimitsSource", "internal"),
+                ]
+                .iter()
+                .any(|(k, v)| prop(k).is_some_and(|s| s != *v))
+            {
+                return Err("Limitation disponible pour PI discret parallèle à Euler avant".into());
+            }
+            let pins = match prop("ExternalReset").unwrap_or("none") {
+                "none" => 1,
+                "level" => 2,
+                _ => return Err("Réinitialisation par niveau attendue".into()),
+            };
+            let lower = num("LowerSaturationLimit", -1.)?;
+            let upper = num("UpperSaturationLimit", 1.)?;
+            if lower >= upper {
+                return Err("Bornes du PI invalides".into());
+            }
+            let feedback = match prop("AntiWindupMode").unwrap_or("none") {
+                "none" => Some(0.),
+                "clamping" => None,
+                "back-calculation" => Some(num("Kb", 1.)?),
+                _ => return Err("Méthode anti-saturation non prise en charge".into()),
+            };
+            let start = state.len();
+            let initial = num("InitialConditionForIntegrator", 0.)?;
+            state.push(initial);
+            (
+                Op::Limited(LimitedPi {
+                    start,
+                    initial,
+                    lower,
+                    upper,
+                    period,
+                    stride,
+                    held: 0.,
+                    kp: num("P", 1.)?,
+                    ki: num("I", 0.)?,
+                    feedback,
+                }),
+                pins,
+            )
+        }
+        "Product" | "Abs" | "Signum" | "MinMax" | "Switch" | "RelationalOperator"
+        | "CompareToConstant" | "Logic" | "Bias" => {
+            let (formula, pins) = Formula::parse(kind, p, bindings)?;
+            (Op::Formula(formula), pins)
+        }
         "Inport" => (
             Op::Constant(bindings[format!("In:{name}")].as_f64().unwrap_or(input)),
             0,
@@ -344,7 +528,18 @@ fn parse(
         "Constant" => (Op::Constant(num("Value", 1.)?), 0),
         "Clock" => (Op::Clock, 0),
         "Step" => (
-            Op::Step(num("Time", 1.)?, num("Before", 0.)?, num("After", 1.)?),
+            Op::Step(
+                {
+                    let t = num("Time", 1.)?;
+                    if discrete {
+                        ((t / period - 1e-10).ceil() * period).max(0.)
+                    } else {
+                        t
+                    }
+                },
+                num("Before", 0.)?,
+                num("After", 1.)?,
+            ),
             0,
         ),
         "Sin" | "SineWave" => (
@@ -567,7 +762,28 @@ impl Network {
             let (dst, pin) = endpoint(link["to"].as_str().ok_or("Destination absente")?, "in:")?;
             let a = *ids.get(src).ok_or("Source inconnue")?;
             let b = *ids.get(dst).ok_or("Destination inconnue")?;
-            if port != 0 || matches!(blocks[a].op, Op::Sink) {
+            if let Op::Vector(ref values) = blocks[a].op {
+                match blocks[b].op {
+                    Op::Select(index, width)
+                        if index < values.len() && (width == 0 || width == values.len()) => {}
+                    _ => {
+                        return Err(
+                            "Entrée vectorielle attendue directement sur un Selector compatible"
+                                .into(),
+                        )
+                    }
+                }
+            } else if matches!(blocks[b].op, Op::Select(..)) {
+                return Err("Selector attend une entrée vectorielle".into());
+            }
+            if let Op::Delay(ref q) = blocks[b].op {
+                if pin == 1 && !matches!(blocks[a].op,Op::Constant(n) if n==q.len() as f64) {
+                    return Err(
+                        "Le port de retard doit recevoir une constante égale à DelayLength".into(),
+                    );
+                }
+            }
+            if port != 0 || matches!(blocks[a].op, Op::Sink | Op::Stop) {
                 return Err("Port de sortie invalide".into());
             }
             let slot = blocks[b]
@@ -619,7 +835,23 @@ impl Network {
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             v[i] = match op {
+                Op::Formula(f) => f.apply(inputs, v),
+                Op::Limited(pi) => pi.output(inputs, v, x, tick),
+                Op::Delay(q) => q.front().copied().unwrap_or_else(|| v[inputs[0]]),
+                Op::DigitalClock(stride, held) => {
+                    if tick.is_some_and(|k| k % stride == 0) {
+                        t
+                    } else {
+                        *held
+                    }
+                }
+                Op::Vector(_) | Op::Stop => 0.,
+                Op::Select(j, _) => match &self.blocks[inputs[0]].op {
+                    Op::Vector(data) => data[*j],
+                    _ => unreachable!(),
+                },
                 Op::Constant(n) => *n,
+                Op::Signal(s) => s.at(t, event_time),
                 Op::Clock => t,
                 Op::Step(time, before, after) => {
                     if event_time < *time {
@@ -655,6 +887,19 @@ impl Network {
     fn latch(&mut self, x: &mut [f64], tick: usize) {
         let mut next = [0.; 16];
         for (i, b) in self.blocks.iter_mut().enumerate() {
+            match &mut b.op {
+                Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
+                    pi.update(&b.inputs, &self.values, x, self.values[i])
+                }
+                Op::DigitalClock(stride, held) if tick.is_multiple_of(*stride) => {
+                    *held = self.values[i]
+                }
+                Op::Delay(q) if !q.is_empty() => {
+                    q.pop_front();
+                    q.push_back(self.values[b.inputs[0]]);
+                }
+                _ => {}
+            }
             if let Op::Dynamic {
                 sys,
                 start,
@@ -728,6 +973,18 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     let mut signals = vec![];
     let mut events = vec![];
     for (i, b) in model.blocks.iter().enumerate() {
+        if let Op::Signal(ref signal) = b.op {
+            events.extend(
+                signal
+                    .points
+                    .iter()
+                    .map(|p| p.0)
+                    .filter(|t| *t > 0. && *t < duration),
+            );
+            if events.len() > 20000 {
+                return Err("Trop de ruptures dans les signaux".into());
+            }
+        }
         if let Op::Step(t, _, _) = b.op {
             if t > 0. && t < duration {
                 events.push(t)
@@ -755,6 +1012,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     events.dedup();
     let mut event = 0;
     let mut start = 0.;
+    let mut count = 0;
     for (sample, &t) in time.iter().enumerate() {
         // Split each RK4 interval at discontinuities, sample the right limit.
         while event < events.len() && events[event] <= t {
@@ -774,18 +1032,27 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         if let Some(i) = tick {
             model.latch(&mut x, i)
         }
-        if !model.values.iter().all(|v| v.is_finite()) {
+        if !model.values.iter().chain(&x).all(|v| v.is_finite()) {
             return Err("Signal non fini. Vérifiez le modèle et le pas.".into());
         }
         for (_, _, source, values) in &mut signals {
             values.push(model.values[*source])
         }
+        count += 1;
+        if model
+            .blocks
+            .iter()
+            .any(|b| matches!(b.op, Op::Stop) && model.values[b.inputs[0]] != 0.)
+        {
+            break;
+        }
     }
+    time.truncate(count);
     let traces:Vec<_>=signals.into_iter().map(|(scope,port,i,values)|json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values})).collect();
-    let sampled = model
-        .blocks
-        .iter()
-        .any(|b| matches!(b.op,Op::Dynamic{stride,..} if stride>0));
+    let sampled = model.blocks.iter().any(|b| {
+        matches!(b.op,Op::Dynamic{stride,..} if stride>0)
+            || matches!(b.op, Op::Limited(_) | Op::DigitalClock(..) | Op::Delay(_))
+    });
     Ok(
         json!({"time":time,"traces":traces,"states":x.len(),"method":if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
     )

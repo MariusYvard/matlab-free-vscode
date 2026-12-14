@@ -4,6 +4,19 @@ export type Wire=[number,number,number]
 export type Model={blocks:Block[];wires:Wire[]}
 interface Spec {label:string;symbol:string;inputs:number;params:Record<string,string>}
 export const catalog:Record<string,Spec>={
+    Clock:{label:'Horloge',symbol:'t',inputs:0,params:{}},
+    DigitalClock:{label:'Horloge discrète',symbol:'k Ts',inputs:0,params:{SampleTime:'0.05'}},
+    Product:{label:'Produit',symbol:'×',inputs:2,params:{Inputs:'**'}},
+    Bias:{label:'Décalage',symbol:'+ b',inputs:1,params:{Bias:'1'}},
+    Abs:{label:'Valeur absolue',symbol:'|u|',inputs:1,params:{}},
+    Signum:{label:'Signe',symbol:'sgn(u)',inputs:1,params:{}},
+    MinMax:{label:'Minimum ou maximum',symbol:'min / max',inputs:2,params:{Function:'min'}},
+    Logic:{label:'Porte logique',symbol:'∧',inputs:2,params:{Operator:'AND'}},
+    RelationalOperator:{label:'Comparateur',symbol:'≤',inputs:2,params:{Operator:'<='}},
+    CompareToConstant:{label:'Comparaison à un seuil',symbol:'≥ c',inputs:1,params:{relop:'>=',const:'0'}},
+    Switch:{label:'Commutateur',symbol:'u₂ > 0',inputs:3,params:{Criteria:'u2 > Threshold',Threshold:'0'}},
+    Delay:{label:'Retard multiple',symbol:'z⁻ⁿ',inputs:1,params:{DelayLength:'3',InitialCondition:'0'}},
+    DiscreteDerivative:{label:'Dérivée discrète',symbol:'Δu / Ts',inputs:1,params:{gainval:'1',SampleTime:'0.05'}},
     Step:{label:'Échelon',symbol:'↱',inputs:0,params:{Time:'0.5',Before:'0',After:'1'}},
     Constant:{label:'Constante',symbol:'1',inputs:0,params:{Value:'1'}},
     Sin:{label:'Sinusoïde',symbol:'∿',inputs:0,params:{Amplitude:'1',Frequency:'2',Phase:'0',Bias:'0'}},
@@ -20,9 +33,33 @@ export const catalog:Record<string,Spec>={
     UnitDelay:{label:'Retard',symbol:'z⁻¹',inputs:1,params:{InitialCondition:'0',SampleTime:'0.05'}},
     ZeroOrderHold:{label:'Maintien',symbol:'ZOH',inputs:1,params:{SampleTime:'0.05'}},
     Saturate:{label:'Saturation',symbol:'⌇',inputs:1,params:{LowerLimit:'-1',UpperLimit:'1'}},
+    Terminator:{label:'Terminaison',symbol:'⊣',inputs:1,params:{}},
     Scope:{label:'Oscilloscope',symbol:'∿',inputs:1,params:{NumInputPorts:'1'}}
 }
-export function ports(b:Block){return b.kind==='Scope'?Number(b.params.NumInputPorts):catalog[b.kind].inputs}
+const relations=['<','<=','==','~=','>=','>']
+export function options(kind:string,key:string):string[]|undefined {
+    if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
+    if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
+    if(key==='relop')return relations
+    if(key==='Criteria')return ['u2 > Threshold','u2 >= Threshold','u2 ~= 0']
+    if(key==='NumInputPorts')return ['1','2','3','4']
+    if(key==='Function')return ['min','max']
+}
+export const hasOutput=(kind:string)=>kind!=='Scope'&&kind!=='Terminator'
+export function ports(b:Block){
+    if(b.kind==='Scope')return Number(b.params.NumInputPorts)
+    if(b.kind==='Sum')return b.params.Inputs.length
+    if(b.kind==='Logic'&&b.params.Operator==='NOT')return 1
+    return catalog[b.kind].inputs
+}
+export function feedback():Model{
+    const blocks=['Step','Sum','PIDController','TransferFcn','Scope'].map((k,i)=>makeBlock(k,30+i*180,90))
+    blocks[1].name='Erreur'
+    blocks[2].params.P='2'
+    blocks[2].params.I='1'
+    blocks[4].params.NumInputPorts='2'
+    return {blocks,wires:[[0,1,1],[1,2,1],[2,3,1],[3,1,2],[0,4,1],[3,4,2]]}
+}
 export function makeBlock(kind:string,x:number,y:number):Block{
     const spec=catalog[kind]
     return {kind,x,y,name:spec.label,params:{...spec.params}}
@@ -45,8 +82,9 @@ export function encode({blocks,wires}:Model){
         text+=`    Block {\n      BlockType ${b.kind}\n      Name "${b.name}"\n      Position [${b.x}, ${b.y}, ${b.x+130}, ${b.y+64}]\n`
         for(const key of Object.keys(catalog[b.kind].params)){
             const value=b.params[key]
-            if(typeof value!=='string'||value.length>120||!value.trim()||!(key==='Inputs'?/^[+-]{2}$/.test(value):
-                key==='NumInputPorts'?/^[1-4]$/.test(value):
+            const choices=options(b.kind,key)
+            if(typeof value!=='string'||value.length>120||!value.trim()||!(choices?choices.includes(value):
+                key==='DelayLength'?/^\d+$/.test(value)&&Number(value)<=1024:
                 ['A','B','C','X0'].includes(key)?/^\[[-+0-9eE.,; ]+\]$/.test(value):
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
@@ -55,7 +93,7 @@ export function encode({blocks,wires}:Model){
         text+='    }\n'
     }
     for(const [a,b,p] of wires){
-        check([a,b,p].every(Number.isInteger)&&!!blocks[a]&&!!blocks[b]&&blocks[a].kind!=='Scope'&&p>0&&p<=ports(blocks[b])&&!used.has(b+':'+p))
+        check([a,b,p].every(Number.isInteger)&&!!blocks[a]&&!!blocks[b]&&hasOutput(blocks[a].kind)&&p>0&&p<=ports(blocks[b])&&!used.has(b+':'+p))
         used.add(b+':'+p)
         text+=`    Line {\n      SrcBlock "${blocks[a].name}"\n      SrcPort 1\n      DstBlock "${blocks[b].name}"\n      DstPort ${p}\n    }\n`
     }

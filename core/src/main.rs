@@ -69,6 +69,10 @@ fn command() -> Result<(), String> {
                 {
                     return Err(format!("Paramètre inconnu {key}"));
                 }
+                if key.starts_with("Signal:") {
+                    sys["bindings"][key] = serde_json::Value::from(value);
+                    continue;
+                }
                 let n = value
                     .parse::<f64>()
                     .map_err(|_| "Paramètre numérique attendu")?;
