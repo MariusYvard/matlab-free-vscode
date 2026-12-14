@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -36,21 +37,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
-      - name: Install dependencies
-        run: npm install
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
 
-      - name: Compile TypeScript
-        run: npm run compile
-
-      - name: Copie runtime Octave dans le bundle
+      - name: Check Rust and build native CLI
+        working-directory: core
         run: |
-          mkdir -p runtime
-          cp -r ../runtime/* runtime/
+          rustup target add wasm32-unknown-unknown
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --locked --release
+
+      - name: Compare MAT files and numerical results
+        run: |
+          python -m pip install numpy scipy h5py
+          python ../test/interop.py
+
+      - name: Compile extension and exercise WebAssembly
+        run: |
+          npm ci
+          npm test
 
       - name: Package VSIX
         run: npm run package
@@ -85,17 +97,5 @@ jobs:
 
             1. Téléchargez le fichier `.vsix` ci-dessous
             2. Dans VS Code / Antigravity : `Ctrl+Shift+P` → **Extensions: Install from VSIX**
-            3. Configurez `matlab-free.octavePath` si Octave n'est pas dans votre PATH
-               (sur Windows, la détection automatique est tentée en priorité)
-
-            ## Nouveautés v0.5.0
-
-            Corrections de bugs critiques :
-            - Interception des figures réparée. `bootstrap.m` définissait `plot`, `surf`, `mesh`... comme fonctions internes à un script. Octave ne les exposait pas globalement, donc aucun appel utilisateur n'était intercepté et aucune figure n'arrivait dans VS Code. Chaque override vit maintenant dans son propre fichier `.m` du dossier runtime/.
-            - Helper `__mfv_call_real__` qui appelle la fonction Octave native via rmpath/addpath temporaire (remplace `builtin()` qui plantait sur `plot`, `surf`, etc. car ces noms ne sont pas de vrais builtins Octave).
-            - Output channel : la sortie `disp()` du moteur d'exécution s'affiche enfin (MsgParser émettait `'lsp'` au lieu de `'text'`).
-            - LSP : la subfunction locale `__mfv_notify__` de `lsp_loop.m` corrompait le framing JSON-RPC en écrivant sur stdout. Supprimée au profit du fichier `__mfv_notify__.m` qui passe par TCP. Le Variable Explorer fonctionne désormais.
-            - Parsing URI du workspace robuste sur Linux/macOS (chemin absolu préservé).
-            - `runFile` accepte `octave` en plus de `matlab`. Apostrophes échappées.
-            - Handle de figure forcé en `Number` pour éviter les clés dupliquées dans `FigurePanel.panels`.
-            - Tests CI : `test_figures.m` vérifie maintenant la présence de la bali
+            3. Ouvrez un fichier .m puis utilisez Ctrl+Shift+Enter.
+            Le moteur Rust est inclus. GNU Octave reste disponible pour les scripts avancés.

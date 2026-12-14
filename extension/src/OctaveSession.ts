@@ -60,10 +60,10 @@ export class OctaveSession implements vscode.Disposable {
     private async startTcpServer(): Promise<void> {
         return new Promise((resolve) => {
             this.tcpServer = net.createServer((socket) => {
-                socket.on('data', (data) => {
-                    // Feed TCP data directly to parser
-                    this.parser.feed(data)
-                })
+                const parser = new MsgParser()
+                parser.on('mfv', (msg: MfvMessage) => this.dispatch(msg))
+                socket.on('error', e => this.logError(e.message))
+                socket.on('data', data => parser.feed(data))
             })
             this.tcpServer.listen(0, '127.0.0.1', () => {
                 this.tcpPort = (this.tcpServer?.address() as net.AddressInfo).port
@@ -96,6 +96,7 @@ export class OctaveSession implements vscode.Disposable {
             }
         })
 
+        this.lspProc.on('error', e => this.logError(e.message))
         if (!this.lspProc.pid) {
             vscode.window.showErrorMessage(`matlab-free: impossible de démarrer LSP à "${octavePath}".`)
             return false
@@ -132,6 +133,7 @@ export class OctaveSession implements vscode.Disposable {
             }
         })
 
+        this.execProc.on('error', e => this.logError(e.message))
         if (!this.execProc.pid) {
             vscode.window.showErrorMessage(`matlab-free: impossible de démarrer le moteur d'exécution.`)
             return false
@@ -216,6 +218,15 @@ export class OctaveSession implements vscode.Disposable {
         this.lspOut.destroy()
         this.lspIn.destroy()
         this.outCh.dispose()
+    }
+
+    static available(): boolean {
+        const exe = vscode.workspace.getConfiguration('matlab-free').get<string>('octavePath', 'octave')
+        if (path.isAbsolute(exe)) return fs.existsSync(exe)
+        if (process.platform === 'win32' && exe === 'octave' && this.detectOctaveWindows()) return true
+        const names = process.platform === 'win32' ? [exe, exe + '.exe'] : [exe]
+        return (process.env.PATH || '').split(path.delimiter).some(dir =>
+            path.isAbsolute(dir) && names.some(name => fs.existsSync(path.join(dir, name))))
     }
 
     private static detectOctaveWindows(): string | null {

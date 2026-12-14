@@ -24,3 +24,7 @@ node_modules/**
 .prettierrc*
 webpack.config.*
 node_modules/**
+
+*.js
+out/*.map
+!out/*.js

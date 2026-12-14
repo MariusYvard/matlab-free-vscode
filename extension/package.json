@@ -1,8 +1,8 @@
 {
   "name": "matlab-free-vscode",
-  "displayName": "MATLAB / Octave (Free)",
-  "description": "Code MATLAB/Octave gratuitement dans VS Code et Antigravity — sans licence MATLAB.",
-  "version": "0.5.0",
+  "displayName": "MATLAB Free · Rust & Octave",
+  "description": "Calcul matriciel en Rust, lecture MAT et MLX, exécution de scripts .m et intégration GNU Octave.",
+  "version": "0.6.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -67,20 +67,44 @@
       },
       {
         "command": "matlab-free.restart",
-        "title": "MATLAB: Redémarrer la session Octave"
+        "title": "MATLAB: Redémarrer le moteur"
       },
       {
         "command": "matlab-free.showVariableExplorer",
-        "title": "MATLAB: Afficher le Variable Explorer",
+        "title": "MATLAB: Afficher les variables",
         "icon": "$(symbol-variable)"
       },
       {
         "command": "matlab-free.clearWorkspace",
-        "title": "MATLAB: Effacer le workspace (clear all)"
+        "title": "MATLAB: Effacer les variables"
       },
       {
         "command": "matlab-free.showOutput",
-        "title": "MATLAB: Afficher la sortie Octave"
+        "title": "MATLAB: Afficher la sortie"
+      },
+      {
+        "command": "matlab-free.runRust",
+        "title": "MATLAB: Exécuter le fichier en Rust"
+      },
+      {
+        "command": "matlab-free.runSection",
+        "title": "MATLAB: Exécuter la section %%"
+      },
+      {
+        "command": "matlab-free.openMat",
+        "title": "MATLAB: Importer un fichier MAT dans Rust"
+      },
+      {
+        "command": "matlab-free.saveMat",
+        "title": "MATLAB: Enregistrer les variables Rust en MAT"
+      },
+      {
+        "command": "matlab-free.extractMlx",
+        "title": "MATLAB: Extraire le code MLX vers un script"
+      },
+      {
+        "command": "matlab-free.rustVariables",
+        "title": "MATLAB: Afficher les variables Rust"
       }
     ],
     "keybindings": [
@@ -94,6 +118,12 @@
         "command": "matlab-free.runFile",
         "key": "ctrl+shift+enter",
         "mac": "cmd+shift+enter",
+        "when": "editorTextFocus && editorLangId == 'matlab'"
+      },
+      {
+        "command": "matlab-free.runSection",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter",
         "when": "editorTextFocus && editorLangId == 'matlab'"
       }
     ],
@@ -111,10 +141,34 @@
           "when": "editorLangId == 'matlab'",
           "group": "1_run"
         }
+      ],
+      "explorer/context": [
+        {
+          "command": "matlab-free.openMat",
+          "when": "resourceExtname == .mat",
+          "group": "navigation"
+        },
+        {
+          "command": "matlab-free.extractMlx",
+          "when": "resourceExtname == .mlx",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "matlab-free.openMat",
+          "when": "activeCustomEditorId == matlab-free.files && resourceExtname == .mat",
+          "group": "navigation"
+        },
+        {
+          "command": "matlab-free.extractMlx",
+          "when": "activeCustomEditorId == matlab-free.files && resourceExtname == .mlx",
+          "group": "navigation"
+        }
       ]
     },
     "configuration": {
-      "title": "MATLAB Free (Octave)",
+      "title": "MATLAB Free",
       "properties": {
         "matlab-free.octavePath": {
           "type": "string",
@@ -146,17 +200,43 @@
           },
           "default": [],
           "description": "Dossiers supplémentaires ajoutés au path Octave au démarrage"
+        },
+        "matlab-free.engine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "rust",
+            "octave"
+          ],
+          "default": "auto",
+          "description": "Auto utilise Octave si disponible, sinon Rust intégré. Recharger la fenêtre après modification."
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "matlab-free.files",
+        "displayName": "MATLAB Free",
+        "selector": [
+          {
+            "filenamePattern": "*.mat"
+          },
+          {
+            "filenamePattern": "*.mlx"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run package-ext",
-    "compile": "node esbuild.js",
-    "watch": "node esbuild.js --watch",
-    "package-ext": "node esbuild.js --production",
-    "package": "npx vsce package --no-dependencies",
-    "lint": "eslint src --ext .ts"
+    "compile": "node build-core.js && node esbuild.js",
+    "watch": "node build-core.js && node esbuild.js --watch",
+    "package-ext": "node build-core.js && node esbuild.js --production",
+    "package": "vsce package --no-dependencies",
+    "lint": "eslint src --ext .ts",
+    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
@@ -167,5 +247,10 @@
     "@vscode/vsce": "^2.22.0",
     "esbuild": "^0.28.0",
     "typescript": "^5.3.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
   }
 }

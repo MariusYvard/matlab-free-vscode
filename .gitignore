@@ -17,3 +17,7 @@ Thumbs.db
 ## VS Code workspace local
 .vscode/settings.json
 .vscode/launch.json
+
+core/target/
+extension/runtime/
+extension/LICENSE

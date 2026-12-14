@@ -33,7 +33,7 @@ export class VariableExplorerPanel {
         }
         const panel = vscode.window.createWebviewPanel(
             'mfvVariableExplorer',
-            'Variables Octave',
+            'Variables MATLAB',
             { viewColumn: vscode.ViewColumn.Two, preserveFocus: true },
             {
                 enableScripts:           true,
@@ -67,7 +67,7 @@ export class VariableExplorerPanel {
     }
 
     private buildHtml(): string {
-        const rowsJson = JSON.stringify(this.vars)
+        const rowsJson = JSON.stringify(this.vars).replace(/</g, '\\u003c')
         return /* html */`<!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -166,6 +166,12 @@ function fmtBytes(n) {
   return (n/1048576).toFixed(1) + ' MB'
 }
 
+function escapeCell(value) {
+  const cell = document.createElement('span')
+  cell.textContent = String(value)
+  return cell.innerHTML
+}
+
 function render(vars) {
   const q    = document.getElementById('search').value.toLowerCase()
   const rows = vars
@@ -184,9 +190,9 @@ function render(vars) {
     document.getElementById('empty').style.display = 'none'
     body.innerHTML = rows.map((v,i) => \`
       <tr class="\${i%2===0?'alt':''}">
-        <td class="name">\${v.name}</td>
-        <td class="class">\${v.class}</td>
-        <td class="size">\${v.size}</td>
+        <td class="name">\${escapeCell(v.name)}</td>
+        <td class="class">\${escapeCell(v.class)}</td>
+        <td class="size">\${escapeCell(v.size)}</td>
         <td class="bytes">\${fmtBytes(v.bytes)}</td>
       </tr>
     \`).join('')

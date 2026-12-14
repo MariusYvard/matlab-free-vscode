@@ -7,15 +7,27 @@
 
 # matlab-free-vscode
 
-**Environnement MATLAB complet dans VS Code — sans licence MathWorks, sans abonnement.**
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.6.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer MATLAB, Octave, Rust ou Python. L'intégration GNU Octave reste disponible pour les usages avancés.
 
-L'extension connecte VS Code à [GNU Octave](https://octave.org), un interpréteur MATLAB open-source, et lui greffe un serveur LSP maison : coloration syntaxique, complétion, hover, go-to-definition, et rendu des figures directement dans l'éditeur. Le code MATLAB scientifique standard tourne sans modification.
+## Essayer en deux minutes
 
-Compatible **VS Code ≥ 1.85** et **[Google Antigravity](https://antigravity.google)**.
+1. Installez le VSIX puis ouvrez [examples/signal.m](examples/signal.m) dans un dossier de confiance.
+2. Lancez **MATLAB: Exécuter le fichier en Rust**. Une courbe de 201 points s'ouvre à côté du script. Le système linéaire donne `x = [2; 3]` et un résidu nul.
+3. Lancez **MATLAB: Enregistrer les variables Rust en MAT**. Choisissez un nouveau fichier, puis ouvrez-le pour voir les noms, dimensions et premières valeurs.
+4. Utilisez **MATLAB: Importer un fichier MAT dans Rust** pour charger ses matrices. L'extension annonce les variables retenues avant de remplacer la session Rust. Calculez ensuite `disp(A*x)` dans la même session pour retrouver `[9; 8]`.
 
----
+Dans les réglages, `"matlab-free.engine": "auto"` utilise Octave lorsqu'il est détecté et Rust sinon. Choisissez `"rust"` ou `"octave"` et rechargez la fenêtre pour imposer un moteur. La barre d'état indique celui des raccourcis. Les deux espaces de variables sont distincts et les erreurs ne déclenchent aucune réexécution dans l'autre moteur.
 
-## Ce que ça fait concrètement
+| Fichier | Accès avec le moteur embarqué |
+|---|---|
+| `.m` | Fichier, sélection, ligne et section `%%` via Ctrl+Alt+Entrée. Les modifications en mémoire sont incluses. |
+| `.mat` v4, v6, v7 | Aperçu en lecture seule. Import des matrices denses réelles compatibles, compression zlib incluse. Sauvegarde des variables Rust en Level 5 double. |
+| `.mat` v7.3 | Import partiel de jeux de données HDF5 numériques racine portant `MATLAB_class`. Certains anciens stockages restent en aperçu de métadonnées. |
+| `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
+
+**Limites** — Le moteur Rust travaille en double précision réelle sur des tableaux 2D non vides. Les cellules, structures, tableaux complexes et matrices creuses sont signalés par leurs métadonnées lorsque le format le permet. Pour les fonctions utilisateur, le calcul complexe, les chaînes et les graphiques avancés, utilisez Octave selon sa compatibilité. Les toolboxes propriétaires et Simulink restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+
+## Avec GNU Octave
 
 Vous écrivez un fichier `.m` normal. Vous appuyez sur `Ctrl+Enter`. Octave exécute le code en arrière-plan et le résultat apparaît :
 
@@ -52,7 +64,7 @@ Vous écrivez un fichier `.m` normal. Vous appuyez sur `Ctrl+Enter`. Octave exé
 
 ## Prérequis
 
-**GNU Octave ≥ 7.0** doit être installé et accessible dans le PATH.
+Pour le moteur Octave uniquement, installez **GNU Octave ≥ 7.0** et rendez-le accessible dans le PATH.
 
 ```bash
 # Windows
@@ -73,7 +85,7 @@ Vérifiez l'installation : `octave --version` doit retourner quelque chose.
 
 ### Option A — VSIX pré-compilé (recommandé)
 
-1. Allez sur la page [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases)
+1. Si la version souhaitée est publiée, allez sur la page [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases)
 2. Téléchargez le fichier `matlab-free-vscode-x.x.x.vsix`
 3. Dans VS Code ou Antigravity : `Ctrl+Shift+P` → **Extensions: Install from VSIX** → sélectionnez le fichier
 4. Redémarrez l'éditeur si demandé
@@ -81,9 +93,10 @@ Vérifiez l'installation : `octave --version` doit retourner quelque chose.
 ### Option B — Depuis les sources
 
 ```bash
-git clone https://github.com/MariusYvard/matlab-free-vscode.git
-cd matlab-free-vscode/extension
-npm install
+# Depuis la racine de cette version, avec Node 24 et Rust stable
+rustup target add wasm32-unknown-unknown
+cd extension
+npm ci
 npm run compile
 npm run package          # → génère matlab-free-vscode-x.x.x.vsix
 ```
@@ -120,9 +133,9 @@ Exemples courants :
 |---|---|---|
 | Exécuter ligne ou sélection | `Ctrl+Enter` | `Cmd+Enter` |
 | Exécuter tout le fichier | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` |
-| Redémarrer la session Octave | `Ctrl+Shift+P` → *MATLAB: Redémarrer* | idem |
+| Redémarrer le moteur | `Ctrl+Shift+P` → *MATLAB: Redémarrer* | idem |
 
-### Workflow typique
+### Workflow avec Octave
 
 1. Ouvrez un dossier contenant vos fichiers `.m`
 2. Ouvrez un fichier `.m` — Octave démarre automatiquement en arrière-plan
@@ -185,7 +198,7 @@ La grande majorité du code MATLAB scientifique fonctionne directement. Quelques
 | Toolboxes MathWorks (Statistics, Signal…) | ❌ non disponibles |
 | Simulink | ❌ non supporté |
 
-L'extension applique ces correctifs au démarrage via `octave_compat.m`, sans toucher à vos fichiers sources.
+L'extension applique ces correctifs au démarrage via `octave_compat.m`, dans le répertoire du runtime.
 
 ---
 
@@ -193,6 +206,7 @@ L'extension applique ces correctifs au démarrage via `octave_compat.m`, sans to
 
 ```
 matlab-free-vscode/
+├── core/                 Moteur Rust, CLI et WebAssembly
 ├── runtime/
 │   ├── bootstrap.m        Surcharge plot/surf/patch/colormap/… → notifications JSON
 │   ├── lsp_loop.m         Serveur LSP JSON-RPC (complétion, hover, définition, diagnostics)
@@ -202,7 +216,7 @@ matlab-free-vscode/
 │   └── src/
 │       ├── extension.ts      Activation VS Code, commandes, configuration
 │       ├── OctaveSession.ts  Spawn Octave, pipe stdin/stdout, routage messages
-│       ├── MsgParser.ts      Séparation flux LSP JSON-RPC / notifications __MFV__
+│       ├── MsgParser.ts      Décodage UTF-8 et appels au décodeur MFV Rust
 │       ├── FigurePanel.ts    Webview figures 2D (SVG inline, zoom, export)
 │       └── ThreeDPanel.ts    Webview 3D Three.js (patch, surf, VRML, OrbitControls)
 └── .github/workflows/
@@ -211,15 +225,7 @@ matlab-free-vscode/
 
 ### Protocole de communication MFV
 
-Octave écrit sur stdout un flux mixte. `MsgParser.ts` le sépare en deux canaux :
-
-```
-Octave stdout
-  ├── "Content-Length: N\r\n\r\n{...}"   → flux LSP JSON-RPC standard → IntelliSense
-  └── "\n__MFV__{...}__MFV__\n"          → notifications visuelles → FigurePanel / ThreeDPanel
-```
-
-Le délimiteur `__MFV__` garantit qu'aucun contenu JSON-RPC ne peut être confondu avec une notification visuelle, même si le code utilisateur affiche du JSON.
+Le serveur LSP dispose de son propre processus. Le moteur Octave envoie les notifications JSON encadrées par `__MFV__` sur TCP local ou sur sa sortie standard. Le décodeur Rust conserve les fragments de délimiteur entre deux lectures. Le protocole ne prévoit pas d'échappement d'un délimiteur littéral dans le texte.
 
 ---
 
