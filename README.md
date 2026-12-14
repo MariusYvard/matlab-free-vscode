@@ -9,7 +9,16 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.11.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.12.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Nouveautés de la version 0.12.0
+
+- [Réponse de deux sorties à deux commandes](examples/mimo.m) avec `ss`, `c2d`, `step` et `freqresp`.
+- [Mesures avec barres d’erreur](examples/calibration.m) et [classe Capteur](examples/Capteur.m). Gardez les deux fichiers dans le même dossier.
+- [Boucle de commande](examples/assembly.mdl) avec [régulateur externe](examples/Regulateur.mdl). Ouvrez le dossier dans un espace de confiance, puis simulez la racine à 0,01 s. Le bloc Commande ouvre le régulateur.
+- Lecture des écarts verticaux dans les FIG compatibles et tension induite d’un moteur BLDC à vide à vitesse imposée.
+
+![Oscilloscope et boucle de commande avec régulateur externe](docs/assembly.png)
 
 ## Essayer en deux minutes
 
@@ -94,7 +103,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Les décompositions ciblent les matrices 2D. Les modèles de commande sont à une entrée et une sortie. Les blocs échangent des signaux scalaires à pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées, les réseaux physiques multidomaines et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Les décompositions ciblent les matrices 2D. Les modèles d’état prennent en charge plusieurs entrées et sorties. Les transferts et interconnexions restent scalaires. Les blocs échangent des signaux scalaires à pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes handle, les fonctions imbriquées, les réseaux physiques multidomaines et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Installation
 

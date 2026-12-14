@@ -32,6 +32,34 @@ export class RustSession {
         return task
     }
 
+    async diagram(root:Uint8Array, resolve:(name:string)=>Promise<Uint8Array|undefined>) {
+        const parts: Buffer[]=[]
+        const seen=new Set<string>()
+        let size=0
+        const add=(name:string,bytes:Uint8Array)=>{
+            const header=Buffer.alloc(name.length+5)
+            header.write(name)
+            header.writeUInt32LE(bytes.length,name.length+1)
+            size+=header.length+bytes.length
+            if(size>32*1024*1024)throw Error('Projet supérieur à 32 Mio')
+            parts.push(header,Buffer.from(bytes))
+        }
+        let report=await this.call('diagram',root)
+        if(!report.missingModels.length)return report
+        add('',root)
+        for(;;){
+            let changed=false
+            for(const name of report.missingModels){
+                if(seen.has(name)||seen.size>=16||!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name))continue
+                seen.add(name)
+                const data=await resolve(name)
+                if(data){add(name,data);changed=true}
+            }
+            if(!changed)return report
+            report=await this.call('models',Buffer.concat(parts,size))
+        }
+    }
+
     private execute(operation: Operation, data: Uint8Array | string): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
         const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'))

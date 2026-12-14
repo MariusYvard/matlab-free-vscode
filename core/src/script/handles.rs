@@ -76,7 +76,7 @@ impl Parser<'_> {
         check(&frame)?;
         // Function offsets still refer to the caller's token table. Append the
         // expression after its sentinel so it can also call local functions.
-        let mut t = if self.functions.is_empty() {
+        let mut t = if self.functions.is_empty() && self.classes.is_empty() {
             vec![]
         } else {
             self.t.clone()
@@ -88,6 +88,7 @@ impl Parser<'_> {
         }
         let mut child = Parser {
             functions: self.functions.clone(),
+            classes: self.classes.clone(),
             t,
             at,
             vars: &mut frame,

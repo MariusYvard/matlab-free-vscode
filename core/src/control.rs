@@ -1,10 +1,12 @@
-//! Small real SISO subset shared with the continuous block solver.
+//! Real state-space and transfer models for scripts and the block solver.
+mod mimo;
 use crate::{
     matrix::Matrix,
     simulation::{advance, Transfer},
     value::Data as V,
     Result, Workspace,
 };
+pub(crate) use mimo::multi;
 
 fn vector(v: V) -> Result<Vec<f64>> {
     let m = v.matrix()?;
@@ -161,25 +163,25 @@ struct Spectrum {
     w: Vec<f64>,
     h: Vec<Z>,
 }
+fn frequencies(ts: f64, input: Option<V>) -> Result<Vec<f64>> {
+    let w = if let Some(w) = input {
+        vector(w)?
+    } else {
+        let end = if ts > 0. { (PI / ts).log10() } else { 3. };
+        log_grid(end - 6., end, 401)?
+    };
+    if w.iter().any(|v| !v.is_finite() || *v < 0.) {
+        return Err("Pulsations positives ou nulles attendues".into());
+    }
+    Ok(w)
+}
 impl Spectrum {
     fn new(mut args: Vec<V>) -> Result<Self> {
         if !(1..=2).contains(&args.len()) {
             return Err("Système et fréquences facultatives attendus".into());
         }
         let sys = Model::read(args.remove(0))?;
-        let w = if let Some(w) = args.pop() {
-            vector(w)?
-        } else {
-            let end = if sys.ts > 0. {
-                (PI / sys.ts).log10()
-            } else {
-                3.
-            };
-            log_grid(end - 6., end, 401)?
-        };
-        if w.iter().any(|v| !v.is_finite() || *v < 0.) {
-            return Err("Pulsations positives ou nulles attendues".into());
-        }
+        let w = frequencies(sys.ts, args.pop())?;
         let h = w.iter().map(|&v| sys.at(v)).collect::<Result<_>>()?;
         Ok(Self { w, h })
     }
@@ -210,7 +212,12 @@ impl Spectrum {
     }
 }
 pub fn plots(name: &str, args: Vec<V>) -> Result<Vec<Value>> {
-    let response = Spectrum::new(args)?;
+    if multi(args.first()) {
+        return mimo::plots(name, args);
+    }
+    draw_spectrum(name, Spectrum::new(args)?)
+}
+fn draw_spectrum(name: &str, response: Spectrum) -> Result<Vec<Value>> {
     if name == "nyquist" {
         let (x, y) = response.cartesian();
         return Ok(vec![
@@ -279,6 +286,9 @@ fn filter(mut args: Vec<V>) -> Result<V> {
     Ok(V::Num(Matrix::new(r, c, |i, j| y[i + j * r])?))
 }
 pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    if multi(args.first()) && !matches!(name,"ss" if args.len()>1) {
+        return mimo::call(name, args, nout);
+    }
     match (name, args.len(), nout) {
         ("filter", 3, 1) => return Ok(vec![filter(args)?]),
         ("logspace", 2 | 3, 1) => {
@@ -317,13 +327,14 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             } else {
                 0.
             };
-            let s = State::from_matrices(
+            let s = mimo::System::new(
                 args.remove(0).matrix()?,
                 args.remove(0).matrix()?,
                 args.remove(0).matrix()?,
-                args.remove(0).number()?,
+                args.remove(0).matrix()?,
+                ts,
             )?;
-            return Ok(vec![ss(&s, ts)?]);
+            return Ok(vec![s.export()?]);
         }
         ("ssdata", 1, 1..=5) => {
             let m = Model::read(args.remove(0))?;
@@ -424,29 +435,7 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     } else {
         None
     };
-    let mut time = if args.is_empty() {
-        vec![if ts > 0. { ts * 100. } else { 10. }]
-    } else {
-        vector(args.remove(0))?
-    };
-    if time.len() == 1 && name != "lsim" && time[0] > 0. {
-        let stop = time[0];
-        let h = if ts == 0. { stop / 1000. } else { ts };
-        if stop / h > 20000. {
-            return Err("Durée supérieure à 20 000 pas".into());
-        }
-        time = (0..=(stop / h + 1e-10).floor() as usize)
-            .map(|i| i as f64 * h)
-            .collect();
-    }
-    if time.len() < 2
-        || time[0] != 0.
-        || time
-            .windows(2)
-            .any(|p| p[1] <= p[0] || (ts > 0. && ((p[1] - p[0]) / ts - 1.).abs() > 1e-7))
-    {
-        return Err("Temps croissants à partir de zéro, espacés de Ts en discret".into());
-    }
+    let time = times(name, &mut args, ts)?;
     let mut u = command.unwrap_or_else(|| vec![if name == "step" { 1. } else { 0. }; time.len()]);
     if u.len() != time.len() {
         return Err("La commande et le temps doivent avoir la même longueur".into());
@@ -508,4 +497,31 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         })?))
     }
     Ok(out)
+}
+
+fn times(name: &str, args: &mut Vec<V>, ts: f64) -> Result<Vec<f64>> {
+    let mut time = if args.is_empty() {
+        vec![if ts > 0. { ts * 100. } else { 10. }]
+    } else {
+        vector(args.remove(0))?
+    };
+    if time.len() == 1 && name != "lsim" && time[0] > 0. {
+        let stop = time[0];
+        let h = if ts == 0. { stop / 1000. } else { ts };
+        if stop / h > 20000. {
+            return Err("Durée supérieure à 20 000 pas".into());
+        }
+        time = (0..=(stop / h + 1e-10).floor() as usize)
+            .map(|i| i as f64 * h)
+            .collect();
+    }
+    if time.len() < 2
+        || time[0] != 0.
+        || time
+            .windows(2)
+            .any(|p| p[1] <= p[0] || (ts > 0. && ((p[1] - p[0]) / ts - 1.).abs() > 1e-7))
+    {
+        return Err("Temps croissants à partir de zéro, espacés de Ts en discret".into());
+    }
+    Ok(time)
 }

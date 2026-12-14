@@ -28,7 +28,10 @@ impl Graph {
             let kind = b["type"].as_str().unwrap();
             let name = format!("{path}{}", b["name"].as_str().unwrap());
             let mut ports = Ports::default();
-            if kind == "SubSystem" {
+            if matches!(kind, "SubSystem" | "ModelReference") {
+                if kind == "ModelReference" && !b["ref"].is_string() {
+                    return Err(format!("{name} · modèle référencé indisponible. Vérifiez le nom, le dossier et la confiance de l’espace de travail"));
+                }
                 let target = b["ref"]
                     .as_str()
                     .filter(|v| !v.is_empty())
@@ -107,7 +110,7 @@ pub fn prepare(systems: &mut [Value]) {
             .as_array()
             .unwrap()
             .iter()
-            .any(|b| b["type"] == "SubSystem")
+            .any(|b| b["type"] == "SubSystem" || b["type"] == "ModelReference")
         {
             continue;
         }

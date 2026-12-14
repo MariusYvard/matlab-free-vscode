@@ -33,13 +33,25 @@ fn command() -> Result<(), String> {
     let path = args.next().ok_or(usage)?;
     let input = read(&path)?;
     let mut session = Session::default();
+    let diagram = || {
+        mfv_core::diagram_project(&input, |name| {
+            let dir = std::path::Path::new(&path).parent()?;
+            let files = ["slx", "mdl"].map(|ext| dir.join(format!("{name}.{ext}")));
+            let mut found = files.iter().filter(|p| p.exists());
+            let target = found.next()?;
+            if found.next().is_some() || !target.symlink_metadata().ok()?.is_file() {
+                return None;
+            }
+            read(target.to_str()?).ok()
+        })
+    };
     match op.as_str() {
         "check" => println!(
             "{}",
             mfv_core::analyze(std::str::from_utf8(&input).map_err(|e| e.to_string())?)
         ),
         "simulate" => {
-            let mut model = mfv_core::diagram(&input)?;
+            let mut model = diagram()?;
             let mut parameter = |default: f64| {
                 args.next()
                     .map(|s| s.parse::<f64>().map_err(|_| "Paramètre numérique attendu"))
@@ -64,7 +76,7 @@ fn command() -> Result<(), String> {
             }
             println!("{}", mfv_core::simulate(sys, duration, step, input)?);
         }
-        "diagram" => println!("{}", mfv_core::diagram(&input)?),
+        "diagram" => println!("{}", diagram()?),
         "figure" => println!("{}", mfv_core::figure(&input)?),
         "inspect" => println!("{}", session.open(&input, false)?["entries"]),
         "extract" => print!("{}", extract(&input)?),

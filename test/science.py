@@ -203,3 +203,57 @@ resp=freqresp(H,w);
     assert plot['marker']=='o' and plot['markerSize']==4 and plot['width']==2
     assert plot['logX'] and plot['reverseY']
     print('SLX subsystem interfaces and FIG axis scales and markers verified')
+
+    ssfile=folder/"mimo.mat"
+    # A rectangular feedthrough and two simultaneous inputs catch transposed pages.
+    script.write_text("""A=[-1 0.6;-0.5 -1.5]; B=[1 0.2;0.3 1]; C=[1 0;0 1;1 -1];
+D=[0 0.2;0 0;-0.1 0];
+G=ss(A,B,C,D);
+H=c2d(G,0.01);
+[Ad,Bd,Cd,Dd,Ts]=ssdata(H);
+t=0:0.01:2;
+u=[sin(t);cos(t)]';
+[y,tt,x]=lsim(G,u,t,[0.5;-0.2]);
+[yd,td,xd]=lsim(H,u,t,[0.5;-0.2]);
+[ys,ts,xs]=step(H,t);
+Yi=impulse(H,t);
+K=dcgain(G);
+w=logspace(-2,2,51);
+F=freqresp(G,w);
+[mag,phase]=bode(G,w);
+[re,im]=nyquist(H,w);""")
+    cli(script,'--save',ssfile)
+    data=io.loadmat(ssfile)
+    a,b,c,d=[data[k] for k in 'ABCD']
+    ad,bd,cd,dd,ts=signal.cont2discrete((a,b,c,d),.01)
+    for k,target in zip(['Ad','Bd','Cd','Dd','Ts'],[ad,bd,cd,dd,ts]):
+        close(data[k],target)
+    t=np.linspace(0,2,201)
+    u=np.stack([np.sin(t),np.cos(t)],axis=1)
+    for suffix,(_,y,x) in [('',signal.lsim((a,b,c,d),u,t,X0=[.5,-.2])),
+                          ('d',signal.dlsim((ad,bd,cd,dd,ts),u,x0=[.5,-.2]))]:
+        close(data['y'+suffix],y)
+        close(data['x'+suffix],x)
+    for j in range(2):
+        u=np.zeros((len(t),2))
+        u[:,j]=1
+        _,y,x=signal.dlsim((ad,bd,cd,dd,ts),u)
+        close(data['ys'][:,:,j],y)
+        close(data['xs'][:,:,j],x)
+        u[1:,j]=0
+        close(data['Yi'][:,:,j],signal.dlsim((ad,bd,cd,dd,ts),u/ts)[1])
+    close(data['K'],d-c@np.linalg.solve(a,b))
+    w=np.logspace(-2,2,51)
+    for system,z,computed in [((a,b,c,d),1j*w,data['F']),((ad,bd,cd,dd),np.exp(1j*w*ts),data['re']+1j*data['im'])]:
+        aa,bb,cc,dd=system
+        target=np.stack([cc@np.linalg.solve(v*np.eye(2)-aa,bb)+dd for v in z],axis=2)
+        close(computed,target)
+    close(data['mag']*np.exp(1j*np.deg2rad(data['phase'])),data['F'])
+    print('MIMO real and complex responses, orientations, states and gains verified')
+
+    for lower,upper in [('YNegativeDelta','YPositiveDelta'),('LData','UData')]:
+        io.savemat(fig, {'hgS_070000': {'type':'errorbarseries', 'properties':{'XData':[1,2,3],
+            'YData':[4,5,6],lower:[1,2,3],upper:[2,1,1]}}})
+        plot=json.loads(subprocess.check_output([exe,'figure',fig]))['plots'][0]
+        assert plot['intervals']=={'lower':[3,3,3],'upper':[6,6,7]}
+    print('FIG error bars verified')

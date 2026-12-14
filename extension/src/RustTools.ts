@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { promises as fs, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { viewerStyle } from './ViewerStyle'
 import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
@@ -167,7 +167,15 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         try {
             const data = await file(uri)
             if (/\.(slx|mdl)$/i.test(uri.path)) {
-                const {systems}=await this.engine.call('diagram',data)
+                const {systems}=await this.engine.diagram(data,async name=>{
+                    if(!workspace.isTrusted || uri.scheme!=='file' || uri.authority)return
+                    const dir=dirname(uri.fsPath)
+                    const paths=['slx','mdl'].map(ext=>join(dir,`${name}.${ext}`))
+                    const stats=await Promise.all(paths.map(p=>fs.lstat(p).catch(()=>undefined)))
+                    if(stats.filter(Boolean).length!==1)return
+                    const index=stats.findIndex(s=>s?.isFile() && s.size<=32*1024*1024)
+                    if(index>=0)return fs.readFile(paths[index])
+                })
                 // Accept numeric settings, never a graph or code supplied by the panel.
                 const solver=new RustSession()
                 let busy=false

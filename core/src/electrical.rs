@@ -5,6 +5,7 @@ use nalgebra::{DMatrix, DVector};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod bldc;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
 enum Element {
@@ -133,6 +134,9 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         return Err("Réseau physique trop grand".into());
     }
     let pins = ports(sys)?;
+    if raw.iter().any(|b| kind(b) == "BLDC") {
+        return bldc::simulate(sys, time, &pins, input);
+    }
     let net = |id: &str, port: &str| {
         pins.get(&endpoint(id, port))
             .copied()

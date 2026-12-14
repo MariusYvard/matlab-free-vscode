@@ -18,6 +18,7 @@ export interface Chart {
     width?:number
     marker?:string
     markerSize?:number
+    intervals?:{lower:number[],upper:number[]}
     xlabel?:string
     ylabel?:string
     zlabel?:string
@@ -110,10 +111,11 @@ function plane(p:Chart) {
     const bars=kind==='bar'||kind==='histogram'
     const origin=bars||kind==='area'||kind==='stem'
     const logX=p.logX&&x.every(v=>v>0)&&!bars
-    const logY=p.logY&&y.every(v=>v>0)&&!origin
+    const extent=p.intervals?[...p.intervals.lower,...p.intervals.upper]:y
+    const logY=p.logY&&extent.every(v=>v>0)&&!origin
     const tx=(v:number)=>logX?Math.log10(v):v
     const ty=(v:number)=>logY?Math.log10(v):v
-    let [left,right]=limits(x.map(tx)),[low,high]=limits(origin?[...y,0]:y.map(ty))
+    let [left,right]=limits(x.map(tx)),[low,high]=limits(origin?[...y,0]:extent.map(ty))
     if(nyquist){
         left=Math.min(-1,left);right=Math.max(0,right)
         const pad=(right-left)*.07
@@ -149,11 +151,18 @@ function plane(p:Chart) {
             `<g transform="translate(${a} ${b})"><path class="symbol" d="${shape}" stroke="${ink}" fill="none">${title}</path></g>`
     }
     let data=''
+    if(p.intervals){
+        const {lower,upper}=p.intervals
+        data=coords.map(([a],i)=>{
+            const lo=sy(lower[i]),hi=sy(upper[i])
+            return `<path class="interval" fill="none" stroke="${ink}" stroke-width="1.5" d="M${a} ${lo}V${hi}M${a-5} ${lo}h10M${a-5} ${hi}h10"><title>${label(y[i])} [${label(lower[i])}, ${label(upper[i])}]</title></path>`
+        }).join('')
+    }
     if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
         data=coords.map(([a,b],i)=>`<rect x="${a-w/2}" y="${Math.min(b,sy(0))}" width="${w}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
     } else if(kind==='scatter'||kind==='stem'||x.length===1){
-        data=coords.map(([a,b],i)=>(kind==='stem'?`<path d="M${a} ${sy(0)} V${b}" stroke="${ink}"/>`:'')+
+        data+=coords.map(([a,b],i)=>(kind==='stem'?`<path d="M${a} ${sy(0)} V${b}" stroke="${ink}"/>`:'')+
             marker(a,b,i)).join('')
     } else {
         const line=coords.map(([a,b],i)=>i===0?`M${a} ${b}`:kind==='stairs'?`H${a}V${b}`:`L${a} ${b}`).join('')
@@ -236,9 +245,9 @@ function systemGraph(s:System,index:number,systems:System[]) {
     }).join('')
     const blocks=nodes.map(b=>{
         const cx=b.x+b.w/2
-        const target=b.type==='SubSystem'?systems.findIndex(t=>t.name===(b.ref||b.name)):-1
+        const target=(b.type==='SubSystem'||b.type==='ModelReference')&&b.ref?systems.findIndex(t=>t.name===(b.ref||b.name)):-1
         const p=b.params||{}
-        const symbol=({UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:p.SourceType||'Réf.',Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
+        const symbol=({ModelReference:'↗ modèle',RateTransition:'Ts',UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:p.SourceType||'Réf.',Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
         const text=(typeof symbol==='string'?symbol:b.type).slice(0,Math.max(2,Math.floor(b.w/5.6)))
         return `<g ${target>=0&&target!==index?`data-target="${target}" role="button" tabindex="0" style="cursor:pointer"`:''}><title>${html([b.name,b.type,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
         <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/>

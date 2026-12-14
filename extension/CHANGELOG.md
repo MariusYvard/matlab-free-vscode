@@ -1,5 +1,13 @@
 # Historique
 
+## 0.12.0
+
+- Modèles d’état à plusieurs entrées et sorties. La galerie sépare les réponses par canal.
+- Modèles référencés dans le même dossier, avec navigation et simulation de la boucle complète en espace de confiance.
+- Calcul de la force contre-électromotrice d’un moteur BLDC à vide à vitesse imposée.
+- Premières classes valeur avec propriétés, constructeur et méthodes publiques dans un fichier voisin.
+- Intervalles asymétriques avec `errorbar` et lecture des barres d’erreur verticales de figures FIG compatibles.
+
 ## 0.11.0
 
 - Systèmes échantillonnés, PID, représentations d’état et discrétisation par maintien d’ordre zéro.

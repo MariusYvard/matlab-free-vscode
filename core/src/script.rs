@@ -136,7 +136,14 @@ enum LoopFlow {
     Continue,
 }
 
+#[derive(Clone, Default)]
+struct Class<'a> {
+    fields: Workspace,
+    methods: BTreeMap<&'a str, Function<'a>>,
+}
+
 struct Parser<'a> {
+    classes: BTreeMap<&'a str, Class<'a>>,
     loops: usize,
     flow: Option<LoopFlow>,
     functions: BTreeMap<&'a str, Function<'a>>,
@@ -518,6 +525,17 @@ impl<'a> Parser<'a> {
             let op = self.peek();
             if self.take(".") {
                 let name = self.next();
+                if let V::Object(class, fields) = &a {
+                    if !fields.contains_key(name) && self.take("(") {
+                        let method = self.method(class, name)?;
+                        let mut args = vec![a];
+                        args.extend(self.args()?);
+                        a = self
+                            .execute_function(name, method, args, 1, None)?
+                            .remove(0);
+                        continue;
+                    }
+                }
                 a = a.field(name)?.clone();
                 continue;
             }
@@ -701,6 +719,12 @@ impl<'a> Parser<'a> {
             let name = self.ident()?;
             if matches!(slot, V::Empty) {
                 *slot = V::Record(Workspace::new())
+            }
+            if let V::Object(class, fields) = slot {
+                let target = fields
+                    .get_mut(name)
+                    .ok_or_else(|| format!("{class} · propriété inconnue {name}"))?;
+                return self.set(target, depth + 1);
             }
             let V::Record(map) = slot else {
                 return Err("Structure attendue".into());
@@ -930,6 +954,14 @@ impl<'a> Parser<'a> {
                 let cmd = self.next();
                 self.next();
                 let args = self.args()?;
+                if crate::control::multi(args.first()) {
+                    let plots = crate::control::plots(cmd, args)?;
+                    if self.plots.len() + plots.len() > 8 {
+                        return Err("Huit figures maximum".into());
+                    }
+                    self.plots.extend(plots);
+                    continue;
+                }
                 let sampled = matches!(args.first(),Some(V::Record(r)) if r.get("Ts").is_some_and(|v|v.clone().number().unwrap_or(0.)>0.));
                 let mut out = crate::control::call(cmd, args, 2)?;
                 out.reverse();
@@ -947,6 +979,7 @@ impl<'a> Parser<'a> {
                     | "scatter3"
                     | "bar"
                     | "stem"
+                    | "errorbar"
                     | "stairs"
                     | "area"
                     | "histogram"
@@ -1018,6 +1051,7 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
     let mut p = Parser {
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
+        classes: BTreeMap::new(),
         missing: None,
         calls: 0,
         loops: 0,
@@ -1038,7 +1072,7 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
     for (name, src) in files {
         let mut tokens = lex(src.trim_start_matches('\u{feff}'))?;
         let initial = tokens.iter().position(|t| t.s != "\n").unwrap_or(0);
-        if tokens[initial].s != "function" || !valid_name(name) {
+        if !matches!(tokens[initial].s, "function" | "classdef") || !valid_name(name) {
             return Err(format!("{name}.m : fichier de fonction attendu"));
         }
         if p.t.len() + tokens.len() > 100_000 {
@@ -1046,6 +1080,11 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
         }
         let start = p.t.len();
         p.t.append(&mut tokens);
+        if p.t[start + initial].s == "classdef" {
+            p.at = start + initial + 1;
+            p.read_class(name).map_err(|e| format!("{name}.m — {e}"))?;
+            continue;
+        }
         p.read_definitions(start + initial)
             .map_err(|e| format!("{name}.m — {e}"))?;
         if !p

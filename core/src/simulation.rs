@@ -144,6 +144,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "N",
             "SampleTime",
             "OutPortSampleTime",
+            "nPolePairs",
+            "pm_flux_linkage",
+            "theta_constant",
             "gainval",
             "R",
             "c",
@@ -154,7 +157,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "V",
         ] {
             if let Some((name, _, _)) = b["params"][key].as_str().and_then(symbolic) {
-                keys.insert(name.to_string());
+                if name != "pi" {
+                    keys.insert(name.to_string());
+                }
             }
         }
     }
@@ -168,13 +173,31 @@ fn number(s: &str) -> Result<f64> {
         .ok_or_else(|| "Nombre réel fini attendu".into())
 }
 pub(crate) fn scalar(s: &str, bindings: &Value) -> Result<f64> {
+    let literal = |s: &str| {
+        if s.trim() == "pi" {
+            Ok(std::f64::consts::PI)
+        } else {
+            number(s)
+        }
+    };
+    if let Some((a, b)) = s.split_once('/') {
+        if let (Ok(x), Ok(y)) = (literal(a), literal(b)) {
+            if !(x / y).is_finite() {
+                return Err("Division invalide".into());
+            }
+            return Ok(x / y);
+        }
+    }
     let Some((name, factor, reciprocal)) = symbolic(s) else {
         return number(s);
     };
-    let v = bindings[name]
-        .as_f64()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("Renseignez le paramètre {name}"))?;
+    let v = if name == "pi" {
+        Some(std::f64::consts::PI)
+    } else {
+        bindings[name].as_f64()
+    }
+    .filter(|v| v.is_finite())
+    .ok_or_else(|| format!("Renseignez le paramètre {name}"))?;
     let result = if reciprocal { factor / v } else { factor * v };
     if !result.is_finite() {
         return Err(format!("Valeur invalide pour {name}"));
@@ -271,9 +294,7 @@ fn parse(
     let fixed_constant =
         kind == "Constant" && prop("SampleTime").is_some_and(|s| s.eq_ignore_ascii_case("inf"));
     if kind == "RateTransition" {
-        if prop("OutPortSampleTime").is_none() {
-            return Err("RateTransition exige une période de sortie explicite".into());
-        }
+        // An inherited output runs on the base tick in this single-task solver.
         kind = "ZeroOrderHold";
     }
     let discrete = kind.starts_with("Discrete")

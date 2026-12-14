@@ -7,7 +7,7 @@ const path = require('node:path')
 const packaged = path.resolve(process.env.MFV_TEST_OUT || 'out')
 const panels = []
 const host={
-    workspace:{fs:{stat:uri=>fs.statSync(uri.path),readFile:uri=>fs.readFileSync(uri.path)}},
+    workspace:{isTrusted:true,textDocuments:[],fs:{stat:uri=>({...fs.statSync(uri.path),type:1}),readFile:uri=>fs.readFileSync(uri.path)}},
     window:{
         createOutputChannel:()=>({show(){},append(){},dispose(){},appendLine:console.error}),
         createWebviewPanel:()=>{
@@ -15,7 +15,7 @@ const host={
             panels.push(panel)
             return panel
         }
-    },ViewColumn:{Beside:2},Uri:{joinPath:()=>null}
+    },ViewColumn:{Beside:2},FileType:{File:1},Uri:{joinPath:(uri,...parts)=>({path:path.join(uri.path,...parts)})}
 }
 const mod={}
 const code=buildSync({entryPoints:['src/RustTools.ts'],platform:'node',bundle:true,external:['vscode'],write:false}).outputFiles[0].text
@@ -147,10 +147,12 @@ async function main(){
         assert.equal(await page.locator('.plane:visible').count(),1)
         await action('shrink').first().click()
         assert.equal(await page.locator('.plane:visible').count(),6)
-        for(const name of ['sampled','frequency']){
-            await tools.run(fs.readFileSync('../examples/'+name+'.m','utf8'),{path:name+'.m'})
+        for(const name of ['sampled','frequency','mimo','calibration']){
+            await tools.run(fs.readFileSync('../examples/'+name+'.m','utf8'),{path:'../examples/'+name+'.m',scheme:'file'})
             await display(panels[0])
-            assert.equal(await page.locator('.plane svg').count(),name==='frequency'?3:2)
+            assert.equal(await page.locator('.plane svg').count(),({frequency:3,sampled:2,mimo:4,calibration:1})[name])
+            if(name==='calibration')assert.equal(await page.locator('path.interval').count(),13)
+            if(name==='mimo')assert.match(await page.locator('.plot h2').nth(1).innerText(),/u1 → y2/)
             if(process.env.MFV_PREVIEW)fs.writeFileSync(process.env.MFV_PREVIEW.replace('figures.png',name+'.html'),panels[0].webview.html)
             if(name==='frequency'){
                 const nyquist=page.locator('svg[data-spectrum]').last()
@@ -162,7 +164,7 @@ async function main(){
             }
             await shot(name,true)
         }
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl',...process.argv.slice(2)]){
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl',...process.argv.slice(2)]){
             let clean
             const panel={
                 onDidDispose:cb=>{clean=cb},
@@ -171,7 +173,7 @@ async function main(){
                     postMessage:msg=>page.evaluate(data=>window.postMessage(data,'*'),msg)
                 }
             }
-            await tools.resolveCustomEditor({uri:{path:file}},panel)
+            await tools.resolveCustomEditor({uri:{path:file,scheme:"file",fsPath:path.resolve(file)}},panel)
             await display(panel)
             if(/\.fig$/i.test(file)){
                 const count=await page.locator('svg[role=img],canvas').count()
@@ -213,15 +215,22 @@ async function main(){
                     await page.locator('#simulate').click()
                     assert.ok(await page.locator('#scope').isHidden())
                     assert.match(await page.locator('#status').innerText(),/positif/)
-                }else if(file==='../examples/nested.mdl'){
+                }else if(file==='../examples/nested.mdl'||file==='../examples/assembly.mdl'){
                     await page.locator('#simulate').click()
                     await page.locator('#scope').waitFor({timeout:5000})
                     assert.match(await page.locator('#status').innerText(),/échantillonnage/)
-                    await shot('nested',true)
+                    await shot(path.basename(file,'.mdl'),true)
                     await page.locator('.system:visible [data-target]').first().click()
                     assert.equal(await page.locator('#systems').inputValue(),'1')
                     await page.locator('.system:visible [data-target]').first().click()
                     assert.equal(await page.locator('#systems').inputValue(),'2')
+                }else if(['BLDC_back_EMF.slx','DSD_control_system.slx'].includes(path.basename(file))){
+                    const motor=path.basename(file)==='BLDC_back_EMF.slx'
+                    if(!motor)await page.fill('input[name="ts"]','0.01')
+                    await page.locator('#simulate').click()
+                    await page.locator('#scope').waitFor({timeout:5000})
+                    assert.equal(await page.locator('#signals button').count(),motor?1:6)
+                    await shot(motor?'motor':'controller',true)
                 }else if(path.basename(file)==='RLC.slx'){
                     await page.locator('#simulate').click()
                     assert.match(await page.locator('#status').innerText(),/numérique requise/)

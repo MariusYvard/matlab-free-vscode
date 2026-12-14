@@ -4,6 +4,14 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Nouveautés de la version 0.12.0
+
+- Utilisez `ss(A,B,C,D)` pour les systèmes multivariables et `step(G,t)` pour tracer la réponse de chaque sortie à chaque entrée. Pour `lsim`, fournissez une ligne de commande par instant et une colonne par entrée.
+- Un script peut instancier une classe valeur définie dans le fichier voisin du même nom. Les propriétés publiques simples et les méthodes d’instance sont disponibles. Avant l’export MAT, retirez les instances de la session avec `clear nom`.
+- `errorbar(x,y,bas,haut)` affiche des écarts verticaux asymétriques. Le lecteur FIG reconnaît également les écarts verticaux numériques de certaines séries.
+- Pour charger un modèle référencé, ouvrez le dossier local de confiance contenant le parent et son fichier `.mdl` ou `.slx`. Un clic sur le bloc ouvre le schéma lié. Relancez le calcul depuis la racine pour simuler l’ensemble. Rouvrez l’éditeur après une modification des fichiers.
+- Un modèle BLDC en étoile à vide peut afficher la tension induite avec une vitesse constante imposée, un neutre à la masse et un profil de flux trapézoïdal. Vérifiez la convention d’angle avant toute comparaison.
+
 ## Premier essai
 
 Dans un dossier de confiance, créez un fichier `mesures.m`. Collez ce script puis lancez **MATLAB: Exécuter le fichier en Rust** dans la palette de commandes.
@@ -70,7 +78,7 @@ Les fichiers, les sections et les sélections partagent la même session locale.
 - **Fichiers MAT**. Ouvrez un fichier pour l'inspecter. L'import remplace la session Rust après confirmation. L'écriture utilise le format Level 5. La lecture v7.3 est partielle. Pour exporter des résultats sans les fonctions anonymes, retirez les variables concernées avec `clear nom`.
 - **Live Scripts**. L'extension extrait les paragraphes de code dans un nouveau document. Relisez le code avant de l'exécuter.
 
-Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. Les classes, les modèles physiques multidomaines, la couverture complète des toolboxes et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
+Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. L’héritage, les classes handle, les réseaux physiques multidomaines généraux, la couverture complète des toolboxes et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
 
 Extension indépendante et non officielle.
 

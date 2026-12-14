@@ -52,6 +52,28 @@ fn decorate(plot: &mut Value, p: &Workspace) {
         }
     }
 }
+pub(crate) fn intervals(y: &[f64], negative: &[f64], positive: &[f64]) -> Result<Value> {
+    let edge = |delta: &[f64], sign: f64| -> Result<Vec<f64>> {
+        if (delta.len() != 1 && delta.len() != y.len())
+            || delta.iter().any(|e| !e.is_finite() || *e < 0.)
+        {
+            return Err(
+                "Écarts positifs ou nuls de même longueur que Y ou scalaires attendus".into(),
+            );
+        }
+        let v: Vec<_> = y
+            .iter()
+            .enumerate()
+            .map(|(i, value)| value + sign * delta[i % delta.len()])
+            .collect();
+        if v.iter().any(|v| !v.is_finite()) {
+            return Err("Borne non finie".into());
+        }
+        Ok(v)
+    };
+    Ok(json!({"lower":edge(negative,-1.)?,"upper":edge(positive,1.)?}))
+}
+
 fn extract(kind: &str, p: &Workspace) -> Option<Value> {
     let x = numeric(p, "XData");
     let y = numeric(p, "YData");
@@ -90,6 +112,13 @@ fn extract(kind: &str, p: &Workspace) -> Option<Value> {
         None => (1..=n).map(|i| i as f64).collect(),
         _ => return None,
     };
+    if kind.contains("errorbar") {
+        let neg = numeric(p, "YNegativeDelta").or_else(|| numeric(p, "LData"))?;
+        let pos = numeric(p, "YPositiveDelta").or_else(|| numeric(p, "UData"))?;
+        let values = y.real_data().ok()?;
+        let bars = intervals(&values, &neg.real_data().ok()?, &pos.real_data().ok()?).ok()?;
+        return Some(json!({"kind":"plot","x":xs,"y":values,"intervals":bars,"marker":"o"}));
+    }
     let mut chart = if kind.contains("scatter") {
         "scatter"
     } else if kind.contains("stem") {
@@ -146,7 +175,15 @@ fn node(r: &Workspace, out: &mut Vec<Value>) {
             // Graphics series may share XData or store an X column for each Y column.
             for j in 0..y.cols.min(32 - out.len()) {
                 let mut series = Workspace::new();
-                for key in ["XData", "YData", "ZData"] {
+                for key in [
+                    "XData",
+                    "YData",
+                    "ZData",
+                    "YNegativeDelta",
+                    "YPositiveDelta",
+                    "LData",
+                    "UData",
+                ] {
                     if let Some(m) = numeric(p, key) {
                         let data = if m.rows == y.rows && m.cols == y.cols {
                             Matrix::new(y.rows, 1, |i, _| m.data[j * y.rows + i]).ok()

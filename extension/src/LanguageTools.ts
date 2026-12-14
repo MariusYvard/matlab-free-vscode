@@ -15,7 +15,7 @@ const signatures: Record<string,string> = {
     cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'
 }
 const functions = new Set([...Object.keys(signatures), ...(
-    'plot3 scatter3 histogram bar stairs stem area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
+    'plot3 scatter3 histogram bar stairs stem errorbar classdef properties methods class isa isobject area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
     'sum mean std prod min max fft2 ifft2 fftshift ifftshift any all nnz isfinite isnan isinf logical islogical isreal isnumeric '+
     'isempty iscell isfield isstruct fieldnames cell cell2mat feval disp transpose round ceil floor'
 ).split(' ')])

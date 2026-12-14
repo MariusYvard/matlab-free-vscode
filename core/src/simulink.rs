@@ -1,4 +1,4 @@
-//! Read block geometry, connectivity and a whitelist of scalar model parameters. Never resolve external references.
+//! Read block geometry, connectivity and a whitelist of scalar model parameters. Resolve only model bytes explicitly supplied by the host.
 use crate::Result;
 use quick_xml::{events::Event, Reader};
 use serde_json::{json, Value};
@@ -8,6 +8,19 @@ use std::{
 };
 
 const PARAMETERS: &[&str] = &[
+    "winding_type",
+    "rotor_param",
+    "pm_flux_linkage",
+    "pm_flux_linkage_unit",
+    "nPolePairs",
+    "theta_constant",
+    "theta_constant_unit",
+    "axes_param",
+    "angular_position",
+    "angular_position_unit",
+    "angular_position_specify",
+    "ModelName",
+    "ModelNameDialog",
     "Gain",
     "Inputs",
     "InitialCondition",
@@ -286,7 +299,7 @@ fn mdl(text: &str) -> Result<Node> {
     Ok(stack.pop().unwrap())
 }
 
-pub fn diagram(bytes: &[u8]) -> Result<Value> {
+fn parse(bytes: &[u8]) -> Result<Vec<Value>> {
     let mut systems = vec![];
     if bytes.starts_with(b"PK") {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "SLX illisible")?;
@@ -322,6 +335,105 @@ pub fn diagram(bytes: &[u8]) -> Result<Value> {
     if systems.is_empty() {
         return Err("Aucun système avec blocs lisibles".into());
     }
+    Ok(systems)
+}
+
+fn model_name(b: &Value) -> Option<&str> {
+    let params = &b["params"];
+    let raw = params["ModelNameDialog"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| params["ModelName"].as_str())?;
+    let name = raw
+        .strip_suffix(".slx")
+        .or_else(|| raw.strip_suffix(".mdl"))
+        .unwrap_or(raw);
+    (name.len() <= 63
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
+    .then_some(name)
+}
+
+/// Parse each dependency once. Each reference has its own state after flattening.
+pub fn diagram_project(
+    bytes: &[u8],
+    mut resolve: impl FnMut(&str) -> Option<Vec<u8>>,
+) -> Result<Value> {
+    let mut systems = parse(bytes)?;
+    let mut remaining = (32usize << 20).saturating_sub(bytes.len());
+    let mut roots = BTreeMap::<String, Option<String>>::new();
+    let mut requests = Vec::new();
+    let mut i = 0;
+    while i < systems.len() {
+        for j in 0..systems[i]["blocks"].as_array().unwrap().len() {
+            let block = &systems[i]["blocks"][j];
+            if block["type"] != "ModelReference" {
+                continue;
+            }
+            let Some(name) = model_name(block).map(str::to_owned) else {
+                continue;
+            };
+            if !roots.contains_key(&name) {
+                if roots.len() >= 16 {
+                    return Err("Seize modèles référencés maximum".into());
+                }
+                let mut root = None;
+                if let Some(data) = resolve(&name) {
+                    remaining = remaining
+                        .checked_sub(data.len())
+                        .ok_or("Projet supérieur à 32 Mio")?;
+                    let mut children = parse(&data).map_err(|e| format!("{name} · {e}"))?;
+                    if children.len() + systems.len() > 128 {
+                        return Err("Projet supérieur à 128 systèmes".into());
+                    }
+                    for child in &mut children {
+                        child["name"] =
+                            json!(format!("{name}/{}", child["name"].as_str().unwrap()));
+                        for b in child["blocks"].as_array_mut().unwrap() {
+                            if let Some(local) = b["ref"].as_str() {
+                                b["ref"] = json!(format!("{name}/{local}"));
+                            }
+                        }
+                    }
+                    root = Some(children[0]["name"].as_str().unwrap().to_owned());
+                    systems.extend(children);
+                } else {
+                    requests.push(name.clone())
+                }
+                roots.insert(name.clone(), root);
+            }
+            systems[i]["blocks"][j]["ref"] = json!(roots[&name]);
+        }
+        i += 1;
+    }
     crate::hierarchy::prepare(&mut systems);
-    Ok(json!({"systems":systems}))
+    Ok(json!({"systems":systems,"missingModels":requests}))
+}
+
+pub fn diagram(bytes: &[u8]) -> Result<Value> {
+    diagram_project(bytes, |_| None)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn bundle(mut buf: &[u8]) -> Result<Value> {
+    // name, NUL, little-endian byte count, unmodified model bytes.
+    let mut files = BTreeMap::new();
+    while !buf.is_empty() {
+        let end = buf
+            .iter()
+            .position(|&b| b == 0)
+            .filter(|n| *n <= 63)
+            .ok_or("Nom absent")?;
+        let key = std::str::from_utf8(&buf[..end]).map_err(|_| "Nom illisible")?;
+        let (header, rest) = buf[end + 1..].split_at_checked(4).ok_or("Taille absente")?;
+        let size = u32::from_le_bytes(header.try_into().unwrap()) as usize;
+        let (data, tail) = rest.split_at_checked(size).ok_or("Modèle incomplet")?;
+        if files.len() >= 17 || files.insert(key, data).is_some() {
+            return Err("Liste de modèles invalide".into());
+        }
+        buf = tail;
+    }
+    diagram_project(files.remove("").ok_or("Modèle principal absent")?, |key| {
+        files.remove(key).map(|d| d.to_vec())
+    })
 }

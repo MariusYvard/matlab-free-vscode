@@ -22,6 +22,7 @@ pub enum Data {
     Records(usize, usize, Vec<Workspace>),
     Text(String),
     Record(Workspace),
+    Object(String, Workspace),
     Cells(usize, usize, Vec<Data>),
     Empty,
 }
@@ -53,16 +54,17 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
             Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
-            Self::Handle(_) | Self::Record(_) => (1, 1),
+            Self::Handle(_) | Self::Record(_) | Self::Object(..) => (1, 1),
             Self::Empty => (0, 0),
         }
     }
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> &str {
         match self {
             Self::Tensor(_, m) | Self::Num(m) if m.logical => "logical",
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
             Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
             Self::Handle(_) => "function_handle",
+            Self::Object(class, _) => class,
             Self::Records(..) | Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
@@ -75,7 +77,7 @@ impl Data {
                 rows.iter().flat_map(|m| m.values()).map(Self::bytes).sum()
             }
             Self::Tensor(_, m) | Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
-            Self::Record(v) => v.values().map(Self::bytes).sum(),
+            Self::Object(_, v) | Self::Record(v) => v.values().map(Self::bytes).sum(),
             Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
             Self::Handle(_) | Self::Empty => 0,
@@ -94,7 +96,7 @@ impl Data {
             }),
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
-            Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
+            Self::Object(_, v) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
             Self::Cells(_, _, v) => v.iter().try_fold(8 * v.len() + 1, add),
             Self::Text(t) => Ok(t.len() + 1),
             Self::Handle(h) => match h.as_ref() {
@@ -130,7 +132,7 @@ impl Data {
             ),
             Self::Tensor(d, m) => format!("{d:?} {}\n{}", self.kind(), m.display()),
             Self::Num(m) => m.display(),
-            Self::Record(map) => map
+            Self::Object(_, map) | Self::Record(map) => map
                 .iter()
                 .take(32)
                 .map(|(k, v)| format!("{k}: {}\n", v.brief()))
@@ -153,7 +155,7 @@ impl Data {
         }
     }
     pub fn field(&self, name: &str) -> Result<&Self> {
-        if let Self::Record(map) = self {
+        if let Self::Object(_, map) | Self::Record(map) = self {
             map.get(name)
                 .ok_or_else(|| format!("Champ inconnu : {name}"))
         } else {
@@ -170,6 +172,18 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("isobject", 1) => bool_value(matches!(args[0], Object(..))),
+        ("class", 1) => Ok(Text(args[0].kind().trim_start_matches("complex ").into())),
+        ("isa", 2) => bool_value(args[0].kind().trim_start_matches("complex ") == args[1].text()?),
+        ("properties", 1) if matches!(args[0], Object(..)) => {
+            let Object(_, map) = args.remove(0) else {
+                unreachable!()
+            };
+            if map.is_empty() {
+                return Ok(Empty);
+            }
+            Ok(Cells(map.len(), 1, map.into_keys().map(Text).collect()))
+        }
         ("norm", 2) if matches!(&args[1],Text(t) if t=="fro") => {
             let m = args.remove(0).matrix()?;
             Ok(Data::scalar(

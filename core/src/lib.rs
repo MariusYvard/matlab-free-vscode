@@ -16,7 +16,7 @@ mod simulink;
 pub use simulation::simulate;
 mod tables;
 pub use figures::figure;
-pub use simulink::diagram;
+pub use simulink::{diagram, diagram_project};
 mod value;
 pub use script::analysis::analyze;
 
@@ -159,6 +159,7 @@ mod wasm {
             }
             9 | 10 => return session.export_table(text()?, op == 10),
             12 => diagram(bytes)?,
+            15 => simulink::bundle(bytes)?,
             13 => figure(bytes)?,
             14 => {
                 let (system, duration, step, input): (Value, f64, f64, f64) =

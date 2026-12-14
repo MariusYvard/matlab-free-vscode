@@ -183,7 +183,11 @@ fn decode(
                     if graphics
                         && matches!(
                             key,
-                            "Color"
+                            "YNegativeDelta"
+                                | "YPositiveDelta"
+                                | "LData"
+                                | "UData"
+                                | "Color"
                                 | "LineStyle"
                                 | "LineWidth"
                                 | "Marker"
@@ -729,6 +733,12 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                     write_value(&mut body, "", item)?
                 }
             }
+        }
+        Data::Object(..) => {
+            return Err(
+                "Export MAT des objets de classe indisponible. Retirez la variable avec clear nom."
+                    .into(),
+            )
         }
         Data::Handle(_) => {
             return Err(

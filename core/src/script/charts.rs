@@ -31,7 +31,7 @@ impl Parser<'_> {
             plot[cmd] = json!(args[0].text()?);
             return Ok(());
         }
-        let style = if matches!(cmd, "plot" | "plot3" | "stairs" | "stem")
+        let style = if matches!(cmd, "plot" | "plot3" | "stairs" | "stem" | "errorbar")
             && matches!(args.last(), Some(V::Text(_)))
         {
             let style = args.pop().unwrap().text()?.to_string();
@@ -43,6 +43,29 @@ impl Parser<'_> {
             String::new()
         };
         let mut p = match (cmd, args.len()) {
+            ("errorbar", 2..=4) => {
+                let mut values = args
+                    .into_iter()
+                    .map(|v| {
+                        let m = v.matrix()?;
+                        if m.rows.min(m.cols) != 1 || m.data.len() > 20000 {
+                            return Err("Vecteurs de 20 000 points maximum attendus".into());
+                        }
+                        finite(&m)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let x = if values.len() == 2 {
+                    (1..=values[0].len()).map(|i| i as f64).collect()
+                } else {
+                    values.remove(0)
+                };
+                let y = values.remove(0);
+                if x.len() != y.len() {
+                    return Err("X et Y de même longueur attendus".into());
+                }
+                let bars = crate::figures::intervals(&y, &values[0], values.last().unwrap())?;
+                json!({"kind":"plot","x":x,"y":y,"intervals":bars,"marker":"o"})
+            }
             ("plot3" | "scatter3", 3) => {
                 let (x, y, z) = (
                     args.remove(0).matrix()?,

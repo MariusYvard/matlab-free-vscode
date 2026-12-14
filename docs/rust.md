@@ -37,6 +37,18 @@ plot(v)
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
 
+## Périmètre de la version 0.12.0
+
+**Systèmes multivariables.** Pour `ss(A,B,C,D)`, chaque dimension est limitée à 16. Les matrices doivent être réelles, finies et compatibles. `ssdata` et `c2d` par maintien d’ordre zéro conservent les canaux. `lsim` reçoit une matrice temps × entrées, utilise une interpolation linéaire et RK4 en continu, et accepte un état initial. `step` et `impulse` produisent des données temps × sorties × entrées. L’impulsion continue avec terme direct est refusée. `freqresp`, `bode` et `nyquist` retournent des tableaux sorties × entrées × pulsations. `dcgain` renvoie une matrice. Jusqu’à huit graphiques sont disponibles par exécution. `tf`, `series` et `feedback` restent SISO.
+
+**Fichiers de modèles.** `ModelReference` accepte `ModelNameDialog` ou `ModelName` avec un identifiant simple. La résolution locale refuse les chemins, les liens symboliques et les paires ambiguës `.slx` et `.mdl`. L’extension exige un espace de confiance. La CLI résout les voisins du fichier passé en argument. Le moteur relie les interfaces par numéro de port et crée un état distinct pour chaque instance. Limites de 16 références, 128 systèmes et 32 Mio. Le pas de base sert de cadence pour une transition héritée. Les bus, les variantes, les espaces de paramètres par instance et les ordonnancements multitâches ne sont pas simulés.
+
+**BLDC.** Le calcul analytique traite une machine étoile à vide avec bornes séparées, une source idéale de vitesse constante et un capteur de tension. Il utilise le flux maximal, le nombre de paires de pôles et la largeur du plateau mécanique. Le modèle suppose un déphasage électrique de 0 pour `axes_param=1` et de −π/2 pour `axes_param=2`. Cette correspondance des indices internes reste à comparer au moteur d’origine. Les profils tabulés, la commutation, le couple sous charge et les autres réseaux électromécaniques ne sont pas calculés.
+
+**Classes.** Un fichier voisin `Nom.m` peut fournir une `classdef Nom` avec des propriétés publiques, des valeurs initiales littérales simples, un constructeur et des méthodes d’instance. Les objets ont une sémantique de valeur. Récupérez l’objet modifié en sortie de méthode. `class`, `isa`, `isobject` et `properties` permettent de l’inspecter. Les attributs, l’héritage, les objets handle et la sérialisation des instances dans MAT restent indisponibles.
+
+**Intervalles.** `errorbar(y,e)`, `errorbar(x,y,e)` et `errorbar(x,y,bas,haut)` acceptent des écarts scalaires ou vectoriels non négatifs. Pour les FIG numériques, les paires `LData` et `UData` ou `YNegativeDelta` et `YPositiveDelta` sont lues. Les objets graphiques opaques et les barres horizontales restent hors périmètre.
+
 ## Simulation et automatique
 
 Depuis la version 0.11.0, les exemples [sampled.m](../examples/sampled.m), [frequency.m](../examples/frequency.m) et [nested.mdl](../examples/nested.mdl) permettent de reproduire les calculs suivants.
