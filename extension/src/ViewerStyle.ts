@@ -113,6 +113,9 @@ body:is(.vscode-dark,.vscode-high-contrast,.dark) footer span:first-child b {col
 :is(.column,.stack) .plot {height:clamp(355px,min(105vw,72vh),720px)}
 .solo .plot,.gallery .plot:only-child {height:max(350px,calc(100vh - 92px))}
 .stack .layout {display:none}
+.component-info {padding:9px 0 11px;border-top:1px solid var(--line);color:var(--muted);overflow-wrap:anywhere}
+.diagram [data-component]:is(:focus,:hover) rect {fill:var(--tint);stroke-width:2.5}
+.diagram [data-component]:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 .system {padding:0 15px;margin-top:12px}
 .system svg[tabindex] {height:calc(100vh - 240px);min-height:260px}
 select {max-width:100%;border:1px solid var(--line);background:var(--paper)}

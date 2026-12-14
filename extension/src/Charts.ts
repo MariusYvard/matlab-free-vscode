@@ -223,12 +223,40 @@ function systemGraph(s:System,index:number,systems:System[]) {
         return {...b,x,y,w:Math.max(14,x2-x),h:Math.max(14,y2-y)}
     })
     const byId=new Map(nodes.map(b=>[b.id,b]))
+    const compact=s.links.some(l=>l.physical)||nodes.length>12
+    const symbols:Record<string,string>={
+        'Open Circuit':'○','Voltage Sensor':'V','Current Sensor':'A','Mechanical Rotational Reference':'⊥',
+        'Electrical Reference':'⏚','Ideal Angular Velocity Source':'ω','Controlled Voltage Source':'±',
+        'Simulink-PS Converter':'→','PS-Simulink Converter':'→','Solver Configuration':'ƒ',
+        'Resistor':'R','Capacitor':'C','Inductor':'L','PID 1dof':'PID'
+    }
     const minX=Math.min(...nodes.map(b=>b.x))-100,minY=Math.min(...nodes.map(b=>b.y))-50
     const width=Math.max(...nodes.map(b=>b.x+b.w))+100-minX,height=Math.max(...nodes.map(b=>b.y+b.h))+70-minY
+    // Keep distinct physical terminals on separate tracks, including the three motor phases.
+    const counts=new Map<string,number>()
+    for(const link of s.links){
+        if(!link.physical)continue
+        for(const pin of [link.from,link.to]){
+            const match=pin.match(/^(.*#[lr]conn):(\d+)$/i)
+            if(match&&Number(match[2])<=64)counts.set(match[1],Math.max(counts.get(match[1])||0,Number(match[2])))
+        }
+    }
+    const terminal=(node:typeof nodes[number],pin:string)=>{
+        const key=pin.slice(0,pin.lastIndexOf(':'))
+        const ports=counts.get(key)||1
+        const n=Number(pin.slice(pin.lastIndexOf(':')+1))
+        return node.y+node.h*(n>=1&&n<=ports?n/(ports+1):.5)
+    }
     let missed=0
     const lines=s.links.map(l=>{
         const a=byId.get(l.from.split('#')[0]),b=byId.get(l.to.split('#')[0])
         if(!a||!b){missed++;return ''}
+        if(l.physical){
+            const ax=a.x+a.w/2,ay=terminal(a,l.from),bx=b.x+b.w/2,by=terminal(b,l.to)
+            const middle=(ax+bx)/2
+            const route=Math.abs(ax-bx)>Math.abs(ay-by)?`H${middle}V${by}H${bx}`:`V${(ay+by)/2}H${bx}V${by}`
+            return `<path d="M${ax} ${ay} ${route}" fill="none" stroke="var(--green)" stroke-width="1.5"><title>${html(l.from)} ↔ ${html(l.to)}</title></path>`
+        }
         const forward=a.x+a.w<=b.x
         const x2=b.x
         const x1=a.x+a.w,y1=a.y+a.h/2
@@ -247,17 +275,25 @@ function systemGraph(s:System,index:number,systems:System[]) {
         const cx=b.x+b.w/2
         const target=(b.type==='SubSystem'||b.type==='ModelReference')&&b.ref?systems.findIndex(t=>t.name===(b.ref||b.name)):-1
         const p=b.params||{}
-        const symbol=({ModelReference:'↗ modèle',RateTransition:'Ts',UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:p.SourceType||'Réf.',Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
-        const text=(typeof symbol==='string'?symbol:b.type).slice(0,Math.max(2,Math.floor(b.w/5.6)))
-        return `<g ${target>=0&&target!==index?`data-target="${target}" role="button" tabindex="0" style="cursor:pointer"`:''}><title>${html([b.name,b.type,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
+        const component=(p.SourceType||b.type).replace(/\s+/g,' ')
+        const name=b.name.replace(/\s+/g,' ')
+        const description=name===component?name:`${name} · ${component}`
+        const short=Object.prototype.hasOwnProperty.call(symbols,component)?symbols[component]:component
+        const symbol=({ModelReference:'↗ modèle',RateTransition:'Ts',UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:compact?short:component,Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
+        const glyph=typeof symbol==='string'?symbol:b.type
+        const max=Math.max(1,Math.floor((b.w-4)/7))
+        const text=glyph.length<=max?glyph:max<3?glyph[0]:glyph.slice(0,max-1)+'…'
+        const tag=target>=0&&target!==index?`data-target="${target}" role="button" style="cursor:pointer"`:'role="img"'
+        return `<g ${tag} tabindex="0" data-component="${html(description)}" aria-label="${html(description)}"><title>${html([description,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
         <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/>
         <text x="${cx}" y="${b.y+b.h/2+3}" text-anchor="middle" font-size="12">${html(text)}</text>
-        <text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(b.name.slice(0,32))}</text></g>`
+        ${compact?'':`<text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(name.slice(0,32))}</text>`}</g>`
     }).join('')
     return `<section class="interactive system" data-inport="${s.blocks.filter(b=>b.type==='Inport').length===1}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
-    <g class="diagram">${lines}${blocks}</g></svg></section>`
+    <g class="diagram">${lines}${blocks}</g></svg>
+    ${compact?'<div class="component-info" role="status">Survolez un bloc ou utilisez Tab pour lire son nom.</div>':''}</section>`
 }
 export function diagrams(systems:System[]) {
     return `<main class="models">

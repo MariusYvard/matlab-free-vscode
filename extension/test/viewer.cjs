@@ -230,6 +230,14 @@ async function main(){
                     await page.locator('#simulate').click()
                     await page.locator('#scope').waitFor({timeout:5000})
                     assert.equal(await page.locator('#signals button').count(),motor?1:6)
+                    if(motor){
+                        const block=page.locator('[data-component="BLDC"]')
+                        await block.focus()
+                        assert.equal(await page.locator('.component-info').innerText(),'BLDC')
+                        await page.locator('[data-component*="Angular"]').first().hover()
+                        assert.match(await page.locator('.component-info').innerText(),/Angular/)
+                        await page.evaluate(()=>document.activeElement.blur())
+                    }
                     await shot(motor?'motor':'controller',true)
                 }else if(path.basename(file)==='RLC.slx'){
                     await page.locator('#simulate').click()

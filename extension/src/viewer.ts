@@ -215,6 +215,15 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const model:Chart|undefined=canvas && JSON.parse(canvas.dataset.plot!)
     const ctx=canvas?.getContext('2d')
     const diagram=host.querySelector<SVGGElement>('.diagram')
+    const info=host.querySelector<HTMLElement>('.component-info')
+    if(diagram && info){
+        const describe=(event:Event)=>{
+            const block=(event.target as Element).closest<SVGGElement>('[data-component]')
+            if(block)info.textContent=block.dataset.component!
+        }
+        diagram.addEventListener('pointerover',describe)
+        diagram.addEventListener('focusin',describe)
+    }
     const view=host.querySelector<SVGSVGElement>('svg[tabindex]')?.viewBox.baseVal
     const xyz=model? [model.x,model.y,model.z!].map(a=>a.map(normalizer(a))):[]
     const probe=host.querySelector<HTMLElement>('.probe')
