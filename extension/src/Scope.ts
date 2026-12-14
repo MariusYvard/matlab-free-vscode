@@ -145,24 +145,36 @@ export function setupScope(select:HTMLSelectElement){
     }
     new ResizeObserver(draw).observe(canvas)
     new MutationObserver(draw).observe(document.body,{attributes:true})
+    const groups=Array.from(document.querySelectorAll<HTMLElement>('.bindings'))
+    const parameters=Array.from(document.querySelectorAll<HTMLInputElement>('.bindings input'))
     const busy=(value:boolean)=>{
         run.disabled=select.disabled=value
-        fields.forEach(input=>input.disabled=value)
+        fields.concat(parameters).forEach(input=>input.disabled=value)
     }
     const reset=()=>{
         byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
         result=undefined;scope.hidden=true
-        status.textContent=hint
+        groups.forEach((g,i)=>g.hidden=i!==select.selectedIndex||!g.childElementCount)
+        status.textContent=groups[select.selectedIndex].hidden?hint:'Renseignez les paramètres du système. Ces valeurs restent dans ce panneau.'
     }
-    fields.forEach(field=>field.oninput=reset)
+    fields.concat(parameters).forEach(field=>field.oninput=reset)
     run.onclick=()=>{
         const [duration,step,input]=fields.map(field=>field.valueAsNumber)
         if(![duration,step,input].every(Number.isFinite)||duration<=0||step<=0||step>duration||duration/step>20000){
             status.textContent='Vérifiez les valeurs. Le pas doit être positif et donner entre 1 et 20 000 intervalles.'
             return
         }
+        const values=[]
+        for(const field of Array.from(groups[select.selectedIndex].querySelectorAll('input'))){
+            if(!Number.isFinite(field.valueAsNumber)){
+                status.textContent='Valeur numérique requise pour '+field.name
+                field.focus()
+                return
+            }
+            values.push(field.valueAsNumber)
+        }
         busy(true);status.textContent='Simulation en cours…'
-        api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input})
+        api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input,values})
     }
     window.addEventListener('message',({data})=>{
         if(data?.type!=='result')return

@@ -177,7 +177,12 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     busy=true
                     const index=msg.index
                     try{
-                        const result=await solver.call('simulate',JSON.stringify([systems[index],msg.duration,msg.step,msg.input]))
+                        const system=systems[index]
+                        const names:string[]=system.parameters
+                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!msg.values.every(Number.isFinite))
+                            throw Error('Paramètres numériques attendus')
+                        const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))
+                        const result=await solver.call('simulate',JSON.stringify([{...system,bindings},msg.duration,msg.step,msg.input]))
                         await panel.webview.postMessage({type:'result',index,result})
                     }catch(e){
                         await panel.webview.postMessage({type:'result',index,error:(e as Error).message})

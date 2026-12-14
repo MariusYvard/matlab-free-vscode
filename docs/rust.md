@@ -37,6 +37,10 @@ plot(v)
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
 
+## Paramètres de simulation en version 0.10.1
+
+Les champs des blocs scalaires acceptent des constantes finies, un nom simple, son opposé ou un nombre multiplié ou divisé par un nom, tels que `-A`, `2*K` et `1/C`. Les valeurs sont demandées dans le panneau et ne sont pas écrites dans le fichier. En ligne de commande, ajoutez chaque paramètre après les trois arguments numériques, par exemple `mfv-core simulate circuit.slx 5 0.01 1 R=2 C=0.25 V0=0 VF=1 stepTime=0.5`. Ces valeurs illustrent un scénario de test. Les vecteurs de coefficients de TransferFcn restent numériques. Les expressions MATLAB générales et les initialisations du workspace ne sont pas exécutées.
+
 ## Simulation continue en version 0.10.0
 
 Dans VS Code, ouvrez [feedback.mdl](../examples/feedback.mdl) et cliquez sur **Simuler**. La commande équivalente depuis la racine est `core/target/release/mfv-core simulate examples/feedback.mdl 5 0.01 1`. Les paramètres sont la durée, le pas et la valeur constante commune aux entrées Inport. Sans arguments, le programme en ligne de commande utilise 10 s, 0,01 s et 1 pour le premier système. La sortie JSON contient les temps, les signaux par oscilloscope et par port, ainsi que le nombre d’états.

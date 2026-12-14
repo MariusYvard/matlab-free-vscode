@@ -28,7 +28,7 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
 }
 fn command() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage="mfv-core simulate modèle.slx [durée pas entrée] | inspect données.mat | extract cours.mlx | run calcul.m [--load entrée.mat] [--save sortie.mat|sortie.csv|sortie.xlsx] [--variable data]";
+    let usage="mfv-core simulate modèle.slx [durée pas entrée [nom=valeur ...]] | inspect données.mat | extract cours.mlx | run calcul.m [--load entrée.mat] [--save sortie.mat|sortie.csv|sortie.xlsx] [--variable data]";
     let op = args.next().ok_or(usage)?;
     let path = args.next().ok_or(usage)?;
     let input = read(&path)?;
@@ -39,21 +39,30 @@ fn command() -> Result<(), String> {
             mfv_core::analyze(std::str::from_utf8(&input).map_err(|e| e.to_string())?)
         ),
         "simulate" => {
-            let model = mfv_core::diagram(&input)?;
+            let mut model = mfv_core::diagram(&input)?;
             let mut parameter = |default: f64| {
                 args.next()
                     .map(|s| s.parse::<f64>().map_err(|_| "Paramètre numérique attendu"))
                     .unwrap_or(Ok(default))
             };
-            println!(
-                "{}",
-                mfv_core::simulate(
-                    &model["systems"][0],
-                    parameter(10.)?,
-                    parameter(0.01)?,
-                    parameter(1.)?
-                )?
-            );
+            let (duration, step, input) = (parameter(10.)?, parameter(0.01)?, parameter(1.)?);
+            let sys = &mut model["systems"][0];
+            for arg in args {
+                let (key, value) = arg.split_once('=').ok_or("Paramètre nom=valeur attendu")?;
+                if !sys["parameters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|k| k == key)
+                {
+                    return Err(format!("Paramètre inconnu {key}"));
+                }
+                let n = value
+                    .parse::<f64>()
+                    .map_err(|_| "Paramètre numérique attendu")?;
+                sys["bindings"][key] = serde_json::Value::from(n);
+            }
+            println!("{}", mfv_core::simulate(sys, duration, step, input)?);
         }
         "diagram" => println!("{}", mfv_core::diagram(&input)?),
         "figure" => println!("{}", mfv_core::figure(&input)?),

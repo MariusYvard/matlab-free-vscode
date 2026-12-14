@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.10.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.10.1 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Essayer en deux minutes
 
@@ -33,6 +33,8 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 ## Simuler une boucle de régulation
 
 Ouvrez [feedback.mdl](examples/feedback.mdl) avec l’éditeur de modèles de l’extension et cliquez sur **Simuler**. Le modèle compare une boucle à gain 2 et intégrateur avec le système équivalent `2/(s+2)`. Les courbes se superposent. À 1,5 s, après la consigne appliquée à 0,5 s, les deux sorties valent environ 0,86466.
+
+Pour les schémas avec des paramètres nommés, renseignez les champs affichés, par exemple `R` et `C` pour les gains `1/R` et `1/C`. Les valeurs restent locales au panneau.
 
 Cliquez sur une légende pour masquer un signal, faites glisser le pointeur sur la courbe pour agrandir une période et cliquez pour fixer le curseur. Les flèches avancent d’un échantillon. **Tout voir** rétablit la durée complète.
 

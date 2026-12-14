@@ -157,7 +157,7 @@ export function charts(plots:Chart[], file='', reconstructed=false) {
     <div class="gallery" style="--cols:${cols};--rows:${Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
 }
 interface Block {params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
-interface System {name:string;blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
+interface System {name:string;parameters:string[];blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
 function systemGraph(s:System,index:number,systems:System[]) {
     const nodes=s.blocks.map((b,i)=>{
         const [x,y,x2,y2]=b.pos??[i%5*160,Math.floor(i/5)*100,i%5*160+100,Math.floor(i/5)*100+48]
@@ -207,6 +207,7 @@ export function diagrams(systems:System[]) {
     <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
     <button id="simulate">▶ Simuler</button></div>
+    ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
     <p id="status" role="status">Simulation locale · RK4 à pas fixe · Schéma en lecture seule</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>

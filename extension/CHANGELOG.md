@@ -1,5 +1,10 @@
 # Historique
 
+## 0.10.1
+
+- Saisie des paramètres scalaires nommés du modèle avant simulation. Les coefficients simples comme `1/R` et `2*K` sont calculés dans le moteur Rust.
+- Les paramètres manquants et les divisions par zéro sont signalés sans modifier le modèle.
+
 ## 0.10.0
 
 - Moteur Rust de simulation continue à pas fixe pour les schémas MDL et SLX scalaires compatibles. Prise en charge des boucles avec état, intégrateurs, gains, sommes et fonctions de transfert.

@@ -94,14 +94,70 @@ impl Block {
         }
     }
 }
+// Restricted syntax only. Never interpret MATLAB code in a model parameter.
+fn symbolic(s: &str) -> Option<(&str, f64, bool)> {
+    let s = s.trim();
+    let (name, factor, reciprocal) = if let Some((n, k)) = s.split_once('/') {
+        (k.trim(), n.trim().parse::<f64>().ok()?, true)
+    } else if let Some((n, k)) = s.split_once('*') {
+        (k.trim(), n.trim().parse::<f64>().ok()?, false)
+    } else if let Some(name) = s.strip_prefix('-') {
+        (name, -1., false)
+    } else {
+        (s, 1., false)
+    };
+    if !factor.is_finite()
+        || !crate::script::valid_name(name)
+        || name.eq_ignore_ascii_case("inf")
+        || name.eq_ignore_ascii_case("nan")
+    {
+        return None;
+    }
+    Some((name, factor, reciprocal))
+}
+
+pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
+    let mut keys = std::collections::BTreeSet::new();
+    for b in blocks {
+        for key in [
+            "Gain",
+            "Value",
+            "Time",
+            "Before",
+            "After",
+            "Amplitude",
+            "Bias",
+            "Frequency",
+            "Phase",
+            "InitialCondition",
+        ] {
+            if let Some((name, _, _)) = b["params"][key].as_str().and_then(symbolic) {
+                keys.insert(name.to_string());
+            }
+        }
+    }
+    keys.into_iter().collect()
+}
 fn number(s: &str) -> Result<f64> {
     s.trim()
         .parse::<f64>()
         .ok()
         .filter(|v| v.is_finite())
-        .ok_or_else(|| {
-            "Nombre réel fini attendu, expressions et variables non prises en charge".into()
-        })
+        .ok_or_else(|| "Nombre réel fini attendu".into())
+}
+fn scalar(s: &str, bindings: &Value) -> Result<f64> {
+    let Some((name, factor, reciprocal)) = symbolic(s) else {
+        return number(s);
+    };
+    let v = bindings[name]
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| format!("Renseignez le paramètre {name}"))?;
+    let result = if reciprocal { factor / v } else { factor * v };
+    if !result.is_finite() {
+        return Err(format!("Valeur invalide pour {name}"));
+    }
+    Ok(result)
 }
 fn vector(s: &str) -> Result<Vec<f64>> {
     let s = s.trim();
@@ -120,10 +176,14 @@ fn vector(s: &str) -> Result<Vec<f64>> {
         .map(number)
         .collect()
 }
-fn parse(b: &Value, state: &mut Vec<f64>, input: f64) -> Result<Block> {
+fn parse(b: &Value, bindings: &Value, state: &mut Vec<f64>, input: f64) -> Result<Block> {
     let p = &b["params"];
     let prop = |k: &str| p[k].as_str();
-    let num = |key: &str, fallback: f64| prop(key).map(number).unwrap_or(Ok(fallback));
+    let num = |key: &str, fallback: f64| {
+        prop(key)
+            .map(|s| scalar(s, bindings))
+            .unwrap_or(Ok(fallback))
+    };
     let name = b["name"].as_str().unwrap_or("").to_string();
     let kind = b["type"].as_str().unwrap_or("");
     for (key, expected) in [
@@ -260,7 +320,7 @@ impl Network {
                 return Err("Identifiant vide ou dupliqué".into());
             }
             blocks.push(
-                parse(b, state, input)
+                parse(b, &sys["bindings"], state, input)
                     .map_err(|e| format!("{} · {e}", b["name"].as_str().unwrap_or(id)))?,
             );
         }

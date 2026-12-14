@@ -198,7 +198,22 @@ async function main(){
                     await page.locator('#simulate').click()
                     assert.ok(await page.locator('#scope').isHidden())
                     assert.match(await page.locator('#status').innerText(),/positif/)
-                }else if(/^RLC(_ssc)?\.slx$/i.test(path.basename(file))){
+                }else if(path.basename(file)==='RLC.slx'){
+                    await page.locator('#simulate').click()
+                    assert.match(await page.locator('#status').innerText(),/numérique requise/)
+                    // Supplied test values give the RC network a 0.5 s time constant.
+                    for(const [name,value] of Object.entries({R:2,C:.25,V0:0,VF:1,stepTime:.5})){
+                        await page.fill('input[name="'+name+'"]',String(value))
+                    }
+                    await page.locator('#simulate').click()
+                    await page.locator('#scope').waitFor({timeout:5000})
+                    assert.equal(await page.locator('#signals button').count(),6)
+                    assert.match(await page.locator('#samples').innerText(),/0.99988/)
+                    await shot('circuit',true)
+                }else if(path.basename(file)==='RLC_ssc.slx'){
+                    for(const [name,value] of Object.entries({V0:0,VF:1,stepTime:.5})){
+                        await page.fill('input[name="'+name+'"]',String(value))
+                    }
                     await page.locator('#simulate').click()
                     await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('indisponible'),undefined,{timeout:5000})
                 }

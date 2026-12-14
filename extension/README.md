@@ -34,7 +34,7 @@ Survolez un point en 3D pour lire ses coordonnées. Activez **Synchroniser** pou
 
 Ouvrez un fichier `.slx` ou `.mdl`, sélectionnez un système et réglez la durée et le pas en secondes. **Simuler** calcule les signaux des blocs Scope et Outport. Dans l’oscilloscope, cliquez sur la légende pour masquer une voie, faites glisser pour sélectionner une période et cliquez pour fixer le curseur. Les flèches changent d’échantillon.
 
-Le moteur RK4 prend en charge les signaux réels scalaires, les intégrateurs, gains, sommes, fonctions de transfert continues et certaines sources. Les coefficients doivent être numériques. Le pas est fixe. Répétez le calcul avec un pas plus petit pour vérifier la convergence. Le moteur ignore les réglages du solveur d’origine et n’exécute aucun callback.
+Le moteur RK4 prend en charge les signaux réels scalaires, les intégrateurs, gains, sommes, fonctions de transfert continues et certaines sources. Renseignez les champs des paramètres nommés, par exemple R pour un gain `1/R`. Le moteur n’évalue aucun script du modèle. Le pas est fixe. Répétez le calcul avec un pas plus petit pour vérifier la convergence. Le moteur ignore les réglages du solveur d’origine et n’exécute aucun callback.
 
 Pour comparer avec une fonction de transfert, lancez ce script.
 

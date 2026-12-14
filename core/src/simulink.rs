@@ -117,7 +117,10 @@ impl Node {
                 return Err("Schéma trop grand".into());
             }
             if !blocks.is_empty() {
-                systems.push(json!({"name":label,"blocks":blocks,"links":links}));
+                let parameters = crate::simulation::parameters(&blocks);
+                systems.push(
+                    json!({"name":label,"blocks":blocks,"links":links,"parameters":parameters}),
+                );
             }
         }
         let label = if self.kind == "Block" && !self.prop("Name").is_empty() {

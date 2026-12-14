@@ -73,3 +73,17 @@ fn scripts_use_same_continuous_realization() {
         assert!(s.run(bad).is_err(), "{bad}")
     }
 }
+
+#[test]
+fn named_parameters_are_numeric_only() {
+    let mut m = model();
+    m["blocks"][2]["params"]["Gain"] = json!("1/R");
+    m["blocks"][0]["params"]["After"] = json!("VF");
+    m["blocks"][0]["params"]["Before"] = json!("-A");
+    assert!(simulate(&m, 1., 0.01, 0.).is_err());
+    m["bindings"] = json!({"R":0.5,"VF":1.,"A":0.});
+    let r = simulate(&m, 1., 0.01, 0.).unwrap();
+    assert!((r["traces"][0]["values"][100].as_f64().unwrap() - (1. - (-1f64).exp())).abs() < 1e-8);
+    m["bindings"]["R"] = json!(0);
+    assert!(simulate(&m, 1., 0.01, 0.).is_err());
+}
