@@ -29,7 +29,10 @@ pub(super) fn lower(systems: &mut [Value], docs: &[Node]) {
             continue;
         };
         if matches.next().is_none() {
-            if let Some(result) = compile(sys, chart).or_else(|| machine(sys, chart)) {
+            if let Some(result) = parallel(sys, chart)
+                .or_else(|| compile(sys, chart))
+                .or_else(|| machine(sys, chart))
+            {
                 *sys = result
             }
         }
@@ -307,6 +310,86 @@ fn region(
     }
     initial
 }
+// Independent AND regions share one sampled input. Each owns a distinct
+// output port and a private hierarchy of exclusive states.
+fn parallel(sys: &Value, chart: &Node) -> Option<Value> {
+    if chart.prop("decomposition") != "SET_STATE" {
+        return None;
+    }
+    let mut input = None;
+    let mut outputs = BTreeSet::new();
+    let mut regions = BTreeMap::new();
+    for item in &child(chart, "Children")?.children {
+        match item.kind.as_str() {
+            "data" => {
+                let name = item.prop("name");
+                if !crate::script::valid_name(name) {
+                    return None;
+                }
+                match item.prop("scope") {
+                    "INPUT_DATA" if input.is_none() => input = Some(name),
+                    "OUTPUT_DATA" if outputs.insert(name) => {}
+                    _ => return None,
+                }
+            }
+            "state"
+                if item.prop("type") == "AND_STATE"
+                    && matches!(item.prop("decomposition"), "" | "CLUSTER_STATE") =>
+            {
+                let order = item.prop("executionOrder").parse::<usize>().ok()?;
+                if !crate::script::valid_name(item.prop("labelString").trim())
+                    || regions.insert(order, item).is_some()
+                {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    if regions.len() != outputs.len() || !(2..=8).contains(&outputs.len()) {
+        return None;
+    }
+    let input = input?;
+    let raw = sys["blocks"].as_array()?;
+    let mut src = raw
+        .iter()
+        .find(|b| b["type"] == "Inport" && b["name"] == input)?
+        .clone();
+    src["id"] = json!("in");
+    let mut blocks = vec![src];
+    let mut links = vec![];
+    for (i, node) in regions.values().enumerate() {
+        let mut matched = None;
+        for &name in &outputs {
+            let mut states = Vec::new();
+            let mut edges = BTreeMap::new();
+            if let Some(initial) = region(node, "", name, &mut states, &mut edges, 0) {
+                let table = json!({"initial":initial,"input":input,"states":states,"edges":edges.into_values().collect::<Vec<_>>()});
+                if matched.replace((name, table)).is_some() {
+                    return None;
+                }
+            }
+        }
+        let (out, table) = matched?;
+        outputs.remove(out);
+        let mut dst = raw
+            .iter()
+            .find(|b| b["type"] == "Outport" && b["name"] == out)?
+            .clone();
+        dst["id"] = json!(format!("out{i}"));
+        let y = 40 + 100 * i;
+        dst["pos"] = json!([420, y, 500, y + 50]);
+        let name = node.prop("labelString").trim();
+        blocks.push(json!({"id":format!("machine{i}"),"name":name,"type":"StateMachine","machine":table,"params":{},"pos":[170,y,320,y+50]}));
+        blocks.push(dst);
+        links.push(json!({"from":"in#out:1","to":format!("machine{i}#in:1")}));
+        links.push(json!({"from":format!("machine{i}#out:1"),"to":format!("out{i}#in:1")}));
+    }
+    Some(
+        json!({"name":sys["name"],"stateChart":true,"parallel":true,"parameters":[],"blocks":blocks,"links":links}),
+    )
+}
+
 fn machine(sys: &Value, chart: &Node) -> Option<Value> {
     if !matches!(chart.prop("decomposition"), "" | "CLUSTER_STATE") {
         return None;

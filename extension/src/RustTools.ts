@@ -1,3 +1,4 @@
+import {lookup,libraryModel} from './Addons'
 import { randomBytes } from 'node:crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -47,6 +48,7 @@ export async function file(uri: vscode.Uri) {
 
 export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Array){
     return engine.diagram(data,async name=>{
+        if(workspace.isTrusted&&uri.scheme==='mfv-library')return libraryModel(name,uri.path.slice(1))
         if(!workspace.isTrusted || uri.scheme!=='file' || uri.authority)return
         const dir=dirname(uri.fsPath)
         const paths=['slx','mdl'].map(ext=>join(dir,`${name}.${ext}`))
@@ -82,14 +84,14 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.output.show(true)
         try {
             const report = await this.engine.project(source, async name => {
-                if (uri?.scheme !== 'file') return
+                if (uri?.scheme !== 'file') return lookup(name)
                 const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
                 try {
                     const stat = await workspace.fs.stat(sibling)
                     if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
                     const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
                     return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
-                } catch { return undefined }
+                } catch { return lookup(name) }
             })
             this.vars = report.vars
             VariableExplorerPanel.update(this.vars)
@@ -173,11 +175,18 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
 
     openCustomDocument(uri: vscode.Uri) { return {uri, dispose() {}} }
     async resolveCustomEditor(doc: vscode.CustomDocument, panel: vscode.WebviewPanel) {
-        const uri = doc.uri
+        return this.displayModel(doc.uri,panel)
+    }
+    async showLibraryModel(name:string,bytes:Uint8Array){
+        const uri=vscode.Uri.from({scheme:'mfv-library',path:'/'+name})
+        const panel=window.createWebviewPanel('mfvLibrary',basename(name),vscode.ViewColumn.Beside,{localResourceRoots:[]})
+        await this.displayModel(uri,panel,bytes)
+    }
+    private async displayModel(uri:vscode.Uri,panel:vscode.WebviewPanel,bytes?:Uint8Array){
         const title = `<h1>${escape(basename(uri.path))}</h1>`
         panel.webview.options = {enableScripts:false,localResourceRoots:[]}
         try {
-            const data = await file(uri)
+            const data = bytes??await file(uri)
             if (/\.(slx|mdl)$/i.test(uri.path)) {
                 const {systems}=await readDiagram(this.engine,uri,data)
                 // Accept numeric settings, never a graph or code supplied by the panel.

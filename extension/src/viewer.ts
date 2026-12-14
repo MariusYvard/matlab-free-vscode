@@ -345,7 +345,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
 
 // Read the sampled response without evaluating expressions from chart labels.
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
-    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=JSON.parse(svg.dataset.spectrum!)
+    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,u?:number[],v?:number[],theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=JSON.parse(svg.dataset.spectrum!)
     const parent=svg.parentElement!
     const label=document.createElement('div')
     label.className='probe'
@@ -361,6 +361,7 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
         const x=(u-80)/670*rect.width,y=((mirror?360-v:v)-30)/300*rect.height
         const sign=mirror?-1:1
         label.textContent=data.w?`ω  ${fmt(data.w[index]*sign)} rad/s\nRe  ${fmt(data.x[index])}    Im  ${fmt(data.y[index]*sign)}`:
+            data.u&&data.v?`x  ${fmt(data.x[index])}   y  ${fmt(data.y[index])}\nu  ${fmt(data.u[index])}   v  ${fmt(data.v[index])}`:
             data.theta&&data.radius?`θ  ${fmt(data.theta[index])} rad\nr  ${fmt(data.radius[index])}`:
             data.edges?`${fmt(data.edges[index])} – ${fmt(data.edges[index+1])}\nValeur  ${fmt(data.y[index])}`:
             `${fmt(data.x[index])}  ·  ${fmt(data.y[index])}`

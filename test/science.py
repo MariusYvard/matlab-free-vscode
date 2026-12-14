@@ -349,3 +349,53 @@ v=sinc([-1 0 0.5]); p=pow2db([1 100]); q=db2pow(p); g=db2mag([-20 0 20]);
         close(d[k].ravel(),target)
     np.testing.assert_allclose(d['Y'],np.exp(-d['T']*np.array([[500,1]])),atol=2e-5)
     print('Nested Stateflow, TR-BDF2, DSP and statistics verified')
+
+    # Two independent AND regions, deliberately opposite to output port order.
+    base = 'simulink/systems/system_root.xml'
+    child = 'simulink/systems/system_1.xml'
+    parts[base] = parts[base].replace(b'</System>', b"""<Block BlockType="Scope" Name="Second" SID="4"/>
+      <Line><P Name="Src">1#out:2</P><P Name="Dst">4#in:1</P></Line></System>""")
+    parts[child] = parts[child].replace(b'</System>', b"""<Block BlockType="Outport" Name="z" SID="4"><P Name="Port">2</P></Block></System>""")
+    def region(order, out, high, duration):
+        return f"""<state SSID="{order}0"><P Name="type">AND_STATE</P><P Name="labelString">Group{order}</P>
+        <P Name="executionOrder">{order}</P><Children>
+        <state SSID="{order}1"><P Name="type">OR_STATE</P><P Name="labelString">Idle\nentry: {out}=0;</P></state>
+        <state SSID="{order}2"><P Name="type">OR_STATE</P><P Name="labelString">On\nentry: {out}={high};</P></state>
+        <transition><src/><dst><P Name="SSID">{order}1</P></dst></transition>
+        <transition><src><P Name="SSID">{order}1</P></src><dst><P Name="SSID">{order}2</P></dst>
+        <P Name="labelString">[rise(x)]</P><P Name="executionOrder">1</P></transition>
+        <transition><src><P Name="SSID">{order}2</P></src><dst><P Name="SSID">{order}1</P></dst>
+        <P Name="labelString">[after({duration},tick)]</P><P Name="executionOrder">1</P></transition>
+        </Children></state>"""
+    parts[chart] = ("""<chart><P Name="name">pick</P><P Name="decomposition">SET_STATE</P><Children>
+        <data name="x"><P Name="scope">INPUT_DATA</P></data><data name="y"><P Name="scope">OUTPUT_DATA</P></data>
+        <data name="z"><P Name="scope">OUTPUT_DATA</P></data>""" +
+        region(2,'y',5,3)+region(1,'z',6,2)+'</Children></chart>').encode()
+    with ZipFile(model,'w',compression=ZIP_DEFLATED) as z:
+        for name,value in parts.items():
+            z.writestr(name,value)
+    sim=json.loads(subprocess.check_output([exe,'simulate',model,'.8','.1']))
+    traces={t['scope']:t['values'] for t in sim['traces']}
+    close(traces['Result'],[0,0,5,5,5,0,0,0,0])
+    close(traces['Second'],[0,0,6,6,0,0,0,0,0])
+
+    io.savemat(fig, {'hgS_070000': {'type':'quiver', 'properties':{'XData':[1,2,3],'YData':[4,5],
+        'UData':[[1,2,3],[4,5,6]], 'VData':np.ones((2,3))}}}, do_compression=True)
+    field=json.loads(subprocess.check_output([exe,'figure',fig]))['plots'][0]
+    assert field['kind']=='quiver'
+    close(field['x'],[1,1,2,2,3,3])
+    close(field['y'],[4,5,4,5,4,5])
+    close(field['u'],[1,4,2,5,3,6])
+    for name in ['contraintes','spectre']:
+        dst=folder/(name+'.mat')
+        cli(root/'examples'/(name+'.m'),'--save',dst)
+        d=io.loadmat(dst)
+        if name=='contraintes':
+            np.testing.assert_allclose(d['Y'],np.exp(-d['t']*np.array([[1,2]])),atol=2e-5)
+        else:
+            x=d['x'].ravel()
+            f,p=signal.welch(x,100,np.hanning(32),32,16,64,detrend=False)
+            g,q=signal.periodogram(x,100,detrend=False)
+            for k,expected in [('P',p),('f',f),('Q',q),('g',g)]:
+                close(d[k].ravel(),expected)
+    print('Parallel regions, implicit constraints, Welch PSD and quiver FIG verified')

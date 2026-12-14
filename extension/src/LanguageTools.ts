@@ -1,3 +1,4 @@
+import {toolboxNames} from './Addons'
 import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 
@@ -6,6 +7,8 @@ const signatures: Record<string,string> = {
     sinc:'sinc(x)',nextpow2:'nextpow2(x)',mag2db:'mag2db(x)',db2mag:'db2mag(x)',pow2db:'pow2db(x)',db2pow:'db2pow(x)',median:'median(x)',var:'var(x)',
     conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
     trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',diff:'diff(x)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
+    pwelch:'[P,f] = pwelch(x,window,noverlap,nfft,fs)',periodogram:'[P,f] = periodogram(x,[],nfft,fs)',
+    quiver:'quiver(X,Y,U,V)',ode15i:'[t,y] = ode15i(F,tspan,y0,yp0)',
     rms:'rms(x)',hann:"hann(n,'periodic')",hamming:'hamming(n)',rectwin:'rectwin(n)',
     ss:'ss(A,B,C,D,Ts)',ssdata:'[A,B,C,D,Ts] = ssdata(sys)',pid:'pid(Kp,Ki,Kd,Tf,Ts)',
     series:'series(sys1,sys2)',c2d:"c2d(sys,Ts,'zoh')",freqresp:'freqresp(sys,w)',logspace:'logspace(a,b,n)',
@@ -69,7 +72,7 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
         vscode.languages.registerCompletionItemProvider('matlab',{
             provideCompletionItems(doc) {
                 const vars=(symbols.get(doc.uri.toString())??[]).map(name=>new vscode.CompletionItem(name,K.Variable))
-                return vars.concat([...functions].map(name=>{
+                return vars.concat([...new Set([...functions,...toolboxNames()])].map(name=>{
                     const item=new vscode.CompletionItem(name,K.Function)
                     item.detail=signatures[name]??'MATLAB Free · Rust'
                     return item

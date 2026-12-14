@@ -13,6 +13,10 @@ pub use export::save_slx;
 const PARAMETERS: &[&str] = &[
     "mass",
     "mass_unit",
+    "alpha",
+    "alpha_unit",
+    "T_ref",
+    "T_ref_unit",
     "sp_heat",
     "sp_heat_unit",
     "T",
@@ -279,6 +283,7 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
                     | "scope"
                     | "type"
                     | "name"
+                    | "decomposition"
                     | "executionOrder"
                     | "labelString"
                     | "Position"

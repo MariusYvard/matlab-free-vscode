@@ -147,13 +147,18 @@ async function main(){
         assert.equal(await page.locator('.plane:visible').count(),1)
         await action('shrink').first().click()
         assert.equal(await page.locator('.plane:visible').count(),6)
-        for(const name of ['sampled','frequency','mimo','calibration','raide','filtre']){
+        for(const name of ['sampled','frequency','mimo','calibration','raide','filtre','contraintes','spectre','vecteurs']){
             await tools.run(fs.readFileSync('../examples/'+name+'.m','utf8'),{path:'../examples/'+name+'.m',scheme:'file'})
             await display(panels[0])
-            assert.equal(await page.locator('.plane svg').count(),({frequency:3,sampled:2,mimo:4,calibration:1,raide:2,filtre:2})[name])
+            assert.equal(await page.locator('.plane svg').count(),({frequency:3,sampled:2,mimo:4,calibration:1,raide:2,filtre:2,contraintes:1,spectre:1,vecteurs:1})[name])
             if(name==='calibration')assert.equal(await page.locator('path.interval').count(),13)
             if(name==='mimo')assert.match(await page.locator('.plot h2').nth(1).innerText(),/u1 → y2/)
             if(process.env.MFV_PREVIEW)fs.writeFileSync(process.env.MFV_PREVIEW.replace('figures.png',name+'.html'),panels[0].webview.html)
+            if(name==='vecteurs'){
+                assert.equal(await page.locator('path.vector').count(),34)
+                await page.locator('svg[data-spectrum]').press('ArrowRight')
+                assert.match(await page.locator('.probe:visible').innerText(),/u\s+.*v\s+/)
+            }
             if(name==='filtre'){
                 const gain=page.locator('svg[data-spectrum]').first()
                 await gain.press('ArrowRight')

@@ -185,6 +185,8 @@ fn decode(
                             key,
                             "YNegativeDelta"
                                 | "YPositiveDelta"
+                                | "VData"
+                                | "WData"
                                 | "BinEdges"
                                 | "BinCounts"
                                 | "Values"

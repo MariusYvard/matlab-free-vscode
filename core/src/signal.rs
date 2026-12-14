@@ -4,6 +4,88 @@ use crate::{
     value::Data as V,
     Result,
 };
+/// One-sided density for real observations. Complete overlapping segments only.
+pub fn spectrum(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    let welch = name == "pwelch";
+    if args.len() != 4 + usize::from(welch) || !(1..=2).contains(&nout) {
+        return Err(
+            "Indiquez signal, fenêtre, recouvrement (pwelch), nfft et fréquence d’échantillonnage"
+                .into(),
+        );
+    }
+    let fs = args.pop().unwrap().number()?;
+    let n = count(args.pop().unwrap().number()?)?;
+    let overlap = if welch {
+        args.pop().unwrap().number()?
+    } else {
+        0.
+    };
+    let x = args.remove(0).matrix()?;
+    vector(&x)?;
+    let x = x.real_data()?;
+    let w = match args.pop().unwrap() {
+        V::Empty if !welch => vec![1.; x.len()],
+        V::Num(m) if welch && m.data.len() == 1 => {
+            let len = count(m.number()?)?;
+            if len > n {
+                return Err("Fenêtre supérieure à nfft".into());
+            }
+            call("hamming", vec![V::Num(m)])?.matrix()?.real_data()?
+        }
+        V::Num(m) => {
+            vector(&m)?;
+            m.real_data()?
+        }
+        _ => return Err("Fenêtre réelle attendue".into()),
+    };
+    let len = w.len();
+    let norm = fs * w.iter().map(|a| a * a).sum::<f64>();
+    if len == 0
+        || len > x.len()
+        || !welch && len != x.len()
+        || overlap.fract() != 0.
+        || !(0. ..len as f64).contains(&overlap)
+        || n < len
+        || n > 65536
+        || !norm.is_finite()
+        || norm <= 0.
+        || x.iter().any(|a| !a.is_finite())
+    {
+        return Err("Taille, fenêtre, recouvrement ou fréquence invalide".into());
+    }
+    let stride = len - overlap as usize;
+    let segments = 1 + (x.len() - len) / stride;
+    if segments > 4_000_000 / n {
+        return Err("Budget spectral dépassé".into());
+    }
+    let fft = rustfft::FftPlanner::<f64>::new().plan_fft_forward(n);
+    let mut buffer = vec![Z::default(); n];
+    let mut power = vec![0.; n / 2 + 1];
+    for frame in x.windows(len).step_by(stride) {
+        buffer.fill(Z::default());
+        for i in 0..len {
+            buffer[i].re = frame[i] * w[i]
+        }
+        fft.process(&mut buffer);
+        for (sum, z) in power.iter_mut().zip(&buffer) {
+            *sum += z.norm_sqr()
+        }
+    }
+    if power.iter().any(|a| !a.is_finite()) {
+        return Err("Puissance non finie".into());
+    }
+    let mut out = vec![V::Num(M::new(power.len(), 1, |i, _| {
+        let weight = if i == 0 || 2 * i == n { 1. } else { 2. };
+        power[i] / norm / segments as f64 * weight
+    })?)];
+    if nout == 2 {
+        out.push(V::Num(M::new(power.len(), 1, |i, _| {
+            i as f64 / n as f64 * fs
+        })?))
+    }
+    Ok(out)
+}
+
 fn vector(m: &M) -> Result<()> {
     if m.rows.min(m.cols) != 1 {
         return Err("Vecteur attendu".into());

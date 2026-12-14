@@ -4,14 +4,48 @@ const { buildSync } = require('esbuild')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
-function bundle(file) {
+function bundle(file,host) {
     const { outputFiles } = buildSync({
-        entryPoints: ['src/' + file + '.ts'], platform: 'node', bundle: true, write: false
+        entryPoints: ['src/' + file + '.ts'], platform: 'node', bundle: true, write: false, external:['vscode']
     })
     const mod = {}
-    new Function('module','require','__dirname',outputFiles[0].text)(mod,require,path.resolve('out'))
+    new Function('module','require','__dirname',outputFiles[0].text)(mod,k=>k==='vscode'?host:require(k),path.resolve('out'))
     return mod.exports
 }
+
+test('toolbox activation, explicit consent, dependencies and independent API sessions', async t=>{
+    const fs=require('node:fs')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-pack-'))
+    t.after(()=>fs.rmSync(dir,{recursive:true}))
+    fs.writeFileSync(path.join(dir,'triple.m'),'function y=triple(x)\ny=plusone(x)*3;\nend')
+    fs.writeFileSync(path.join(dir,'plusone.m'),'function y=plusone(x)\ny=x+1;\nend')
+    fs.writeFileSync(path.join(dir,'startup.m'),'function y=startup(x)\ny=1;\nend')
+    fs.copyFileSync('../examples/melangeur.mdl',path.join(dir,'library.mdl'))
+    for(const name of ['assembly.mdl','Regulateur.mdl'])fs.copyFileSync('../examples/'+name,path.join(dir,name))
+    const host={workspace:{isTrusted:false},window:{showOpenDialog:async()=>[{scheme:'file',fsPath:dir}],
+        showInformationMessage:async()=>undefined,showQuickPick:async list=>list.find(x=>x.path==='library.mdl'||x.block?.child)}}
+    const lib=bundle('Addons',host)
+    await assert.rejects(lib.activatePackage(true),/confiance/)
+    host.workspace.isTrusted=true
+    await lib.activatePackage(true)
+    assert.equal(lib.lookup('triple'),undefined)
+    host.window.showInformationMessage=async()=>'Activer'
+    await lib.activatePackage(true)
+    assert.deepEqual(lib.toolboxNames().sort(),['plusone','triple'])
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    assert.match((await s.project('answer=triple(2)',lib.lookup)).text,/answer =\n9/)
+    const model=await s.diagram(lib.libraryModel('assembly',''),async name=>lib.libraryModel(name,'assembly.mdl'))
+    assert.equal(model.missingModels.length,0)
+    const block=await lib.chooseBlock(s)
+    assert.equal(block.kind,'SubSystem')
+    assert.ok(block.child.blocks.length)
+    const api=lib.extensionApi()
+    assert.ok((await api.readDiagram((await lib.browse()).data)).systems.length>1)
+    await assert.rejects(api.evaluate('triple(1)'))
+    lib.unload()
+    assert.equal(lib.lookup('triple'),undefined)
+})
 
 test('worker: selection, plot, MAT import/export, error recovery', async t => {
     const { RustSession } = bundle('RustSession')

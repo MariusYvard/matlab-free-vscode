@@ -1,8 +1,10 @@
 import { library } from './Library'
 export interface Chart {
-    kind: 'plot'|'scatter'|'mesh'|'surf'|'stairs'|'area'|'stem'|'bar'|'histogram'|'plot3'|'scatter3'|'imagesc'|'heatmap'|'contour'
+    kind: 'quiver'|'plot'|'scatter'|'mesh'|'surf'|'stairs'|'area'|'stem'|'bar'|'histogram'|'plot3'|'scatter3'|'imagesc'|'heatmap'|'contour'
     x: number[]
     y: number[]
+    u?: number[]
+    v?: number[]
     edges?: number[]
     polar?: boolean
     theta?: number[]
@@ -68,7 +70,7 @@ const button=(name:Icon,title:string,text='',attrs='')=>`<button data-action="${
 const zoomTools=()=>`<div class="zoom">${button('out','Zoom arrière (−)')}<output>100 %</output>${button('in','Zoom avant (+)')}</div>`
 const titles:Record<Chart['kind'],string>={
     bar:'Barres',stairs:'Escaliers',stem:'Tiges',histogram:'Histogramme',contour:'Courbes de niveau',
-    imagesc:'Matrice',heatmap:'Carte thermique',plot:'Courbe',area:'Aire',plot3:'Courbe 3D',
+    quiver:'Champ de vecteurs',imagesc:'Matrice',heatmap:'Carte thermique',plot:'Courbe',area:'Aire',plot3:'Courbe 3D',
     scatter:'Nuage de points',scatter3:'Nuage de points 3D',mesh:'Maillage',surf:'Surface'
 }
 const is3D=(p:Chart)=>['plot3','scatter3','mesh','surf'].includes(p.kind)
@@ -121,6 +123,10 @@ function plane(p:Chart) {
     const tx=(v:number)=>logX?Math.log10(v):v
     const ty=(v:number)=>logY?Math.log10(v):v
     let [left,right]=limits(x.map(tx)),[low,high]=limits(origin?[...y,0]:extent.map(ty))
+    if(p.u&&p.v){
+        ;[left,right]=limits([...x,...x.map((a,i)=>a+p.u![i])].map(tx))
+        ;[low,high]=limits([...y,...y.map((b,i)=>b+p.v![i])].map(ty))
+    }
     if(nyquist){
         left=Math.min(-1,left);right=Math.max(0,right)
         const pad=(right-left)*.07
@@ -165,7 +171,15 @@ function plane(p:Chart) {
             return `<path class="interval" fill="none" stroke="${ink}" stroke-width="1.5" d="M${a} ${lo}V${hi}M${a-5} ${lo}h10M${a-5} ${hi}h10"><title>${label(y[i])} [${label(lower[i])}, ${label(upper[i])}]</title></path>`
         }).join('')
     }
-    if (bars) {
+    if(kind==='quiver'&&p.u&&p.v){
+        data=coords.map(([a,b],i)=>{
+            const u=p.u![i],v=p.v![i],c=sx(x[i]+u),d=sy(y[i]+v)
+            const length=Math.hypot(c-a,d-b)
+            if(!length)return `<circle cx="${a}" cy="${b}" r="2" fill="${ink}"/>`
+            const scale=Math.min(8/length,.34),h=(c-a)*scale,k=(d-b)*scale
+            return `<path class="vector" d="M${a} ${b}L${c} ${d}M${c-h-k*.5} ${d-k+h*.5}L${c} ${d}L${c-h+k*.5} ${d-k-h*.5}" stroke="${ink}" stroke-width="1.7" fill="none"><title>u ${u}, v ${v}</title></path>`
+        }).join('')
+    }else if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
         if(edges)data=coords.map(([,b],i)=>`<rect x="${Math.min(sx(edges[i]),sx(edges[i+1]))}" y="${Math.min(b,sy(0))}" width="${Math.abs(sx(edges[i+1])-sx(edges[i]))}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
         else data=coords.map(([a,b],i)=>`<rect x="${a-w/2}" y="${Math.min(b,sy(0))}" width="${w}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
@@ -187,7 +201,7 @@ function plane(p:Chart) {
                 <g transform="translate(${sx(-1)} ${sy(0)})"><path class="symbol" d="M-5 -5L5 5M-5 5L5 -5" stroke="#e25345" stroke-width="2"><title>Point critique (−1, 0)</title></path></g>`+data
         }
     }
-    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),spatial:p.polar||kind==='scatter'}))}" tabindex="0"`:''
+    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),u:p.u,v:p.v,spatial:kind==='quiver'||p.polar||kind==='scatter'}))}" tabindex="0"`:''
     return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
 }
 
@@ -228,14 +242,14 @@ interface Machine {
     states:{name:string,id:string,parent:string,default?:string,value?:number}[]
     edges:{src:string,dst:string,guard:string}[]
 }
-function stateList(m:Machine){
+function stateList(m:Machine,name:string){
     const labels=new Map(m.states.map(s=>[s.id,s.name]))
     const rows=(parent:string,initial:string,depth:number):string=>depth>8?'':'<ul>'+m.states.filter(s=>s.parent===parent).map(s=>{
         const edges=m.edges.filter(e=>e.src===s.id).map(e=>' → '+html(labels.get(e.dst)??'?')+' · '+html(e.guard||'toujours'))
         const inner=s.default?rows(s.id,s.default,depth+1):' · sortie '+s.value
         return '<li><strong>'+html(s.name)+'</strong>'+(s.id===initial?' (initial)':'')+edges.join('')+inner+'</li>'
     }).join('')+'</ul>'
-    return '<details open><summary>États et transitions · '+m.states.length+' états</summary>'+rows('',m.initial,0)+'</details>'
+    return '<details open><summary>'+html(name)+' · États et transitions · '+m.states.length+' états</summary>'+rows('',m.initial,0)+'</details>'
 }
 interface Block {machine?:Machine;params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
 interface System {name:string;parameters:string[];blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
@@ -314,7 +328,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         ${compact?'':`<text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(name.slice(0,32))}</text>`}</g>`
     }).join('')
     return `<section class="interactive system" data-inport="${s.blocks.filter(b=>b.type==='Inport').length===1}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
-    ${s.blocks.map(b=>b.machine?stateList(b.machine):'').join('')}
+    ${s.blocks.map(b=>b.machine?stateList(b.machine,b.name):'').join('')}
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg>
@@ -327,6 +341,7 @@ export function diagrams(systems:System[],editing=false) {
         <div class="bar"><button id="toggle-library" aria-controls="library" aria-expanded="true">▥ &nbsp; Bibliothèque</button>
         <div class="magnify"><button id="undo" aria-label="Annuler" title="Annuler (Ctrl+Z)" disabled>↶</button><button id="redo" aria-label="Rétablir" title="Rétablir (Ctrl+Y)" disabled>↷</button></div>
         <button id="arrange" title="Réorganiser les blocs et ajuster la vue">Disposer</button>
+        <button id="insert-module" title="Copier un bloc ou sous-système depuis un fichier ou la toolbox active">+ Bloc externe</button>
         <span id="guide" role="status">Ouverture du fichier…</span></div>
         <nav id="levels" aria-label="Niveaux du modèle"></nav>
         <div class="work">${library()}<div id="board"><div id="sheet"></div></div><aside id="tools"></aside></div>

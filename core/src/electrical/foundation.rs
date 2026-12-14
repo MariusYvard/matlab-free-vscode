@@ -3,7 +3,7 @@
 //! electrical solver after validating the domain and translating units.
 use super::{endpoint, json, kind, scalar, BTreeMap, Result, Value};
 
-fn number(p: &Value, key: &str, unit: &str, bindings: &Value) -> Result<f64> {
+pub(super) fn number(p: &Value, key: &str, unit: &str, bindings: &Value) -> Result<f64> {
     let s = p[key]
         .as_str()
         .ok_or_else(|| format!("Paramètre physique requis · {key}"))?;

@@ -1,3 +1,4 @@
+import { chooseBlock } from './Addons'
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
 import { encode,decode,starter,feedback,cascade,mixer,type Model } from './BlockModel'
@@ -84,6 +85,13 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
         const receive=view.onDidReceiveMessage(async msg=>{
             if(msg?.type==='ready'){await load();return}
             if(msg?.type==='save'){await send({type:'saved',ok:await document.save()});return}
+            if(msg?.type==='insertModule'){
+                try{
+                    const block=await chooseBlock(engine)
+                    if(block)await send({type:'module',block,stamp:msg.stamp})
+                }catch(e){await send({type:'exported',message:(e as Error).message})}
+                return
+            }
             if(msg?.type==='exportSlx'){
                 try{
                     const bytes=await engine.call('saveSlx',encode(msg.model))

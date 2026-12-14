@@ -45,8 +45,7 @@ export const catalog:Record<string,Spec>={
 }
 const relations=['<','<=','==','~=','>=','>']
 export function options(kind:string,key:string):string[]|undefined {
-    if(key==='InputSignalNames')return ['A,B']
-    if(key==='OutputSignals')return ['A,B','B,A','A','B']
+
     if((key==='Inputs'&&['Mux','BusCreator'].includes(kind))||key==='Outputs')return ['2']
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
@@ -165,6 +164,8 @@ export function encode(model:Model){
             const value=b.params[key]
             const choices=options(b.kind,key)
             if(typeof value!=='string'||value.length>120||!value.trim()||!(choices?choices.includes(value):
+                key==='InputSignalNames'?/^[A-Za-z]\w*,[A-Za-z]\w*$/.test(value)&&new Set(value.split(',')).size===2:
+                key==='OutputSignals'?value.split(',').length<=4&&value.split(',').every(path=>path.split('.').every(part=>/^[A-Za-z]\w*$/.test(part))):
                 key==='DelayLength'?/^\d+$/.test(value)&&Number(value)<=1024:
                 ['A','B','C','X0'].includes(key)?/^\[[-+0-9eE.,; ]+\]$/.test(value):
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):

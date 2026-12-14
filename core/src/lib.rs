@@ -2,6 +2,7 @@
 mod adaptive;
 mod arrays;
 mod control;
+mod dae;
 mod electrical;
 mod figures;
 mod fourier;
@@ -18,6 +19,7 @@ mod simulink;
 mod stiff;
 pub use simulation::simulate;
 mod tables;
+pub mod toolbox;
 pub use figures::figure;
 pub use simulink::{diagram, diagram_project, save_slx};
 mod value;
@@ -164,6 +166,7 @@ mod wasm {
             12 => diagram(bytes)?,
             15 => simulink::bundle(bytes)?,
             16 => return save_slx(bytes),
+            17 => toolbox::read(bytes)?,
             13 => figure(bytes)?,
             14 => {
                 let (system, duration, step, input): (Value, f64, f64, f64) =

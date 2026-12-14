@@ -1,0 +1,141 @@
+Model {
+  Name "Effet Joule"
+  System {
+    Block {
+      BlockType Reference
+      Name "Air ambiant"
+      SID "1"
+      Position [30, 100, 160, 164]
+      SourceType "Temperature Source"
+      temperature "290"
+      temperature_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Isolation"
+      SID "2"
+      Position [230, 100, 360, 164]
+      SourceType "Thermal Resistance"
+      R "2"
+      R_unit "K/W"
+    }
+    Block {
+      BlockType Reference
+      Name "Masse thermique"
+      SID "3"
+      Position [430, 30, 560, 94]
+      SourceType "Thermal Mass"
+      mass "2"
+      sp_heat "1"
+      T "290"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [250, 265, 380, 329]
+      SourceType "Thermal Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Température"
+      SID "5"
+      Position [465, 160, 595, 224]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Convertisseur"
+      SID "6"
+      Position [675, 160, 805, 224]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [880, 160, 1010, 224]
+    }
+    Block {
+      BlockType Reference
+      Name "Masse électrique"
+      SID "8"
+      Position [32, 460, 172, 524]
+      SourceType "Electrical Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Alimentation"
+      SID "9"
+      Position [32, 355, 172, 419]
+      SourceType "DC Voltage Source"
+      v0 "10"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance chauffante"
+      SID "10"
+      Position [450, 355, 590, 419]
+      SourceType "Resistor"
+      R "5"
+      alpha "0"
+      T_ref "290"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "9#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "10#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+  }
+}

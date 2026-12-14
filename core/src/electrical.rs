@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod bldc;
 mod foundation;
+mod joule;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
 enum Element {
@@ -142,6 +143,11 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         return Err("Réseau physique trop grand".into());
     }
     let pins = ports(sys)?;
+    if raw.iter().any(|b| kind(b) == "Electrical Reference")
+        && raw.iter().any(|b| kind(b) == "Thermal Reference")
+    {
+        return joule::simulate(sys, time, &pins);
+    }
     if let Some(domain) = raw.iter().map(kind).find(|k| {
         matches!(
             k.as_str(),

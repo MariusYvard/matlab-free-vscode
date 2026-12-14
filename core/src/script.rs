@@ -975,6 +975,7 @@ impl<'a> Parser<'a> {
                     | "mesh"
                     | "surf"
                     | "subplot"
+                    | "quiver"
                     | "plot3"
                     | "scatter3"
                     | "bar"

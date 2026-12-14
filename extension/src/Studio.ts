@@ -103,8 +103,10 @@ export function studio(select:HTMLSelectElement){
         if(i===160||model.blocks.length>=100){guide.textContent='Espace insuffisant ou limite de 100 blocs atteinte.';return}
         const b=makeBlock(kind,left,top)
         if(copy){b.params={...copy.params};if(copy.child)b.child=structuredClone(copy.child)}
+        const stem=copy?copy.name.slice(0,35).trim():catalog[kind].label
+        b.name=stem
         let n=2
-        while(model.blocks.some(other=>other.name===b.name))b.name=catalog[kind].label+' '+n++
+        while(model.blocks.some(other=>other.name===b.name))b.name=stem+' '+n++
         selected=model.blocks.length
         edit(m=>m.blocks.push(b))
         sheet.querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'})
@@ -134,6 +136,12 @@ export function studio(select:HTMLSelectElement){
                 `<input data-key="${key}" value="${esc(v)}" maxlength="${key==='Name'?40:120}">`
             return `<label>${key==='Inputs'&&b.kind!=='Sum'?(b.kind==='Product'?'Opérations':'Entrées'):texts[key]||'Nom'}${control}</label>`
         }).join('')}<button id="copy-block" title="Dupliquer sans les fils (Ctrl+D)">Dupliquer</button><button id="remove-block">Supprimer le bloc</button>`
+        if(b.kind==='BusCreator'||b.kind==='BusSelector'){
+            const hint=document.createElement('p')
+            hint.className='placeholder'
+            hint.textContent=b.kind==='BusCreator'?'Deux noms distincts, par exemple moteur,frein':'Chemins séparés par des virgules, par exemple moteur.vitesse,frein'
+            tools.querySelector('h3')!.after(hint)
+        }
         if(b.child){
             const open=document.createElement('button')
             open.id='open-child'
@@ -292,13 +300,16 @@ export function studio(select:HTMLSelectElement){
             save.click()
         }
     })
+    field('insert-module').onclick=()=>{if(!locked)api.postMessage({type:'insertModule',stamp})}
     field('export-slx').onclick=()=>{
         if(document.activeElement instanceof HTMLInputElement)document.activeElement.blur()
         if(!locked)api.postMessage({type:'exportSlx',model:root})
     }
     save.onclick=()=>{if(sent){saving=true;return}api.postMessage({type:'save'})}
     window.addEventListener('message',({data})=>{
-        if(data.type==='load'){
+        if(data.type==='module'&&data.stamp===stamp&&data.block&&Object.prototype.hasOwnProperty.call(catalog,data.block.kind)){
+            add(data.block.kind,undefined,undefined,data.block)
+        }else if(data.type==='load'){
             past.length=future.length=0;saving=false
             locked=false;sent=0;stamp++;version=data.version;root=model=data.model;route=[];selected=from=-1
             notice.textContent='Synchronisé';reset();render();if(zoom===1&&model.blocks.some(b=>b.x+160>area.clientWidth||b.y+100>area.clientHeight))field('fit-board').click()

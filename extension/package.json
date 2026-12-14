@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.16.0",
+  "version": "0.17.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -59,6 +59,10 @@
       }
     ],
     "commands": [
+      {"command":"matlab-free.loadToolbox","title":"MATLAB: Activer une toolbox (.mltbx ou .zip)"},
+      {"command":"matlab-free.loadLibrary","title":"MATLAB: Activer un dossier de fonctions et de blocs"},
+      {"command":"matlab-free.browseToolbox","title":"MATLAB: Parcourir la toolbox active"},
+      {"command":"matlab-free.unloadToolbox","title":"MATLAB: Désactiver la toolbox"},
       {
         "command": "matlab-free.newDiagram",
         "title": "MATLAB: Nouveau diagramme de blocs"

@@ -1,5 +1,12 @@
 # Historique
 
+## 0.17.0
+
+- Activation locale de sources et modèles depuis un dossier ou une archive MLTBX ou ZIP, avec confirmation et désactivation.
+- Insertion d’une copie de bloc externe, bus virtuels imbriqués et régions Stateflow parallèles indépendantes.
+- API VS Code version 1 pour calculer, examiner un fichier MAT, lire un diagramme et simuler.
+- Chauffage par effet Joule avec retour thermique, équations implicites avec `ode15i`, densités `pwelch` et `periodogram`, champs 2D `quiver` dans les scripts et FIG compatibles.
+
 ## 0.16.0
 
 - Sous-systèmes à 1–4 entrées et 1–4 sorties, mélangeur, noms des ports et protection des liaisons.

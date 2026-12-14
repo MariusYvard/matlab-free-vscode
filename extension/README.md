@@ -4,10 +4,47 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
-## Version 0.16.0
+## Version 0.17.0
+
+### Réutiliser des fonctions et des blocs
+
+1. Dans un espace de travail de confiance, ouvrez la palette de commandes et choisissez **MATLAB: Activer une toolbox (.mltbx ou .zip)** ou **MATLAB: Activer un dossier de fonctions et de blocs**. Sélectionnez une source locale de confiance et vérifiez le bilan avant de confirmer.
+2. **MATLAB: Parcourir la toolbox active** ouvre une source ou un modèle. Dans un script, appelez une fonction par son nom. Par exemple, placez le code ci-dessous dans `triple.m` dans un dossier séparé, activez ce dossier et lancez `a = triple(7)` dans un autre fichier. Le résultat attendu est 21.
+3. Dans l’éditeur de diagrammes, **+ Bloc externe** propose les blocs et sous-systèmes modifiables d’un fichier `.mdl` ou `.slx`. Choisissez le modèle dans la bibliothèque active ou sur disque, puis branchez la copie. Le modèle d’origine reste intact. La copie ne suit pas les changements de la bibliothèque.
+4. **MATLAB: Désactiver la toolbox** retire les sources disponibles. Une seule bibliothèque reste active en mémoire par fenêtre. Les fonctions du dossier du script ont priorité.
+
+```matlab
+function y = triple(x)
+    y = 3*x;
+end
+```
+
+Le bilan compte des **candidats**. Ouvrir un modèle ne garantit ni son import dans l’éditeur ni sa simulation. Les applications, installateurs, MEX, P-code, scripts de démarrage et callbacks de masque ne sont pas exécutés. Les blocs physiques pris en charge se simulent dans la visionneuse.
+
+### Connecter une autre extension VS Code
+
+Les contributions ciblant le langage `matlab` peuvent utiliser le même document. Pour intégrer le moteur, déclarez `"extensionDependencies": ["MariusYvard.matlab-free-vscode"]` dans votre manifeste et appelez l’API depuis votre extension de bureau.
+
+```js
+const api = await vscode.extensions.getExtension('MariusYvard.matlab-free-vscode').activate()
+if (api.apiVersion === 1) {
+    const result = await api.evaluate('answer = 6 * 7')
+    console.log(result.text)
+}
+```
+
+Chaque appel utilise une session indépendante. L’API expose aussi `inspectMat`, `readDiagram` et `simulate`. Les extensions qui exigent un service, une licence ou une API propriétaire conservent ces dépendances.
+
+### Calculs et visualisations
 
 | À essayer | Parcours dans VS Code |
 |---|---|
+| Bus virtuels | Nommez les entrées de deux créateurs de bus et sélectionnez des voies telles que `moteur.vitesse,frein`. |
+| Régions Stateflow | Simulez deux à huit régions parallèles indépendantes avec une entrée commune et une sortie par région. |
+| Effet Joule | Suivez la température d’une résistance alimentée en continu et reliée à une masse thermique. |
+| Équations implicites | Résolvez un résidu `F(t,y,yp) = 0` avec `ode15i` et des conditions initiales cohérentes. |
+| Densité spectrale | Comparez `pwelch(x,hann(32),16,64,100)` et `periodogram(x,[],128,100)`. |
+| Champs de vecteurs | Utilisez `quiver(X,Y,U,V)` ou ouvrez un FIG compatible. Explorez les composantes au survol ou avec les flèches. |
 | Diagramme multiport | Créez un **Mélangeur à deux voies**, puis lancez la simulation. À partir de 0,5 s les deux courbes valent 1,25 et 0,75. Sélectionnez **Mélangeur** pour régler les ports ou ouvrir le sous-système. |
 | Système raide | Dans un diagramme continu, sélectionnez **Raide · implicite** pour utiliser TR-BDF2. Dans un script, essayez `[t,y] = ode23tb(@(t,y) -1000*y, [0 0.01 0.1 1], 1);`. |
 | Réseau physique | Ouvrez un modèle compatible de translation ou de transfert thermique et choisissez **Adaptative** pour affiner la résolution par Euler implicite. |
@@ -15,7 +52,7 @@ Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récup�
 | Analyse du signal | Appelez `[H,f] = freqz(b,a,256,1000);` et `[h,t] = impz(b,a,40,1000);` pour un filtre échantillonné à 1 kHz. |
 | Navigation | Dans le panneau **Plan**, sélectionnez une section `%%`, une fonction ou une classe. Dans les fichiers MAT, filtrez par nom, dimensions, type ou possibilité de lecture. Dans les tracés 2D, survolez un point ou utilisez les flèches. |
 
-**Compatibilité partielle.** L’éditeur conserve 1 à 4 entrées et 1 à 4 sorties par sous-système. Un port encore relié doit être débranché avant sa suppression. Les modèles physiques sont limités à des réseaux linéaires d’un seul domaine. Les états parallèles, les actions Stateflow générales et certaines données MAT et FIG restent à prendre en charge. L’export SLX est expérimental et sa réouverture dans Simulink reste à vérifier.
+**Compatibilité partielle.** L’éditeur conserve 1 à 4 entrées et 1 à 4 sorties par sous-système. Un port encore relié doit être débranché avant sa suppression. Le couplage électrothermique couvre un circuit précis. Les actions Stateflow générales, les autres couplages physiques et certaines données MAT et FIG restent à prendre en charge. L’export SLX est expérimental et sa réouverture dans Simulink reste à vérifier.
 
 ## Créer un diagramme de blocs
 

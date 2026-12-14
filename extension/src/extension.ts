@@ -1,5 +1,6 @@
 import { BlockEditor,createDiagram,importDiagram,editorType } from './BlockEditor'
 import * as vscode from 'vscode'
+import { activatePackage, browse, unload, extensionApi } from './Addons'
 import { registerLanguageTools } from './LanguageTools'
 import { RustTools } from './RustTools'
 
@@ -50,6 +51,13 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     context.subscriptions.push(window.registerCustomEditorProvider(editorType,new BlockEditor(),{webviewOptions:{retainContextWhenHidden:true}}))
+    register('loadToolbox',()=>activatePackage())
+    register('loadLibrary',()=>activatePackage(true))
+    register('browseToolbox',async()=>{
+        const model=await browse()
+        if(model)await rust.showLibraryModel(model.name,model.data)
+    })
+    register('unloadToolbox',()=>{unload();window.setStatusBarMessage('Bibliothèque désactivée',4000)})
     register('newDiagram',()=>createDiagram())
     register('importDiagram',importDiagram)
     register('editDiagram',async uri=>{
@@ -67,4 +75,5 @@ export async function activate(context: vscode.ExtensionContext) {
     register('clearWorkspace', () => rust.run('clear'))
     register('restart', () => rust.restart())
     updateStatus()
+    return extensionApi()
 }

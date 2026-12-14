@@ -74,7 +74,60 @@ pub(crate) fn intervals(y: &[f64], negative: &[f64], positive: &[f64]) -> Result
     Ok(json!({"lower":edge(negative,-1.)?,"upper":edge(positive,1.)?}))
 }
 
+pub(crate) fn quiver(
+    x: Option<&Matrix>,
+    y: Option<&Matrix>,
+    u: &Matrix,
+    v: &Matrix,
+) -> Option<Value> {
+    let n = u.data.len();
+    let shape = |m: &Matrix| m.rows == u.rows && m.cols == u.cols;
+    if n == 0 || n > 4096 || !shape(v) {
+        return None;
+    }
+    let mut xs = Vec::with_capacity(n);
+    let mut ys = Vec::with_capacity(n);
+    let (a, b) = (u.real_data().ok()?, v.real_data().ok()?);
+    for i in 0..n {
+        let (col, row) = (i / u.rows, i % u.rows);
+        let (px, py) = match (x, y) {
+            (None, None) => ((col + 1) as f64, (row + 1) as f64),
+            (Some(x), Some(y)) if !x.complex() && !y.complex() && shape(x) && shape(y) => {
+                (x.data[i].re, y.data[i].re)
+            }
+            (Some(x), Some(y))
+                if !x.complex()
+                    && !y.complex()
+                    && x.rows.min(x.cols) == 1
+                    && y.rows.min(y.cols) == 1
+                    && x.data.len() == u.cols
+                    && y.data.len() == u.rows =>
+            {
+                (x.data[col].re, y.data[row].re)
+            }
+            _ => return None,
+        };
+        if !(px + a[i]).is_finite() || !(py + b[i]).is_finite() {
+            return None;
+        }
+        xs.push(px);
+        ys.push(py);
+    }
+    Some(json!({"kind":"quiver","x":xs,"y":ys,"u":a,"v":b}))
+}
+
 fn extract(kind: &str, p: &Workspace) -> Option<Value> {
+    if kind.contains("quiver") {
+        if numeric(p, "WData").is_some() {
+            return None;
+        }
+        return quiver(
+            numeric(p, "XData"),
+            numeric(p, "YData"),
+            numeric(p, "UData")?,
+            numeric(p, "VData")?,
+        );
+    }
     if kind.contains("histogram") {
         let edges = numeric(p, "BinEdges")?.real_data().ok()?;
         let values = numeric(p, "BinCounts")

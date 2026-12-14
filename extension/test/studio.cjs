@@ -254,6 +254,17 @@ async function main(){
         assert.equal(await page.locator('#signals button').count(),2)
         assert.equal(await page.locator('#matches').innerText(),'36')
         await snap('multiports')
+        host.window.showOpenDialog=async()=>[{path:'../examples/melangeur.mdl'}]
+        for(const kind of ['SubSystem','Sum']){
+            host.window.showQuickPick=async list=>list.find(x=>x.block.kind===kind)
+            const selector='[data-kind='+kind+']'
+            const before=await page.locator(selector).count()
+            await page.click('#insert-module')
+            await page.waitForFunction(([s,n])=>document.querySelectorAll(s).length===n,[selector,before+1])
+            await page.click('#undo')
+            assert.equal(await page.locator(selector).count(),before)
+        }
+        console.log('External library block + subsystem OK')
         modelText='Model {\n  Name "Foreign"\n}\n'
         doc.version++
         editListener({document:doc})

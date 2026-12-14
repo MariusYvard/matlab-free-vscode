@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx'] as const
+const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox'] as const
 export type Operation = typeof operations[number]
 interface Exports {
     memory: WebAssembly.Memory
@@ -19,7 +19,8 @@ export class Core {
     }
     call(operation: Operation, data: Uint8Array | string = '') {
         const input = typeof data === 'string' ? Buffer.from(data) : data
-        if (input.length > 32 * 1024 * 1024) throw Error('Limite de 32 Mio dépassée.')
+        const limit=operation==='toolbox'?128:32
+        if (input.length > limit * 1024 * 1024) throw Error('Limite de '+limit+' Mio dépassée.')
         const address = this.api.reserve(input.length)
         new Uint8Array(this.api.memory.buffer, address, input.length).set(input)
         const n = this.api.process(operations.indexOf(operation))

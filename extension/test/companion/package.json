@@ -1,0 +1,7 @@
+{
+  "name": "matlab-probe", "publisher": "local", "version": "1.0.0",
+  "engines": {"vscode": "^1.90.0"},
+  "activationEvents": ["onLanguage:matlab"],
+  "extensionDependencies": ["MariusYvard.matlab-free-vscode"],
+  "main": "./main.js"
+}

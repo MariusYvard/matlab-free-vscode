@@ -43,6 +43,20 @@ impl Parser<'_> {
             String::new()
         };
         let mut p = match (cmd, args.len()) {
+            ("quiver", 2 | 4) => {
+                let a = args
+                    .into_iter()
+                    .map(V::matrix)
+                    .collect::<Result<Vec<_>>>()?;
+                let i = a.len() - 2;
+                crate::figures::quiver(
+                    (i > 0).then_some(&a[0]),
+                    (i > 0).then_some(&a[1]),
+                    &a[i],
+                    &a[i + 1],
+                )
+                .ok_or("Champ 2D incompatible ou supérieur à 4096 vecteurs")?
+            }
             ("errorbar", 2..=4) => {
                 let mut values = args
                     .into_iter()

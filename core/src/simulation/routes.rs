@@ -72,7 +72,10 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
                 .or_else(|| ids[src.0]["name"].as_str())
                 .unwrap_or("");
             if b["type"] == "BusCreator"
-                && (label.is_empty() || channels.iter().any(|&(s, _)| s == label))
+                && (label.is_empty()
+                    || label.contains(['.', ','])
+                    || label.len() > 256
+                    || channels.iter().any(|&(s, _)| s == label))
             {
                 return Err("Noms de bus absents ou dupliqués".into());
             }
@@ -80,6 +83,55 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
         }
         groups.insert(id, channels);
     }
+    // Resolve every virtual group once, regardless of block order. Each pass
+    // consumes one nesting level. Bound the number of expanded scalar leaves.
+    type Channels<'a> = Vec<(String, (&'a str, usize))>;
+    let mut leaves: BTreeMap<&str, Channels<'_>> = BTreeMap::new();
+    for _ in 0..8 {
+        let mut ready = Vec::new();
+        for (&id, group) in &groups {
+            if leaves.contains_key(id) {
+                continue;
+            }
+            let mut list = Vec::new();
+            for &(label, source) in group {
+                if groups.contains_key(source.0) {
+                    if source.1 != 0
+                        || ids[id]["type"] != "BusCreator"
+                        || ids[source.0]["type"] != "BusCreator"
+                    {
+                        return Err("Seuls les bus virtuels nommés peuvent être imbriqués".into());
+                    }
+                    let Some(child) = leaves.get(source.0) else {
+                        list.clear();
+                        break;
+                    };
+                    for (suffix, src) in child {
+                        if list.len() >= 32 || label.len() + suffix.len() + 1 > 256 {
+                            return Err("Bus imbriqué trop large ou nom trop long".into());
+                        }
+                        list.push((format!("{label}.{suffix}"), *src));
+                    }
+                } else {
+                    list.push((label.to_string(), source))
+                }
+            }
+            if list.len() > 32 {
+                return Err("32 voies par groupe maximum".into());
+            }
+            if !list.is_empty() {
+                ready.push((id, list));
+            }
+        }
+        if ready.is_empty() {
+            break;
+        }
+        leaves.extend(ready);
+    }
+    if groups.len() != leaves.len() {
+        return Err("Bus cyclique ou trop profond".into());
+    }
+    let groups = leaves;
     let mut redirect = BTreeMap::new();
     for (&id, b) in &ids {
         if !matches!(b["type"].as_str(), Some("BusSelector" | "Demux")) {
@@ -112,7 +164,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
                 }
                 let pin = signals
                     .iter()
-                    .find(|(k, _)| *k == key.trim())
+                    .find(|(k, _)| k == key.trim())
                     .ok_or_else(|| format!("Signal de bus inconnu · {key}"))?
                     .1;
                 redirect.insert((id, i), pin);

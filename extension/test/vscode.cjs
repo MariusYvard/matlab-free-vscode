@@ -42,6 +42,19 @@ exports.run = async function () {
             await expectPanel('Variables MATLAB')
         }
     }
+    const api=await vscode.extensions.getExtension('MariusYvard.matlab-free-vscode').activate()
+    assert.equal(api.apiVersion,1)
+    assert.match((await api.evaluate('a=twice(3)',{twice:'function y=twice(x)\ny=2*x;\nend'})).text,/a =\n6/)
+    await assert.rejects(api.evaluate('b=twice(3)'))
+    const bytes=await workspace.fs.readFile(vscode.Uri.file(root+'/diagramme.mdl'))
+    assert.ok((await api.readDiagram(bytes)).systems.length)
+    assert.ok((await api.simulate(bytes,1,0.01)).traces.length)
+    if(process.env.MFV_COMPANION){
+        const companion=vscode.extensions.getExtension('local.matlab-probe')
+        assert.ok(companion)
+        assert.match((await companion.activate()).text,/answer =\n42/)
+        console.log('VS Code extension host: companion OK')
+    }
     const model = vscode.Uri.file(root + '/../examples/feedback.mdl')
     await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
     assert.ok((await commands.getCommands()).includes('matlab-free.importDiagram'))

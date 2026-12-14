@@ -14,6 +14,21 @@ impl Parser<'_> {
         let V::Handle(f) = args.remove(0) else {
             return Err("Utilisez @ pour fournir une fonction".into());
         };
+        if name == "ode15i" && args.len() == 3 && nout == 2 {
+            let grid = args.remove(0).matrix()?;
+            let y = args.remove(0).matrix()?;
+            let yp = args.remove(0).matrix()?;
+            return crate::dae::integrate(grid, y, yp, |t, y, yp| {
+                let col = |x: &[f64]| M::new(x.len(), 1, |i, _| x[i]).map(V::Num);
+                let r = self
+                    .apply(&f, vec![V::scalar(t), col(y)?, col(yp)?])?
+                    .matrix()?;
+                if r.rows != y.len() || r.cols != 1 {
+                    return Err("Résidu colonne de taille compatible attendu".into());
+                }
+                r.real_data()
+            });
+        }
         if matches!(name, "ode45" | "ode23tb") && args.len() == 2 && nout == 2 {
             return self.ode(
                 name == "ode23tb",

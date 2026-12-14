@@ -164,6 +164,8 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         }
         for key in [
             "mass",
+            "alpha",
+            "T_ref",
             "sp_heat",
             "T",
             "thickness",
