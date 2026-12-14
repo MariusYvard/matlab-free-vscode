@@ -168,6 +168,22 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
             const data = await file(uri)
             if (/\.(slx|mdl)$/i.test(uri.path)) {
                 const {systems}=await this.engine.call('diagram',data)
+                // Accept numeric settings, never a graph or code supplied by the panel.
+                const solver=new RustSession()
+                let busy=false
+                const receiver=panel.webview.onDidReceiveMessage(async msg=>{
+                    if(busy||msg?.type!=='simulate'||!Number.isInteger(msg.index)||!systems[msg.index]||
+                        ![msg.duration,msg.step,msg.input].every(Number.isFinite))return
+                    busy=true
+                    const index=msg.index
+                    try{
+                        const result=await solver.call('simulate',JSON.stringify([systems[index],msg.duration,msg.step,msg.input]))
+                        await panel.webview.postMessage({type:'result',index,result})
+                    }catch(e){
+                        await panel.webview.postMessage({type:'result',index,error:(e as Error).message})
+                    }finally{busy=false}
+                })
+                panel.onDidDispose(()=>{receiver.dispose();solver.dispose()})
                 showInteractive(panel,title+diagrams(systems))
             } else if (/\.fig$/i.test(uri.path)) {
                 const {plots}=await this.engine.call('figure',data)

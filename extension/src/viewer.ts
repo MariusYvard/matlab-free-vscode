@@ -1,10 +1,14 @@
-// Browser-only code. This webview has no VS Code bridge or network access.
+// Only model panels request solver runs from the extension.
+import { setupScope } from './Scope'
 import { type Chart, ramp, swatches, lineColor } from './Charts'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if (systems) {
+    const change=setupScope(systems)
     const select=()=>{
+        change()
         document.querySelectorAll<HTMLElement>('.system').forEach((el,i)=>{el.hidden=i!==systems.selectedIndex})
     }
+    select()
     systems.onchange=select
     document.querySelectorAll<SVGElement>('[data-target]').forEach(node=>{
         const open=()=>{systems.selectedIndex=Number(node.dataset.target);select()}
@@ -152,8 +156,9 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:number[][],camera:Cam
     }else if(model.kind==='plot3'){
         c.beginPath()
         points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y))
-        c.strokeStyle=lineColor(model.style||'')??css('accent');c.lineWidth=2.35
-        if(model.style?.includes('--'))c.setLineDash([9,5])
+        c.strokeStyle=lineColor(model.style||'',model.color)??css('accent');c.lineWidth=2.35
+        if(model.style?.includes('-.'))c.setLineDash([9,4,2,4])
+        else if(model.style?.includes('--'))c.setLineDash([9,5])
         else if(model.style?.includes(':'))c.setLineDash([2,4])
         c.stroke();c.setLineDash([])
         if(points.length===1){

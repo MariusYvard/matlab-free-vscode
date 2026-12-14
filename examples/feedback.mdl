@@ -1,0 +1,84 @@
+Model {
+  Name "Feedback"
+  System {
+    Block {
+      BlockType Step
+      Name "Consigne"
+      Time "0.5"
+      Before "0"
+      After "1"
+      Position [30, 75, 96, 123]
+    }
+    Block {
+      BlockType Sum
+      Name "Erreur"
+      Inputs "+-"
+      Position [175, 75, 223, 123]
+    }
+    Block {
+      BlockType Gain
+      Name "Gain"
+      Gain "2"
+      Position [300, 75, 372, 123]
+    }
+    Block {
+      BlockType Integrator
+      Name "Sortie"
+      InitialCondition "0"
+      Position [450, 75, 520, 123]
+    }
+    Block {
+      BlockType TransferFcn
+      Name "Référence"
+      Numerator "[2]"
+      Denominator "[1 2]"
+      Position [290, 240, 400, 302]
+    }
+    Block {
+      BlockType Scope
+      Name "Comparaison"
+      NumInputPorts "3"
+      Position [680, 135, 760, 207]
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      Branch {
+        DstBlock "Erreur"
+        DstPort 1
+      }
+      Branch {
+        DstBlock "Référence"
+        DstPort 1
+      }
+      Branch {
+        DstBlock "Comparaison"
+        DstPort 3
+      }
+    }
+    Line {
+      SrcBlock "Erreur"
+      DstBlock "Gain"
+    }
+    Line {
+      SrcBlock "Gain"
+      DstBlock "Sortie"
+    }
+    Line {
+      SrcBlock "Sortie"
+      Branch {
+        DstBlock "Erreur"
+        DstPort 2
+      }
+      Branch {
+        DstBlock "Comparaison"
+        DstPort 1
+      }
+    }
+    Line {
+      SrcBlock "Référence"
+      DstBlock "Comparaison"
+      DstPort 2
+    }
+  }
+}

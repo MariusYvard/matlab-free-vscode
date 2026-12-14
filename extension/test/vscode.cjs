@@ -37,7 +37,7 @@ exports.run = async function () {
             await expectPanel('Variables MATLAB')
         }
     }
-    const model = vscode.Uri.file(root + '/../test/diagram.mdl')
+    const model = vscode.Uri.file(root + '/../examples/feedback.mdl')
     await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
     const custom=()=>window.tabGroups.all.flatMap(g=>g.tabs).some(t=>t.input?.viewType==='matlab-free.files')
     for(let i=0;i<50 && !custom();i++) await new Promise(resolve=>setTimeout(resolve,100))

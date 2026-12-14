@@ -1,4 +1,4 @@
-//! Read block geometry and connectivity only. Never resolve external references.
+//! Read block geometry, connectivity and a whitelist of scalar model parameters. Never resolve external references.
 use crate::Result;
 use quick_xml::{events::Event, Reader};
 use serde_json::{json, Value};
@@ -6,6 +6,31 @@ use std::{
     collections::BTreeMap,
     io::{Cursor, Read},
 };
+
+const PARAMETERS: &[&str] = &[
+    "Gain",
+    "Inputs",
+    "InitialCondition",
+    "Numerator",
+    "Denominator",
+    "Time",
+    "Before",
+    "After",
+    "Value",
+    "Amplitude",
+    "Bias",
+    "Frequency",
+    "Phase",
+    "SampleTime",
+    "ExternalReset",
+    "InitialConditionSource",
+    "LimitOutput",
+    "Commented",
+    "SineType",
+    "TimeSource",
+    "NumInputPorts",
+    "PortDimensions",
+];
 
 #[derive(Default)]
 struct Node {
@@ -30,7 +55,16 @@ impl Node {
         for key in ["Src", "SrcBlock", "Dst", "DstBlock"] {
             let s = self.prop(key);
             if !s.is_empty() {
-                ends.push(s.to_string())
+                let (port, direction) = match key {
+                    "SrcBlock" => (self.prop("SrcPort"), "out"),
+                    "DstBlock" => (self.prop("DstPort"), "in"),
+                    _ => ("", ""),
+                };
+                ends.push(if port.is_empty() {
+                    s.to_string()
+                } else {
+                    format!("{s}#{direction}:{port}")
+                })
             }
         }
         for child in &self.children {
@@ -43,9 +77,13 @@ impl Node {
         if self.kind == "System" {
             let mut blocks = vec![];
             let mut links = vec![];
+            let by_name = self
+                .children
+                .iter()
+                .any(|l| l.kind == "Line" && !l.prop("SrcBlock").is_empty());
             for b in &self.children {
                 if b.kind == "Block" {
-                    let id = if b.prop("SID").is_empty() {
+                    let id = if b.prop("SID").is_empty() || by_name {
                         b.prop("Name")
                     } else {
                         b.prop("SID")
@@ -55,7 +93,12 @@ impl Node {
                         .iter()
                         .find(|c| c.kind == "System")
                         .map(|c| c.prop("Ref"));
-                    blocks.push(json!({"id":id,"name":b.prop("Name"),"type":b.prop("BlockType"),"pos":b.position(),"ref":nested}));
+                    let params: BTreeMap<_, _> = b
+                        .props
+                        .iter()
+                        .filter(|(k, _)| PARAMETERS.contains(&k.as_str()))
+                        .collect();
+                    blocks.push(json!({"id":id,"name":b.prop("Name"),"type":b.prop("BlockType"),"pos":b.position(),"ref":nested,"params":params}));
                 } else if b.kind == "Line" {
                     let mut ends = vec![];
                     b.endpoints(&mut ends);
@@ -97,10 +140,12 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
     let parent = stack.last_mut().unwrap();
     if child.kind == "P" {
         let key = child.prop("Name");
-        if matches!(
-            key,
-            "Position" | "Src" | "Dst" | "Name" | "SID" | "BlockType"
-        ) {
+        if PARAMETERS.contains(&key)
+            || matches!(
+                key,
+                "Position" | "LineType" | "Src" | "Dst" | "Name" | "SID" | "BlockType"
+            )
+        {
             parent.props.insert(key.into(), child.prop("value").into());
         }
     } else if !child.children.is_empty()

@@ -1,12 +1,12 @@
 {
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free",
-  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et consultez les schémas Simulink.",
+  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et simulez des modèles continus simples.",
   "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {

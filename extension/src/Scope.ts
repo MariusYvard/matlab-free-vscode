@@ -1,0 +1,180 @@
+declare function acquireVsCodeApi():{postMessage(message:unknown):void}
+interface Trace {scope:string;port:number;source:string;values:number[]}
+interface Result {time:number[];traces:Trace[];states:number}
+
+const byId=(id:string)=>document.getElementById(id)!
+const fmt=(n:number)=>String(+n.toPrecision(5))
+const colors=['#3278ef','#0cad91','#ee8a31','#ab68e6','#e55470','#039ecb']
+
+export function setupScope(select:HTMLSelectElement){
+    const api=acquireVsCodeApi()
+    const status=byId('status'),scope=byId('scope'),run=byId('simulate') as HTMLButtonElement
+    const canvas=byId('wave') as HTMLCanvasElement
+    const c=canvas.getContext('2d')!
+    const fields=['duration','step','input'].map(id=>byId(id) as HTMLInputElement)
+    const hint=status.textContent
+    let result:Result|undefined,lo=0,hi=0,cursor=0,drag:number|undefined,fixed=false
+    const hidden=new Set<number>()
+    const clamp=(i:number)=>Math.min(hi,Math.max(lo,i))
+    function index(x:number){
+        if(!result)return 0
+        const time=result.time
+        const t=time[lo]+(x-66)/Math.max(1,canvas.clientWidth-100)*(time[hi]-time[lo])
+        let a=lo,b=hi
+        while(b-a>1){
+            const m=(a+b)>>1
+            if(time[m]>t)b=m
+            else a=m
+        }
+        return t-time[a]<time[b]-t?a:b
+    }
+    function draw(){
+        if(!result||scope.hidden||!canvas.clientWidth)return
+        const {traces,time}=result
+        const w=canvas.clientWidth,h=canvas.clientHeight
+        const d=Math.min(2,4096/Math.max(w,h))
+        if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+            canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
+        }
+        c.setTransform(d,0,0,d,0,0)
+        c.clearRect(0,0,w,h)
+        const ink=getComputedStyle(canvas).color
+        const x=(i:number)=>66+(time[i]-time[lo])/(time[hi]-time[lo])*(w-100)
+        let min=Infinity,max=-Infinity
+        traces.forEach((s,j)=>{
+            if(hidden.has(j))return
+            for(let i=lo;i<=hi;i++){
+                min=Math.min(min,s.values[i])
+                max=Math.max(max,s.values[i])
+            }
+        })
+        const pad=(max-min)*.08||1
+        min-=pad;max+=pad
+        const y=(v:number)=>h-32-(v-min)/(max-min)*(h-50)
+        const ticks=w<480?2:5
+        c.strokeStyle=c.fillStyle=ink
+        c.font='11px system-ui';c.textBaseline='middle'
+        c.lineWidth=1;c.setLineDash([])
+        for(let i=0;i<=ticks;i++){
+            const px=66+(w-100)*i/ticks,py=h-32-(h-50)*i/ticks
+            c.globalAlpha=.16;c.beginPath();c.moveTo(px,18);c.lineTo(px,h-32);c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
+            c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(min+(max-min)*i/ticks),59,py,54)
+            c.textAlign='center';c.fillText(fmt(time[lo]+(time[hi]-time[lo])*i/ticks)+' s',px,h-13,60)
+        }
+        const samples=byId('samples')
+        samples.replaceChildren()
+        traces.forEach((s,j)=>{
+            if(hidden.has(j))return
+            const color=colors[j%colors.length]
+            c.strokeStyle=color;c.lineWidth=2;c.setLineDash(j%2?[6,4]:[])
+            c.beginPath()
+            for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(s.values[i]))
+            c.stroke()
+            c.fillStyle=color;c.beginPath();c.arc(x(cursor),y(s.values[cursor]),4,0,Math.PI*2);c.fill()
+            const readout=document.createElement('span')
+            readout.textContent=s.source+'  '+fmt(s.values[cursor])
+            readout.style.borderColor=color
+            samples.append(readout)
+        })
+        c.setLineDash([]);c.lineWidth=1;c.strokeStyle=ink;c.globalAlpha=.6
+        c.beginPath();c.moveTo(x(cursor),18);c.lineTo(x(cursor),h-32);c.stroke()
+        if(drag!==undefined){
+            c.globalAlpha=.15;c.fillStyle=colors[0];c.fillRect(x(drag),18,x(cursor)-x(drag),h-50)
+        }
+        c.globalAlpha=1
+        byId('range').textContent=fmt(time[lo])+' – '+fmt(time[hi])+' s'
+        byId('time').textContent=`t = ${fmt(time[cursor])} s`+(fixed?' · fixé':'')
+    }
+    function fit(){
+        if(!result)return
+        lo=0;hi=result.time.length-1;cursor=hi;fixed=false;drag=undefined
+        draw()
+    }
+    function display(data:Result){
+        result=data
+        scope.hidden=false
+        hidden.clear()
+        const signals=byId('signals')
+        signals.replaceChildren()
+        data.traces.forEach((s,j)=>{
+            const button=document.createElement('button')
+            button.textContent=`${s.scope} · ${s.port}  /  ${s.source}`
+            button.style.borderLeftColor=colors[j%colors.length]
+            button.setAttribute('aria-pressed','true')
+            button.onclick=()=>{
+                if(hidden.has(j))hidden.delete(j)
+                else if(hidden.size+1<data.traces.length)hidden.add(j)
+                button.setAttribute('aria-pressed',String(!hidden.has(j)))
+                draw()
+            }
+            signals.append(button)
+        })
+        fit()
+    }
+    byId('fit').onclick=fit
+    byId('dismiss').onclick=()=>scope.hidden=true
+    canvas.ondblclick=fit
+    canvas.onpointerdown=e=>{
+        if(e.button!==0)return
+        canvas.setPointerCapture(e.pointerId)
+        drag=cursor=index(e.offsetX);draw()
+    }
+    canvas.onpointermove=e=>{
+        if(!fixed||drag!==undefined){cursor=index(e.offsetX);draw()}
+    }
+    canvas.onpointerup=e=>{
+        if(drag===undefined)return
+        cursor=index(e.offsetX)
+        if(cursor!==drag){
+            lo=Math.min(cursor,drag);hi=Math.max(cursor,drag);fixed=false
+        }else fixed=!fixed
+        drag=undefined;draw()
+    }
+    canvas.onpointercancel=()=>{drag=undefined;draw()}
+    canvas.onkeydown=e=>{
+        if(!result)return
+        if(e.key==='Home'||e.key==='0')fit()
+        else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+            fixed=true;cursor=clamp(cursor+(e.key==='ArrowLeft'?-1:1))
+        }else if(['+','=','-'].includes(e.key)){
+            const end=result.time.length-1
+            const size=Math.max(1,Math.min(end,Math.round((hi-lo)*(e.key==='-'?2:.5))))
+            lo=Math.max(0,Math.min(end-size,cursor-Math.floor(size/2)));hi=lo+size
+        }else return
+        e.preventDefault();draw()
+    }
+    new ResizeObserver(draw).observe(canvas)
+    new MutationObserver(draw).observe(document.body,{attributes:true})
+    const busy=(value:boolean)=>{
+        run.disabled=select.disabled=value
+        fields.forEach(input=>input.disabled=value)
+    }
+    const reset=()=>{
+        byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
+        result=undefined;scope.hidden=true
+        status.textContent=hint
+    }
+    fields.forEach(field=>field.oninput=reset)
+    run.onclick=()=>{
+        const [duration,step,input]=fields.map(field=>field.valueAsNumber)
+        if(![duration,step,input].every(Number.isFinite)||duration<=0||step<=0||step>duration||duration/step>20000){
+            status.textContent='Vérifiez les valeurs. Le pas doit être positif et donner entre 1 et 20 000 intervalles.'
+            return
+        }
+        busy(true);status.textContent='Simulation en cours…'
+        api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input})
+    }
+    window.addEventListener('message',({data})=>{
+        if(data?.type!=='result')return
+        busy(false)
+        if(data.index!==select.selectedIndex)return
+        if(data.error){
+            scope.hidden=true
+            status.textContent='Simulation indisponible · '+data.error
+            return
+        }
+        display(data.result)
+        status.textContent=`RK4 · ${data.result.states} état${data.result.states===1?'':'s'} · ${data.result.time.length} échantillons par signal`
+    })
+    return reset
+}

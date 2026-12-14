@@ -109,6 +109,12 @@ impl<'a> Parser<'a> {
             return self.map_handle(name, args).map(|v| vec![v]);
         }
         let Some(f) = self.functions.get(name).cloned() else {
+            if matches!(
+                name,
+                "tf" | "feedback" | "dcgain" | "step" | "impulse" | "lsim" | "filter"
+            ) {
+                return crate::control::call(name, args, nout);
+            }
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
                 return crate::linalg::call(name, args, nout);
             }

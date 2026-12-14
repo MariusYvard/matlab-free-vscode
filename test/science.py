@@ -91,3 +91,41 @@ M=tensor(:,:,2); person=staff(2).id;""")
     plots=json.loads(subprocess.check_output([exe,'figure',fig]))['plots']
     assert plots==[{'kind':'plot','x':[0,1],'y':[3,4],'z':None}]
     print('SLX branch and FIG numeric data verified')
+
+    from scipy import signal
+    with ZipFile(model,'w',compression=ZIP_DEFLATED) as z:
+        z.writestr('simulink/systems/system_root.xml', """<System>
+          <Block SID="1" Name="Step" BlockType="Step"><P Name="Time">0</P></Block>
+          <Block SID="2" Name="Plant" BlockType="TransferFcn">
+          <P Name="Numerator">[1 2 3]</P><P Name="Denominator">[2 5 8]</P></Block>
+          <Block SID="3" Name="Scope" BlockType="Scope"/>
+          <Line><P Name="Src">1#out:1</P><P Name="Dst">2#in:1</P></Line>
+          <Line><P Name="Src">2#out:1</P><P Name="Dst">3#in:1</P></Line></System>""")
+    sim = json.loads(subprocess.check_output([exe,'simulate',model,'4','0.005']))
+    t = np.linspace(0,4,801)
+    close(sim['time'], t)
+    close(sim['traces'][0]['values'],signal.step(([1,2,3],[2,5,8]),T=t)[1])
+    script.write_text("""t=0:0.005:4;
+G=tf([1 2],[1 2 3]);
+H=feedback(G,1);
+u=cos(4*t);
+y=lsim(G,u,t); z=step(H,t);
+pulse=impulse(G,t);
+f=filter([1 -0.5],[1 0.1 0.2],u);""")
+    dst=folder/'responses.mat'
+    cli(script,'--save',dst)
+    result=io.loadmat(dst)
+    g=([1,2],[1,2,3])
+    close(result['y'][:,0],signal.lsim(g,np.cos(4*t),t)[1])
+    close(result['z'][:,0],signal.step(([1,2],[1,3,5]),T=t)[1])
+    close(result['pulse'][:,0],signal.impulse(g,T=t)[1])
+    close(result['f'][0],signal.lfilter([1,-.5],[1,.1,.2],np.cos(4*t)))
+    print('SLX direct feedthrough, lsim, step, impulse and filter match SciPy')
+    io.savemat(fig, {'hgS_070000': {'type':'axes', 'properties':{'XLabel':{'String':'time'}},
+        'children':{'type':'stair','properties':{'DisplayName':'Test','Color':[1.,0.,.5],
+        'LineStyle':'--','XData':[1,2,3],'YData':[[4,1],[5,2],[6,3]]}}}})
+    plots=json.loads(subprocess.check_output([exe,'figure',fig]))['plots']
+    assert len(plots)==2 and plots[0]['y']==[4,5,6] and plots[1]['y']==[1,2,3]
+    assert plots[0]['kind']=='stairs' and plots[1]['style']=='--' and plots[1]['title']=='Test · 2'
+    assert plots[0]['xlabel']=='time' and plots[0]['color']=='#ff0080'
+    print('Multi-column FIG series, labels and styles verified')

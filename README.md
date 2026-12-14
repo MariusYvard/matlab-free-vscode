@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.9.1 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.10.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Essayer en deux minutes
 
@@ -27,8 +27,18 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 | `.mat` v7.3 | Import partiel de jeux de données HDF5 numériques racine portant `MATLAB_class`. Certains anciens stockages restent en aperçu de métadonnées. |
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
 | `.csv`, `.xlsx` | Commandes d'import et d'export de matrices numériques. Première feuille Excel. |
-| `.fig` | Aperçu des séries numériques de certaines figures HG enregistrées. |
-| `.slx`, `.mdl` | Schémas en lecture seule, navigation entre systèmes, zoom et déplacement. |
+| `.fig` | Séries numériques HG compatibles, colonnes, titres, libellés, couleurs et styles simples. |
+| `.slx`, `.mdl` | Schémas en lecture seule et simulation de systèmes continus scalaires compatibles avec oscilloscope. |
+
+## Simuler une boucle de régulation
+
+Ouvrez [feedback.mdl](examples/feedback.mdl) avec l’éditeur de modèles de l’extension et cliquez sur **Simuler**. Le modèle compare une boucle à gain 2 et intégrateur avec le système équivalent `2/(s+2)`. Les courbes se superposent. À 1,5 s, après la consigne appliquée à 0,5 s, les deux sorties valent environ 0,86466.
+
+Cliquez sur une légende pour masquer un signal, faites glisser le pointeur sur la courbe pour agrandir une période et cliquez pour fixer le curseur. Les flèches avancent d’un échantillon. **Tout voir** rétablit la durée complète.
+
+![Simulation Rust de la boucle et des trois signaux dans VS Code](docs/simulation.png)
+
+Le [script de commande](examples/control.m) illustre `tf`, `feedback`, `dcgain`, `step`, `impulse`, `lsim` et `filter`. Le moteur utilise des coefficients numériques et un vecteur de temps explicite. Consultez le [périmètre du solveur](docs/rust.md#simulation-continue-en-version-0100) avant d’interpréter un résultat.
 
 ## Explorer les résultats dans VS Code
 
@@ -78,7 +88,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Les décompositions ciblent les matrices 2D. Le lecteur de schémas ne simule pas le modèle. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées et les toolboxes propriétaires restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Les décompositions ciblent les matrices 2D. Le solveur simule un système continu scalaire à la fois avec un pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées, les modèles physiques et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Installation
 

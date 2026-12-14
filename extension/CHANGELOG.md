@@ -1,5 +1,12 @@
 # Historique
 
+## 0.10.0
+
+- Moteur Rust de simulation continue à pas fixe pour les schémas MDL et SLX scalaires compatibles. Prise en charge des boucles avec état, intégrateurs, gains, sommes et fonctions de transfert.
+- Oscilloscope multivoie avec sélection temporelle, curseur, navigation au clavier et affichage des valeurs.
+- Calculs de commande et de filtrage sur vecteurs réels avec `tf`, `dcgain`, `feedback`, `step`, `impulse`, `lsim` et `filter`.
+- Figures HG compatibles enrichies des séries par colonne, couleurs RVB, styles de ligne, titres et noms d’axes accessibles.
+
 ## 0.9.1
 
 - Galerie de figures adaptée à la largeur du volet et au thème de VS Code. Affichage en grille, en colonne ou sur une figure agrandie.

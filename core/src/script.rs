@@ -911,6 +911,17 @@ impl<'a> Parser<'a> {
                         self.vars.remove(name);
                     }
                 }
+            } else if matches!(self.peek(), "step" | "impulse" | "lsim")
+                && !self.functions.contains_key(self.peek())
+                && self.t[self.at + 1].s == "("
+            {
+                let cmd = self.next();
+                self.next();
+                let args = self.args()?;
+                let mut out = crate::control::call(cmd, args, 2)?;
+                out.reverse();
+                self.chart("plot", out)?;
+                self.chart("xlabel", vec![V::Text("Temps (s)".into())])?;
             } else if matches!(
                 self.peek(),
                 "disp"

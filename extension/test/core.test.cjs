@@ -122,3 +122,18 @@ test('diagrams and additional figures are rendered from data only', async t => {
     assert.ok(charts(p.plots).includes('&lt;script&gt;'))
     await assert.rejects(s.call('diagram','Model {'),/incomplet/)
 })
+
+test('continuous simulation through WebAssembly, independent of script variables', async t=>{
+    const { RustSession }=bundle('RustSession')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const {systems}=await s.call('diagram',readFileSync('../examples/feedback.mdl'))
+    const report=await s.call('run',readFileSync('../examples/control.m','utf8'))
+    assert.equal(report.plots.length,4)
+    const result=await s.call('simulate',JSON.stringify([systems[0],5,0.01,1]))
+    assert.equal(result.traces.length,3)
+    assert.equal(result.time.length,501)
+    assert.ok(Math.abs(result.traces[0].values[150]-(1-Math.exp(-2)))<1e-8)
+    await assert.rejects(s.call('simulate',JSON.stringify([systems[0],5,0,1])),/pas/)
+    assert.equal((await s.call('run','disp(gain)')).text,'1\n')
+})

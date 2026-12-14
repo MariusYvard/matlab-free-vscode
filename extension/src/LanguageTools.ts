@@ -2,6 +2,8 @@ import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 
 const signatures: Record<string,string> = {
+    tf:'tf(num,den)',feedback:'feedback(G,H,sign)',dcgain:'dcgain(sys)',filter:'filter(b,a,x)',
+    step:'[y,t] = step(sys,t)',impulse:'[y,t] = impulse(sys,t)',lsim:'[y,t] = lsim(sys,u,t)',
     eig:'[V,D] = eig(A)',svd:"[U,S,V] = svd(A,'econ')",rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
     ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
     subplot:'subplot(rows,cols,index)',scatter:'scatter(x,y)',surf:'surf(X,Y,Z)',mesh:'mesh(X,Y,Z)',

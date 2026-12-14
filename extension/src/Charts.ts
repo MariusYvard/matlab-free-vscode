@@ -8,6 +8,7 @@ export interface Chart {
     layout?: [number,number,number]
     title?:string
     style?:string
+    color?:string
     xlabel?:string
     ylabel?:string
     zlabel?:string
@@ -29,7 +30,7 @@ export const swatches=Array.from({length:256},(_,i)=>{
 })
 const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
-export const lineColor=(style:string)=>palette[style.match(/[rbgcmykw]/)?.[0]??'']
+export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
 const icons = {
     layers:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
     grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -95,7 +96,7 @@ function grid(p:Chart) {
     return `<svg role="img" aria-label="${p.kind}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
-function plane({kind,x,y,style=''}:Chart) {
+function plane({kind,x,y,style='',color}:Chart) {
     const bars=kind==='bar'||kind==='histogram'
     const origin=bars||kind==='area'||kind==='stem'
     const [left,right]=limits(x),[low,high]=limits(origin?[...y,0]:y)
@@ -107,7 +108,7 @@ function plane({kind,x,y,style=''}:Chart) {
         ${low!==high||i===2?`<span class="y" style="bottom:${i*25}%">${label(low+(high-low)*i/4)}</span>`:''}
         ${left!==right||pad||i===2?`<span class="x${i%2?' minor':''}" style="left:${i*25}%">${label(left-pad+(right-left+2*pad)*i/4)}</span>`:''}`).join('')
     const grid=Array.from({length:5},(_,i)=>`<path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h670 M${80+i*167.5} 30v300"/>`).join('')
-    const ink=lineColor(style)??'var(--vscode-charts-blue,#3286de)'
+    const ink=lineColor(style,color)??'var(--vscode-charts-blue,#3286de)'
     let data=''
     if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
@@ -117,7 +118,7 @@ function plane({kind,x,y,style=''}:Chart) {
             `<circle cx="${a}" cy="${b}" r="4" fill="${ink}"><title>${x[i]}, ${y[i]}</title></circle>`).join('')
     } else {
         const line=coords.map(([a,b],i)=>i===0?`M${a} ${b}`:kind==='stairs'?`H${a}V${b}`:`L${a} ${b}`).join('')
-        const dash=style.includes('--')?'9 5':style.includes(':')?'2 4':'none'
+        const dash=style.includes('-.')?'9 4 2 4':style.includes('--')?'9 5':style.includes(':')?'2 4':'none'
         if(kind==='area')data+=`<path d="${line}V${sy(0)}H${sx(x[0])}Z" fill="${ink}" opacity=".28"/>`
         data+=`<path d="${line}" stroke="${ink}" stroke-dasharray="${dash}" stroke-width="2" fill="none"/>`
     }
@@ -155,7 +156,7 @@ export function charts(plots:Chart[], file='', reconstructed=false) {
     ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
     <div class="gallery" style="--cols:${cols};--rows:${Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
 }
-interface Block {id:string;name:string;type:string;pos?:number[];ref?:string}
+interface Block {params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
 interface System {name:string;blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
 function systemGraph(s:System,index:number,systems:System[]) {
     const nodes=s.blocks.map((b,i)=>{
@@ -170,25 +171,48 @@ function systemGraph(s:System,index:number,systems:System[]) {
         const a=byId.get(l.from.split('#')[0]),b=byId.get(l.to.split('#')[0])
         if(!a||!b){missed++;return ''}
         const forward=a.x+a.w<=b.x
-        const x1=forward?a.x+a.w:a.x,x2=forward?b.x:b.x+b.w
-        const y1=a.y+a.h/2,y2=b.y+b.h/2
-        return `<path d="M${x1} ${y1} H${(x1+x2)/2} V${y2} H${x2}" fill="none" stroke="currentColor" stroke-width="1.3" ${l.physical?'':`marker-end="url(#arr${index})"`}><title>${html(l.from)} → ${html(l.to)}</title></path>`
+        const x2=b.x
+        const x1=a.x+a.w,y1=a.y+a.h/2
+        const signs=b.params?.Inputs?.replace(/\|/g,'')||'++'
+        const ports=b.type==='Sum'||b.type==='Add'?Number(signs)||signs.length:Number(b.params?.NumInputPorts||1)
+        const pin=Number(l.to.split('#in:')[1]||1)
+        const y2=b.y+b.h*(pin>0&&pin<=ports?pin/(ports+1):.5)
+        // Route long branches below intervening blocks, keeping the return path visible.
+        const between=forward&&nodes.length<180?nodes.filter(n=>n.x>x1&&n.x+n.w<x2&&n.y<=y1&&n.y+n.h>=y1):[]
+        const lane=Math.max(y2,...between.map(n=>n.y+n.h+28))
+        const route=!forward?`h18 V${Math.max(a.y+a.h,b.y+b.h)+36} H${x2-18} V${y2}`:
+            between.length?`h20 V${lane} H${x2-22} V${y2}`:`H${(x1+x2)/2} V${y2}`
+        return `<path d="M${x1} ${y1} ${route} H${x2}" fill="none" stroke="currentColor" stroke-width="1.3" ${l.physical?'':`marker-end="url(#arr${index})"`}><title>${html(l.from)} → ${html(l.to)}</title></path>`
     }).join('')
     const blocks=nodes.map(b=>{
         const cx=b.x+b.w/2
         const target=systems.findIndex(t=>t.name===(b.ref||b.name))
-        const symbol=({Gain:'×',Sum:'Σ',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:'C',SubSystem:'⊞'} as Record<string,string>)[b.type]
-        const text=typeof symbol==='string'?symbol:b.type.slice(0,Math.max(1,Math.floor(b.w/7)))
-        return `<g ${target>=0&&target!==index?`data-target="${target}" role="button" tabindex="0" style="cursor:pointer"`:''}><title>${html(b.name+' · '+b.type+' · '+b.id)}</title>
-        <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--vscode-editor-background,#fff)" stroke="var(--vscode-charts-blue,#318aec)" stroke-width="1.6"/>
-        <text x="${cx}" y="${b.y+b.h/2+3}" text-anchor="middle" font-size="10">${html(text)}</text>
-        <text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="10">${html(b.name.slice(0,32))}</text></g>`
+        const p=b.params||{}
+        const symbol=({Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
+        const text=(typeof symbol==='string'?symbol:b.type).slice(0,Math.max(2,Math.floor(b.w/5.6)))
+        return `<g ${target>=0&&target!==index?`data-target="${target}" role="button" tabindex="0" style="cursor:pointer"`:''}><title>${html([b.name,b.type,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
+        <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/>
+        <text x="${cx}" y="${b.y+b.h/2+3}" text-anchor="middle" font-size="12">${html(text)}</text>
+        <text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(b.name.slice(0,32))}</text></g>`
     }).join('')
-    return `<section class="interactive system" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
+    return `<section class="interactive system" data-inport="${s.blocks.some(b=>b.type==='Inport')}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg></section>`
 }
 export function diagrams(systems:System[]) {
-    return `<p>Lecture seule · Liaisons simplifiées · Aucune simulation</p><label>Système <select id="systems">${systems.map((s,i)=>`<option value="${i}">${html(s.name)}</option>`).join('')}</select></label>`+systems.map((s,i)=>systemGraph(s,i,systems)).join('')
+    return `<main class="models">
+    <div class="sim-controls"><label>Système<select id="systems">${systems.map((s,i)=>`<option value="${i}">${html(s.name)}</option>`).join('')}</select></label>
+    <label>Durée (s)<input id="duration" type="number" value="5" min="0" step="any"></label>
+    <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
+    <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
+    <button id="simulate">▶ Simuler</button></div>
+    <p id="status" role="status">Simulation locale · RK4 à pas fixe · Schéma en lecture seule</p>
+    <section id="scope" hidden>
+    <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
+    <div class="actions"><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer."></canvas>
+    <div class="readings"><output id="time"></output><div id="samples"></div></div>
+    <p>Glissez pour agrandir un intervalle · Cliquez pour fixer le curseur · Double-clic pour réinitialiser</p></section>
+    ${systems.map((s,i)=>systemGraph(s,i,systems)).join('')}</main>`
 }

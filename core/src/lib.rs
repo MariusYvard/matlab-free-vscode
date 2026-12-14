@@ -1,5 +1,6 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
 mod arrays;
+mod control;
 mod figures;
 mod fourier;
 mod linalg;
@@ -7,7 +8,9 @@ mod mat;
 mod matrix;
 mod mlx;
 mod script;
+mod simulation;
 mod simulink;
+pub use simulation::simulate;
 mod tables;
 pub use figures::figure;
 pub use simulink::diagram;
@@ -154,6 +157,11 @@ mod wasm {
             9 | 10 => return session.export_table(text()?, op == 10),
             12 => diagram(bytes)?,
             13 => figure(bytes)?,
+            14 => {
+                let (system, duration, step, input): (Value, f64, f64, f64) =
+                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+                simulate(&system, duration, step, input)?
+            }
             11 => script::analysis::analyze(text()?),
             _ => return Err("Opération inconnue".into()),
         };

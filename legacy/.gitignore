@@ -11,3 +11,4 @@ src/worker.ts
 src/Charts.ts
 src/viewer.ts
 src/ViewerStyle.ts
+src/Scope.ts

@@ -13,6 +13,31 @@ fn numeric<'a>(p: &'a Workspace, key: &str) -> Option<&'a Matrix> {
     }
 }
 
+fn text<'a>(p: &'a Workspace, key: &str) -> Option<&'a str> {
+    match p.get(key) {
+        Some(V::Text(s)) if !s.trim().is_empty() => Some(s),
+        Some(V::Record(r)) => text(r, "String").or_else(|| text(r, "properties")),
+        _ => None,
+    }
+}
+fn decorate(plot: &mut Value, p: &Workspace) {
+    if let Some(name) = text(p, "DisplayName").or_else(|| text(p, "Title")) {
+        plot["title"] = json!(name.chars().take(256).collect::<String>());
+    }
+    if let Some(style) = text(p, "LineStyle").filter(|s| matches!(*s, "-" | "--" | ":" | "-.")) {
+        plot["style"] = json!(style);
+    }
+    if let Some(rgb) = numeric(p, "Color").or_else(|| numeric(p, "FaceColor")) {
+        if rgb.data.len() == 3 && rgb.data.iter().all(|v| (0.0..=1.0).contains(&v.re)) {
+            let bytes = rgb
+                .data
+                .iter()
+                .map(|v| format!("{:02x}", (v.re * 255.).round() as u8))
+                .collect::<String>();
+            plot["color"] = json!(format!("#{bytes}"));
+        }
+    }
+}
 fn extract(kind: &str, p: &Workspace) -> Option<Value> {
     let x = numeric(p, "XData");
     let y = numeric(p, "YData");
@@ -38,7 +63,7 @@ fn extract(kind: &str, p: &Workspace) -> Option<Value> {
                 .collect()
         };
         return Some(
-            json!({"kind":if kind.contains("image"){"imagesc"}else{"surf"},"x":axis(x,true),"y":axis(y,false),"z":grid.real_data().ok()?,"rows":r,"cols":c}),
+            json!({"kind":if kind.contains("image"){"imagesc"}else if kind.contains("contour"){"contour"}else if kind.contains("mesh")||text(p,"FaceColor")==Some("none"){"mesh"}else{"surf"},"x":axis(x,true),"y":axis(y,false),"z":grid.real_data().ok()?,"rows":r,"cols":c}),
         );
     }
     let y = y?;
@@ -53,6 +78,12 @@ fn extract(kind: &str, p: &Workspace) -> Option<Value> {
     };
     let mut chart = if kind.contains("scatter") {
         "scatter"
+    } else if kind.contains("stem") {
+        "stem"
+    } else if kind.contains("stair") {
+        "stairs"
+    } else if kind.contains("area") {
+        "area"
     } else if kind.contains("bar") {
         "bar"
     } else {
@@ -91,13 +122,59 @@ fn node(r: &Workspace, out: &mut Vec<Value>) {
     if kind.contains("scribe") || kind == "legend" {
         return;
     }
-    if let Some(V::Record(props)) = r.get("properties") {
-        if let Some(p) = extract(&kind, props) {
-            out.push(p)
+    let first = out.len();
+    let props = r.get("properties");
+    if let Some(V::Record(p)) = props {
+        if let Some(mut item) = extract(&kind, p) {
+            decorate(&mut item, p);
+            out.push(item)
+        } else if let Some(y) = numeric(p, "YData").filter(|y| y.rows > 1 && y.cols > 1) {
+            // Graphics series may share XData or store an X column for each Y column.
+            for j in 0..y.cols.min(32 - out.len()) {
+                let mut series = Workspace::new();
+                for key in ["XData", "YData", "ZData"] {
+                    if let Some(m) = numeric(p, key) {
+                        let data = if m.rows == y.rows && m.cols == y.cols {
+                            Matrix::new(y.rows, 1, |i, _| m.data[j * y.rows + i]).ok()
+                        } else if m.data.len() == y.rows {
+                            Some(m.clone())
+                        } else {
+                            None
+                        };
+                        if let Some(m) = data {
+                            series.insert(key.into(), V::Num(m));
+                        }
+                    }
+                }
+                if let Some(mut item) = extract(&kind, &series) {
+                    decorate(&mut item, p);
+                    let label = item["title"].as_str().unwrap_or("Série");
+                    item["title"] = json!(format!("{label} · {}", j + 1));
+                    out.push(item);
+                }
+            }
         }
     }
     if let Some(children) = r.get("children") {
         visit(children, out)
+    }
+    if kind.ends_with("axes") {
+        if let Some(V::Record(p)) = props {
+            for (key, field) in [
+                ("XLabel", "xlabel"),
+                ("YLabel", "ylabel"),
+                ("ZLabel", "zlabel"),
+                ("Title", "title"),
+            ] {
+                if let Some(s) = text(p, key) {
+                    for plot in &mut out[first..] {
+                        if plot[field].is_null() {
+                            plot[field] = json!(s.chars().take(256).collect::<String>())
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 pub fn figure(bytes: &[u8]) -> Result<Value> {

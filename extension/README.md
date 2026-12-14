@@ -30,6 +30,20 @@ Dans le panneau **Figures · Rust**, passez de la grille à une colonne ou agran
 
 Survolez un point en 3D pour lire ses coordonnées. Activez **Synchroniser** pour appliquer la même rotation, le même déplacement et le même zoom aux autres vues 3D. Si la galerie défile, cliquez sur la vue pour activer le zoom à la molette. Le bouton **?** rassemble les commandes.
 
+## Simuler un modèle
+
+Ouvrez un fichier `.slx` ou `.mdl`, sélectionnez un système et réglez la durée et le pas en secondes. **Simuler** calcule les signaux des blocs Scope et Outport. Dans l’oscilloscope, cliquez sur la légende pour masquer une voie, faites glisser pour sélectionner une période et cliquez pour fixer le curseur. Les flèches changent d’échantillon.
+
+Le moteur RK4 prend en charge les signaux réels scalaires, les intégrateurs, gains, sommes, fonctions de transfert continues et certaines sources. Les coefficients doivent être numériques. Le pas est fixe. Répétez le calcul avec un pas plus petit pour vérifier la convergence. Le moteur ignore les réglages du solveur d’origine et n’exécute aucun callback.
+
+Pour comparer avec une fonction de transfert, lancez ce script.
+
+```matlab
+t = 0:0.01:5;
+H = feedback(tf(2,[1 0]),1);
+step(H,t)
+```
+
 ## Moteur intégré
 
 Les fichiers, les sections et les sélections partagent la même session locale.
@@ -38,14 +52,14 @@ Les fichiers, les sections et les sélections partagent la même session locale.
 - **Calcul scientifique**. Essayez `eig`, `svd`, `rank`, `det`, `pinv`, `integral`, `fzero` et `ode45`. Les décompositions acceptent les matrices finies jusqu'à 256 × 256.
 - **Tableaux**. Créez et découpez des tableaux numériques de 2 à 16 dimensions avec `reshape`, `size` et l’indexation par page. La plupart des calculs demandent une matrice 2D.
 - **Figures**. Combinez `plot`, `scatter`, `surf` et `mesh` dans une grille avec `subplot`. Dans les vues 3D (`surf`, `mesh`, `plot3`, `scatter3`), faites glisser pour tourner, utilisez la molette pour zoomer et Maj + glisser pour déplacer la vue. Au clavier, utilisez les flèches, +, − et 0. Des graphiques supplémentaires comprennent `bar`, `stem`, `stairs`, `area`, `histogram`, `imagesc`, `heatmap` et `contour`.
-- **Figures enregistrées**. Ouvrez un fichier `.fig` contenant un arbre graphique HG lisible pour retrouver ses séries numériques. Chaque série est présentée séparément avec un style reconstitué.
-- **Schémas Simulink**. Les fichiers `.slx` et les modèles texte `.mdl` compatibles s’ouvrent en lecture seule. Déplacez le schéma, zoomez et sélectionnez un sous-système. Les liaisons sont simplifiées. Aucun modèle ou callback n'est exécuté.
+- **Figures enregistrées**. Ouvrez un fichier `.fig` contenant un arbre graphique HG lisible pour retrouver ses séries numériques. Chaque série est présentée séparément avec les libellés et les styles simples récupérables.
+- **Schémas Simulink**. Les fichiers `.slx` et les modèles texte `.mdl` compatibles s’ouvrent en lecture seule. Déplacez le schéma, zoomez et sélectionnez un sous-système. Les liaisons sont simplifiées. La simulation du système sélectionné se lance à la demande.
 - **CSV et Excel**. Les commandes **MATLAB: Importer une matrice CSV ou Excel** et **MATLAB: Exporter une matrice en CSV ou Excel** traitent des tableaux numériques sans en-tête. Pour les fichiers XLSX, seule la première feuille est lue.
 - **Éditeur**. Les suggestions de fonctions et de variables, les signatures au survol et les diagnostics de délimiteurs et de blocs fonctionnent localement.
 - **Fichiers MAT**. Ouvrez un fichier pour l'inspecter. L'import remplace la session Rust après confirmation. L'écriture utilise le format Level 5. La lecture v7.3 est partielle. Pour exporter des résultats sans les fonctions anonymes, retirez les variables concernées avec `clear nom`.
 - **Live Scripts**. L'extension extrait les paragraphes de code dans un nouveau document. Relisez le code avant de l'exécuter.
 
-Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. Les classes, la simulation Simulink, les toolboxes propriétaires et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
+Exécutez uniquement des scripts et des fonctions de confiance. Le moteur embarqué couvre un sous-ensemble du langage. Les classes, les modèles physiques ou discrets, la couverture complète des toolboxes et les calculs généraux sur tableaux multidimensionnels restent hors périmètre.
 
 Extension indépendante et non officielle.
 

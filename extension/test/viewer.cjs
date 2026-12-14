@@ -29,10 +29,15 @@ async function main(){
         page.on('pageerror',e=>errors.push(String(e)))
         page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
         await page.emulateMedia({reducedMotion:'reduce'})
+        let receive
+        await page.exposeFunction('requestSimulation',msg=>receive(msg))
         const display=async panel=>{
             assert.ok(panel.webview.html.includes('nonce-'))
             // Each VS Code webview is a new document with its own CSP nonce.
             await page.goto('about:blank')
+            await page.evaluate(()=>{
+                window.acquireVsCodeApi=()=>({postMessage:msg=>window.requestSimulation(msg)})
+            })
             await page.setContent(panel.webview.html)
             assert.deepEqual(errors,[])
         }
@@ -142,8 +147,15 @@ async function main(){
         assert.equal(await page.locator('.plane:visible').count(),1)
         await action('shrink').first().click()
         assert.equal(await page.locator('.plane:visible').count(),6)
-        for(const file of ['../test/diagram.mdl',...process.argv.slice(2)]){
-            const panel={webview:{}}
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl',...process.argv.slice(2)]){
+            let clean
+            const panel={
+                onDidDispose:cb=>{clean=cb},
+                webview:{
+                    onDidReceiveMessage:callback=>{receive=callback;return {dispose(){}}},
+                    postMessage:msg=>page.evaluate(data=>window.postMessage(data,'*'),msg)
+                }
+            }
             await tools.resolveCustomEditor({uri:{path:file}},panel)
             await display(panel)
             if(/\.fig$/i.test(file)){
@@ -157,10 +169,44 @@ async function main(){
                 await frame()
                 assert.notEqual(await graph.getAttribute('transform'),start)
                 console.log(path.basename(file),await page.locator('.system p').first().textContent())
+                await action('reset').first().click()
+                if(file==='../examples/feedback.mdl'){
+                    await page.locator('#simulate').click()
+                    await page.locator('#scope').waitFor({timeout:5000})
+                    assert.equal(await page.locator('#signals button').count(),3)
+                    assert.match(await page.locator('#status').innerText(),/501 échantillons/)
+                    await page.mouse.move(2,2)
+                    await frame()
+                    await shot('simulation',true)
+                    const wave=page.locator('#wave'),bounds=await wave.boundingBox()
+                    await page.mouse.move(bounds.x+66+(bounds.width-100)*.3,bounds.y+70)
+                    await page.mouse.down()
+                    await page.mouse.up()
+                    assert.match(await page.locator('#samples').innerText(),/0.86466/)
+                    await wave.press('ArrowRight')
+                    assert.match(await page.locator('#time').innerText(),/1.51/)
+                    await page.locator('#signals button').last().click()
+                    assert.equal(await page.locator('#samples span').count(),2)
+                    await page.mouse.move(bounds.x+100,bounds.y+70)
+                    await page.mouse.down()
+                    await page.mouse.move(bounds.x+320,bounds.y+70)
+                    await page.mouse.up()
+                    assert.notEqual(await page.locator('#range').innerText(),'0 – 5 s')
+                    await page.locator('#fit').click()
+                    assert.equal(await page.locator('#range').innerText(),'0 – 5 s')
+                    await page.fill('#step','0')
+                    await page.locator('#simulate').click()
+                    assert.ok(await page.locator('#scope').isHidden())
+                    assert.match(await page.locator('#status').innerText(),/positif/)
+                }else if(/^RLC(_ssc)?\.slx$/i.test(path.basename(file))){
+                    await page.locator('#simulate').click()
+                    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('indisponible'),undefined,{timeout:5000})
+                }
+                clean()
             }
         }
         assert.deepEqual(errors,[])
-        console.log('3D pointer, zoom, pan, reset, keyboard, linked views, probe, gallery, theme, narrow panel, 2D and model zoom OK')
+        console.log('3D pointer, zoom, pan, reset, keyboard, linked views, probe, gallery, theme, narrow panel, 2D model zoom and interactive scope OK')
     } finally {await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>tools.dispose())

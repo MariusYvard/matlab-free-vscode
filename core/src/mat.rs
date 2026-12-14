@@ -181,6 +181,28 @@ fn decode(
                         .map_err(|e| e.to_string())?;
                     // FIG preview ignores callbacks, UI state and opaque application data.
                     if graphics
+                        && matches!(
+                            key,
+                            "Color"
+                                | "LineStyle"
+                                | "FaceColor"
+                                | "DisplayName"
+                                | "String"
+                                | "XLabel"
+                                | "YLabel"
+                                | "ZLabel"
+                                | "Title"
+                        )
+                    {
+                        // Opaque styling data must not prevent recovery of numeric series.
+                        let mut optional = d;
+                        d.element()?;
+                        if let Ok(value) = child(&mut optional, depth, budget, true) {
+                            fields.insert(key.into(), value);
+                        }
+                        continue;
+                    }
+                    if graphics
                         && !matches!(
                             key,
                             "type"
