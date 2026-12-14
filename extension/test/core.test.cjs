@@ -171,6 +171,55 @@ test('worker: MIMO, class files, error bars and referenced model files',async t=
     await assert.rejects(s.call('models',Buffer.from([0,5,0,0,0,6])),/incomplet/)
 })
 
+test('nested edit, SLX archive, hierarchy and routing survive WebAssembly round-trips',async t=>{
+    const { RustSession }=bundle('RustSession')
+    const {encode,decode,readTree,makeBlock,feedback}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const read=data=>s.call('diagram',data)
+    const run=async (sys,solver='fixed')=>s.call('simulate',JSON.stringify([{...sys,solver},1,0.01,1]))
+    const block=(k,i)=>makeBlock(k,i*190+40,70)
+    const model={blocks:['Constant','SubSystem','Scope'].map(block),wires:[[0,1,1],[1,2,1]]}
+    model.blocks[1].child.blocks[1]=block('SubSystem',1)
+    model.blocks[1].child.blocks[1].child.blocks[1].params.Gain='7'
+    for(const graph of [model,feedback()]){
+        const text=encode(graph)
+        assert.deepEqual(await decode(text,read),graph)
+        const archive=await s.call('saveSlx',text)
+        assert.equal(Buffer.from(archive.slice(0,2)).toString(),'PK')
+        const {systems}=await read(archive)
+        assert.equal(systems.length,graph===model?3:1)
+        const restored=readTree(systems)
+        const reimported=editableCopy(systems[0],systems)
+        if(graph===model)assert.equal(reimported.blocks[1].child.blocks[1].child.blocks[1].params.Gain,'7')
+        const result=await run(systems[0])
+        if(graph===model)assert.equal(result.traces[0].values[100],7)
+        for(const m of [restored,reimported,graph]){
+            const [root]=(await read(encode(m))).systems
+            assert.deepEqual((await run(root)).traces,result.traces)
+        }
+    }
+    for(const [group,split] of [['Mux','Demux'],['BusCreator','BusSelector']]){
+        const blocks=['Constant','Constant',group,split,'Scope'].map(block)
+        blocks[0].params.Value='3'
+        blocks[1].name='Autre';blocks[1].params.Value='9'
+        blocks[4].params.NumInputPorts='2'
+        if(group==='BusCreator')blocks[3].params.OutputSignals='B,A'
+        const routed={blocks,wires:[[0,2,1],[1,2,2],[2,3,1],[3,4,1],[3,4,2,2]]}
+        const text=encode(routed)
+        assert.deepEqual(await decode(text,read),routed)
+        const {systems}=await read(await s.call('saveSlx',text))
+        const values=(await run(systems[0])).traces.map(t=>t.values[0])
+        assert.deepEqual(values,group==='Mux'?[3,9]:[9,3])
+        const copy=editableCopy(systems[0],systems)
+        assert.deepEqual((await run((await read(encode(copy))).systems[0])).traces.map(t=>t.values[0]),values)
+        systems[0].blocks[3].params[group==='Mux'?'Outputs':'OutputSignals']=group==='Mux'?'3':'missing'
+        await assert.rejects(run(systems[0]))
+    }
+    await assert.rejects(s.call('saveSlx','Model {}'))
+})
+
 test('editable copies: flattened hierarchy, branch routing, rejected losses and new control template',async t=>{
     const { RustSession }=bundle('RustSession')
     const { editableCopy }=bundle('ImportModel')
@@ -188,7 +237,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,31)
+    assert.equal(Object.keys(catalog).length,38)
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
@@ -225,7 +274,7 @@ test('diagram editor: round trip, all block types, feedback, foreign and unsafe 
     fan.wires.push([0,2,1])
     assert.throws(()=>encode(fan))
     for(const kind of Object.keys(catalog)){
-        if(kind==='Scope')continue
+        if(['Scope','Inport','Outport','Demux','BusSelector'].includes(kind))continue
         const tested=makeBlock(kind,200,20)
         const model={blocks:[tested,makeBlock('Scope',400,20)],wires:[[0,1,1]]}
         if(ports(tested)){
@@ -238,7 +287,7 @@ test('diagram editor: round trip, all block types, feedback, foreign and unsafe 
         assert.equal(encode(await decode(src,read)),src,kind)
         const {systems}=await read(src)
         const out=await s.call('simulate',JSON.stringify([systems[0],1,.01,1]))
-        assert.equal(out.traces.length,1,kind)
+        assert.equal(out.traces.length,['Mux','BusCreator'].includes(kind)?2:1,kind)
     }
     const model={blocks:['Constant','Sum','Integrator','Scope'].map((k,i)=>makeBlock(k,i*160,40)),wires:[[0,1,1],[1,2,1],[2,1,2],[2,3,1]]}
     const {systems}=await read(encode(model))

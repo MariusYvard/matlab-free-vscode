@@ -113,3 +113,18 @@ fn branches_and_updates() {
     );
     assert!(Session::default().run("while true,end").is_err());
 }
+
+#[test]
+fn sampled_signal_functions() {
+    assert_eq!(
+        output("disp(conv([1 2 3],[1 -1]));disp(conv([1 2 3],[1 2],'valid'));disp(xcorr([1 2]))"),
+        "1\t1\t1\t-3\n4\t7\n2\t5\t2\n"
+    );
+    assert_eq!(
+        output("disp(diff([2 4 9]));disp(cumsum([1 2;3 4]));disp(cumprod([1 2 3]))"),
+        "2\t5\n1\t2\n4\t6\n1\t2\t6\n"
+    );
+    assert_eq!(output("disp(cumtrapz([0 1 3],[0 2 4]));disp(trapz([0 1 3],[0 2 4]));disp(interp1([0 2 4],[0 6 8],[1 3]))"),"0\t1\t7\n7\n3\t7\n");
+    assert_eq!(output("disp(polyval([1 -2 1],[1 3]));disp(rms([-3 3]));disp(sum(rectwin(5)));disp(sum(hann(4,'periodic')))"),"0\t4\n3\n5\n2\n");
+    assert!(Session::default().run("y=interp1([1 1],[0 1],1)").is_err());
+}

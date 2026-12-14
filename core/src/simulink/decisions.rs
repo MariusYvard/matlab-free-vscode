@@ -1,4 +1,4 @@
-//! Lower a small, stateless junction chart into ordinary scalar blocks.
+//! Lower supported junction graphs and sampled OR charts into scalar blocks.
 //! Never evaluate source code. Unsupported charts keep their original graph.
 use super::{json, BTreeMap, Node, Value};
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ pub(super) fn lower(systems: &mut [Value], docs: &[Node]) {
             continue;
         };
         if matches.next().is_none() {
-            if let Some(result) = compile(sys, chart) {
+            if let Some(result) = compile(sys, chart).or_else(|| machine(sys, chart)) {
                 *sys = result
             }
         }
@@ -213,5 +213,93 @@ fn compile(sys: &Value, chart: &Node) -> Option<Value> {
     let params = crate::simulation::parameters(&builder.blocks);
     Some(
         json!({"name":sys["name"],"blocks":builder.blocks,"links":builder.links,"parameters":params,"decisionChart":true}),
+    )
+}
+
+// Exactly one scalar input/output, flat OR states, constant entry actions.
+// Refuse nested states, events with code, and ambiguous priorities.
+fn machine(sys: &Value, chart: &Node) -> Option<Value> {
+    let data = &child(chart, "Children")?.children;
+    if data.len() > 164 {
+        return None;
+    }
+    let mut input = None;
+    let mut output = None;
+    let mut initial = None;
+    let mut edges = BTreeMap::new();
+    let mut states = Vec::new();
+    for item in data {
+        match item.kind.as_str() {
+            "data" => {
+                let name = item.prop("name");
+                if !crate::script::valid_name(name) {
+                    return None;
+                }
+                match item.prop("scope") {
+                    "INPUT_DATA" if input.is_none() => input = Some(name),
+                    "OUTPUT_DATA" if output.is_none() => output = Some(name),
+                    _ => return None,
+                }
+            }
+            "state" => {}
+            "transition" => {
+                let src = child(item, "src")?.prop("SSID");
+                let dst = child(item, "dst")?.prop("SSID");
+                let label = item.prop("labelString").trim();
+                if src.is_empty() {
+                    if !label.is_empty() || initial.replace(dst).is_some() {
+                        return None;
+                    }
+                    continue;
+                }
+                let guard = if label.is_empty() {
+                    ""
+                } else {
+                    label.strip_prefix('[')?.strip_suffix(']')?
+                };
+                let order = item.prop("executionOrder").parse::<usize>().ok()?;
+                if edges
+                    .insert((src, order), json!({"src":src,"dst":dst,"guard":guard}))
+                    .is_some()
+                {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    let (input, output) = (input?, output?);
+    for state in data.iter().filter(|x| x.kind == "state") {
+        if child(state, "Children").is_some() || !matches!(state.prop("type"), "" | "OR_STATE") {
+            return None;
+        }
+        let (name, action) = state.prop("labelString").split_once('\n')?;
+        let (key, expr) = action.trim().split_once(':')?;
+        if !matches!(key.trim(), "entry" | "en") || !crate::script::valid_name(name.trim()) {
+            return None;
+        }
+        let (dest, rhs) = expr.trim().trim_end_matches(';').split_once('=')?;
+        if dest.trim() != output {
+            return None;
+        }
+        let value = rhs.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+        states.push(json!({"id":state.prop("SSID"),"value":value}))
+    }
+    let blocks = sys["blocks"].as_array()?;
+    let port = |kind: &str, name: &str| {
+        blocks
+            .iter()
+            .find(|b| b["type"] == kind && b["name"] == name)
+            .cloned()
+    };
+    let mut src = port("Inport", input)?;
+    let mut dst = port("Outport", output)?;
+    src["id"] = json!("in");
+    dst["id"] = json!("out");
+    let table = json!({"initial":initial?,"input":input,"states":states,"edges":edges.into_values().collect::<Vec<_>>()});
+    let control = json!({"id":"machine","name":"États","type":"StateMachine","machine":table,"params":{},"pos":[170,90,300,150]});
+    Some(
+        json!({"name":sys["name"],"stateChart":true,"parameters":[],"blocks":[src,control,dst],
+        "links":[{"from":"in#out:1","to":"machine#in:1"},{"from":"machine#out:1","to":"out#in:1"}]}),
     )
 }

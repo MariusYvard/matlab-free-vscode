@@ -1,0 +1,108 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Échelon"
+      Position [40, 110, 170, 174]
+      Time "0.5"
+      Before "0"
+      After "1"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Commande"
+      Position [224, 110, 354, 174]
+      System {
+        Block {
+          BlockType Inport
+          Name "Entrée"
+          Position [40, 110, 170, 174]
+        }
+        Block {
+          BlockType Gain
+          Name "Gain"
+          Position [224, 110, 354, 174]
+          Gain "2"
+        }
+        Block {
+          BlockType SubSystem
+          Name "Procédé"
+          Position [408, 110, 538, 174]
+          System {
+            Block {
+              BlockType Inport
+              Name "Entrée"
+              Position [40, 110, 170, 174]
+            }
+            Block {
+              BlockType TransferFcn
+              Name "Transfert"
+              Position [224, 110, 354, 174]
+              Numerator "[1]"
+              Denominator "[1 1]"
+            }
+            Block {
+              BlockType Outport
+              Name "Sortie"
+              Position [408, 110, 538, 174]
+            }
+            Line {
+              SrcBlock "Entrée"
+              SrcPort 1
+              DstBlock "Transfert"
+              DstPort 1
+            }
+            Line {
+              SrcBlock "Transfert"
+              SrcPort 1
+              DstBlock "Sortie"
+              DstPort 1
+            }
+          }
+        }
+        Block {
+          BlockType Outport
+          Name "Sortie"
+          Position [592, 110, 722, 174]
+        }
+        Line {
+          SrcBlock "Entrée"
+          SrcPort 1
+          DstBlock "Gain"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Gain"
+          SrcPort 1
+          DstBlock "Procédé"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Procédé"
+          SrcPort 1
+          DstBlock "Sortie"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [408, 110, 538, 174]
+      NumInputPorts "1"
+    }
+    Line {
+      SrcBlock "Échelon"
+      SrcPort 1
+      DstBlock "Commande"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Commande"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+  }
+}

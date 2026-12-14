@@ -236,7 +236,13 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 .family.f3 {--group:var(--cyan)}
 .family.f4 {--group:var(--purple)}
 .family.f5 {--group:var(--ink)}
-#arrange,#copy-block {background:var(--tint);color:var(--accent);padding:7px 12px;border-radius:6px;margin-right:6px}
+#levels {display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:4px 16px 9px;color:var(--muted)}
+#levels button {padding:3px 6px;background:var(--tint);color:var(--accent)}
+#levels button:disabled {background:none;color:var(--ink);font-weight:600;cursor:default}
+#levels:has(button:only-child) {display:none}
+#open-child {display:block;background:var(--accent);color:white;padding:7px;border-radius:6px}
+.family.f6 {--group:var(--green)}
+#export-slx,#arrange,#copy-block {background:var(--tint);color:var(--accent);padding:7px 12px;border-radius:6px;margin-right:6px}
 .builder .magnify button:disabled {opacity:.4;cursor:default}
 #undo,#redo {font-size:19px;line-height:1}
 .family summary {cursor:pointer;padding:9px 5px 7px;font-size:12px;font-weight:600;user-select:none}

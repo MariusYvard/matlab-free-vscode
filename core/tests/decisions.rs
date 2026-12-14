@@ -129,3 +129,50 @@ fn stateless_junctions_only() {
     let unsupported = diagram(&sample_chart("arbitrary(x)")).unwrap();
     assert!(simulate(&unsupported["systems"][1], 1., 0.1, 2.).is_err());
 }
+
+#[test]
+fn sampled_chart_remembers_edges_and_elapsed_ticks() {
+    let mut s = graph(
+        &[
+            ("Step", json!({"Time":"0.2","Before":"0","After":"1"})),
+            ("StateMachine", json!({})),
+            ("Scope", json!({})),
+        ],
+        &[(0, 1, 1), (1, 2, 1)],
+    );
+    s["blocks"][1]["machine"] = json!({"input":"u","initial":"idle","states":[{"id":"idle","value":-1},{"id":"active","value":5}],"edges":[
+        {"src":"idle","dst":"active","guard":"rise(u)"},{"src":"active","dst":"idle","guard":"after(3,tick)"}
+    ]});
+    for solver in ["adaptive", "fixed"] {
+        s["solver"] = json!(solver);
+        let y = simulate(&s, 0.8, 0.1, 1.).unwrap();
+        assert_eq!(
+            y["traces"][0]["values"],
+            json!([-1., -1., 5., 5., 5., -1., -1., -1., -1.])
+        )
+    }
+    s["blocks"][1]["machine"]["edges"][0]["guard"] = json!("f(u)");
+    assert!(simulate(&s, 0.8, 0.1, 1.).is_err());
+}
+#[test]
+fn adaptive_substeps_preserve_observation_grid() {
+    let mut s = graph(
+        &[
+            ("Step", json!({"Time":"0.125"})),
+            (
+                "TransferFcn",
+                json!({"Numerator":"[20]","Denominator":"[1 20]"}),
+            ),
+            ("Scope", json!({})),
+        ],
+        &[(0, 1, 1), (1, 2, 1)],
+    );
+    s["solver"] = json!("adaptive");
+    let y = simulate(&s, 1., 0.25, 0.).unwrap();
+    assert_eq!(y["time"], json!([0., 0.25, 0.5, 0.75, 1.]));
+    assert!(y["substeps"].as_u64().unwrap() > 8);
+    for i in 1..=4 {
+        let exact = 1. - (-20. * (i as f64 * 0.25 - 0.125)).exp();
+        assert!((y["traces"][0]["values"][i].as_f64().unwrap() - exact).abs() < 2e-6);
+    }
+}

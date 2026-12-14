@@ -51,7 +51,7 @@ pub(super) enum Cmp {
     Ge,
 }
 impl Cmp {
-    fn parse(op: &str) -> Result<Self> {
+    pub(super) fn parse(op: &str) -> Result<Self> {
         Ok(match op.trim() {
             "==" => Self::Eq,
             "~=" => Self::Ne,
@@ -62,7 +62,7 @@ impl Cmp {
             _ => return Err(format!("Comparaison inconnue · {op}")),
         })
     }
-    fn test(&self, a: f64, b: f64) -> bool {
+    pub(super) fn test(&self, a: f64, b: f64) -> bool {
         match self {
             Self::Eq => a == b,
             Self::Ne => a != b,

@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.14.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.15.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Créer un diagramme de blocs dans VS Code
 
@@ -22,13 +22,21 @@ Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**.
 
 ![Éditeur de blocs et simulation intégrée](docs/editor.png)
 
-La bibliothèque réunit **31 blocs en six familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+La bibliothèque réunit **36 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
-Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie aplatit les niveaux et reprend les calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/nested.mdl).
+Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles à une entrée et une sortie. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/hierarchie.mdl).
 
 L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers produits avec l’éditeur Simulink d’origine n’a pas été vérifiée.
 
-## Nouveautés de la version 0.12.0
+## Nouveautés de la version 0.15.0
+
+- Choisissez **Sous-systèmes imbriqués**, ouvrez **Commande**, réglez le gain sur 4 et lancez la simulation. À 5 secondes, la sortie du modèle complet est proche de 3,956. Ouvrez **Procédé** pour modifier le transfert et utilisez le fil d’Ariane pour revenir au modèle.
+- Dans **Routage**, combinez deux signaux avec Mux ou Bus Creator, puis séparez les voies avec Demux ou Bus Selector. Le bouton **Exporter SLX** crée une archive expérimentale distincte du document MDL.
+- Sélectionnez l’intégration **Adaptative** pour affiner les calculs entre deux mesures. La cadence des échantillons reste inchangée. Certains circuits RLC acceptent désormais une source de courant ou de tension continue ou commandée.
+- Le lecteur SLX reconnaît certains automates Stateflow plats à deux ports scalaires, avec fronts et temporisations en nombre de pas.
+- Les scripts peuvent lisser un signal avec `conv` et `hann`, calculer son énergie avec `cumtrapz` et interpoler des mesures avec `interp1`. La visionneuse FIG restitue aussi certains histogrammes à classes inégales et convertit les séries polaires numériques en coordonnées cartésiennes.
+
+## Autres exemples depuis la version 0.12.0
 
 - [Réponse de deux sorties à deux commandes](examples/mimo.m) avec `ss`, `c2d`, `step` et `freqresp`.
 - [Mesures avec barres d’erreur](examples/calibration.m) et [classe Capteur](examples/Capteur.m). Gardez les deux fichiers dans le même dossier.
@@ -85,6 +93,8 @@ Dans **Figures · Rust**, utilisez **Synchroniser** pour comparer plusieurs vues
 
 ## Filtrer des mesures
 
+Essayez le [lissage et le calcul d’énergie](examples/traitement.m) avec trois tracés.
+
 Dans [filter.m](examples/filter.m), le masque retient les positions 2 et 5. La fonction anonyme conserve le gain de 2 même après modification de la variable. L'énergie calculée vaut 100.
 
 ```matlab
@@ -120,7 +130,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Les décompositions ciblent les matrices 2D. Les modèles d’état prennent en charge plusieurs entrées et sorties. Les transferts et interconnexions restent scalaires. Les blocs échangent des signaux scalaires à pas fixe. Seule une partie du langage et des formats MATLAB est implémentée. Les classes handle, les fonctions imbriquées, les réseaux physiques multidomaines et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Les décompositions ciblent les matrices 2D. Les modèles d’état prennent en charge plusieurs entrées et sorties. Les transferts et interconnexions restent scalaires. Les bus virtuels regroupent des voies scalaires. La grille de sortie reste régulière. Seule une partie du langage et des formats MATLAB est implémentée. Les classes handle, les fonctions imbriquées, les réseaux physiques multidomaines et la couverture complète des toolboxes restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Installation
 

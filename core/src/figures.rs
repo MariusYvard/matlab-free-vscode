@@ -75,6 +75,32 @@ pub(crate) fn intervals(y: &[f64], negative: &[f64], positive: &[f64]) -> Result
 }
 
 fn extract(kind: &str, p: &Workspace) -> Option<Value> {
+    if kind.contains("histogram") {
+        let edges = numeric(p, "BinEdges")?.real_data().ok()?;
+        let values = numeric(p, "BinCounts")
+            .or_else(|| numeric(p, "Values"))?
+            .real_data()
+            .ok()?;
+        if edges.len() != values.len() + 1 || edges.windows(2).any(|w| w[1] <= w[0]) {
+            return None;
+        }
+        let centers: Vec<_> = edges.windows(2).map(|w| 0.5 * w[0] + 0.5 * w[1]).collect();
+        return Some(json!({"kind":"histogram","x":centers,"y":values,"edges":edges}));
+    }
+    if let (Some(t), Some(r)) = (numeric(p, "ThetaData"), numeric(p, "RData")) {
+        if t.data.len() != r.data.len() || t.cols.min(t.rows) != 1 {
+            return None;
+        }
+        let (x, y): (Vec<_>, Vec<_>) = t
+            .data
+            .iter()
+            .zip(&r.data)
+            .map(|(a, r)| (a.re.cos() * r.re, a.re.sin() * r.re))
+            .unzip();
+        return Some(
+            json!({"kind":if kind.contains("scatter"){"scatter"}else{"plot"},"x":x,"y":y,"polar":true}),
+        );
+    }
     let x = numeric(p, "XData");
     let y = numeric(p, "YData");
     let z = numeric(p, "ZData");

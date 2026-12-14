@@ -257,3 +257,46 @@ F=freqresp(G,w);
         plot=json.loads(subprocess.check_output([exe,'figure',fig]))['plots'][0]
         assert plot['intervals']=={'lower':[3,3,3],'upper':[6,6,7]}
     print('FIG error bars verified')
+
+    # A sampled chart inside an SLX, exercised through the parent rather than a synthetic machine.
+    with ZipFile(model,'w',compression=ZIP_DEFLATED) as z:
+        z.writestr('simulink/systems/system_root.xml', """<System>
+          <Block BlockType="SubSystem" Name="pick" SID="1"><P Name="SFBlockType">Chart</P><System Ref="system_1"/></Block>
+          <Block BlockType="Step" Name="Step" SID="2"><P Name="Time">0.2</P></Block>
+          <Block BlockType="Scope" Name="Result" SID="3"/>
+          <Line><P Name="Src">2#out:1</P><P Name="Dst">1#in:1</P></Line>
+          <Line><P Name="Src">1#out:1</P><P Name="Dst">3#in:1</P></Line></System>""")
+        z.writestr('simulink/systems/system_1.xml', """<System><Block BlockType="Inport" Name="x" SID="1"/>
+          <Block BlockType="Outport" Name="y" SID="2"/><Block BlockType="S-Function" Name="untouched" SID="3"/></System>""")
+        z.writestr('simulink/stateflow/chart_1.xml', """<chart><P Name="name">pick</P><Children>
+          <data name="x"><P Name="scope">INPUT_DATA</P></data><data name="y"><P Name="scope">OUTPUT_DATA</P></data>
+          <state SSID="1"><P Name="type">OR_STATE</P><P Name="labelString">Idle\nentry: y=0;</P></state>
+          <state SSID="2"><P Name="type">OR_STATE</P><P Name="labelString">On\nentry: y=5;</P></state>
+          <transition><src/><dst><P Name="SSID">1</P></dst></transition>
+          <transition><src><P Name="SSID">1</P></src><dst><P Name="SSID">2</P></dst>
+          <P Name="labelString">[rise(x)]</P><P Name="executionOrder">1</P></transition>
+          <transition><src><P Name="SSID">2</P></src><dst><P Name="SSID">1</P></dst>
+          <P Name="labelString">[after(3,tick)]</P><P Name="executionOrder">1</P></transition></Children></chart>""")
+    sim=json.loads(subprocess.check_output([exe,'simulate',model,'.8','.1']))
+    close(sim['traces'][0]['values'],[0,0,5,5,5,0,0,0,0])
+    for kind,props in [('histogram',{'BinEdges':[0,1,4],'BinCounts':[2,5]}),
+                       ('polarplot',{'ThetaData':[0,np.pi/2],'RData':[1,2]})]:
+        io.savemat(fig, {'hgS_070000': {'type':kind, 'properties':props}}, do_compression=True)
+        plot=json.loads(subprocess.check_output([exe,'figure',fig]))['plots'][0]
+        if kind=='histogram':
+            close(plot['edges'],[0,1,4])
+            close(plot['x'],[.5,2.5])
+            close(plot['y'],[2,5])
+        else:
+            close(plot['x'],[1,0])
+            close(plot['y'],[0,2])
+    dst=folder/'signals.mat'
+    x=rng.normal(size=31)+1j*rng.normal(size=31)
+    io.savemat(src,{'x':x})
+    script.write_text("h=hamming(7); c=conv(x,h'); r=xcorr(x); a=rms(x);")
+    cli(script,'--load',src,'--save',dst)
+    data=io.loadmat(dst)
+    close(data['c'].ravel(),np.convolve(x,np.hamming(7)))
+    close(data['r'].ravel(),np.correlate(x,x,'full'))
+    close(data['a'].item(),np.sqrt(np.mean(np.abs(x)**2)))
+    print('Sampled chart, FIG bins, polar coordinates and complex signals verified')

@@ -1,13 +1,16 @@
 import {catalog,encode,makeBlock,ports,type Model,type Wire} from './BlockModel'
-type RawBlock={id:string;type:string;name:string;params:Record<string,string>}
+type RawBlock={ref?:string;id:string;type:string;name:string;params:Record<string,string>}
 type Graph={blocks:RawBlock[];links:{from:string;to:string;physical?:boolean}[]}
-type Source=Graph & {expanded?:Graph;expansionError?:string;parameters?:string[]}
+type Source=Graph & {name?:string;expanded?:Graph;expansionError?:string;parameters?:string[]}
 
 // Only the data understood by the simulator is copied. The source is never serialized back.
-export function editableCopy(source:Source):Model{
+export function editableCopy(source:Source,systems?:Source[],depth=0,budget={left:100}):Model{
+    if(depth>8)throw Error('Huit niveaux maximum dans la copie.')
     if(source.expansionError)throw Error(source.expansionError)
     if(source.parameters?.length)throw Error('Paramètres externes à remplacer par des nombres avant import · '+source.parameters.join(', '))
-    const {blocks:raw,links}=source.expanded??source
+    const {blocks:raw,links}=systems?source:(source.expanded??source)
+    budget.left-=raw.length
+    if(budget.left<0)throw Error('Import limité à 100 blocs au total.')
     if(!raw.length||raw.length>100||links.length>256)throw Error('Import limité à 100 blocs et 256 liaisons.')
     const ids=new Map<string,number>(),names=new Set<string>()
     const blocks=raw.map(({id,type,name,params:p},i)=>{
@@ -15,6 +18,7 @@ export function editableCopy(source:Source):Model{
         ids.set(id,i)
         const fail=(key:string):never=>{throw Error(`${name} · ${key} non pris en charge dans la copie modifiable.`)}
         let kind=type
+        if(kind==='ModelReference'&&systems)kind='SubSystem'
         if(kind==='Reference'){
             if(p.SourceBlock?.endsWith('/PID Controller')||p.SourceBlock?.endsWith('/Discrete PID Controller'))
                 kind=p.TimeDomain==='Discrete-time'||p.SourceBlock.includes('Discrete')?'DiscretePIDController':'PIDController'
@@ -24,9 +28,16 @@ export function editableCopy(source:Source):Model{
         if(kind==='Add')kind='Sum'
         if(kind==='SineWave')kind='Sin'
         if(kind==='RateTransition')kind='ZeroOrderHold'
-        if(kind==='Outport')kind='Scope'
+        if(kind==='Outport'&&!depth)kind='Scope'
+        if(kind==='Inport'&&!depth)fail('Entrée externe')
+        if(kind==='SubSystem'&&!systems)fail('Référence absente')
         if(!Object.prototype.hasOwnProperty.call(catalog,kind))fail(type)
         const b=makeBlock(kind,0,0)
+        if(kind==='SubSystem'){
+            const child=systems?.find(s=>s.name===raw[i].ref)
+            if(!raw[i].ref||!child)throw Error('Sous-système non résolu · '+name)
+            b.child=editableCopy(child,systems,depth+1,budget)
+        }
         const stem=name.replace(/[^\p{L}\d +_.-]+/gu,' ').trim().slice(0,36).trim()||b.name
         b.name=stem
         for(let n=2;names.has(b.name);n++)b.name=stem+' '+n
@@ -42,6 +53,7 @@ export function editableCopy(source:Source):Model{
         for(const [key,value] of Object.entries(p)){
             if(Object.prototype.hasOwnProperty.call(b.params,key))continue
             if(Object.prototype.hasOwnProperty.call(accept,key)&&accept[key].includes(value))continue
+            if(kind==='SubSystem'&&['ModelNameDialog','ModelName'].includes(key))continue
             if(['SourceType','SourceBlock','Port'].includes(key))continue
             if(key==='SampleTime'&&['-1','0','inf'].includes(value))continue
             if(kind.includes('PID')&&['Controller','TimeDomain','Kb','LowerSaturationLimit','UpperSaturationLimit','AntiWindupMode','SatLimitsSource'].includes(key))continue
@@ -51,7 +63,7 @@ export function editableCopy(source:Source):Model{
         }
         for(const key of Object.keys(b.params)){
             let value=p[key]??defaults[key]??b.params[key]
-            if(key==='Inputs'){
+            if(key==='Inputs'&&['Product','Sum'].includes(kind)){
                 value=value.replace(/\|/g,'')
                 if(/^[23]$/.test(value))value=(kind==='Product'?'*':'+').repeat(Number(value))
             }
@@ -73,10 +85,10 @@ export function editableCopy(source:Source):Model{
     }
     const wires:Wire[]=links.map(l=>{
         const [a,out]=endpoint(l.from,'out'),[b,p]=endpoint(l.to,'in')
-        if(l.physical||out!==1)throw Error('Seules les sorties scalaires de signal sont modifiables.')
-        return [a,b,p]
+        if(l.physical)throw Error('Seules les liaisons scalaires et virtuelles sont modifiables.')
+        return out===1?[a,b,p]:[a,b,p,out]
     })
-    if(!blocks.some(b=>b.kind==='Scope')){
+    if(depth===0&&!blocks.some(b=>b.kind==='Scope')){
         const probes=blocks.flatMap((b,i)=>/Integrator|TransferFcn|StateSpace|PIDController|UnitDelay|ZeroOrderHold|DiscreteDerivative/.test(b.kind)?[i]:[])
         if(!probes.length||probes.length>4)throw Error('Ajoutez un oscilloscope au modèle source.')
         const scope=makeBlock('Scope',0,0)
@@ -87,7 +99,7 @@ export function editableCopy(source:Source):Model{
     }
     const model={blocks,wires}
     arrange(model)
-    encode(model)
+    if(!depth)encode(model)
     return model
 }
 

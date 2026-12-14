@@ -13,9 +13,13 @@ enum Element {
     Capacitor { c: f64, r: f64, g: f64 },
     Inductor { l: f64, r: f64 },
     Voltage,
+    DrivenCurrent,
+    FixedVoltage(f64),
+    FixedCurrent(f64),
     Current,
     Probe,
 }
+#[derive(Clone)]
 struct Branch {
     p: Pin,
     n: Pin,
@@ -34,6 +38,9 @@ impl Branch {
                 (1., -r - h / (c + h * g), self.state * c / (c + h * g))
             }
             Element::Inductor { l, r } => (h, -l - h * r, -l * self.state),
+            Element::FixedVoltage(v) => (1., 0., v),
+            Element::FixedCurrent(i) => (0., 1., i),
+            Element::DrivenCurrent => (0., 1., source),
             Element::Voltage => (1., 0., source),
             Element::Current => (1., 0., 0.),
             Element::Probe => (0., 1., 0.),
@@ -258,7 +265,31 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     0.,
                 )
             }
-            "Controlled Voltage Source" => {
+            "DC Voltage Source" => {
+                let key = if p["v0"].is_string() {
+                    "v0"
+                } else if p["DCVoltage"].is_string() {
+                    "DCVoltage"
+                } else {
+                    "V"
+                };
+                if !p[key].is_string() {
+                    return Err("Tension continue non précisée".into());
+                }
+                (Element::FixedVoltage(get(key, 0.)?), 0.)
+            }
+            "DC Current Source" => {
+                let key = if p["i0"].is_string() {
+                    "i0"
+                } else {
+                    "DCCurrent"
+                };
+                if !p[key].is_string() {
+                    return Err("Courant continu non précisé".into());
+                }
+                (Element::FixedCurrent(get(key, 0.)?), 0.)
+            }
+            "Controlled Voltage Source" | "Controlled Current Source" => {
                 if drive.is_some() {
                     return Err("Une seule source commandée prise en charge".into());
                 }
@@ -281,7 +312,14 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     _ => return Err("La commande physique attend Step, Constant ou Inport".into()),
                 });
                 neg = "rconn:2";
-                (Element::Voltage, 0.)
+                (
+                    if kind(b) == "Controlled Current Source" {
+                        Element::DrivenCurrent
+                    } else {
+                        Element::Voltage
+                    },
+                    0.,
+                )
             }
             other => return Err(format!("Composant physique non pris en charge · {other}")),
         };
@@ -292,7 +330,9 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             n: pin(id, neg)?,
         });
     }
-    let (at, before, after) = drive.ok_or("Source de tension commandée absente")?;
+    let (at, before, after) = drive.unwrap_or((0., 0., 0.));
+    let adaptive = sys["solver"] == "adaptive";
+    let mut solver = crate::adaptive::Integrator::new(1);
     let mut traces = vec![];
     for b in raw {
         if !matches!(kind(b).as_str(), "Scope" | "Outport") {
@@ -349,27 +389,30 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             if end <= start {
                 continue;
             }
-            let dt = end - start;
-            let inv = if (dt / h - 1.).abs() < 1e-9 {
-                &regular
-            } else {
-                &factor(&branches, n, dt)?
-            };
-            let v = solve(
-                &branches,
-                n,
-                dt,
-                if start < at { before } else { after },
-                inv,
-            )?;
-            for (j, b) in branches.iter_mut().enumerate() {
-                match b.kind {
-                    Element::Capacitor { c, g, .. } => {
-                        b.state = (c * b.state + dt * v[n + j]) / (c + dt * g)
+            let source = if start < at { before } else { after };
+            let evolve = |branches: &mut [Branch], a: f64, b: f64| -> Result<()> {
+                let dt = b - a;
+                let inv = if (dt / h - 1.).abs() < 1e-9 {
+                    &regular
+                } else {
+                    &factor(branches, n, dt)?
+                };
+                let v = solve(branches, n, dt, source, inv)?;
+                for (j, b) in branches.iter_mut().enumerate() {
+                    match b.kind {
+                        Element::Capacitor { c, g, .. } => {
+                            b.state = (c * b.state + dt * v[n + j]) / (c + dt * g)
+                        }
+                        Element::Inductor { .. } => b.state = v[n + j],
+                        _ => {}
                     }
-                    Element::Inductor { .. } => b.state = v[n + j],
-                    _ => {}
                 }
+                Ok(())
+            };
+            if adaptive {
+                solver.advance(&mut branches, start, end, evolve, |b| b.state)?
+            } else {
+                evolve(&mut branches, start, end)?
             }
             start = end;
         }
@@ -389,5 +432,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         }
     }
     let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
-    Ok(json!({"time":time,"traces":traces,"states":states,"method":"Électrique · Euler implicite"}))
+    Ok(
+        json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),
+    )
 }

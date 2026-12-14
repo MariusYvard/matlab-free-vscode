@@ -1,0 +1,228 @@
+//! Dense vectors and first non-singleton matrix dimension.
+use crate::{
+    matrix::{count, Matrix as M, MAX, Z},
+    value::Data as V,
+    Result,
+};
+fn vector(m: &M) -> Result<()> {
+    if m.rows.min(m.cols) != 1 {
+        return Err("Vecteur attendu".into());
+    }
+    Ok(())
+}
+pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
+    let mut a = args.remove(0).matrix()?;
+    a.logical = false;
+    let n = a.data.len();
+    let m = match name {
+        "hann" | "hamming" | "rectwin" => {
+            let size = count(a.number()?)?;
+            let periodic = match args
+                .first()
+                .map(V::text)
+                .transpose()?
+                .unwrap_or("symmetric")
+            {
+                "periodic" => true,
+                "symmetric" => false,
+                _ => return Err("Fenêtre symmetric ou periodic attendue".into()),
+            };
+            let alpha = if name == "hann" { 0.5 } else { 0.54 };
+            M::new(size, 1, |i, _| {
+                if size == 1 || name == "rectwin" {
+                    1.
+                } else {
+                    alpha
+                        - (1. - alpha)
+                            * (std::f64::consts::TAU * i as f64
+                                / (size - usize::from(!periodic)) as f64)
+                                .cos()
+                }
+            })?
+        }
+        "conv" | "xcorr" => {
+            vector(&a)?;
+            let mut b = if args.is_empty() {
+                a.clone()
+            } else {
+                args.remove(0).matrix()?
+            };
+            vector(&b)?;
+            let shape = args.first().map(V::text).transpose()?.unwrap_or("full");
+            if name == "xcorr" {
+                let len = n.max(b.data.len());
+                a.data.resize(len, Z::default());
+                b.data.resize(len, Z::default());
+                b.data.reverse();
+                b.data.iter_mut().for_each(|x| *x = x.conj());
+            }
+            let (len, k) = (a.data.len(), b.data.len());
+            if len > 16_000_000 / k || len + k > MAX + 1 {
+                return Err("Convolution trop grande".into());
+            }
+            let (start, size) = match shape {
+                "full" => (0, len + k - 1),
+                "same" => (k / 2, len),
+                "valid" if len >= k => (k - 1, len - k + 1),
+                "valid" => return Ok(V::Empty),
+                _ => return Err("Forme de convolution inconnue".into()),
+            };
+            let value = |i: usize| {
+                let j = i + start;
+                (j.saturating_sub(k - 1)..=j.min(len - 1))
+                    .map(|l| a.data[l] * b.data[j - l])
+                    .sum::<Z>()
+            };
+            if a.rows == 1 && (name == "xcorr" || shape != "full" || b.rows == 1) {
+                M::new(1, size, |_, j| value(j))?
+            } else {
+                M::new(size, 1, |i, _| value(i))?
+            }
+        }
+        "polyval" => {
+            vector(&a)?;
+            let mut x = args.remove(0).matrix()?;
+            if x.data.len() > 16_000_000 / n {
+                return Err("Polynôme trop grand".into());
+            }
+            x.logical = false;
+            for v in &mut x.data {
+                *v = a.data.iter().fold(Z::default(), |r, c| r * *v + c)
+            }
+            x
+        }
+        "interp1" => {
+            vector(&a)?;
+            let grid = a.real_data()?;
+            let samples = args.remove(0).matrix()?;
+            vector(&samples)?;
+            let mut query = args.remove(0).matrix()?;
+            if samples.data.len() != n
+                || n < 2
+                || grid.iter().any(|v| !v.is_finite())
+                || grid.windows(2).any(|p| p[0] >= p[1])
+            {
+                return Err("Abscisses strictement croissantes attendues".into());
+            }
+            let method = args.first().map(V::text).transpose()?.unwrap_or("linear");
+            if !matches!(method, "linear" | "nearest") {
+                return Err("Interpolation linear ou nearest attendue".into());
+            }
+            query.logical = false;
+            if query.complex() {
+                return Err("Requête réelle attendue".into());
+            }
+            for z in &mut query.data {
+                let x = z.re;
+                if !(grid[0]..=grid[n - 1]).contains(&x) {
+                    *z = Z::from(f64::NAN);
+                    continue;
+                }
+                let i = grid.partition_point(|p| *p <= x).min(n - 1);
+                let f = (x - grid[i - 1]) / (grid[i] - grid[i - 1]);
+                *z = if method == "nearest" {
+                    samples.data[i - usize::from(f < 0.5)]
+                } else {
+                    samples.data[i - 1] * (1. - f) + samples.data[i] * f
+                }
+            }
+            query
+        }
+        _ => {
+            let grid = if !args.is_empty() && matches!(name, "trapz" | "cumtrapz") {
+                let y = args.remove(0).matrix()?;
+                vector(&a)?;
+                Some(std::mem::replace(&mut a, y).real_data()?)
+            } else {
+                None
+            };
+            let dim = if let Some(v) = args.pop() {
+                count(v.number()?)?
+            } else if a.rows == 1 {
+                2
+            } else {
+                1
+            };
+            if dim > 2 {
+                return Err("Dimension 1 ou 2 attendue".into());
+            }
+            let (len, lines) = if dim == 1 {
+                (a.rows, a.cols)
+            } else {
+                (a.cols, a.rows)
+            };
+            if grid
+                .as_ref()
+                .is_some_and(|x| x.len() != 1 && x.len() != len)
+            {
+                return Err("Dimension de grille incompatible".into());
+            }
+            let size = match name {
+                "rms" | "trapz" => 1,
+                "diff" => len - 1,
+                _ => len,
+            };
+            if size == 0 {
+                return Ok(V::Empty);
+            }
+            let mut out = if dim == 1 {
+                M::new(size, lines, |_, _| 0.)?
+            } else {
+                M::new(lines, size, |_, _| 0.)?
+            };
+            for line in 0..lines {
+                let idx = |j: usize, l: usize| {
+                    if dim == 1 {
+                        line * l + j
+                    } else {
+                        line + lines * j
+                    }
+                };
+                let mut acc = Z::from(if name == "cumprod" { 1. } else { 0. });
+                for j in 0..len {
+                    let v = a.data[idx(j, len)];
+                    let prev = if j == 0 {
+                        Z::default()
+                    } else {
+                        a.data[idx(j - 1, len)]
+                    };
+                    match name {
+                        "cumsum" => acc += v,
+                        "cumprod" => acc *= v,
+                        "rms" => acc.re += v.norm_sqr(),
+                        "diff" => {
+                            if j > 0 {
+                                out.data[idx(j - 1, size)] = v - prev
+                            }
+                            continue;
+                        }
+                        _ if j > 0 => {
+                            let dx = grid.as_ref().map_or(1., |x| {
+                                if x.len() == 1 {
+                                    x[0]
+                                } else {
+                                    x[j] - x[j - 1]
+                                }
+                            });
+                            acc += (prev + v) * (dx / 2.);
+                        }
+                        _ => {}
+                    }
+                    if matches!(name, "trapz" | "rms") {
+                        if j == len - 1 {
+                            out.data[idx(0, size)] = if name == "rms" {
+                                Z::from((acc.re / len as f64).sqrt())
+                            } else {
+                                acc
+                            }
+                        }
+                    } else {
+                        out.data[idx(j, size)] = acc
+                    }
+                }
+            }
+            out
+        }
+    };
+    Ok(V::Num(m))
+}

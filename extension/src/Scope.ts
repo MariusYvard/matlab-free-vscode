@@ -147,7 +147,9 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     new MutationObserver(draw).observe(document.body,{attributes:true})
     const groups=Array.from(document.querySelectorAll<HTMLElement>('.bindings'))
     const parameters=Array.from(document.querySelectorAll<HTMLInputElement>('.bindings input'))
+    const solver=byId('solver') as HTMLSelectElement
     const busy=(value:boolean)=>{
+        solver.disabled=value
         run.disabled=select.disabled=value
         fields.concat(parameters).forEach(input=>input.disabled=value)
     }
@@ -158,6 +160,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         status.textContent=groups[select.selectedIndex].hidden?hint:'Renseignez les paramètres du système. Ces valeurs restent dans ce panneau.'
     }
     fields.concat(parameters).forEach(field=>field.oninput=reset)
+    solver.onchange=reset
     run.onclick=()=>{
         const [duration,step,input]=fields.map(field=>field.valueAsNumber)
         if(![duration,step,input].every(Number.isFinite)||duration<=0||step<=0||step>duration||duration/step>20000){
@@ -175,7 +178,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             values.push(field.valueAsNumber)
         }
         busy(true);status.textContent='Simulation en cours…'
-        api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input,values})
+        api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input,values,solver:solver.value})
     }
     window.addEventListener('message',({data})=>{
         if(data?.type!=='result')return

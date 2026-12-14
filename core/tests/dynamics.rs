@@ -180,3 +180,30 @@ fn explicit_rate_and_zero_offset_ports() {
     m["blocks"][1]["params"]["SampleTime"] = json!("[0.1,0.01]");
     assert!(simulate(&m, 0.5, 0.1, 0.).is_err());
 }
+
+#[test]
+fn adaptive_dc_and_controlled_networks() {
+    let mut m = electrical("Capacitor");
+    let exact = 1. - (-2f64).exp();
+    let last = |m: &Value| {
+        simulate(m, 1., 0.25, 0.).unwrap()["traces"][0]["values"][4]
+            .as_f64()
+            .unwrap()
+    };
+    let fixed = last(&m);
+    m["solver"] = json!("adaptive");
+    assert!((last(&m) - exact).abs() < (fixed - exact).abs() / 20.);
+    m["blocks"][2]["params"]["SourceType"] = json!("DC Voltage Source");
+    m["blocks"][2]["params"]["v0"] = json!("2000");
+    m["blocks"][2]["params"]["v0_unit"] = json!("mV");
+    let links = m["links"].as_array_mut().unwrap();
+    links.remove(1);
+    links[4]["from"] = json!("s#rconn:1");
+    assert!((last(&m) - 2. * exact).abs() < 0.003);
+    m["blocks"][2]["params"]["SourceType"] = json!("DC Current Source");
+    m["blocks"][2]["params"]["i0"] = json!("-0.5");
+    assert!((last(&m) - 2.).abs() < 1e-8);
+    let mut c = electrical("Capacitor");
+    c["blocks"][2]["params"]["SourceType"] = json!("Controlled Current Source");
+    assert!((last(&c) + 4.).abs() < 1e-8);
+}

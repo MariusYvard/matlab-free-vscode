@@ -1,4 +1,5 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
+mod adaptive;
 mod arrays;
 mod control;
 mod electrical;
@@ -11,12 +12,13 @@ mod mat;
 mod matrix;
 mod mlx;
 mod script;
+mod signal;
 mod simulation;
 mod simulink;
 pub use simulation::simulate;
 mod tables;
 pub use figures::figure;
-pub use simulink::{diagram, diagram_project};
+pub use simulink::{diagram, diagram_project, save_slx};
 mod value;
 pub use script::analysis::analyze;
 
@@ -160,6 +162,7 @@ mod wasm {
             9 | 10 => return session.export_table(text()?, op == 10),
             12 => diagram(bytes)?,
             15 => simulink::bundle(bytes)?,
+            16 => return save_slx(bytes),
             13 => figure(bytes)?,
             14 => {
                 let (system, duration, step, input): (Value, f64, f64, f64) =

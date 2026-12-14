@@ -1,5 +1,13 @@
 # Historique
 
+## 0.15.0
+
+- Édition de sous-systèmes imbriqués, navigation par niveau et export expérimental SLX.
+- Bibliothèque de 36 blocs avec Mux, Demux, Bus Creator et Bus Selector.
+- Lecture de certains automates Stateflow échantillonnés avec mémoire, fronts et temporisation.
+- Sous-pas adaptatifs pour RK4 et Euler arrière. Sources de tension et de courant sur circuits RLC.
+- Treize fonctions numériques supplémentaires et lecture FIG des classes d’histogramme et des coordonnées polaires.
+
 ## 0.14.0
 
 - Bibliothèque de 31 blocs, modèle de boucle PID, duplication, placement automatique et historique de vue.

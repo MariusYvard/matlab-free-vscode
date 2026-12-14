@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
-import { encode,decode,starter,feedback,type Model } from './BlockModel'
+import { encode,decode,starter,feedback,cascade,type Model } from './BlockModel'
 import { RustSession } from './RustSession'
 import { editableCopy } from './ImportModel'
 import { showInteractive,file,readDiagram } from './RustTools'
@@ -11,6 +11,7 @@ export const editorType='matlab-free.blocks'
 export async function createDiagram(){
     const initial=await vscode.window.showQuickPick([
         {label:'Échelon, gain et transfert',description:'Premier système prêt à simuler',model:starter()},
+        {label:'Sous-systèmes imbriqués',description:'Ouvrir Commande puis Procédé',model:cascade()},
         {label:'Boucle PID',description:'Comparer la consigne à la sortie du procédé',model:feedback()},
         {label:'Diagramme vide',description:'Construire une boucle bloc par bloc',model:{blocks:[],wires:[]}}
     ],{title:'Nouveau diagramme de blocs'})
@@ -25,13 +26,23 @@ export async function importDiagram(uri?:vscode.Uri){
     try{
         const {systems}=await readDiagram(engine,uri,await file(uri))
         const choices=systems.map((s:{name:string},i:number)=>({label:s.name,description:i?'Sous-système':'Modèle principal',index:i}))
-        const choice=systems.length===1?choices[0]:await vscode.window.showQuickPick<{label:string;index:number}>(choices,{title:'Choisissez le système à aplatir dans la copie'})
+        const choice=systems.length===1?choices[0]:await vscode.window.showQuickPick<{label:string;index:number}>(choices,{title:'Choisissez le système à copier'})
         if(!choice)return
-        const model=editableCopy(systems[choice.index])
+        const source=systems[choice.index]
+        let model:Model
+        let mode='La copie réorganise les blocs.'
+        try{
+            model=editableCopy(source,systems)
+            if(model.blocks.some(b=>b.child))mode='La copie conserve les niveaux et réorganise les blocs.'
+        }catch(e){
+            if(!source.expanded)throw e
+            model=editableCopy(source)
+            mode='Les niveaux ne sont pas modifiables directement. La copie aplatit le modèle.'
+        }
         await decode(encode(model),text=>engine.call('diagram',text))
         const action=await vscode.window.showInformationMessage(
             `Copier ${model.blocks.length} blocs et ${model.wires.length} liaisons dans un nouveau MDL ?`,
-            {modal:true,detail:'Seul le schéma de calcul reconnu est repris. La copie aplatit les niveaux et réorganise les blocs. Les styles, annotations, scripts et réglages du solveur restent dans l’original. Vérifiez la simulation de la copie.'},
+            {modal:true,detail:'Seul le schéma de calcul reconnu est repris. '+mode+' Les styles, annotations, scripts et réglages du solveur restent dans l’original. Vérifiez la simulation de la copie.'},
             'Créer la copie')
         if(action)await saveNew(model)
     }finally{engine.dispose()}
@@ -72,6 +83,17 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
         const receive=view.onDidReceiveMessage(async msg=>{
             if(msg?.type==='ready'){await load();return}
             if(msg?.type==='save'){await send({type:'saved',ok:await document.save()});return}
+            if(msg?.type==='exportSlx'){
+                try{
+                    const bytes=await engine.call('saveSlx',encode(msg.model))
+                    const uri=await vscode.window.showSaveDialog({title:'Nouvelle archive SLX expérimentale',filters:{'Diagramme':['slx']}})
+                    if(!uri)return
+                    if(uri.scheme!=='file'||uri.authority||!uri.path.toLowerCase().endsWith('.slx'))throw Error('Choisissez un nouveau fichier local .slx')
+                    await fs.writeFile(uri.fsPath,bytes,{flag:'wx'})
+                    await send({type:'exported',message:'Archive SLX créée. Vérifiez le modèle avant utilisation externe.'})
+                }catch(e){await send({type:'exported',message:'Export SLX impossible · '+(e as Error).message})}
+                return
+            }
             if(msg?.type==='simulate'){
                 try{
                     const {duration,step,input}=msg
@@ -80,7 +102,7 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
                     if(!msg.model.blocks.length)throw Error('Ajoutez un bloc pour commencer.')
                     if(!msg.model.blocks.some((b:{kind:string})=>b.kind==='Scope'))throw Error('Ajoutez un oscilloscope et reliez-le à une sortie.')
                     const {systems}=await engine.call('diagram',source)
-                    const result=await engine.call('simulate',JSON.stringify([systems[0],duration,step,input]))
+                    const result=await engine.call('simulate',JSON.stringify([{...systems[0],solver:msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
                     await send({type:'result',index:0,stamp:msg.stamp,result})
                 }catch(e){await send({type:'result',index:0,stamp:msg.stamp,error:(e as Error).message})}
                 return

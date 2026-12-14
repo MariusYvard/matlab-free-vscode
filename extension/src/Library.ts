@@ -1,7 +1,12 @@
-import { catalog,makeBlock,ports,hasOutput } from './BlockModel'
+import { catalog,makeBlock,ports,outputs } from './BlockModel'
 
 // All paths use the same local 28 × 24 grid as the miniature signal previews.
 const paths:Record<string,string>={
+    SubSystem:'M3 3h22v18H3zM6 12h4V8h8v8h-8v-4M18 12h4',
+    Mux:'M3 5h10M3 19h10M13 3v18M16 3v18M16 12h9',
+    Demux:'M3 12h10M13 3v18M16 3v18M16 5h9M16 19h9',
+    BusCreator:'M2 5h6l6 7h12M2 19h6l6-7M14 15h12',
+    BusSelector:'M2 10h10l6-6h8M2 14h10l6 6h8',
     Clock:'M14 2a10 10 0 1 1-.01 0M14 5v7l5 3',
     Product:'M6 4l16 16M6 20L22 4',Abs:'M3 3l11 17L25 3',Signum:'M3 18h11V6h11',
     Bias:'M3 12h12M9 6v12M19 4v15M19 14a3 3 0 1 0 0-.1',
@@ -32,9 +37,11 @@ const groups=[
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
     ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
-    ['Mesure','Scope','Terminator']
+    ['Mesure','Scope','Terminator'],
+    ['Routage','SubSystem','Mux','Demux','BusCreator','BusSelector']
 ]
 const aliases:Record<string,string>={
+    SubSystem:'sous systeme hierarchie groupe subsystem',Mux:'multiplexer vecteur',Demux:'demultiplexer separation vecteur',
     Product:'produit multiplication division quotient',Abs:'module absolute',Bias:'offset addition',
     Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
@@ -54,7 +61,7 @@ export function library(){
     <div id="families">${groups.map(([group,...keys],index)=>`<details open class="family f${index}"><summary>${group}<small>${keys.length}</small></summary>
         ${keys.map(key=>{
             const spec=catalog[key],base=icons[key]||key
-            return `<button type="button" class="tile" data-block="${key}" draggable="true" aria-label="Ajouter ${spec.label}" title="${spec.label} · ${key} · ${ports(makeBlock(key,0,0))} entrée(s) · ${hasOutput(key)?1:0} sortie">
+            return `<button type="button" class="tile" data-block="${key}" draggable="true" aria-label="Ajouter ${spec.label}" title="${spec.label} · ${key} · ${ports(makeBlock(key,0,0))} entrée(s) · ${outputs(makeBlock(key,0,0))} sortie(s)">
                 <svg viewBox="0 0 28 24" aria-hidden="true"><path d="${paths[base]}"/>${index===3?'<path d="M1 22h2m2 0h2m2 0h2"/>':''}</svg><span>${spec.label}</span><b aria-hidden="true">+</b></button>`
         }).join('')}</details>`).join('')}
         <div id="no-block" hidden>Aucun bloc trouvé.<button id="clear-query">Voir tous les blocs</button></div>

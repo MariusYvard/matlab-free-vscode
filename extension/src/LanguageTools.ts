@@ -2,6 +2,9 @@ import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 
 const signatures: Record<string,string> = {
+    conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
+    trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',diff:'diff(x)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
+    rms:'rms(x)',hann:"hann(n,'periodic')",hamming:'hamming(n)',rectwin:'rectwin(n)',
     ss:'ss(A,B,C,D,Ts)',ssdata:'[A,B,C,D,Ts] = ssdata(sys)',pid:'pid(Kp,Ki,Kd,Tf,Ts)',
     series:'series(sys1,sys2)',c2d:"c2d(sys,Ts,'zoh')",freqresp:'freqresp(sys,w)',logspace:'logspace(a,b,n)',
     bode:'[mag,phase,w] = bode(sys,w)',nyquist:'[re,im,w] = nyquist(sys,w)',

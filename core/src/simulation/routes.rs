@@ -1,0 +1,170 @@
+//! Resolve virtual scalar channels before scheduling the numerical graph.
+use super::{endpoint, BTreeMap, Result, Value};
+use serde_json::json;
+use std::collections::BTreeSet;
+
+fn width(b: &Value, key: &str) -> Result<usize> {
+    b["params"][key]
+        .as_str()
+        .unwrap_or("2")
+        .parse()
+        .ok()
+        .filter(|n| (1..=32).contains(n))
+        .ok_or_else(|| "Largeur de groupe attendue entre 1 et 32".into())
+}
+pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
+    let blocks = system["blocks"].as_array().ok_or("Blocs absents")?;
+    let virtual_kind = |b: &Value| {
+        matches!(
+            b["type"].as_str(),
+            Some("Mux" | "Demux" | "BusCreator" | "BusSelector")
+        )
+    };
+    if !blocks.iter().any(virtual_kind) {
+        return Ok(None);
+    }
+    let links = system["links"].as_array().ok_or("Fils absents")?;
+    if blocks.len() > 256 || links.len() > 1024 {
+        return Err("Réseau vectoriel trop grand".into());
+    }
+    let mut ids = BTreeMap::new();
+    let mut inputs = BTreeMap::new();
+    for b in blocks {
+        let id = b["id"].as_str().ok_or("Identifiant absent")?;
+        if ids.insert(id, b).is_some() {
+            return Err("Identifiant dupliqué".into());
+        }
+        if b["params"]["OutputAsBus"] == "on" || b["params"]["NonVirtualBus"] == "on" {
+            return Err("Seuls les bus virtuels à sorties séparées sont admis".into());
+        }
+    }
+    for l in links {
+        let dst = endpoint(l["to"].as_str().ok_or("Destination absente")?, "in:")?;
+        let src = endpoint(l["from"].as_str().ok_or("Source absente")?, "out:")?;
+        if !ids.contains_key(src.0)
+            || !ids.contains_key(dst.0)
+            || inputs.insert(dst, (src, l)).is_some()
+        {
+            return Err("Raccordement ambigu ou incomplet".into());
+        }
+    }
+    let mut groups = BTreeMap::new();
+    for (&id, b) in &ids {
+        if !matches!(b["type"].as_str(), Some("BusCreator" | "Mux")) {
+            continue;
+        }
+        let n = width(b, "Inputs")?;
+        let names = b["params"]["InputSignalNames"]
+            .as_str()
+            .map(|s| s.split(',').map(str::trim).collect::<Vec<_>>());
+        if names.as_ref().is_some_and(|s| s.len() != n)
+            || inputs.keys().filter(|k| k.0 == id).count() != n
+        {
+            return Err("Nombre d’entrées du groupe incorrect".into());
+        }
+        let mut channels = vec![];
+        for i in 0..n {
+            let &(src, l) = inputs.get(&(id, i)).ok_or("Entrée de groupe non reliée")?;
+            let label = names
+                .as_ref()
+                .map(|v| v[i])
+                .or_else(|| l["signal"].as_str().filter(|s| !s.is_empty()))
+                .or_else(|| ids[src.0]["name"].as_str())
+                .unwrap_or("");
+            if b["type"] == "BusCreator"
+                && (label.is_empty() || channels.iter().any(|&(s, _)| s == label))
+            {
+                return Err("Noms de bus absents ou dupliqués".into());
+            }
+            channels.push((label, src));
+        }
+        groups.insert(id, channels);
+    }
+    let mut redirect = BTreeMap::new();
+    for (&id, b) in &ids {
+        if !matches!(b["type"].as_str(), Some("BusSelector" | "Demux")) {
+            continue;
+        }
+        let &((src, port), _) = inputs.get(&(id, 0)).ok_or("Signal groupé absent")?;
+        if port != 0 || inputs.keys().filter(|k| k.0 == id).count() != 1 {
+            return Err("Entrée de sélection invalide".into());
+        }
+        let signals = groups
+            .get(src)
+            .ok_or("Reliez directement le sélecteur au groupe")?;
+        if b["type"] == "Demux" {
+            if ids[src]["type"] != "Mux" || width(b, "Outputs")? != signals.len() {
+                return Err("Largeurs Mux et Demux différentes".into());
+            }
+            for (i, &(_, pin)) in signals.iter().enumerate() {
+                redirect.insert((id, i), pin);
+            }
+        } else {
+            if ids[src]["type"] != "BusCreator" {
+                return Err("BusCreator attendu".into());
+            }
+            let keys = b["params"]["OutputSignals"]
+                .as_str()
+                .ok_or("Noms de sortie du bus absents")?;
+            for (i, key) in keys.split(',').enumerate() {
+                if i >= 32 {
+                    return Err("32 sorties de bus maximum".into());
+                }
+                let pin = signals
+                    .iter()
+                    .find(|(k, _)| *k == key.trim())
+                    .ok_or_else(|| format!("Signal de bus inconnu · {key}"))?
+                    .1;
+                redirect.insert((id, i), pin);
+            }
+        }
+    }
+    let mut flat = vec![];
+    let mut scalar = blocks
+        .iter()
+        .filter(|b| !virtual_kind(b))
+        .cloned()
+        .collect::<Vec<_>>();
+    for (&(dst, pin), &(source, _)) in &inputs {
+        if virtual_kind(ids[dst]) {
+            continue;
+        }
+        let channels = if let Some(group) = groups.get(source.0) {
+            if source.1 != 0
+                || ids[dst]["type"] != "Scope"
+                || pin != 0
+                || ids[dst]["params"]["NumInputPorts"]
+                    .as_str()
+                    .is_some_and(|n| n != "1")
+                || group.len() > 16
+            {
+                return Err(
+                    "Groupe attendu sur un oscilloscope à une entrée ou un séparateur".into(),
+                );
+            }
+            let scope = scalar
+                .iter_mut()
+                .find(|b| b["id"] == dst)
+                .ok_or("Oscilloscope absent")?;
+            scope["params"]["NumInputPorts"] = json!(group.len().to_string());
+            group.iter().map(|c| c.1).collect()
+        } else {
+            vec![source]
+        };
+        for (i, mut port) in channels.into_iter().enumerate() {
+            let mut seen = BTreeSet::new();
+            while virtual_kind(ids[port.0]) {
+                if !seen.insert(port) {
+                    return Err("Boucle de routage virtuelle".into());
+                }
+                port = *redirect
+                    .get(&port)
+                    .ok_or("Port de groupe non pris en charge")?;
+            }
+            flat.push(json!({"from":format!("{}#out:{}",port.0,port.1+1),"to":format!("{dst}#in:{}",pin+i+1)}));
+        }
+    }
+    Ok(Some(
+        json!({"blocks":scalar,"links":flat,"bindings":system["bindings"],"solver":system["solver"]}),
+    ))
+}

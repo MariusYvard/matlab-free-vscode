@@ -1,9 +1,16 @@
 // Deliberately small, lossless editing format. Foreign MDL stays in the reader.
-export type Block={kind:string;name:string;x:number;y:number;params:Record<string,string>}
-export type Wire=[number,number,number]
+export type Block={kind:string;name:string;x:number;y:number;params:Record<string,string>;child?:Model}
+export type Wire=[number,number,number,number?]
 export type Model={blocks:Block[];wires:Wire[]}
 interface Spec {label:string;symbol:string;inputs:number;params:Record<string,string>}
 export const catalog:Record<string,Spec>={
+    Inport:{label:'Entrée',symbol:'In 1',inputs:0,params:{}},
+    Outport:{label:'Sortie',symbol:'Out 1',inputs:1,params:{}},
+    SubSystem:{label:'Sous-système',symbol:'Ouvrir ↗',inputs:1,params:{}},
+    Mux:{label:'Multiplexeur',symbol:'2 → 1',inputs:2,params:{Inputs:'2'}},
+    Demux:{label:'Démultiplexeur',symbol:'1 → 2',inputs:1,params:{Outputs:'2'}},
+    BusCreator:{label:'Créateur de bus',symbol:'A, B → bus',inputs:2,params:{Inputs:'2',InputSignalNames:'A,B'}},
+    BusSelector:{label:'Sélecteur de bus',symbol:'bus → A, B',inputs:1,params:{OutputSignals:'A,B'}},
     Clock:{label:'Horloge',symbol:'t',inputs:0,params:{}},
     DigitalClock:{label:'Horloge discrète',symbol:'k Ts',inputs:0,params:{SampleTime:'0.05'}},
     Product:{label:'Produit',symbol:'×',inputs:2,params:{Inputs:'**'}},
@@ -38,6 +45,9 @@ export const catalog:Record<string,Spec>={
 }
 const relations=['<','<=','==','~=','>=','>']
 export function options(kind:string,key:string):string[]|undefined {
+    if(key==='InputSignalNames')return ['A,B']
+    if(key==='OutputSignals')return ['A,B','B,A','A','B']
+    if((key==='Inputs'&&['Mux','BusCreator'].includes(kind))||key==='Outputs')return ['2']
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations
@@ -45,7 +55,9 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='NumInputPorts')return ['1','2','3','4']
     if(key==='Function')return ['min','max']
 }
-export const hasOutput=(kind:string)=>kind!=='Scope'&&kind!=='Terminator'
+export const hasOutput=(kind:string)=>kind!=='Scope'&&kind!=='Terminator'&&kind!=='Outport'
+export const outputs=(b:Block)=>b.kind==='Demux'?2:b.kind==='BusSelector'?b.params.OutputSignals.split(',').length:Number(hasOutput(b.kind))
+export const boundary=(b:Block)=>['Inport','Outport'].includes(b.kind)
 export function ports(b:Block){
     if(b.kind==='Scope')return Number(b.params.NumInputPorts)
     if(b.kind==='Sum')return b.params.Inputs.length
@@ -62,17 +74,40 @@ export function feedback():Model{
 }
 export function makeBlock(kind:string,x:number,y:number):Block{
     const spec=catalog[kind]
-    return {kind,x,y,name:spec.label,params:{...spec.params}}
+    const b:Block={kind,x,y,name:spec.label,params:{...spec.params}}
+    if(kind==='SubSystem'){
+        b.child={blocks:['Inport','Gain','Outport'].map((k,i)=>makeBlock(k,50+i*195,100)),wires:[[0,1,1],[1,2,1]]}
+        b.child.blocks[1].params.Gain='1'
+    }
+    return b
+}
+export function cascade():Model{
+    const chain=(kinds:string[])=>({
+        blocks:kinds.map((k,i)=>makeBlock(k,40+i*184,110)),
+        wires:kinds.slice(1).map((_,i):Wire=>[i,i+1,1])
+    })
+    const model=chain(['Step','SubSystem','Scope'])
+    const stage=model.blocks[1]
+    stage.name='Commande'
+    stage.child=chain(['Inport','Gain','SubSystem','Outport'])
+    const plant=stage.child.blocks[2]
+    plant.name='Procédé'
+    plant.child=chain(['Inport','TransferFcn','Outport'])
+    return model
 }
 export function starter():Model{
     return {blocks:['Step','Gain','TransferFcn','Scope'].map((k,i)=>makeBlock(k,50+i*195,100)),wires:[[0,1,1],[1,2,1],[2,3,1]]}
 }
 const preamble='Model {\n  Name "MATLABFreeDiagram"\n  System {\n'
 const check=(ok:boolean)=>{if(!ok)throw Error('Bloc, paramètre ou connexion invalide. Vérifiez le schéma.')}
-export function encode({blocks,wires}:Model){
+export function encode(model:Model){
+    let total=0
+    function system({blocks,wires}:Model,depth:number):string{
+    check(depth<=8&&Array.isArray(blocks)&&(total+=blocks.length)<=100)
+    for(const k of ['Inport','Outport'])check(blocks.filter(b=>b.kind===k).length===Number(depth>0))
     check(Array.isArray(blocks)&&blocks.length<=100&&Array.isArray(wires)&&wires.length<=256)
     const names=new Set<string>(),used=new Set<string>()
-    let text=preamble
+    let text=''
     for(const b of blocks){
         check(typeof b.kind==='string'&&Object.prototype.hasOwnProperty.call(catalog,b.kind))
         if(typeof b.name!=='string'||!/^[\p{L}\d +_.-]{1,40}$/u.test(b.name)||b.name.trim()!==b.name||names.has(b.name))
@@ -90,25 +125,44 @@ export function encode({blocks,wires}:Model){
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
             text+=`      ${key} "${value}"\n`
         }
+        if(b.kind==='SubSystem'){
+            check(!!b.child)
+            const inner=system(b.child!,depth+1).trimEnd().split('\n').map(s=>'    '+s).join('\n')
+            text+='      System {\n'+inner+'\n      }\n'
+        }else check(!b.child)
         text+='    }\n'
     }
-    for(const [a,b,p] of wires){
-        check([a,b,p].every(Number.isInteger)&&!!blocks[a]&&!!blocks[b]&&hasOutput(blocks[a].kind)&&p>0&&p<=ports(blocks[b])&&!used.has(b+':'+p))
+    for(const [a,b,p,q=1] of wires){
+        check([a,b,p,q].every(Number.isInteger)&&!!blocks[a]&&!!blocks[b]&&q>0&&q<=outputs(blocks[a])&&p>0&&p<=ports(blocks[b])&&!used.has(b+':'+p))
         used.add(b+':'+p)
-        text+=`    Line {\n      SrcBlock "${blocks[a].name}"\n      SrcPort 1\n      DstBlock "${blocks[b].name}"\n      DstPort ${p}\n    }\n`
+        text+=`    Line {\n      SrcBlock "${blocks[a].name}"\n      SrcPort ${q}\n      DstBlock "${blocks[b].name}"\n      DstPort ${p}\n    }\n`
     }
-    return text+'  }\n}\n'
+    return text
+    }
+    const text=preamble+system(model,0)+'  }\n}\n'
+    check(text.length<=256*1024)
+    return text
 }
 export async function decode(text:string,diagram:(text:string)=>Promise<any>):Promise<Model>{
     const src=text.replace(/\r\n/g,'\n')
     if(!src.startsWith(preamble)||src.length>256*1024)throw Error('Cet éditeur accepte uniquement les schémas créés avec la commande Nouveau diagramme. Utilisez la visionneuse pour les autres modèles.')
     if(src===encode({blocks:[],wires:[]}))return {blocks:[],wires:[]}
     const {systems}=await diagram(src)
-    const s=systems[0]
-    const blocks:Block[]=s.blocks.map((b:any)=>({name:b.name,kind:b.type,x:b.pos[0],y:b.pos[1],params:b.params}))
-    const index=(s:string)=>blocks.findIndex(b=>b.name===s.split('#')[0])
-    const wires:Wire[]=s.links.map((l:any)=>[index(l.from),index(l.to),Number(l.to.split('#in:')[1])])
-    const model={blocks,wires}
+    const model=readTree(systems)
     if(encode(model)!==src)throw Error('Ce MDL contient des données supplémentaires. Édition suspendue pour les préserver.')
     return model
+}
+export function readTree(systems:any[],s=systems[0],seen=new Set()):Model{
+    if(!s||seen.has(s)||seen.size>=128)throw Error('Hiérarchie incomplète ou cyclique.')
+    seen.add(s)
+    const blocks:Block[]=s.blocks.map((b:any)=>({name:b.name,kind:b.type,x:b.pos[0],y:b.pos[1],params:b.params,...(b.ref?{child:readTree(systems,systems.find(x=>x.name===b.ref)??null,seen)}:{})}))
+    const syst=s
+    const index=(s:string)=>syst.blocks.findIndex((b:any)=>b.id===s.split('#')[0])
+    const wires:Wire[]=s.links.map((l:any)=>{
+        const port=Number(l.from.split('#out:')[1]||1)
+        const wire:Wire=[index(l.from),index(l.to),Number(l.to.split('#in:')[1]||1)]
+        if(port!==1)wire.push(port)
+        return wire
+    })
+    return {blocks,wires}
 }

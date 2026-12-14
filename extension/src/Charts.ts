@@ -3,6 +3,8 @@ export interface Chart {
     kind: 'plot'|'scatter'|'mesh'|'surf'|'stairs'|'area'|'stem'|'bar'|'histogram'|'plot3'|'scatter3'|'imagesc'|'heatmap'|'contour'
     x: number[]
     y: number[]
+    edges?: number[]
+    polar?: boolean
     z?: number[]
     rows?: number
     cols?: number
@@ -125,6 +127,8 @@ function plane(p:Chart) {
     }
     const pad=bars?(right===left ? .5:(right-left)/(2*(x.length-1))):0
     left-=pad;right+=pad
+    const edges=p.edges
+    if(edges){left=edges[0];right=edges[edges.length-1]}
     if(p.reverseX)[left,right]=[right,left]
     if(p.reverseY)[low,high]=[high,low]
     const sx=(v:number)=>80+670*scale(tx(v),left,right)
@@ -161,7 +165,8 @@ function plane(p:Chart) {
     }
     if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
-        data=coords.map(([a,b],i)=>`<rect x="${a-w/2}" y="${Math.min(b,sy(0))}" width="${w}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
+        if(edges)data=coords.map(([,b],i)=>`<rect x="${Math.min(sx(edges[i]),sx(edges[i+1]))}" y="${Math.min(b,sy(0))}" width="${Math.abs(sx(edges[i+1])-sx(edges[i]))}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
+        else data=coords.map(([a,b],i)=>`<rect x="${a-w/2}" y="${Math.min(b,sy(0))}" width="${w}" height="${Math.abs(b-sy(0))}" fill="${ink}"><title>${y[i]}</title></rect>`).join('')
     } else if(kind==='scatter'||kind==='stem'||x.length===1){
         data+=coords.map(([a,b],i)=>(kind==='stem'?`<path d="M${a} ${sy(0)} V${b}" stroke="${ink}"/>`:'')+
             marker(a,b,i)).join('')
@@ -299,11 +304,12 @@ function systemGraph(s:System,index:number,systems:System[]) {
 export function diagrams(systems:System[],editing=false) {
     const builder=`<section class="builder" id="builder">
         <header><span class="mark">▦</span><h2>Diagramme de blocs</h2><small id="total"></small>
-        <span id="notice"></span><div class="magnify"><button id="smaller" aria-label="Réduire">−</button><button id="fit-board" title="Ajuster au panneau">Ajuster</button><button id="bigger" aria-label="Agrandir">+</button></div><button id="save-model">Enregistrer</button></header>
+        <span id="notice"></span><div class="magnify"><button id="smaller" aria-label="Réduire">−</button><button id="fit-board" title="Ajuster au panneau">Ajuster</button><button id="bigger" aria-label="Agrandir">+</button></div><button id="export-slx" title="Archive expérimentale · compatibilité externe non vérifiée">Exporter SLX</button><button id="save-model">Enregistrer</button></header>
         <div class="bar"><button id="toggle-library" aria-controls="library" aria-expanded="true">▥ &nbsp; Bibliothèque</button>
         <div class="magnify"><button id="undo" aria-label="Annuler" title="Annuler (Ctrl+Z)" disabled>↶</button><button id="redo" aria-label="Rétablir" title="Rétablir (Ctrl+Y)" disabled>↷</button></div>
         <button id="arrange" title="Réorganiser les blocs et ajuster la vue">Disposer</button>
         <span id="guide" role="status">Ouverture du fichier…</span></div>
+        <nav id="levels" aria-label="Niveaux du modèle"></nav>
         <div class="work">${library()}<div id="board"><div id="sheet"></div></div><aside id="tools"></aside></div>
     </section>`
     return `<main class="models">${editing?builder:''}
@@ -311,6 +317,7 @@ export function diagrams(systems:System[],editing=false) {
     <label>Durée (s)<input id="duration" type="number" value="5" min="0" step="any"></label>
     <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
+    <label>Intégration<select id="solver"><option value="fixed">Pas fixe</option><option value="adaptive">Adaptative</option></select></label>
     <button id="simulate">▶ Simuler</button></div>
     ${editing?'<div class="bindings" hidden></div>':''}
     ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>name.startsWith('Signal:')?`<label>${html(name.slice(7))} · scénario manuel (temps:valeur)<input type="text" name="${html(name)}" required maxlength="16384" placeholder="0:0 1:0 1:1 5:1"></label>`:`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}

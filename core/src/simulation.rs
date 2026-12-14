@@ -64,10 +64,13 @@ pub(crate) fn advance(
     Ok(())
 }
 
+mod machine;
 mod operators;
+mod routes;
 use operators::{Formula, LimitedPi};
 
 enum Op {
+    Machine(machine::Machine),
     Formula(Formula),
     Signal(operators::Signal),
     Vector(Vec<f64>),
@@ -100,7 +103,12 @@ impl Block {
     fn feedthrough(&self) -> bool {
         match &self.op {
             Op::Dynamic { sys, .. } => sys.direct != 0.,
-            Op::Gain(_) | Op::Sum(_) | Op::Saturate(..) | Op::Formula(_) | Op::Limited(_) => true,
+            Op::Gain(_)
+            | Op::Sum(_)
+            | Op::Saturate(..)
+            | Op::Formula(_)
+            | Op::Limited(_)
+            | Op::Machine(_) => true,
             Op::Delay(q) => q.is_empty(),
             _ => false,
         }
@@ -155,6 +163,10 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             }
         }
         for key in [
+            "v0",
+            "i0",
+            "DCVoltage",
+            "DCCurrent",
             "Threshold",
             "const",
             "Minimum",
@@ -390,6 +402,7 @@ fn parse(
         return Err("Période explicite sur un bloc sans traitement discret".into());
     }
     let (op, n) = match kind {
+        "StateMachine" => (Op::Machine(machine::Machine::parse(b)?), 1),
         "Inport" if !matches!(num("PortDimensions", -1.)?, -1. | 1.) => {
             let n = num("PortDimensions", -1.)?;
             if !(2. ..=64.).contains(&n) || n.fract() != 0. {
@@ -835,6 +848,7 @@ impl Network {
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             v[i] = match op {
+                Op::Machine(m) => m.output(v[inputs[0]], tick),
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
                 Op::Delay(q) => q.front().copied().unwrap_or_else(|| v[inputs[0]]),
@@ -888,6 +902,7 @@ impl Network {
         let mut next = [0.; 16];
         for (i, b) in self.blocks.iter_mut().enumerate() {
             match &mut b.op {
+                Op::Machine(m) => m.latch(self.values[b.inputs[0]], tick),
                 Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
                     pi.update(&b.inputs, &self.values, x, self.values[i])
                 }
@@ -952,6 +967,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     if system["expanded"].is_object() {
         let mut flat = system["expanded"].clone();
         flat["bindings"] = system["bindings"].clone();
+        flat["solver"] = system["solver"].clone();
         return simulate(&flat, duration, step, input);
     }
     let mut time = vec![0.];
@@ -967,6 +983,9 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         .is_some_and(|links| links.iter().any(|l| l["physical"] == true))
     {
         return crate::electrical::simulate(system, &time, step, input);
+    }
+    if let Some(flat) = routes::expand(system)? {
+        return simulate(&flat, duration, step, input);
     }
     let mut x = vec![];
     let mut model = Network::new(system, &mut x, input, step)?;
@@ -1012,19 +1031,34 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     events.dedup();
     let mut event = 0;
     let mut start = 0.;
+    let adaptive = system["solver"] == "adaptive";
+    let mut solver = crate::adaptive::Integrator::new(4);
     let mut count = 0;
     for (sample, &t) in time.iter().enumerate() {
+        let mut integrate = |from, to| {
+            if adaptive && !x.is_empty() {
+                solver.advance(
+                    &mut x,
+                    from,
+                    to,
+                    |state, a, b| model.step(state, a, b),
+                    |v| *v,
+                )
+            } else {
+                model.step(&mut x, from, to)
+            }
+        };
         // Split each RK4 interval at discontinuities, sample the right limit.
         while event < events.len() && events[event] <= t {
             let at = events[event];
             if start < at {
-                model.step(&mut x, start, at)?
+                integrate(start, at)?
             }
             start = at;
             event += 1;
         }
         if t > start {
-            model.step(&mut x, start, t)?
+            integrate(start, t)?
         }
         start = t;
         let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
@@ -1051,9 +1085,12 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     let traces:Vec<_>=signals.into_iter().map(|(scope,port,i,values)|json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values})).collect();
     let sampled = model.blocks.iter().any(|b| {
         matches!(b.op,Op::Dynamic{stride,..} if stride>0)
-            || matches!(b.op, Op::Limited(_) | Op::DigitalClock(..) | Op::Delay(_))
+            || matches!(
+                b.op,
+                Op::Machine(_) | Op::Limited(_) | Op::DigitalClock(..) | Op::Delay(_)
+            )
     });
     Ok(
-        json!({"time":time,"traces":traces,"states":x.len(),"method":if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
+        json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
     )
 }

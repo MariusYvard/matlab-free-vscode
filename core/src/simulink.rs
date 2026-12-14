@@ -8,7 +8,22 @@ use std::{
 };
 
 mod decisions;
+mod export;
+pub use export::save_slx;
 const PARAMETERS: &[&str] = &[
+    "Outputs",
+    "OutputSignals",
+    "InputSignalNames",
+    "OutputAsBus",
+    "NonVirtualBus",
+    "v0",
+    "v0_unit",
+    "i0",
+    "i0_unit",
+    "DCVoltage",
+    "DCCurrent",
+    "DCVoltage_unit",
+    "DCCurrent_unit",
     "SFBlockType",
     "Function",
     "Criteria",
@@ -197,7 +212,7 @@ impl Node {
                             if links.len() >= 8000 || origin.len() > 512 {
                                 return Err("Trop de connexions".into());
                             }
-                            links.push(json!({"from":origin,"to":target,"physical":b.prop("LineType")=="Connection"}))
+                            links.push(json!({"from":origin,"to":target,"physical":b.prop("LineType")=="Connection","signal":b.prop("Name")}))
                         }
                     }
                 }
