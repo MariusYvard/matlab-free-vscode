@@ -23,6 +23,12 @@ const esbuildProblemMatcherPlugin = {
 };
 
 async function main() {
+  const view = await esbuild.context({
+    entryPoints: ['src/viewer.ts'], bundle: true, minify: production,
+    platform: 'browser', format: 'iife', outdir: 'out'
+  })
+  if (watch) await view.watch()
+  else { await view.rebuild(); await view.dispose() }
   const ctx = await esbuild.context({
     entryPoints: ['src/extension.ts', 'src/worker.ts'],
     bundle: true,

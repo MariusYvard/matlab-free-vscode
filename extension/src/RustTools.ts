@@ -1,3 +1,7 @@
+import { randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
 import { basename } from 'path'
 import { RustSession } from './RustSession'
@@ -5,28 +9,24 @@ import { VariableExplorerPanel, WorkspaceVar } from './VariableExplorerPanel'
 
 const { window, workspace } = vscode
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const page = (body: string) => `<!DOCTYPE html><html lang="fr"><head>
-<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+const page = (body: string, nonce?: string) => `<!DOCTYPE html><html lang="fr"><head>
+<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${nonce ? "'nonce-"+nonce+"'" : "'none'"}">
 <style>
 body{max-width:980px;margin:2em auto;padding:0 2em;color:var(--vscode-foreground)}
 h1{font-size:1.55em} h2{font-size:1.1em} article{border-top:1px solid var(--vscode-panel-border);padding:.8em 0}
 pre{overflow:auto;line-height:1.65;background:var(--vscode-textCodeBlock-background);padding:1em}
 small{font-weight:normal;color:var(--vscode-descriptionForeground)}
 svg{width:100%;font-size:12px;fill:currentColor} polyline{stroke:var(--vscode-charts-blue);fill:none;stroke-width:2}
-</style></head><body>${body}</body></html>`
+nav {display:flex;gap:.4em;margin:.7em 0;flex-wrap:wrap}
+button,select{background:var(--vscode-button-secondaryBackground,#34445c);color:var(--vscode-button-secondaryForeground,#fff);border:0;border-radius:4px;padding:.4em .8em;cursor:pointer}
+canvas,.interactive svg{display:block;width:100%;touch-action:none;cursor:grab;margin:1em 0}
+canvas:active,.interactive svg:active{cursor:grabbing}
+canvas:focus,.interactive svg:focus{outline:1px solid var(--vscode-focusBorder,#398cda)}
+</style></head><body>${body}${nonce?'<script nonce="'+nonce+'">'+readFileSync(join(__dirname,'viewer.js'),'utf8')+'</script>':''}</body></html>`
 
-function plot({x,y}: { x: number[], y: number[] }) {
-    const xmin = Math.min(...x), xmax = Math.max(...x)
-    const ymin = Math.min(...y), ymax = Math.max(...y)
-    const scale = (v: number, a: number, b: number) => a === b ? 0.5 : (v-a)/(b-a)
-    const points = x.map((v,i) =>
-        `${(80 + 680*scale(v,xmin,xmax)).toFixed(2)},${(330 - 300*scale(y[i],ymin,ymax)).toFixed(2)}`
-    ).join(' ')
-    const ticks = Array.from({length:5}, (_,i) => `
-        <path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h680 M${80+i*170} 30v300"/>
-        <text x="70" y="${334-75*i}" text-anchor="end">${+(ymin+(ymax-ymin)*i/4).toPrecision(4)}</text>
-        <text x="${80+i*170}" y="352" text-anchor="middle">${+(xmin+(xmax-xmin)*i/4).toPrecision(4)}</text>`).join('')
-    return `<svg role="img" aria-label="Courbe de ${x.length} points" viewBox="0 0 810 380">${ticks}<polyline points="${points}"/></svg>`
+function showInteractive(panel:vscode.WebviewPanel,body:string) {
+    panel.webview.options={enableScripts:true,localResourceRoots:[]}
+    panel.webview.html=page(body,randomBytes(18).toString('base64'))
 }
 
 interface Entry {
@@ -87,8 +87,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                         {viewColumn: vscode.ViewColumn.Beside, preserveFocus:true}, {localResourceRoots:[]})
                     this.figure.onDidDispose(() => { this.figure = undefined })
                 }
-                this.figure.webview.html = page(report.plots.map((p: any, i: number) =>
-                    `<h2>Figure ${i+1} <small> · ${p.x.length} points</small></h2>${plot(p)}`).join(''))
+                showInteractive(this.figure,charts(report.plots))
                 this.figure.reveal(undefined, true)
             }
             return report
@@ -117,6 +116,31 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.showVariables()
     }
 
+    async importTable(uri?: vscode.Uri) {
+        uri ??= (await window.showOpenDialog({filters:{'CSV / Excel':['csv','xlsx']}, canSelectMany:false}))?.[0]
+        if (!uri) return
+        const name = await window.showInputBox({prompt:'Nom de la nouvelle matrice',value:'data',
+            validateInput: s => !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(s) ? 'Identifiant MATLAB attendu' :
+                this.vars.some(v=>v.name===s) ? 'Cette variable existe déjà' : undefined})
+        if (!name) return
+        const bytes = Buffer.concat([Buffer.from(name+'\0'),await file(uri)])
+        this.vars = await this.engine.call(/\.xlsx$/i.test(uri.path) ? 'loadXlsx' : 'loadCsv',bytes)
+        this.showVariables()
+    }
+
+    async exportTable() {
+        const choices = this.vars.filter(v=>['logical','double'].includes(v.class) && v.size.split('×').length===2)
+        if (!choices.length) throw Error('Aucune matrice réelle 2D à exporter.')
+        const name = await window.showQuickPick(choices.map(v=>v.name),{placeHolder:'Matrice à exporter'})
+        if (!name) return
+        const uri = await window.showSaveDialog({filters:{'CSV':['csv'],'Excel':['xlsx']}})
+        if (!uri) return
+        if (!/\.(csv|xlsx)$/i.test(uri.path)) throw Error('Choisir un fichier CSV ou XLSX.')
+        const bytes = await this.engine.call(/\.xlsx$/i.test(uri.path) ? 'saveXlsx' : 'saveCsv',name)
+        await workspace.fs.writeFile(uri,bytes)
+        window.setStatusBarMessage('Matrice enregistrée',4000)
+    }
+
     async save() {
         const data = await this.engine.call('save')
         const uri = await window.showSaveDialog({filters:{MAT:['mat']}})
@@ -141,7 +165,13 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         panel.webview.options = {enableScripts:false,localResourceRoots:[]}
         try {
             const data = await file(uri)
-            if (uri.path.toLowerCase().endsWith('.mlx')) {
+            if (/\.(slx|mdl)$/i.test(uri.path)) {
+                const {systems}=await this.engine.call('diagram',data)
+                showInteractive(panel,title+diagrams(systems))
+            } else if (/\.fig$/i.test(uri.path)) {
+                const {plots}=await this.engine.call('figure',data)
+                showInteractive(panel,title+'<p>Aperçu des séries numériques · Styles et axes reconstitués</p>'+charts(plots))
+            } else if (uri.path.toLowerCase().endsWith('.mlx')) {
                 const {code} = await this.engine.call('extract',data)
                 panel.webview.html = page(title + '<p>Code uniquement · Utilisez « MATLAB: Extraire le code MLX vers un script » pour ouvrir une copie modifiable.</p><pre>' + escape(code) + '</pre>')
             } else {

@@ -1,6 +1,6 @@
 use crate::{
     matrix::{self, Matrix, MAX, Z},
-    script, Result, Workspace,
+    Result, Workspace,
 };
 pub const MAX_CELLS: usize = 16_384;
 
@@ -18,6 +18,8 @@ pub enum Handle {
 pub enum Data {
     Handle(std::sync::Arc<Handle>),
     Num(Matrix),
+    Tensor(Vec<usize>, Matrix),
+    Records(usize, usize, Vec<Workspace>),
     Text(String),
     Record(Workspace),
     Cells(usize, usize, Vec<Data>),
@@ -48,8 +50,8 @@ impl Data {
     }
     pub fn shape(&self) -> (usize, usize) {
         match self {
-            Self::Num(m) => (m.rows, m.cols),
-            Self::Cells(r, c, _) => (*r, *c),
+            Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
+            Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
             Self::Handle(_) | Self::Record(_) => (1, 1),
             Self::Empty => (0, 0),
@@ -57,19 +59,22 @@ impl Data {
     }
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Num(m) if m.logical => "logical",
-            Self::Num(m) if m.complex() => "complex double",
-            Self::Num(_) | Self::Empty => "double",
+            Self::Tensor(_, m) | Self::Num(m) if m.logical => "logical",
+            Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
+            Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
             Self::Handle(_) => "function_handle",
-            Self::Record(_) => "struct",
+            Self::Records(..) | Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
         }
     }
     pub fn bytes(&self) -> usize {
         match self {
-            Self::Num(m) if m.logical => m.data.len(),
-            Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
+            Self::Tensor(_, m) | Self::Num(m) if m.logical => m.data.len(),
+            Self::Records(_, _, rows) => {
+                rows.iter().flat_map(|m| m.values()).map(Self::bytes).sum()
+            }
+            Self::Tensor(_, m) | Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
             Self::Record(v) => v.values().map(Self::bytes).sum(),
             Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
@@ -84,7 +89,10 @@ impl Data {
             Ok(total.saturating_add(v.weight(depth + 1)?))
         };
         match self {
-            Self::Num(m) => Ok(m.data.len()),
+            Self::Records(_, _, rows) => rows.iter().try_fold(1, |n, rec| {
+                rec.values().try_fold(n + 1 + 8 * rec.len(), add)
+            }),
+            Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
             Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
             Self::Cells(_, _, v) => v.iter().try_fold(8 * v.len() + 1, add),
@@ -116,6 +124,11 @@ impl Data {
                     format!("@({}) {body}\n", inputs.join(","))
                 }
             },
+            Self::Records(r, c, rows) => format!(
+                "{r}×{c} struct: {}\n",
+                rows[0].keys().cloned().collect::<Vec<_>>().join(", ")
+            ),
+            Self::Tensor(d, m) => format!("{d:?} {}\n{}", self.kind(), m.display()),
             Self::Num(m) => m.display(),
             Self::Record(map) => map
                 .iter()
@@ -157,27 +170,41 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
-        ("struct", n) if n % 2 == 0 => {
-            let mut fields = Workspace::new();
-            let mut it = args.into_iter();
-            while let Some(k) = it.next() {
-                let key = k.text()?;
-                if !script::valid_name(key) {
-                    return Err("Nom de champ incorrect".into());
-                }
-                let mut val = it.next().unwrap();
-                if let Cells(_, _, mut cells) = val {
-                    if cells.len() != 1 {
-                        return Err("Tableaux de structures non pris en charge".into());
-                    }
-                    val = cells.remove(0);
-                }
-                if fields.insert(key.into(), val).is_some() {
-                    return Err("Champ en double".into());
-                }
-            }
-            Ok(Record(fields))
+        ("norm", 2) if matches!(&args[1],Text(t) if t=="fro") => {
+            let m = args.remove(0).matrix()?;
+            Ok(Data::scalar(
+                m.data.iter().fold(0.0_f64, |acc, z| acc.hypot(z.norm())),
+            ))
         }
+        ("diag", 1) => {
+            let m = args.remove(0).matrix()?;
+            if m.rows.min(m.cols) == 1 {
+                Ok(Num(Matrix::new(m.data.len(), m.data.len(), |i, j| {
+                    if i == j {
+                        m.data[i]
+                    } else {
+                        Z::default()
+                    }
+                })?))
+            } else {
+                Ok(Num(Matrix::new(m.rows.min(m.cols), 1, |i, _| m.get(i, i))?))
+            }
+        }
+        ("struct", n) if n % 2 == 0 => crate::arrays::records(args),
+        ("reshape", n) if n >= 2 => crate::arrays::shape_call(name, args),
+        ("zeros" | "ones" | "true" | "false", n) if n > 0 => crate::arrays::shape_call(name, args),
+        ("cat", n) if n >= 2 => crate::arrays::stack(args),
+        ("ndims", 1) => Ok(Data::scalar(args[0].dims().len() as f64)),
+        ("squeeze", 1) => match args.remove(0) {
+            Tensor(d, m) => {
+                let mut dims: Vec<_> = d.into_iter().filter(|n| *n > 1).collect();
+                while dims.len() < 2 {
+                    dims.push(1)
+                }
+                Data::shaped(dims, m)
+            }
+            v => Ok(v),
+        },
         ("cell", 1 | 2) => {
             let r = count(0)?;
             let c = if args.len() == 1 { r } else { count(1)? };
@@ -188,16 +215,20 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         ("fieldnames", 1) => match args.remove(0) {
             Record(m) => Ok(Cells(m.len(), 1, m.into_keys().map(Text).collect())),
+            Records(_, _, mut v) => call("fieldnames", vec![Record(v.remove(0))]),
             _ => Err("Structure attendue".into()),
         },
-        ("isfield", 2) => bool_value(args[0].field(args[1].text()?).is_ok()),
-        ("isstruct", 1) => bool_value(matches!(args[0], Record(_))),
+        ("isfield", 2) => bool_value(match &args[0] {
+            Records(_, _, v) => v[0].contains_key(args[1].text()?),
+            a => a.field(args[1].text()?).is_ok(),
+        }),
+        ("isstruct", 1) => bool_value(matches!(args[0], Record(_) | Records(..))),
         ("iscell", 1) => bool_value(matches!(args[0], Cells(..))),
         ("ischar", 1) => bool_value(matches!(args[0], Text(_))),
-        ("islogical", 1) => bool_value(matches!(&args[0],Num(m) if m.logical)),
-        ("isnumeric", 1) => {
-            bool_value(matches!(&args[0], Empty) || matches!(&args[0],Num(m) if !m.logical))
-        }
+        ("islogical", 1) => bool_value(matches!(&args[0],Num(m)|Tensor(_,m) if m.logical)),
+        ("isnumeric", 1) => bool_value(
+            matches!(&args[0], Empty) || matches!(&args[0],Num(m)|Tensor(_,m) if !m.logical),
+        ),
         ("any" | "all", 1) if matches!(args[0], Empty) => bool_value(name == "all"),
         ("nnz" | "sum", 1) if matches!(args[0], Empty) => Ok(Data::scalar(0.)),
         ("any" | "all", 2) if matches!(&args[1],Text(t) if t=="all") => {
@@ -218,18 +249,14 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         ("strcmp", 2) => bool_value(args[0].text()? == args[1].text()?),
         ("size", 1 | 2) | ("length" | "numel", 1) => {
-            let (r, c) = args[0].shape();
+            let dims = args[0].dims();
             if name == "size" && args.len() == 1 {
-                return Ok(Num(Matrix::new(1, 2, |_, j| [r, c][j] as f64)?));
+                return Ok(Num(Matrix::new(1, dims.len(), |_, j| dims[j] as f64)?));
             }
             Ok(Data::scalar(match name {
-                "length" => r.max(c),
-                "numel" => r * c,
-                _ => match count(1)? {
-                    1 => r,
-                    2 => c,
-                    _ => 1,
-                },
+                "length" => *dims.iter().max().unwrap(),
+                "numel" => dims.iter().product(),
+                _ => dims.get(count(1)? - 1).copied().unwrap_or(1),
             } as f64))
         }
         ("cell2mat", 1) => {

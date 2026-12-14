@@ -37,8 +37,9 @@ jobs:
 
       - name: Compare MAT files and numerical results
         run: |
-          python -m pip install numpy scipy h5py
+          python -m pip install numpy scipy h5py openpyxl
           python ../test/interop.py
+          python ../test/science.py
 
       - name: Compile extension and exercise WebAssembly
         run: |

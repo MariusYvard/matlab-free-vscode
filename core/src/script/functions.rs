@@ -109,6 +109,30 @@ impl<'a> Parser<'a> {
             return self.map_handle(name, args).map(|v| vec![v]);
         }
         let Some(f) = self.functions.get(name).cloned() else {
+            if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
+                return crate::linalg::call(name, args, nout);
+            }
+            if matches!(name, "integral" | "ode45" | "fzero") {
+                return self.scientific(name, args, nout);
+            }
+            if name == "meshgrid" && (1..=2).contains(&args.len()) && (1..=2).contains(&nout) {
+                let mut args = args.into_iter();
+                let x = args.next().unwrap().matrix()?;
+                let y = if let Some(v) = args.next() {
+                    v.matrix()?
+                } else {
+                    x.clone()
+                };
+                if x.rows.min(x.cols) != 1 || y.rows.min(y.cols) != 1 {
+                    return Err("Vecteurs attendus".into());
+                }
+                let (r, c) = (y.data.len(), x.data.len());
+                let mut out = vec![V::Num(M::new(r, c, |_, j| x.data[j])?)];
+                if nout == 2 {
+                    out.push(V::Num(M::new(r, c, |i, _| y.data[i])?))
+                }
+                return Ok(out);
+            }
             if name == "find" {
                 return super::find(args, nout);
             }
@@ -130,9 +154,15 @@ impl<'a> Parser<'a> {
                     .map(V::Num)
                     .collect());
             }
-            if name == "size" && args.len() == 1 && nout == 2 {
-                let (r, c) = args[0].shape();
-                return Ok(vec![V::scalar(r as f64), V::scalar(c as f64)]);
+            if name == "size" && args.len() == 1 && nout >= 2 {
+                let mut d = args[0].dims();
+                d.resize(d.len().max(nout), 1);
+                d[nout - 1] = d[nout - 1..].iter().product();
+                return Ok(d
+                    .into_iter()
+                    .take(nout)
+                    .map(|k| V::scalar(k as f64))
+                    .collect());
             }
             if nout != 1 {
                 self.missing = Some(name.into());

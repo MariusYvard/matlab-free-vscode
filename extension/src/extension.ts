@@ -1,4 +1,5 @@
 import * as vscode from 'vscode'
+import { registerLanguageTools } from './LanguageTools'
 import { RustTools } from './RustTools'
 
 const { window, commands } = vscode
@@ -14,6 +15,7 @@ function currentSection(editor: vscode.TextEditor) {
 }
 
 export async function activate(context: vscode.ExtensionContext) {
+    registerLanguageTools(context)
     const rust = new RustTools()
     context.subscriptions.push(rust, window.registerCustomEditorProvider('matlab-free.files',rust))
     const status = window.createStatusBarItem(vscode.StatusBarAlignment.Right, 30)
@@ -46,6 +48,8 @@ export async function activate(context: vscode.ExtensionContext) {
         })
     }
 
+    register('importTable', uri => rust.importTable(uri))
+    register('exportTable', () => rust.exportTable())
     register('openMat', uri => rust.load(uri))
     register('saveMat', () => rust.save())
     register('extractMlx', uri => rust.extract(uri))

@@ -1,5 +1,14 @@
 # Historique
 
+## 0.9.0
+
+- Décompositions matricielles, intégration, recherche de racines et résolution adaptative de systèmes différentiels.
+- Indexation de tableaux numériques multidimensionnels et de tableaux de structures. Échange MAT Level 5.
+- Figures en grille, graphiques 2D et vues 3D avec rotation, déplacement et zoom.
+- Aperçu des séries de fichiers FIG et des schémas SLX et MDL compatibles en lecture seule.
+- Import et export de matrices CSV et XLSX.
+- Suggestions de fonctions et de variables, signatures au survol et diagnostics de structure dans les fichiers MATLAB.
+
 ## 0.8.1
 
 - Le VSIX utilise exclusivement le moteur Rust intégré. Les raccourcis et commandes partagent la même session.

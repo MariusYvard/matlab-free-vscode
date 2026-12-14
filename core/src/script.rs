@@ -1,5 +1,8 @@
+pub(crate) mod analysis;
+mod charts;
 mod functions;
 mod handles;
+mod science;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},
     value::{self, check, Data as V, MAX_CELLS},
@@ -148,6 +151,7 @@ struct Parser<'a> {
     vars: &'a mut Workspace,
     text: String,
     plots: Vec<Value>,
+    layout: Option<[usize; 3]>,
 }
 
 impl<'a> Parser<'a> {
@@ -229,10 +233,87 @@ impl<'a> Parser<'a> {
             .collect::<Result<Vec<_>>>()?;
         Ok((ids, ix.rows, ix.cols))
     }
+    fn tensor_offsets(&mut self, dims: &[usize]) -> Result<(Vec<usize>, Vec<usize>)> {
+        let mut depth = 0;
+        let mut axes = 1;
+        for token in &self.t[self.at..] {
+            match token.s {
+                "(" | "[" | "{" => depth += 1,
+                ")" if depth == 0 => break,
+                ")" | "]" | "}" => depth -= 1,
+                "," if depth == 0 => axes += 1,
+                _ => {}
+            }
+        }
+        if axes > 16 {
+            return Err("Trop d’indices".into());
+        }
+        if axes <= 2 {
+            let (r, c, ids) = self.offsets(dims[0], dims[1..].iter().product(), false)?;
+            return Ok((vec![r, c], ids));
+        }
+        let mut ids = vec![0];
+        let mut shape = vec![];
+        let mut stride = 1;
+        for axis in 0..axes {
+            if axis > 0 {
+                self.expect(",")?
+            }
+            let n = if axis + 1 == axes && axis < dims.len() {
+                dims[axis..].iter().product()
+            } else {
+                dims.get(axis).copied().unwrap_or(1)
+            };
+            let (ix, _, _) = self.indices(n)?;
+            shape.push(ix.len());
+            if ix.len().saturating_mul(ids.len()) > MAX {
+                return Err("Sélection trop grande".into());
+            }
+            ids = ix
+                .iter()
+                .flat_map(|x| ids.iter().map(move |k| k + x * stride))
+                .collect();
+            stride *= n;
+        }
+        self.expect(")")?;
+        Ok((shape, ids))
+    }
     fn index(&mut self, a: V, brace: bool) -> Result<V> {
+        if let V::Tensor(d, m) = a {
+            if brace {
+                return Err("Accolades réservées aux cellules".into());
+            }
+            let (shape, ids) = self.tensor_offsets(&d)?;
+            if ids.is_empty() {
+                return Ok(V::Empty);
+            }
+            return V::shaped(
+                shape,
+                M::new(ids.len(), 1, |i, _| m.data[ids[i]])?.typed(m.logical),
+            );
+        }
         let (r, c) = a.shape();
         let (rows, cols, ids) = self.offsets(r, c, brace)?;
         match a {
+            V::Record(_) if !brace && ids.len() == 1 => Ok(a),
+            V::Records(_, _, records) if !brace && !ids.is_empty() && ids.len() <= MAX_CELLS => {
+                if ids.len() == 1 {
+                    return Ok(V::Record(records[ids[0]].clone()));
+                }
+                let mut items = vec![];
+                let mut weight = 0;
+                for i in ids {
+                    let rec = &records[i];
+                    for v in rec.values() {
+                        weight += 8 + v.weight(0)?
+                    }
+                    if weight > 2 * MAX {
+                        return Err("Sélection trop grande".into());
+                    }
+                    items.push(rec.clone())
+                }
+                Ok(V::Records(rows, cols, items))
+            }
             V::Num(_) if !brace && ids.is_empty() => Ok(V::Empty),
             V::Num(m) if !brace => Ok(V::Num(
                 M::new(rows, cols, |r, c| m.data[ids[c * rows + r]])?.typed(m.logical),
@@ -556,6 +637,58 @@ impl<'a> Parser<'a> {
         false
     }
 
+    fn record_set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
+        let (r, c) = slot.shape();
+        let old = self.end.replace(r * c);
+        let mut i = matrix::count(self.expr(0, false)?.number()?)? - 1;
+        self.end = old;
+        if self.take(",") {
+            let j = matrix::count(self.expr(0, false)?.number()?)? - 1;
+            if i >= r || j >= c {
+                return Err("Indice hors tableau de structures".into());
+            }
+            i += r * j;
+        }
+        self.expect(")")?;
+        if i >= MAX_CELLS || r > 1 && i >= r * c {
+            return Err("Indice de structure hors limites".into());
+        }
+        let mut records = match std::mem::replace(slot, V::Empty) {
+            V::Empty => vec![],
+            V::Record(rec) => vec![rec],
+            V::Records(_, _, rows) => rows,
+            _ => unreachable!(),
+        };
+        let mut item = V::Record(records.get(i).cloned().unwrap_or_default());
+        self.set(&mut item, depth + 1)?;
+        let V::Record(mut item) = item else {
+            return Err("Structure attendue".into());
+        };
+        let count = records.len().max(i + 1);
+        let mut keys = std::collections::BTreeSet::new();
+        if let Some(first) = records.first() {
+            keys.extend(first.keys().cloned())
+        }
+        keys.extend(item.keys().cloned());
+        if keys.len() > 256 || count * keys.len() > 2 * MAX / 8 {
+            return Err("Trop de champs".into());
+        }
+        records.resize_with(count, Workspace::new);
+        for key in keys {
+            item.entry(key.clone()).or_insert(V::Empty);
+            for rec in &mut records {
+                rec.entry(key.clone()).or_insert(V::Empty);
+            }
+        }
+        records[i] = item;
+        *slot = if count == 1 {
+            V::Record(records.remove(0))
+        } else {
+            V::Records(r.max(1), count / r.max(1), records)
+        };
+        Ok(())
+    }
+
     fn set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
         if depth > 16 {
             return Err("Affectation trop imbriquée".into());
@@ -577,6 +710,16 @@ impl<'a> Parser<'a> {
         let brace = self.take("{");
         if !brace {
             self.expect("(")?
+        }
+        if !brace {
+            if let V::Tensor(d, m) = slot {
+                let (_, ids) = self.tensor_offsets(d)?;
+                self.expect("=")?;
+                return crate::arrays::assign(m, ids, self.expr(0, false)?);
+            }
+            if matches!(slot, V::Empty | V::Record(_) | V::Records(..)) {
+                return self.record_set(slot, depth);
+            }
         }
         let (r, c) = slot.shape();
         let (nr, nc, ix) = self.offsets(r, c, brace)?;
@@ -768,35 +911,37 @@ impl<'a> Parser<'a> {
                         self.vars.remove(name);
                     }
                 }
-            } else if matches!(self.peek(), "disp" | "plot") && self.t[self.at + 1].s == "(" {
+            } else if matches!(
+                self.peek(),
+                "disp"
+                    | "plot"
+                    | "scatter"
+                    | "mesh"
+                    | "surf"
+                    | "subplot"
+                    | "plot3"
+                    | "scatter3"
+                    | "bar"
+                    | "stem"
+                    | "stairs"
+                    | "area"
+                    | "histogram"
+                    | "imagesc"
+                    | "heatmap"
+                    | "contour"
+                    | "title"
+                    | "xlabel"
+                    | "ylabel"
+                    | "zlabel"
+            ) && self.t[self.at + 1].s == "("
+            {
                 let cmd = self.next();
                 self.next();
-                let mut args = self.args()?;
-                match (cmd, args.len()) {
-                    ("disp", 1) => self.text.push_str(&args[0].display()),
-                    ("plot", 1 | 2) => {
-                        let y = args.pop().unwrap().matrix()?;
-                        let x = if args.is_empty() {
-                            M::new(1, y.data.len(), |_, j| (j + 1) as f64)?
-                        } else {
-                            args.remove(0).matrix()?
-                        };
-                        if self.plots.len() >= 8
-                            || x.data.len() != y.data.len()
-                            || x.data.len() > 20000
-                            || x.rows.min(x.cols) != 1
-                            || y.rows.min(y.cols) != 1
-                            || x.data
-                                .iter()
-                                .chain(&y.data)
-                                .any(|v| !v.is_finite() || v.im != 0.)
-                        {
-                            return Err("plot attend des vecteurs finis de même longueur (20 000 points, 8 figures maximum)".into());
-                        }
-                        self.plots
-                            .push(json!({"x":x.real_data()?,"y":y.real_data()?}));
-                    }
-                    _ => return Err(format!("Arguments de {cmd} non pris en charge")),
+                let args = self.args()?;
+                if cmd == "disp" && args.len() == 1 {
+                    self.text.push_str(&args[0].display())
+                } else {
+                    self.chart(cmd, args)?
                 }
             } else if self
                 .functions
@@ -861,6 +1006,7 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
         vars,
         text: String::new(),
         plots: Vec::new(),
+        layout: None,
     };
     let stop = p.definitions()?;
     // Append only validated function bodies. Their token indices share the same

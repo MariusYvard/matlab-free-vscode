@@ -101,6 +101,7 @@ impl Parser<'_> {
             end: None,
             text: String::new(),
             plots: vec![],
+            layout: None,
         };
         let result = child.expr(0, false);
         self.missing = child.missing.take();

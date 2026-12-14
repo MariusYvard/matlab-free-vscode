@@ -20,7 +20,7 @@ with zipfile.ZipFile(package) as archive:
                                     ('version', 'Version', version)]:
         if manifest[key] != expected or metadata[key] != expected or identity.get(xml_key) != expected:
             sys.exit(f'Unexpected package identity: {key}')
-    for path in ('out/extension.js', 'out/worker.js', 'out/THIRD_PARTY.txt',
+    for path in ('out/extension.js', 'out/viewer.js', 'out/worker.js', 'out/THIRD_PARTY.txt',
                  'readme.md', 'changelog.md', 'LICENSE.txt', 'syntaxes/matlab.tmLanguage.json'):
         if not archive.read('extension/' + path).strip():
             sys.exit(f'Empty file: {path}')

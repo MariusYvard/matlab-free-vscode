@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project'] as const
+const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure'] as const
 export type Operation = typeof operations[number]
 interface Exports {
     memory: WebAssembly.Memory
@@ -25,6 +25,6 @@ export class Core {
         const n = this.api.process(operations.indexOf(operation))
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
-        return operation === 'save' ? Uint8Array.from(output) : JSON.parse(output.toString())
+        return operation.startsWith('save') ? Uint8Array.from(output) : JSON.parse(output.toString())
     }
 }

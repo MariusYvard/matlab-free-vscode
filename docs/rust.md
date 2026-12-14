@@ -28,7 +28,7 @@ plot(v)
 - Les structures scalaires acceptent `struct('nom',valeur)`, les champs imbriqués et `fieldnames`, `isfield`, `isstruct`. Les tableaux de cellules acceptent `cell(m,n)`, `{a,b;c,d}`, la sélection `C(:,1)`, l'accès au contenu `C{1,2}` et l'affectation dans les dimensions existantes. `cell2mat` concatène des blocs numériques compatibles. Les littéraux textuels simples et doubles sont représentés en caractères, sans classe string distincte.
 - Les suffixes `i` et `j` restent imaginaires si une variable masque la constante. Utiliser `complex`, `real`, `imag`, `angle`, `abs`, `conj`, `isreal`. La transposition `'` conjugue les valeurs et `.'` les conserve. Les fonctions élémentaires, les produits et les systèmes carrés acceptent les complexes. Pour un graphique utiliser les parties réelles, imaginaires ou le module.
 - [RustFFT](https://github.com/ejmahler/RustFFT) fournit les transformées. `fft` et `ifft` travaillent sur la première dimension non singleton. `fft(A,[],2)` traite chaque ligne. Un nombre de points explicite tronque ou complète par des zéros. `fft2`, `ifft2`, `fftshift` et `ifftshift` traitent les deux dimensions. L'inverse divise par la longueur de chaque axe. [Référence MATLAB](https://www.mathworks.com/help/matlab/ref/fft.html).
-- Les tableaux de structures, les classes, les fonctions imbriquées, les dimensions supérieures à deux, les listes de valeurs de plusieurs cellules, les toolboxes et les tableaux vides de dimensions arbitraires restent hors périmètre. Les tests comparent des comportements précis. Les valeurs non finies et systèmes mal conditionnés peuvent diverger de MATLAB.
+- Les classes, les fonctions imbriquées, les calculs N-D généraux, les listes de valeurs de plusieurs cellules, les toolboxes et les tableaux vides de dimensions arbitraires restent hors périmètre. Les tests comparent des comportements précis. Les valeurs non finies et systèmes mal conditionnés peuvent diverger de MATLAB.
 
 ### Fonctions anonymes et filtrage
 
@@ -36,6 +36,20 @@ plot(v)
 - Un handle reste disponible dans la session. Si un handle subsiste, même dans une structure ou une cellule, l'export MAT échoue explicitement. Retirez la variable concernée avec `clear f` avant export.
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
+
+## Calcul et données en version 0.9.0
+
+- Matrices finies jusqu’à 256 × 256. `eig` renvoie les valeurs et, sur demande, les vecteurs propres. Une base dégénérée peut être refusée. `svd` renvoie les valeurs singulières ou les facteurs, avec option `'econ'`. `rank` et `pinv` acceptent une tolérance absolue. `det`, `diag` et `norm(A,'fro')` complètent ces opérations. Pas de calcul creux ni de problème généralisé.
+- `integral(f,a,b)` traite des valeurs scalaires réelles ou complexes sur un intervalle fini par quadrature adaptative. `fzero(f,x0)` cherche un changement de signe, puis procède par dichotomie. Deux bornes peuvent être fournies. `[t,y]=ode45(f,tspan,y0)` traite les problèmes non raides par Dormand-Prince 5(4), avec tolérances absolue 1e-10 et relative 1e-8, jusqu’à 256 composantes et 12 000 essais de pas. La grille de sortie et les tolérances diffèrent de MATLAB. Les événements et options de solveur ne sont pas implémentés.
+- Les tableaux numériques de 2 à 16 dimensions peuvent être créés, découpés, modifiés et échangés en MAT Level 5. Utiliser `reshape`, `zeros`, `ones`, `cat(3,A,B)`, `size`, `ndims`, `squeeze`, `A(:,:,2)`. Les calculs matriciels s’appliquent aux pages extraites. Les tableaux de structures 2D acceptent la construction par cellules, l’indexation, la mise à jour par champ et l’extension linéaire en ligne.
+- En CLI, `mfv-core run calcul.m --load entree.xlsx --save sortie.csv --variable result` lit la matrice dans `data` et exporte `result`. Dans VS Code, importer ou exporter par la palette. Le CSV est numérique UTF-8 sans en-tête, séparé par virgule, tabulation ou point-virgule. Les cellules vides internes deviennent NaN. XLSX utilise la première feuille en lecture et une feuille numérique en écriture. L’export Excel exige des valeurs réelles finies. Pas de recalcul des formules ni de préservation des styles.
+- `mfv-core check exemple.m` effectue une analyse structurelle. L’éditeur utilise ce même analyseur pour proposer les variables et signaler certains délimiteurs, blocs ou affectations incomplets. Les diagnostics ne constituent pas une validation complète du langage.
+
+### Visualisations
+
+Le panneau de figures ne charge aucune bibliothèque distante. La grille `subplot` accepte jusqu'à huit emplacements. `plot`, `scatter`, `stem`, `bar`, `stairs`, `area`, `histogram` utilisent des vecteurs. `surf`, `mesh`, `imagesc`, `heatmap` et `contour` utilisent une grille de 10 000 points maximum. Les contours utilisent dix niveaux et une grille uniforme. `plot3` et `scatter3` utilisent trois vecteurs. Les vues 3D ont des axes normalisés indépendamment, un tri des facettes par profondeur moyenne et des contrôles de rotation, de zoom et de déplacement. Les matériaux et éclairages MATLAB ne sont pas reproduits.
+
+`mfv-core figure fichier.fig` lit les séries numériques accessibles dans les structures `hgS_*` (jusqu'à 32 séries), en ignorant les callbacks. Styles, légendes, groupement des axes, objets opaques et figures récentes sans cet arbre peuvent manquer. `mfv-core diagram fichier.slx` ou `mfv-core diagram fichier.mdl` renvoie les blocs et liaisons. Le lecteur traite les systèmes XML intégrés ou séparés et un sous-ensemble des MDL texte UTF-8. Il simplifie le tracé des branches et des ports. Aucune exécution, écriture, résolution de bibliothèque externe ou simulation du modèle.
 
 ## Formats
 
@@ -51,7 +65,7 @@ Les limites du moteur sont de 32 Mio en entrée, 64 Mio de blocs MAT zlib décom
 
 ## Vérification locale
 
-Depuis la racine, avec Rust stable, Node 24 et un Python disposant de NumPy, SciPy et h5py, exécuter les commandes suivantes.
+Depuis la racine, avec Rust stable, Node 24 et un Python disposant de NumPy, SciPy, openpyxl et h5py, exécuter les commandes suivantes.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -64,6 +78,7 @@ cd ..
 core/target/release/mfv-core run examples/signal.m --save sortie.mat
 core/target/release/mfv-core inspect sortie.mat
 python test/interop.py
+python test/science.py
 cd extension
 npm ci
 npm test
@@ -71,6 +86,12 @@ npm run package
 ```
 
 La commande `run` accepte aussi `--load entree.mat` et refuse d'écraser une sortie existante. Pour lire un Live Script, exécuter `mfv-core extract cours.mlx`. Pour tester les commandes VS Code, indiquer le dossier `extension` comme `--extensionDevelopmentPath` et le chemin absolu de [test/vscode.cjs](../extension/test/vscode.cjs) comme `--extensionTestsPath`, dans un profil de test isolé.
+
+### Vérifications 0.9.0
+
+- Les [tests scientifiques](../test/science.py) confrontent les résultats à NumPy, aux solutions analytiques, à SciPy et à openpyxl. Ils incluent un SLX et un FIG synthétiques.
+- Les [tests du panneau](../extension/test/viewer.cjs) utilisent Playwright et Chrome sans fenêtre. Depuis `extension`, après compilation et avec Playwright disponible, lancer `node test/viewer.cjs` en ajoutant éventuellement des chemins FIG et SLX. Les [tests VS Code](../extension/test/vscode.cjs) contrôlent aussi les onglets, les suggestions et les diagnostics.
+- Ces essais vérifient les comportements décrits ici. La compatibilité avec tous les scripts, les toolboxes et les modèles Simulink n'est pas établie.
 
 ### Vérifications 0.8.0
 

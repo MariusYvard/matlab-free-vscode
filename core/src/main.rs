@@ -28,22 +28,45 @@ fn read(path: &str) -> Result<Vec<u8>, String> {
 }
 fn command() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let usage="mfv-core inspect données.mat | extract cours.mlx | run calcul.m [--load entrée.mat] [--save sortie.mat]";
+    let usage="mfv-core inspect données.mat | extract cours.mlx | run calcul.m [--load entrée.mat] [--save sortie.mat|sortie.csv|sortie.xlsx] [--variable data]";
     let op = args.next().ok_or(usage)?;
     let path = args.next().ok_or(usage)?;
     let input = read(&path)?;
     let mut session = Session::default();
     match op.as_str() {
+        "check" => println!(
+            "{}",
+            mfv_core::analyze(std::str::from_utf8(&input).map_err(|e| e.to_string())?)
+        ),
+        "diagram" => println!("{}", mfv_core::diagram(&input)?),
+        "figure" => println!("{}", mfv_core::figure(&input)?),
         "inspect" => println!("{}", session.open(&input, false)?["entries"]),
         "extract" => print!("{}", extract(&input)?),
         "run" => {
             let mut save = None;
+            let mut variable = String::from("data");
+            let format = |file: &str| match file
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "csv" => Some(false),
+                "xlsx" => Some(true),
+                _ => None,
+            };
             while let Some(flag) = args.next() {
                 let file = args.next().ok_or(usage)?;
                 match flag.as_str() {
                     "--load" => {
-                        session.open(&read(&file)?, true)?;
+                        if let Some(excel) = format(&file) {
+                            session.import_table("data", &read(&file)?, excel)?;
+                        } else {
+                            session.open(&read(&file)?, true)?;
+                        }
                     }
+                    "--variable" => variable = file,
                     "--save" => save = Some(file),
                     _ => return Err(usage.into()),
                 }
@@ -70,7 +93,11 @@ fn command() -> Result<(), String> {
             };
             print!("{}", report["text"].as_str().unwrap());
             if let Some(dest) = save {
-                let bytes = session.save()?;
+                let bytes = if let Some(excel) = format(&dest) {
+                    session.export_table(&variable, excel)?
+                } else {
+                    session.save()?
+                };
                 fs::File::create_new(dest)
                     .and_then(|mut f| f.write_all(&bytes))
                     .map_err(|e| e.to_string())?;

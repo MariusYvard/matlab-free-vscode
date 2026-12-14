@@ -1,10 +1,18 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
+mod arrays;
+mod figures;
 mod fourier;
+mod linalg;
 mod mat;
 mod matrix;
 mod mlx;
 mod script;
+mod simulink;
+mod tables;
+pub use figures::figure;
+pub use simulink::diagram;
 mod value;
+pub use script::analysis::analyze;
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -63,8 +71,13 @@ fn summary(vars: &Workspace) -> Value {
     Value::Array(
         vars.iter()
             .map(|(name, v)| {
-                let (r, c) = v.shape();
-                json!({"name":name,"size":format!("{r} × {c}"),"class":v.kind(),"bytes":v.bytes()})
+                let size = v
+                    .dims()
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" × ");
+                json!({"name":name,"size":size,"class":v.kind(),"bytes":v.bytes()})
             })
             .collect(),
     )
@@ -133,6 +146,15 @@ mod wasm {
                     serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
                 session.project(&code, &files)?
             }
+            7 | 8 => {
+                let split = bytes.iter().position(|&b| b == 0).ok_or("Nom absent")?;
+                let name = std::str::from_utf8(&bytes[..split]).map_err(|e| e.to_string())?;
+                session.import_table(name, &bytes[split + 1..], op == 8)?
+            }
+            9 | 10 => return session.export_table(text()?, op == 10),
+            12 => diagram(bytes)?,
+            13 => figure(bytes)?,
+            11 => script::analysis::analyze(text()?),
             _ => return Err("Opération inconnue".into()),
         };
         Ok(reply.to_string().into_bytes())

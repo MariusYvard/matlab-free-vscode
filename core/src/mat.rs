@@ -85,6 +85,7 @@ impl<'a> Reader<'a> {
 
 #[derive(Default)]
 pub struct File {
+    graphics: bool,
     pub info: Vec<Value>,
     pub vars: Workspace,
     expanded: usize,
@@ -98,7 +99,7 @@ fn combine(re: Vec<f64>, im: Option<Vec<f64>>) -> Vec<Z> {
         .collect()
 }
 
-fn child(parent: &mut Reader, depth: usize, budget: &mut usize) -> Result<Data> {
+fn child(parent: &mut Reader, depth: usize, budget: &mut usize, graphics: bool) -> Result<Data> {
     let (kind, mut body) = parent.element()?;
     if kind != 14 {
         return Err("Sous-matrice MAT attendue".into());
@@ -109,23 +110,34 @@ fn child(parent: &mut Reader, depth: usize, budget: &mut usize) -> Result<Data> 
     let (ft, mut flags) = body.element()?;
     let (dt, mut dims) = body.element()?;
     let (nt, _) = body.element()?;
-    if ft != 6 || dt != 5 || nt != 1 || dims.bytes.len() != 8 {
+    if ft != 6 || dt != 5 || nt != 1 || !(8..=64).contains(&dims.bytes.len()) {
         return Err("Sous-matrice 2D attendue".into());
     }
     let bits = flags.word()?;
-    let rows = dims.word()? as usize;
-    let cols = dims.word()? as usize;
-    decode(body, bits, rows, cols, depth + 1, budget)
+    let mut shape = Vec::new();
+    while !dims.bytes.is_empty() {
+        shape.push(dims.word()? as usize)
+    }
+    decode(body, bits, &shape, depth + 1, budget, graphics)
 }
 
 fn decode(
     mut d: Reader,
     bits: u32,
-    rows: usize,
-    cols: usize,
+    shape: &[usize],
     depth: usize,
     budget: &mut usize,
+    graphics: bool,
 ) -> Result<Data> {
+    let rows = shape[0];
+    let cols = if shape.len() > 2 {
+        if !(6..=15).contains(&(bits & 255)) {
+            return Err("Seuls les tableaux numériques N-D sont pris en charge".into());
+        }
+        crate::arrays::volume(shape)? / rows
+    } else {
+        shape[1]
+    };
     let class = (bits & 255) as usize;
     let complex = bits & 0x800 != 0;
     let n = rows.saturating_mul(cols);
@@ -134,7 +146,7 @@ fn decode(
     }
     let cost = match class {
         1 if n <= MAX_CELLS => 8 * n + 1,
-        2 if n == 1 => 1,
+        2 if n > 0 && n <= MAX_CELLS => n + 1,
         4 if rows <= 1 => 4 * n + 1,
         6..=15 => n.max(1),
         _ => return Err("Classe ou dimensions non prises en charge".into()),
@@ -145,7 +157,7 @@ fn decode(
             rows,
             cols,
             (0..n)
-                .map(|_| child(&mut d, depth, budget))
+                .map(|_| child(&mut d, depth, budget, graphics))
                 .collect::<Result<Vec<_>>>()?,
         )),
         2 => {
@@ -160,17 +172,41 @@ fn decode(
             {
                 return Err("Table de champs MAT invalide".into());
             }
-            let mut fields = Workspace::new();
-            for field in names.bytes.chunks_exact(stride) {
-                *budget = budget.checked_sub(8).ok_or("Budget MAT dépassé")?;
-                let key = std::str::from_utf8(field.split(|b| *b == 0).next().unwrap())
-                    .map_err(|e| e.to_string())?;
-                if !script::valid_name(key) || fields.contains_key(key) {
-                    return Err("Nom de champ MAT invalide".into());
+            let mut items = Vec::with_capacity(n);
+            for _ in 0..n {
+                let mut fields = Workspace::new();
+                for field in names.bytes.chunks_exact(stride) {
+                    *budget = budget.checked_sub(8).ok_or("Budget MAT dépassé")?;
+                    let key = std::str::from_utf8(field.split(|b| *b == 0).next().unwrap())
+                        .map_err(|e| e.to_string())?;
+                    // FIG preview ignores callbacks, UI state and opaque application data.
+                    if graphics
+                        && !matches!(
+                            key,
+                            "type"
+                                | "properties"
+                                | "children"
+                                | "XData"
+                                | "YData"
+                                | "ZData"
+                                | "CData"
+                        )
+                    {
+                        d.element()?;
+                        continue;
+                    }
+                    if !script::valid_name(key) || fields.contains_key(key) {
+                        return Err("Nom de champ MAT invalide".into());
+                    }
+                    fields.insert(key.into(), child(&mut d, depth, budget, graphics)?);
                 }
-                fields.insert(key.into(), child(&mut d, depth, budget)?);
+                items.push(fields);
             }
-            Ok(Data::Record(fields))
+            Ok(if n == 1 {
+                Data::Record(items.remove(0))
+            } else {
+                Data::Records(rows, cols, items)
+            })
         }
         4 => {
             if n == 0 {
@@ -216,12 +252,15 @@ fn decode(
             } else {
                 None
             };
-            Ok(Data::Num(Matrix {
-                logical: bits & 0x200 != 0,
-                rows,
-                cols,
-                data: combine(re, im),
-            }))
+            Data::shaped(
+                shape.to_vec(),
+                Matrix {
+                    logical: bits & 0x200 != 0,
+                    rows,
+                    cols,
+                    data: combine(re, im),
+                },
+            )
         }
     }
 }
@@ -275,9 +314,9 @@ impl File {
             json!({"name":name,"shape":shape,"class":kind,"complex":complex,"loaded":false});
         let (rows, cols) = (shape[0], shape[1]);
         let n = rows.saturating_mul(cols);
-        if shape.len() == 2 && n <= MAX && self.vars.len() < 256 && script::valid_name(&name) {
+        if shape.len() <= 16 && n <= MAX && self.vars.len() < 256 && script::valid_name(&name) {
             let mut budget = 2 * MAX - self.values;
-            match decode(d, bits, rows, cols, 0, &mut budget) {
+            match decode(d, bits, &shape, 0, &mut budget, self.graphics) {
                 Ok(v) => {
                     self.values = 2 * MAX - budget;
                     item["preview"] = json!(v.display());
@@ -538,6 +577,9 @@ fn level73(bytes: &[u8]) -> Result<File> {
 }
 
 pub fn read(bytes: &[u8]) -> Result<File> {
+    read_mode(bytes, false)
+}
+pub fn read_mode(bytes: &[u8], graphics: bool) -> Result<File> {
     if bytes.starts_with(b"MATLAB 7.3")
         || bytes.starts_with(b"\x89HDF")
         || bytes.get(512..520) == Some(b"\x89HDF\r\n\x1a\n")
@@ -549,7 +591,10 @@ pub fn read(bytes: &[u8]) -> Result<File> {
         Some(b"MI") => true,
         _ => return level4(bytes),
     };
-    let mut f = File::default();
+    let mut f = File {
+        graphics,
+        ..Default::default()
+    };
     f.elements(
         Reader {
             bytes: &bytes[128..],
@@ -578,13 +623,13 @@ pub fn write(vars: &Workspace) -> Result<Vec<u8>> {
 }
 
 fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
-    let (rows, cols) = v.shape();
+    let dims = v.dims();
     let class: u64 = match v {
         Data::Cells(..) => 1,
-        Data::Record(_) => 2,
+        Data::Records(..) | Data::Record(_) => 2,
         Data::Text(_) => 4,
-        Data::Num(m) if m.logical => 9 | 0x200,
-        Data::Num(m) if m.complex() => 6 | 0x800,
+        Data::Tensor(_, m) | Data::Num(m) if m.logical => 9 | 0x200,
+        Data::Tensor(_, m) | Data::Num(m) if m.complex() => 6 | 0x800,
         _ => 6,
     };
     let mut body = vec![];
@@ -592,11 +637,14 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
     emit(
         &mut body,
         5,
-        &[(rows as u32).to_le_bytes(), (cols as u32).to_le_bytes()].concat(),
+        &dims
+            .iter()
+            .flat_map(|&n| (n as u32).to_le_bytes())
+            .collect::<Vec<_>>(),
     );
     emit(&mut body, 1, name.as_bytes());
     match v {
-        Data::Num(m) if m.logical => emit(
+        Data::Tensor(_, m) | Data::Num(m) if m.logical => emit(
             &mut body,
             2,
             &m.data
@@ -604,7 +652,7 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 .map(|x| (x.re != 0.) as u8)
                 .collect::<Vec<_>>(),
         ),
-        Data::Num(m) => {
+        Data::Tensor(_, m) | Data::Num(m) => {
             emit(
                 &mut body,
                 9,
@@ -630,7 +678,13 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 write_value(&mut body, "", item)?
             }
         }
-        Data::Record(fields) => {
+        Data::Records(..) | Data::Record(_) => {
+            let records = match v {
+                Data::Record(rec) => std::slice::from_ref(rec),
+                Data::Records(_, _, rows) => rows.as_slice(),
+                _ => unreachable!(),
+            };
+            let fields = &records[0];
             let width = 1 + fields.keys().map(String::len).max().unwrap_or(0);
             emit(&mut body, 5, &(width as u32).to_le_bytes());
             let mut names = vec![0; fields.len() * width];
@@ -638,8 +692,13 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 slot[..key.len()].copy_from_slice(key.as_bytes())
             }
             emit(&mut body, 1, &names);
-            for item in fields.values() {
-                write_value(&mut body, "", item)?
+            for rec in records {
+                if !rec.keys().eq(fields.keys()) {
+                    return Err("Champs incompatibles".into());
+                }
+                for item in rec.values() {
+                    write_value(&mut body, "", item)?
+                }
             }
         }
         Data::Handle(_) => {

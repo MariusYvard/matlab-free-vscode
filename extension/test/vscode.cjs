@@ -14,15 +14,39 @@ exports.run = async function () {
     assert.equal(second.text,'r =\n0\n')
     const file = await commands.executeCommand('matlab-free.runFile')
     assert.deepEqual(file.plots[0].y,[2,3])
+    const completion = await commands.executeCommand('vscode.executeCompletionItemProvider',doc.uri,new vscode.Position(0,0))
+    assert.ok(completion.items.some(i=>i.label==='ode45'))
     await commands.executeCommand('matlab-free.clearWorkspace')
 
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
     const root = require('node:path').resolve(__dirname, '../../examples')
-    for (const [file,expected] of [['filter.m',/power =\n100\n/],['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/]]) {
+    for (const [file,expected] of [['science.m',/area =/],['filter.m',/power =\n100\n/],['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/]]) {
         const sample = await workspace.openTextDocument(vscode.Uri.file(root + '/' + file))
         await window.showTextDocument(sample)
         const result = await commands.executeCommand('matlab-free.runRust')
         assert.match(result.text,expected)
+        if (file==='science.m') {
+            assert.deepEqual(result.plots.map(p=>p.kind),['plot','scatter','surf','mesh'])
+            const panel = label=>window.tabGroups.all.flatMap(group=>group.tabs).some(tab=>tab.label===label)
+            const expectPanel = async label=>{
+                for(let i=0;i<50 && !panel(label);i++) await new Promise(resolve=>setTimeout(resolve,100))
+                assert.ok(panel(label),'Missing panel '+label)
+            }
+            await expectPanel('Figures · Rust')
+            await commands.executeCommand('matlab-free.showVariableExplorer')
+            await expectPanel('Variables MATLAB')
+        }
     }
-    console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT, masks and anonymous functions OK')
+    const model = vscode.Uri.file(root + '/../test/diagram.mdl')
+    await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
+    const custom=()=>window.tabGroups.all.flatMap(g=>g.tabs).some(t=>t.input?.viewType==='matlab-free.files')
+    for(let i=0;i<50 && !custom();i++) await new Promise(resolve=>setTimeout(resolve,100))
+    assert.ok(custom(),'missing diagram editor')
+    const broken = await workspace.openTextDocument({language:'matlab', content:'if true\nx=(1;'})
+    await window.showTextDocument(broken)
+    const hasError=()=>vscode.languages.getDiagnostics(broken.uri).some(d=>d.source==='MATLAB Free' && /sans end/.test(d.message))
+    for (let i=0;i<60 && !hasError();i++) await new Promise(resolve=>setTimeout(resolve,100))
+    assert.ok(hasError(),'missing block diagnostic')
+    await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
+    console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT, masks and anonymous functions, science, diagnostics and completion OK')
 }

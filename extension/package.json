@@ -1,12 +1,12 @@
 {
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free",
-  "description": "Exécutez vos scripts MATLAB (.m) dans VS Code, explorez les données MAT et extrayez le code MLX avec le moteur Rust intégré.",
+  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et consultez les schémas Simulink.",
   "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.8.1",
+  "version": "0.9.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -28,7 +28,10 @@
     "fft",
     "rust",
     "matrix",
-    "webassembly"
+    "webassembly",
+    "simulink",
+    "slx",
+    "fig"
   ],
   "activationEvents": [
     "onLanguage:matlab"
@@ -106,6 +109,14 @@
       {
         "command": "matlab-free.rustVariables",
         "title": "MATLAB: Afficher les variables Rust"
+      },
+      {
+        "command": "matlab-free.importTable",
+        "title": "MATLAB: Importer une matrice CSV ou Excel"
+      },
+      {
+        "command": "matlab-free.exportTable",
+        "title": "MATLAB: Exporter une matrice en CSV ou Excel"
       }
     ],
     "keybindings": [
@@ -153,6 +164,11 @@
           "command": "matlab-free.extractMlx",
           "when": "resourceExtname == .mlx",
           "group": "navigation"
+        },
+        {
+          "command": "matlab-free.importTable",
+          "when": "resourceExtname == .csv || resourceExtname == .xlsx",
+          "group": "navigation"
         }
       ],
       "editor/title": [
@@ -178,6 +194,15 @@
           },
           {
             "filenamePattern": "*.mlx"
+          },
+          {
+            "filenamePattern": "*.slx"
+          },
+          {
+            "filenamePattern": "*.mdl"
+          },
+          {
+            "filenamePattern": "*.fig"
           }
         ],
         "priority": "default"

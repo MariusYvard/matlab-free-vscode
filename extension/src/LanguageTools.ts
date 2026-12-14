@@ -1,0 +1,78 @@
+import * as vscode from 'vscode'
+import { RustSession } from './RustSession'
+
+const signatures: Record<string,string> = {
+    eig:'[V,D] = eig(A)',svd:"[U,S,V] = svd(A,'econ')",rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
+    ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
+    subplot:'subplot(rows,cols,index)',scatter:'scatter(x,y)',surf:'surf(X,Y,Z)',mesh:'mesh(X,Y,Z)',
+    meshgrid:'[X,Y] = meshgrid(x,y)',plot:'plot(x,y)',reshape:'reshape(A,m,n,...)',
+    fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
+    cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'
+}
+const functions = new Set([...Object.keys(signatures), ...(
+    'plot3 scatter3 histogram bar stairs stem area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
+    'sum mean std prod min max fft2 ifft2 fftshift ifftshift any all nnz isfinite isnan isinf logical islogical isreal isnumeric '+
+    'isempty iscell isfield isstruct fieldnames cell cell2mat feval disp transpose round ceil floor'
+).split(' ')])
+
+export function registerLanguageTools(context:vscode.ExtensionContext) {
+    const engine = new RustSession()
+    const issues = vscode.languages.createDiagnosticCollection('matlab-free')
+    const timers = new Map<string,NodeJS.Timeout>()
+    const symbols = new Map<string,string[]>()
+    function clear(doc:vscode.TextDocument) {
+        const key=doc.uri.toString()
+        clearTimeout(timers.get(key))
+        timers.delete(key)
+        symbols.delete(key)
+        issues.delete(doc.uri)
+    }
+    function schedule(doc:vscode.TextDocument) {
+        if (doc.languageId!=='matlab') return
+        const key=doc.uri.toString()
+        clearTimeout(timers.get(key))
+        timers.set(key,setTimeout(async ()=>{
+            timers.delete(key)
+            const version=doc.version, text=doc.getText()
+            if (text.length>1024*1024) return clear(doc)
+            try {
+                const result=await engine.call('analyze',text)
+                if (doc.isClosed || version!==doc.version) return
+                symbols.set(key,result.symbols)
+                issues.set(doc.uri,result.errors.map(({line,message}:{line:number,message:string})=>{
+                    const range=doc.lineAt(Math.min(doc.lineCount-1,Math.max(0,line-1))).range
+                    const diag=new vscode.Diagnostic(range,message,vscode.DiagnosticSeverity.Warning)
+                    diag.source='MATLAB Free'
+                    return diag
+                }))
+            } catch {
+                if (!doc.isClosed && version===doc.version) clear(doc)
+            }
+        },180))
+    }
+    const K=vscode.CompletionItemKind
+    context.subscriptions.push(engine,issues,
+        vscode.workspace.onDidOpenTextDocument(schedule),
+        vscode.workspace.onDidChangeTextDocument(e=>schedule(e.document)),
+        vscode.workspace.onDidCloseTextDocument(clear),
+        {dispose(){for(const timer of timers.values()) clearTimeout(timer)}},
+        vscode.languages.registerCompletionItemProvider('matlab',{
+            provideCompletionItems(doc) {
+                const vars=(symbols.get(doc.uri.toString())??[]).map(name=>new vscode.CompletionItem(name,K.Variable))
+                return vars.concat([...functions].map(name=>{
+                    const item=new vscode.CompletionItem(name,K.Function)
+                    item.detail=signatures[name]??'MATLAB Free · Rust'
+                    return item
+                }))
+            }
+        }),
+        vscode.languages.registerHoverProvider('matlab',{
+            provideHover(doc,pos) {
+                const range=doc.getWordRangeAtPosition(pos)
+                if (!range) return
+                const name=doc.getText(range)
+                if (Object.prototype.hasOwnProperty.call(signatures,name)) return new vscode.Hover({language:'matlab',value:signatures[name]},range)
+            }
+        }))
+    vscode.workspace.textDocuments.forEach(schedule)
+}

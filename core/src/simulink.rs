@@ -1,0 +1,229 @@
+//! Read block geometry and connectivity only. Never resolve external references.
+use crate::Result;
+use quick_xml::{events::Event, Reader};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Read},
+};
+
+#[derive(Default)]
+struct Node {
+    kind: String,
+    props: BTreeMap<String, String>,
+    children: Vec<Node>,
+}
+
+impl Node {
+    fn prop(&self, name: &str) -> &str {
+        self.props.get(name).map_or("", String::as_str)
+    }
+    fn position(&self) -> Option<Vec<f64>> {
+        let p: Vec<_> = self
+            .prop("Position")
+            .split(|c: char| c.is_whitespace() || "[],".contains(c))
+            .filter_map(|s| s.parse::<f64>().ok())
+            .collect();
+        (p.len() == 4 && p.iter().all(|n| n.abs() < 1e6) && p[2] > p[0] && p[3] > p[1]).then_some(p)
+    }
+    fn endpoints(&self, ends: &mut Vec<String>) {
+        for key in ["Src", "SrcBlock", "Dst", "DstBlock"] {
+            let s = self.prop(key);
+            if !s.is_empty() {
+                ends.push(s.to_string())
+            }
+        }
+        for child in &self.children {
+            if child.kind == "Branch" {
+                child.endpoints(ends)
+            }
+        }
+    }
+    fn collect(&self, label: &str, systems: &mut Vec<Value>) -> Result<()> {
+        if self.kind == "System" {
+            let mut blocks = vec![];
+            let mut links = vec![];
+            for b in &self.children {
+                if b.kind == "Block" {
+                    let id = if b.prop("SID").is_empty() {
+                        b.prop("Name")
+                    } else {
+                        b.prop("SID")
+                    };
+                    let nested = b
+                        .children
+                        .iter()
+                        .find(|c| c.kind == "System")
+                        .map(|c| c.prop("Ref"));
+                    blocks.push(json!({"id":id,"name":b.prop("Name"),"type":b.prop("BlockType"),"pos":b.position(),"ref":nested}));
+                } else if b.kind == "Line" {
+                    let mut ends = vec![];
+                    b.endpoints(&mut ends);
+                    // Physical connections may only contain Src endpoints.
+                    if let Some((origin, destinations)) = ends.split_first() {
+                        for target in destinations {
+                            if links.len() >= 8000 || origin.len() > 512 {
+                                return Err("Trop de connexions".into());
+                            }
+                            links.push(json!({"from":origin,"to":target,"physical":b.prop("LineType")=="Connection"}))
+                        }
+                    }
+                }
+            }
+            if blocks.len() > 2000 || systems.len() >= 128 {
+                return Err("Schéma trop grand".into());
+            }
+            if !blocks.is_empty() {
+                systems.push(json!({"name":label,"blocks":blocks,"links":links}));
+            }
+        }
+        let label = if self.kind == "Block" && !self.prop("Name").is_empty() {
+            self.prop("Name")
+        } else {
+            label
+        };
+        for child in &self.children {
+            child.collect(label, systems)?
+        }
+        Ok(())
+    }
+}
+
+fn close(stack: &mut Vec<Node>) -> Result<()> {
+    if stack.len() < 2 {
+        return Err("Fermeture de bloc inattendue".into());
+    }
+    let child = stack.pop().unwrap();
+    let parent = stack.last_mut().unwrap();
+    if child.kind == "P" {
+        let key = child.prop("Name");
+        if matches!(
+            key,
+            "Position" | "Src" | "Dst" | "Name" | "SID" | "BlockType"
+        ) {
+            parent.props.insert(key.into(), child.prop("value").into());
+        }
+    } else if !child.children.is_empty()
+        || matches!(child.kind.as_str(), "Block" | "System" | "Line" | "Branch")
+    {
+        parent.children.push(child);
+    }
+    Ok(())
+}
+
+fn xml(text: &str) -> Result<Node> {
+    let mut stack = vec![Node::default()];
+    let mut reader = Reader::from_str(text);
+    let mut nodes = 0;
+    loop {
+        let event = reader.read_event().map_err(|e| e.to_string())?;
+        let empty = matches!(event, Event::Empty(_));
+        match event {
+            Event::Start(e) | Event::Empty(e) => {
+                nodes += 1;
+                if nodes > 100000 || stack.len() > 64 {
+                    return Err("XML trop complexe".into());
+                }
+                let mut node = Node {
+                    kind: String::from_utf8_lossy(e.local_name().as_ref()).into_owned(),
+                    ..Default::default()
+                };
+                for attr in e.attributes() {
+                    let a = attr.map_err(|e| e.to_string())?;
+                    let key = String::from_utf8_lossy(a.key.as_ref()).into_owned();
+                    let val = a
+                        .decode_and_unescape_value(reader.decoder())
+                        .map_err(|e| e.to_string())?;
+                    node.props.insert(key, val.into_owned());
+                }
+                stack.push(node);
+                if empty {
+                    close(&mut stack)?
+                }
+            }
+            Event::End(_) => close(&mut stack)?,
+            Event::Text(t) if stack.last().unwrap().kind == "P" => {
+                let value = t.decode().map_err(|e| e.to_string())?;
+                stack
+                    .last_mut()
+                    .unwrap()
+                    .props
+                    .insert("value".into(), value.into_owned());
+            }
+            Event::Eof => break,
+            Event::DocType(_) => return Err("DTD non prise en charge".into()),
+            _ => {}
+        }
+    }
+    if stack.len() != 1 {
+        return Err("XML incomplet".into());
+    }
+    Ok(stack.pop().unwrap())
+}
+
+fn mdl(text: &str) -> Result<Node> {
+    let mut stack = vec![Node::default()];
+    for (i, s) in text.lines().enumerate() {
+        if stack.len() > 64 || i > 200000 {
+            return Err("MDL trop complexe".into());
+        }
+        let line = s.trim();
+        if line == "}" {
+            close(&mut stack)?
+        } else if let Some(kind) = line.strip_suffix('{') {
+            stack.push(Node {
+                kind: kind.trim().into(),
+                ..Default::default()
+            })
+        } else if let Some((k, v)) = line.split_once(char::is_whitespace) {
+            stack
+                .last_mut()
+                .unwrap()
+                .props
+                .insert(k.into(), v.trim().trim_matches('"').replace("\\n", " "));
+        }
+    }
+    if stack.len() != 1 {
+        return Err("MDL incomplet".into());
+    }
+    Ok(stack.pop().unwrap())
+}
+
+pub fn diagram(bytes: &[u8]) -> Result<Value> {
+    let mut systems = vec![];
+    if bytes.starts_with(b"PK") {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "SLX illisible")?;
+        let mut left = 16 * 1024 * 1024u64;
+        for i in 0..zip.len() {
+            let item = zip.by_index(i).map_err(|e| e.to_string())?;
+            let name = item.name();
+            if name != "simulink/blockdiagram.xml"
+                && !(name.starts_with("simulink/systems/system_") && name.ends_with(".xml"))
+            {
+                continue;
+            }
+            let label = name
+                .rsplit('/')
+                .next()
+                .unwrap()
+                .trim_end_matches(".xml")
+                .to_owned();
+            let mut s = String::new();
+            item.take(left + 1)
+                .read_to_string(&mut s)
+                .map_err(|e| e.to_string())?;
+            left = left
+                .checked_sub(s.len() as u64)
+                .ok_or("Schémas trop grands")?;
+            xml(&s)?.collect(&label, &mut systems)?;
+        }
+        systems.sort_by_key(|s| s["name"] != "system_root");
+    } else {
+        mdl(std::str::from_utf8(bytes).map_err(|_| "MDL UTF-8 attendu")?)?
+            .collect("Model", &mut systems)?
+    }
+    if systems.is_empty() {
+        return Err("Aucun système avec blocs lisibles".into());
+    }
+    Ok(json!({"systems":systems}))
+}

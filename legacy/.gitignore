@@ -8,3 +8,5 @@ src/RustSession.ts
 src/RustTools.ts
 src/VariableExplorerPanel.ts
 src/worker.ts
+src/Charts.ts
+src/viewer.ts

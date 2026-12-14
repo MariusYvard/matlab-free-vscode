@@ -10,3 +10,4 @@
 !out/worker.js
 !out/mfv_core.wasm
 !out/THIRD_PARTY.txt
+!out/viewer.js

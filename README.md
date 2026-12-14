@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.8.1 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.9.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Essayer en deux minutes
 
@@ -23,9 +23,19 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 | Fichier | Accès avec le moteur embarqué |
 |---|---|
 | `.m` | Fichier, sélection, ligne et section `%%` via Ctrl+Alt+Entrée. Les modifications en mémoire sont incluses. |
-| `.mat` v4, v6, v7 | Aperçu en lecture seule. Matrices doubles réelles et complexes. En Level 5, texte, cellules et structures scalaires, y compris les blocs zlib. Sauvegarde des données compatibles en Level 5. |
+| `.mat` v4, v6, v7 | Aperçu en lecture seule. Matrices doubles réelles et complexes. En Level 5, texte, cellules, matrices N-D et tableaux de structures, y compris les blocs zlib. Sauvegarde des données compatibles en Level 5. |
 | `.mat` v7.3 | Import partiel de jeux de données HDF5 numériques racine portant `MATLAB_class`. Certains anciens stockages restent en aperçu de métadonnées. |
 | `.mlx` | Aperçu et extraction des paragraphes de code vers un nouveau document MATLAB. Vérifiez le résultat avant exécution. Le texte enrichi, les contrôles et les sorties sont omis. |
+| `.csv`, `.xlsx` | Commandes d'import et d'export de matrices numériques. Première feuille Excel. |
+| `.fig` | Aperçu des séries numériques de certaines figures HG enregistrées. |
+| `.slx`, `.mdl` | Schémas en lecture seule, navigation entre systèmes, zoom et déplacement. |
+
+## Explorer les résultats dans VS Code
+
+- [Calcul scientifique](examples/science.m) combine les décompositions matricielles, une intégrale, une racine et un système différentiel dans une même session.
+- [Figures 3D](examples/figures.m) présente une hélice, un nuage de points, une surface et un maillage. Dans **Figures · Rust**, glissez pour tourner, utilisez la molette pour zoomer ou maintenez Maj pour déplacer. Au clavier, utilisez les flèches, +, − et 0.
+- [Graphiques 2D](examples/charts.m) réunit barres, escaliers, tiges, histogramme, contours et carte de valeurs. Utilisez **MATLAB: Afficher les variables** pour ouvrir le tableau des résultats.
+- Les suggestions et les diagnostics structurels restent dans l'éditeur et n'exécutent pas votre code.
 
 ## Filtrer des mesures
 
@@ -64,7 +74,7 @@ end
 
 [measure.m](examples/measure.m) illustre un projet réparti sur deux fichiers. Conservez [bandPower.m](examples/bandPower.m) dans le même dossier. Après l'exécution, enregistrez les variables en MAT puis réimportez-les dans Rust pour retrouver `record.channels{2}`.
 
-**Limites** — Le moteur cible le calcul 2D et les fonctions MATLAB courantes. Les tableaux de structures, les classes, les fonctions imbriquées et les toolboxes propriétaires restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
+**Limites** — Les décompositions ciblent les matrices 2D. Le lecteur de schémas ne simule pas le modèle. Seule une partie du langage et des formats MATLAB est implémentée. Les classes, les fonctions imbriquées et les toolboxes propriétaires restent hors périmètre. Consultez [le contrat de compatibilité et les tests](docs/rust.md).
 
 ## Installation
 

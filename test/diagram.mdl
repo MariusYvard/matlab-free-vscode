@@ -1,0 +1,28 @@
+Model {
+  Name "Preview"
+  System {
+    Block {
+      BlockType Inport
+      Name "Input"
+      Position [30, 45, 80, 75]
+    }
+    Block {
+      BlockType Gain
+      Name "Gain"
+      Position [180, 40, 240, 80]
+    }
+    Block {
+      BlockType Outport
+      Name "Output"
+      Position [340, 45, 390, 75]
+    }
+    Line {
+      SrcBlock "Input"
+      DstBlock "Gain"
+    }
+    Line {
+      SrcBlock "Gain"
+      DstBlock "Output"
+    }
+  }
+}
