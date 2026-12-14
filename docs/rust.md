@@ -87,6 +87,10 @@ npm run package
 
 La commande `run` accepte aussi `--load entree.mat` et refuse d'écraser une sortie existante. Pour lire un Live Script, exécuter `mfv-core extract cours.mlx`. Pour tester les commandes VS Code, indiquer le dossier `extension` comme `--extensionDevelopmentPath` et le chemin absolu de [test/vscode.cjs](../extension/test/vscode.cjs) comme `--extensionTestsPath`, dans un profil de test isolé.
 
+### Vérifications 0.9.1
+
+Le [test de la galerie](../extension/test/viewer.cjs) exécute les scripts [figures.m](../examples/figures.m) et [charts.m](../examples/charts.m) dans le moteur WebAssembly. Il vérifie la rotation, le déplacement, le zoom, le retour au cadrage initial, la synchronisation, la lecture de coordonnées et le retour depuis une figure agrandie. Il contrôle aussi le changement de thème et la disposition dans un volet de 375 pixels. Depuis `extension`, après compilation, lancez `node test/viewer.cjs` avec Playwright et Chrome disponibles. Pour produire les aperçus locaux, définissez `MFV_PREVIEW` sur un chemin se terminant par `figures.png` dans un dossier vide.
+
 ### Vérifications 0.9.0
 
 - Les [tests scientifiques](../test/science.py) confrontent les résultats à NumPy, aux solutions analytiques, à SciPy et à openpyxl. Ils incluent un SLX et un FIG synthétiques.

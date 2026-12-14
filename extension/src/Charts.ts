@@ -17,13 +17,54 @@ const html=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g
 const label=(n:number)=>+n.toPrecision(4)
 const limits=(axis:number[])=>[Math.min(...axis),Math.max(...axis)]
 const scale=(v:number,a:number,b:number)=>a===b ? .5 : (v-a)/(b-a)
-const color=(h:number)=>`hsl(${Math.round(235-190*h)} 68% ${Math.round(36+28*h)}%)`
-const toolbar=(rotate:boolean)=>`<nav><button data-action="in" aria-label="Zoom avant">+</button><button data-action="out" aria-label="Zoom arrière">−</button><button data-action="reset">Réinitialiser</button></nav>
-<small>${rotate?'Glisser pour tourner · Maj + glisser pour déplacer':'Glisser pour déplacer'} · Molette pour zoomer</small>`
+export const ramp=['#5439b7','#3759dc','#168ee4','#08b7c8','#22c6a0','#86d768','#ffe15a']
+export const swatches=Array.from({length:256},(_,i)=>{
+    const t=i/255*(ramp.length-1),k=Math.min(Math.floor(t),ramp.length-2)
+    const channel=(j:number)=>parseInt(ramp[j].slice(1),16)
+    const rgb=[16,8,0].map(shift=>{
+        const a=channel(k)>>shift&255,b=channel(k+1)>>shift&255
+        return Math.round(a+(b-a)*(t-k))
+    })
+    return `rgb(${rgb.join(',')})`
+})
+const color=(h:number)=>swatches[Math.round(h*255)]
+const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
+export const lineColor=(style:string)=>palette[style.match(/[rbgcmykw]/)?.[0]??'']
+const icons = {
+    layers:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+    grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    column:'M3 3h18v7H3z M3 14h18v7H3z',
+    link:'M10 14l4-4 M8 10l-3 3a4.25 4.25 0 0 0 6 6l3-3 M16 14l3-3a4.25 4.25 0 0 0-6-6l-3 3',
+    reset:'M4 10a8 8 0 1 1 1 6 M4 4v6h6',
+    help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M9 9a3 3 0 1 1 5 2.2Q12 12 12 14 M12 17v.2',
+    expand:'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+    shrink:'M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5',
+    in:'M5 12h14 M12 5v14',out:'M5 12h14',
+    plot3:'M4 18c0-6 16-2 16-9S4 3 4 9s16 3 16 9c0 3-7 4-11 2',
+    scatter:'M5 17h.1 M7 11h.1 M12 14h.1 M12 7h.1 M18 10h.1 M20 4h.1 M18 19h.1',
+    surf:'M2 15Q6 1 12 9T22 9l-3 8q-5 6-10 0T2 15z M5 10q2-1 6 4t10-2',
+    mesh:'M2 10l10-6 10 6v5l-10 6-10-6z M2 10l10 6 10-6 M7 7l10 6v5 M17 7L7 13v5 M12 16v5',
+    line:'M2 18l6-9 5 5 8-10',bar:'M5 20V10 M12 20V4 M19 20v-7'
+}
+type Icon=keyof typeof icons
+const icon=(name:Icon)=>`<svg class="icon ${name}" aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`
+const button=(name:Icon,title:string,text='',attrs='')=>`<button data-action="${name}" aria-label="${title}" title="${title}" ${attrs}>${icon(name)}${text?`<span>${text}</span>`:''}</button>`
+const zoomTools=()=>`<div class="zoom">${button('out','Zoom arrière (−)')}<output>100 %</output>${button('in','Zoom avant (+)')}</div>`
+const titles:Record<Chart['kind'],string>={
+    bar:'Barres',stairs:'Escaliers',stem:'Tiges',histogram:'Histogramme',contour:'Courbes de niveau',
+    imagesc:'Matrice',heatmap:'Carte thermique',plot:'Courbe',area:'Aire',plot3:'Courbe 3D',
+    scatter:'Nuage de points',scatter3:'Nuage de points 3D',mesh:'Maillage',surf:'Surface'
+}
+const is3D=(p:Chart)=>['plot3','scatter3','mesh','surf'].includes(p.kind)
 
 function interactive(p:Chart) {
-    const axes=[p.x,p.y,p.z!].map((v,i)=>`${html([p.xlabel,p.ylabel,p.zlabel][i]||'xyz'[i])} [${limits(v).map(label).join(', ')}]`)
-    return `<div class="interactive">${toolbar(true)}<canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser." width="960" height="640" data-plot="${html(JSON.stringify(p))}"></canvas><small>${axes.join(' · ')}</small></div>`
+    const axes=[p.x,p.y,p.z!].map((v,i)=>{
+        const name=html([p.xlabel,p.ylabel,p.zlabel][i]||'XYZ'[i])
+        const [min,max]=limits(v).map(label)
+        return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
+    })
+    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser." data-plot="${html(JSON.stringify(p))}"></canvas>
+    <div class="probe" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
 function grid(p:Chart) {
     const rows=p.rows!,cols=p.cols!,z=p.z!
@@ -47,11 +88,12 @@ function grid(p:Chart) {
                     const y=(1-f)*(u%rows)+f*(t%rows)
                     pts.push(`${40+x*660/(cols-1)},${330-y*320/(rows-1)}`)
                 }
-                while(pts.length>1)shapes.push(`<path d="M${pts.shift()} L${pts.shift()}" stroke="${color(s/11)}" stroke-width="2"/>`)
+                while(pts.length>1)shapes.push(`<path d="M${pts.shift()} L${pts.shift()}" stroke="${color(s/11)}" stroke-width="1.6"><title>${label(v)}</title></path>`)
             }
         }
     }
-    return `<svg role="img" aria-label="${p.kind}" viewBox="0 0 760 370">${shapes.join('')}<text x="40" y="355">z [${label(a)}, ${label(b)}]</text></svg>`
+    return `<svg role="img" aria-label="${p.kind}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
+    <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
 function plane({kind,x,y,style=''}:Chart) {
     const bars=kind==='bar'||kind==='histogram'
@@ -61,12 +103,11 @@ function plane({kind,x,y,style=''}:Chart) {
     const sx=(v:number)=>80+670*scale(v,left-pad,right+pad)
     const sy=(v:number)=>330-300*scale(v,low,high)
     const coords=x.map((v,i)=>[sx(v),sy(y[i])])
-    const grid=Array.from({length:5},(_,i)=>`
-        <path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h670 M${80+i*167.5} 30v300"/>
-        <text x="70" y="${334-75*i}" text-anchor="end">${label(low+(high-low)*i/4)}</text>
-        <text x="${80+i*167.5}" y="352" text-anchor="middle">${label(left-pad+(right-left+2*pad)*i/4)}</text>`).join('')
-    const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
-    const ink=palette[style.match(/[rbgcmykw]/)?.[0]??'']??'var(--vscode-charts-blue,#3286de)'
+    const ticks=Array.from({length:5},(_,i)=>`
+        ${low!==high||i===2?`<span class="y" style="bottom:${i*25}%">${label(low+(high-low)*i/4)}</span>`:''}
+        ${left!==right||pad||i===2?`<span class="x${i%2?' minor':''}" style="left:${i*25}%">${label(left-pad+(right-left+2*pad)*i/4)}</span>`:''}`).join('')
+    const grid=Array.from({length:5},(_,i)=>`<path stroke="currentColor" opacity=".16" d="M80 ${330-75*i}h670 M${80+i*167.5} 30v300"/>`).join('')
+    const ink=lineColor(style)??'var(--vscode-charts-blue,#3286de)'
     let data=''
     if (bars) {
         const w=670/x.length*(kind==='bar' ? .78:1)
@@ -80,21 +121,40 @@ function plane({kind,x,y,style=''}:Chart) {
         if(kind==='area')data+=`<path d="${line}V${sy(0)}H${sx(x[0])}Z" fill="${ink}" opacity=".28"/>`
         data+=`<path d="${line}" stroke="${ink}" stroke-dasharray="${dash}" stroke-width="2" fill="none"/>`
     }
-    return `<svg role="img" aria-label="${kind} · ${x.length} points" viewBox="0 0 810 380">${grid}${data}</svg>`
+    return `<svg role="img" aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
 }
 
-export function charts(plots:Chart[]) {
-    const cols=plots.find(p=>p.layout)?.layout?.[1]??1
-    const panels=plots.map(p=>{
-        const slot=p.layout?.[2]
+export function charts(plots:Chart[], file='', reconstructed=false) {
+    const cols=plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
+    const cameras=plots.filter(is3D).length
+    const panels=plots.map((p,i)=>{
+        const slot=plots.length>1?p.layout?.[2]:undefined
         const pos=slot ? `grid-row:${Math.ceil(slot/cols)};grid-column:${1+(slot-1)%cols}` : 'grid-column:1/-1'
         const raster=['heatmap','imagesc','contour'].includes(p.kind)
-        const caption=p.z&&!raster?'':html([p.xlabel,p.ylabel].filter(Boolean).join(' · '))
-        return `<section style="${pos};min-width:0"><h2>${html(p.title||p.kind)} <small> · ${p.x.length} points</small></h2>${raster?grid(p):p.z?interactive(p):plane(p)}<small>${caption}</small></section>`
+        const caption=html([p.xlabel,p.ylabel].filter(Boolean).join(' · '))
+        const mark=p.kind==='scatter3'||p.kind==='scatter'?'scatter':p.kind==='bar'||p.kind==='histogram'?'bar':raster?'grid':is3D(p)?p.kind as Icon:'line'
+        const count=(raster?p.z!:p.x).length
+        const title=html(p.title||titles[p.kind]||p.kind)
+        return `<section class="plot${is3D(p)?' interactive':''}" style="${pos}" aria-labelledby="name${i}">
+        <header><span class="mark ${mark}">${icon(mark)}</span><h2 id="name${i}" title="${title}">${title}</h2>
+        <small>${count.toLocaleString('fr-FR')} ${p.kind==='histogram'?'classe':'point'}${count>1?'s':''}</small><div class="actions">
+        ${is3D(p)?button('reset','Réinitialiser la vue (0)'):''}
+        ${plots.length>1?button('expand','Agrandir la figure')+button('shrink','Revenir à la galerie (Échap)'):''}</div></header>
+        ${is3D(p)?interactive(p):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p)}</div>${caption?`<footer>${caption}</footer>`:''}`}
+        </section>`
     })
-    return `<div style="display:grid;grid-template-columns:repeat(${cols},minmax(240px,1fr));gap:16px;overflow:auto">${panels.join('')}</div>`
+    const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''
+    return `<main class="figures">
+    <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
+    <div class="actions">${controls}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
+    ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
+    <aside id="help" hidden><strong>Commandes 3D</strong>
+    <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
+    <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survoler un point</dd>
+    <dt>Réinitialiser</dt><dd>Double-clic ou 0</dd>${cameras>1?'<dt>Synchroniser</dt><dd>Lier les caméras 3D</dd>':''}</dl></aside></div>
+    ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
+    <div class="gallery" style="--cols:${cols};--rows:${Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
 }
-
 interface Block {id:string;name:string;type:string;pos?:number[];ref?:string}
 interface System {name:string;blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
 function systemGraph(s:System,index:number,systems:System[]) {
@@ -125,7 +185,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         <text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="10">${html(b.name.slice(0,32))}</text></g>`
     }).join('')
     return `<section class="interactive system" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
-    ${toolbar(false)}
+    <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg></section>`
 }

@@ -24,6 +24,12 @@ La sortie indique `power = 25`. La courbe relie les deux mesures retenues, 3 et 
 | Exécuter la section délimitée par `%%` | Ctrl+Alt+Entrée | Cmd+Alt+Entrée |
 | Exécuter le fichier | Ctrl+Maj+Entrée | Cmd+Maj+Entrée |
 
+## Comparer des figures
+
+Dans le panneau **Figures · Rust**, passez de la grille à une colonne ou agrandissez une figure avec le bouton en haut à droite. Échap rétablit la galerie. La disposition s’adapte à la largeur du volet et reprend les couleurs de VS Code.
+
+Survolez un point en 3D pour lire ses coordonnées. Activez **Synchroniser** pour appliquer la même rotation, le même déplacement et le même zoom aux autres vues 3D. Si la galerie défile, cliquez sur la vue pour activer le zoom à la molette. Le bouton **?** rassemble les commandes.
+
 ## Moteur intégré
 
 Les fichiers, les sections et les sélections partagent la même session locale.

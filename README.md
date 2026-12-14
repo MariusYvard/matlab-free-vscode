@@ -9,7 +9,7 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.9.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.9.1 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
 ## Essayer en deux minutes
 
@@ -31,6 +31,10 @@ Les raccourcis et les commandes partagent la même session Rust. Les [sources de
 | `.slx`, `.mdl` | Schémas en lecture seule, navigation entre systèmes, zoom et déplacement. |
 
 ## Explorer les résultats dans VS Code
+
+Dans **Figures · Rust**, utilisez **Synchroniser** pour comparer plusieurs vues 3D sous le même angle. Survolez un point pour lire ses coordonnées. Agrandissez une figure avec le bouton en haut à droite et revenez à la galerie avec Échap. Dans un volet étroit, les figures passent en colonne. Cliquez sur une vue pour y activer le zoom à la molette quand la galerie défile.
+
+![Galerie des quatre vues 3D du script figures.m](docs/figures.png)
 
 - [Calcul scientifique](examples/science.m) combine les décompositions matricielles, une intégrale, une racine et un système différentiel dans une même session.
 - [Figures 3D](examples/figures.m) présente une hélice, un nuage de points, une surface et un maillage. Dans **Figures · Rust**, glissez pour tourner, utilisez la molette pour zoomer ou maintenez Maj pour déplacer. Au clavier, utilisez les flèches, +, − et 0.

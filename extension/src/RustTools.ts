@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { viewerStyle } from './ViewerStyle'
 import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
 import { basename } from 'path'
@@ -22,7 +23,7 @@ button,select{background:var(--vscode-button-secondaryBackground,#34445c);color:
 canvas,.interactive svg{display:block;width:100%;touch-action:none;cursor:grab;margin:1em 0}
 canvas:active,.interactive svg:active{cursor:grabbing}
 canvas:focus,.interactive svg:focus{outline:1px solid var(--vscode-focusBorder,#398cda)}
-</style></head><body>${body}${nonce?'<script nonce="'+nonce+'">'+readFileSync(join(__dirname,'viewer.js'),'utf8')+'</script>':''}</body></html>`
+${nonce?viewerStyle:''}</style></head><body>${body}${nonce?'<script nonce="'+nonce+'">'+readFileSync(join(__dirname,'viewer.js'),'utf8')+'</script>':''}</body></html>`
 
 function showInteractive(panel:vscode.WebviewPanel,body:string) {
     panel.webview.options={enableScripts:true,localResourceRoots:[]}
@@ -87,7 +88,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                         {viewColumn: vscode.ViewColumn.Beside, preserveFocus:true}, {localResourceRoots:[]})
                     this.figure.onDidDispose(() => { this.figure = undefined })
                 }
-                showInteractive(this.figure,charts(report.plots))
+                showInteractive(this.figure,charts(report.plots,uri && basename(uri.path)))
                 this.figure.reveal(undefined, true)
             }
             return report
@@ -170,7 +171,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 showInteractive(panel,title+diagrams(systems))
             } else if (/\.fig$/i.test(uri.path)) {
                 const {plots}=await this.engine.call('figure',data)
-                showInteractive(panel,title+'<p>Aperçu des séries numériques · Styles et axes reconstitués</p>'+charts(plots))
+                showInteractive(panel,charts(plots,basename(uri.path),true))
             } else if (uri.path.toLowerCase().endsWith('.mlx')) {
                 const {code} = await this.engine.call('extract',data)
                 panel.webview.html = page(title + '<p>Code uniquement · Utilisez « MATLAB: Extraire le code MLX vers un script » pour ouvrir une copie modifiable.</p><pre>' + escape(code) + '</pre>')

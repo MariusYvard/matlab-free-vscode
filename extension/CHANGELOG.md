@@ -1,5 +1,11 @@
 # Historique
 
+## 0.9.1
+
+- Galerie de figures adaptée à la largeur du volet et au thème de VS Code. Affichage en grille, en colonne ou sur une figure agrandie.
+- Synchronisation facultative des vues 3D, grille de référence, échelle des hauteurs et lecture des coordonnées au survol.
+- Graduations 2D de taille stable et palette commune aux surfaces et cartes de valeurs.
+
 ## 0.9.0
 
 - Décompositions matricielles, intégration, recherche de racines et résolution adaptative de systèmes différentiels.

@@ -6,7 +6,7 @@ const extension = path.join(root,'extension')
 process.chdir(extension)
 require('../extension/build-core.js')
 process.chdir(__dirname)
-for(const name of ['Core','viewer','Charts','RustSession','RustTools','VariableExplorerPanel','worker']){
+for(const name of ['Core','viewer','ViewerStyle','Charts','RustSession','RustTools','VariableExplorerPanel','worker']){
     fs.copyFileSync(path.join(extension,'src',name+'.ts'), 'src/'+name+'.ts')
 }
 for(const name of ['out/mfv_core.wasm','out/THIRD_PARTY.txt','syntaxes','language-configuration.json','LICENSE']){

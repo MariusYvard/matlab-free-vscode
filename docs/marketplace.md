@@ -20,7 +20,7 @@ La configuration s'appuie sur [Trusted Publishing de Microsoft](https://code.vis
 ## Publier une version
 
 1. Vérifier la version dans `extension/package.json` et le verrou npm, mettre à jour le journal puis valider le VSIX en profil isolé. Si ce numéro a déjà été publié, l'incrémenter avant de reconstruire le paquet.
-2. Dans **Actions → Publish VS Code Marketplace → Run workflow**, sélectionner `main` et saisir le numéro exact sans préfixe, par exemple `0.9.0`. Cette action engage une publication publique. Le workflow relance la CI, télécharge le VSIX de cette même exécution et vérifie son identité avant de le publier via `vsce publish --oidc --packagePath`.
+2. Dans **Actions → Publish VS Code Marketplace → Run workflow**, sélectionner `main` et saisir le numéro exact sans préfixe, par exemple `0.9.1`. Cette action engage une publication publique. Le workflow relance la CI, télécharge le VSIX de cette même exécution et vérifie son identité avant de le publier via `vsce publish --oidc --packagePath`.
 3. Vérifier le traitement sur le portail de l'éditeur. Une fois la version disponible, contrôler la [fiche attendue](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) puis rechercher `@id:MariusYvard.matlab-free-vscode` dans les extensions de VS Code. Installer dans un nouveau profil et rejouer [filter.m](../examples/filter.m).
 
 La réussite du build et la présence du VSIX dans GitHub Actions confirment uniquement la création du paquet. Le premier échange OIDC et la validation par le Marketplace exigent la configuration de l'éditeur et une publication réelle.
