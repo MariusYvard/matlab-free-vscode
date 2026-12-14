@@ -147,13 +147,19 @@ async function main(){
         assert.equal(await page.locator('.plane:visible').count(),1)
         await action('shrink').first().click()
         assert.equal(await page.locator('.plane:visible').count(),6)
-        for(const name of ['sampled','frequency','mimo','calibration']){
+        for(const name of ['sampled','frequency','mimo','calibration','raide','filtre']){
             await tools.run(fs.readFileSync('../examples/'+name+'.m','utf8'),{path:'../examples/'+name+'.m',scheme:'file'})
             await display(panels[0])
-            assert.equal(await page.locator('.plane svg').count(),({frequency:3,sampled:2,mimo:4,calibration:1})[name])
+            assert.equal(await page.locator('.plane svg').count(),({frequency:3,sampled:2,mimo:4,calibration:1,raide:2,filtre:2})[name])
             if(name==='calibration')assert.equal(await page.locator('path.interval').count(),13)
             if(name==='mimo')assert.match(await page.locator('.plot h2').nth(1).innerText(),/u1 → y2/)
             if(process.env.MFV_PREVIEW)fs.writeFileSync(process.env.MFV_PREVIEW.replace('figures.png',name+'.html'),panels[0].webview.html)
+            if(name==='filtre'){
+                const gain=page.locator('svg[data-spectrum]').first()
+                await gain.press('ArrowRight')
+                assert.match(await page.locator('.probe:visible').innerText(),/1.953/)
+                await gain.press('Escape')
+            }
             if(name==='frequency'){
                 const nyquist=page.locator('svg[data-spectrum]').last()
                 await nyquist.press('ArrowRight')
@@ -164,7 +170,7 @@ async function main(){
             }
             await shot(name,true)
         }
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl',...process.argv.slice(2)]){
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl',...process.argv.slice(2)]){
             let clean
             const panel={
                 onDidDispose:cb=>{clean=cb},
@@ -175,7 +181,19 @@ async function main(){
             }
             await tools.resolveCustomEditor({uri:{path:file,scheme:"file",fsPath:path.resolve(file)}},panel)
             await display(panel)
-            if(/\.fig$/i.test(file)){
+            if(/\.mat$/i.test(file)){
+                const first=page.locator('#mat-browser article h2').first()
+                const key=(await first.innerText()).split(' ')[0]
+                await page.fill('#mat-search','__introuvable__')
+                assert.equal(await page.locator('article:visible').count(),0)
+                await page.fill('#mat-search',key)
+                assert.ok(await first.isVisible())
+                await page.selectOption('#mat-mode','metadata')
+                assert.equal(await page.locator('article[data-mode^="loaded"]:visible').count(),0)
+                await page.selectOption('#mat-mode','')
+                await page.fill('#mat-search','')
+                await shot('variables',true)
+            }else if(/\.fig$/i.test(file)){
                 const count=await page.locator('svg[role=img],canvas').count()
                 assert.ok(count>0)
                 console.log(path.basename(file), count,'plots')
@@ -187,7 +205,14 @@ async function main(){
                 assert.notEqual(await graph.getAttribute('transform'),start)
                 console.log(path.basename(file),await page.locator('.system p').first().textContent())
                 await action('reset').first().click()
-                if(file==='../examples/feedback.mdl'){
+                if(['thermique.mdl','ressort.mdl'].includes(path.basename(file))){
+                    await page.selectOption('#solver','adaptive')
+                    await page.click('#simulate')
+                    await page.locator('#scope').waitFor({timeout:10000})
+                    assert.match(await page.locator('#status').innerText(),/Euler implicite adaptatif/)
+                    assert.match(await page.locator('#samples').innerText(),file.endsWith('ressort.mdl')?/m\/s/:/\(K\)/)
+                    await shot(path.basename(file,'.mdl'),true)
+                }else if(file==='../examples/feedback.mdl'){
                     await page.locator('#simulate').click()
                     await page.locator('#scope').waitFor({timeout:5000})
                     assert.equal(await page.locator('#signals button').count(),3)

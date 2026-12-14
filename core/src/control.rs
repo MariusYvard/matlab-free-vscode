@@ -285,11 +285,50 @@ fn filter(mut args: Vec<V>) -> Result<V> {
     }
     Ok(V::Num(Matrix::new(r, c, |i, j| y[i + j * r])?))
 }
+// Evaluate at z^-1, keeping leading zeros (pure delays) in the numerator.
+fn digital(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    let fs = if args.len() == 4 {
+        Some(period(args.pop().unwrap().number()?)?)
+    } else {
+        None
+    };
+    let n = if args.len() == 3 {
+        crate::matrix::count(args.pop().unwrap().number()?)?
+    } else {
+        512
+    };
+    let a = vector(args.pop().unwrap())?;
+    let b = vector(args.pop().unwrap())?;
+    if a[0] == 0. || n > 20001 || n * (a.len() + b.len()) > 5_000_000 {
+        return Err("Filtre trop grand ou a(1) nul".into());
+    }
+    let (v, t) = if name == "impz" {
+        let delta = V::Num(Matrix::new(n, 1, |i, _| f64::from(i == 0))?);
+        (
+            filter(vec![column(&b)?, column(&a)?, delta])?,
+            Matrix::new(n, 1, |i, _| i as f64 / fs.unwrap_or(1.))?,
+        )
+    } else {
+        let eval = |p: &[f64], z: Z| p.iter().rev().fold(Z::default(), |s, k| s * z + *k);
+        let h = Matrix::new(n, 1, |i, _| {
+            let z = Z::from_polar(1., -PI * i as f64 / n as f64);
+            eval(&b, z) / eval(&a, z)
+        })?;
+        (
+            V::Num(h),
+            Matrix::new(n, 1, |i, _| {
+                fs.map_or(PI, |f| f * 0.5) * i as f64 / n as f64
+            })?,
+        )
+    };
+    Ok(vec![v, V::Num(t)].into_iter().take(nout).collect())
+}
 pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     if multi(args.first()) && !matches!(name,"ss" if args.len()>1) {
         return mimo::call(name, args, nout);
     }
     match (name, args.len(), nout) {
+        ("freqz", 2..=4, 1 | 2) | ("impz", 3 | 4, 1 | 2) => return digital(name, args, nout),
         ("filter", 3, 1) => return Ok(vec![filter(args)?]),
         ("logspace", 2 | 3, 1) => {
             let n = if args.len() == 3 {

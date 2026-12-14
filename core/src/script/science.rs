@@ -14,8 +14,13 @@ impl Parser<'_> {
         let V::Handle(f) = args.remove(0) else {
             return Err("Utilisez @ pour fournir une fonction".into());
         };
-        if name == "ode45" && args.len() == 2 && nout == 2 {
-            return self.ode(&f, args.remove(0).matrix()?, args.remove(0).matrix()?);
+        if matches!(name, "ode45" | "ode23tb") && args.len() == 2 && nout == 2 {
+            return self.ode(
+                name == "ode23tb",
+                &f,
+                args.remove(0).matrix()?,
+                args.remove(0).matrix()?,
+            );
         }
         let mut eval = |x: f64| -> Result<Z> {
             if !x.is_finite() {
@@ -49,12 +54,12 @@ impl Parser<'_> {
                     .collect())
             }
             _ => Err(format!(
-                "Signature non prise en charge pour {name}. Utilisez [t,y] pour ode45."
+                "Signature non prise en charge pour {name}. Utilisez [t,y] pour ode45 ou ode23tb."
             )),
         }
     }
 
-    fn ode(&mut self, f: &Handle, grid: M, initial: M) -> Result<Vec<V>> {
+    fn ode(&mut self, stiff: bool, f: &Handle, grid: M, initial: M) -> Result<Vec<V>> {
         let times = grid.real_data()?;
         let n = initial.data.len();
         if grid.rows.min(grid.cols) != 1
@@ -72,6 +77,72 @@ impl Parser<'_> {
         let dir = span.signum();
         if !span.is_finite() || times.windows(2).any(|s| (s[1] - s[0]) * dir <= 0.) {
             return Err("Temps strictement monotones attendus".into());
+        }
+        if stiff {
+            if n > 32 {
+                return Err("ode23tb limité à 32 états réels".into());
+            }
+            let mut y = initial.real_data()?;
+            let mut ts = vec![t];
+            let mut ys = y.clone();
+            let mut h = span / 20.;
+            let mut evaluations = 0;
+            let mut rhs = |at: f64, x: &[f64]| {
+                evaluations += 1;
+                if evaluations > 150000 {
+                    return Err("Budget ode23tb épuisé".into());
+                }
+                let state = M::new(n, 1, |i, _| x[i])?;
+                let d = self
+                    .apply(f, vec![V::scalar(at), V::Num(state)])?
+                    .matrix()?;
+                if d.rows != n || d.cols != 1 {
+                    return Err("Dérivée colonne attendue".into());
+                }
+                d.real_data()
+            };
+            for &goal in &times[1..] {
+                while dir * (goal - t) > 0. {
+                    let end = if h.abs() >= (goal - t).abs() {
+                        goal
+                    } else {
+                        t + h
+                    };
+                    let mid = t + (end - t) * 0.5;
+                    if mid == t || mid == end {
+                        return Err("Pas ode23tb trop petit".into());
+                    }
+                    let mut full = y.clone();
+                    let mut fine = y.clone();
+                    crate::stiff::step(&mut full, t, end, &mut rhs)?;
+                    crate::stiff::step(&mut fine, t, mid, &mut rhs)?;
+                    crate::stiff::step(&mut fine, mid, end, &mut rhs)?;
+                    let ratio = full
+                        .iter()
+                        .zip(&fine)
+                        .zip(&y)
+                        .map(|((a, b), c)| {
+                            (a - b).abs() / (3. * (1e-9 + 1e-6 * b.abs().max(c.abs())))
+                        })
+                        .fold(0., f64::max);
+                    h = (end - t) * (0.9 * ratio.powf(-1. / 3.)).clamp(0.2, 5.);
+                    if ratio <= 1. {
+                        y = fine;
+                        t = end;
+                        if times.len() == 2 || t == goal {
+                            if ys.len() + n > MAX {
+                                return Err("Trop de valeurs de solution".into());
+                            }
+                            ts.push(t);
+                            ys.extend_from_slice(&y)
+                        }
+                    }
+                }
+            }
+            return Ok(vec![
+                V::Num(M::new(ts.len(), 1, |i, _| ts[i])?),
+                V::Num(M::new(ts.len(), n, |i, j| ys[i * n + j])?),
+            ]);
         }
         let mut h = span / 20.;
         let mut y = initial.data;

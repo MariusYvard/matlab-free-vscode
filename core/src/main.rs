@@ -61,7 +61,7 @@ fn command() -> Result<(), String> {
             let sys = &mut model["systems"][0];
             for arg in args {
                 let (key, value) = arg.split_once('=').ok_or("Paramètre nom=valeur attendu")?;
-                if key == "solver" && matches!(value, "adaptive" | "fixed") {
+                if key == "solver" && matches!(value, "adaptive" | "fixed" | "stiff") {
                     sys["solver"] = serde_json::Value::from(value);
                     continue;
                 }

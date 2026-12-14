@@ -5,6 +5,8 @@ export interface Chart {
     y: number[]
     edges?: number[]
     polar?: boolean
+    theta?: number[]
+    radius?: number[]
     z?: number[]
     rows?: number
     cols?: number
@@ -185,7 +187,7 @@ function plane(p:Chart) {
                 <g transform="translate(${sx(-1)} ${sy(0)})"><path class="symbol" d="M-5 -5L5 5M-5 5L5 -5" stroke="#e25345" stroke-width="2"><title>Point critique (−1, 0)</title></path></g>`+data
         }
     }
-    const probe=p.omega||logX?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist}))}" tabindex="0"`:''
+    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),spatial:p.polar||kind==='scatter'}))}" tabindex="0"`:''
     return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
 }
 
@@ -221,7 +223,21 @@ export function charts(plots:Chart[], file='', reconstructed=false) {
     ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
     <div class="gallery" style="--cols:${cols};--rows:${frequency?2:Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
 }
-interface Block {params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
+interface Machine {
+    initial:string
+    states:{name:string,id:string,parent:string,default?:string,value?:number}[]
+    edges:{src:string,dst:string,guard:string}[]
+}
+function stateList(m:Machine){
+    const labels=new Map(m.states.map(s=>[s.id,s.name]))
+    const rows=(parent:string,initial:string,depth:number):string=>depth>8?'':'<ul>'+m.states.filter(s=>s.parent===parent).map(s=>{
+        const edges=m.edges.filter(e=>e.src===s.id).map(e=>' → '+html(labels.get(e.dst)??'?')+' · '+html(e.guard||'toujours'))
+        const inner=s.default?rows(s.id,s.default,depth+1):' · sortie '+s.value
+        return '<li><strong>'+html(s.name)+'</strong>'+(s.id===initial?' (initial)':'')+edges.join('')+inner+'</li>'
+    }).join('')+'</ul>'
+    return '<details open><summary>États et transitions · '+m.states.length+' états</summary>'+rows('',m.initial,0)+'</details>'
+}
+interface Block {machine?:Machine;params?:Record<string,string>;id:string;name:string;type:string;pos?:number[];ref?:string}
 interface System {name:string;parameters:string[];blocks:Block[];links:{from:string;to:string;physical:boolean}[]}
 function systemGraph(s:System,index:number,systems:System[]) {
     const nodes=s.blocks.map((b,i)=>{
@@ -234,6 +250,8 @@ function systemGraph(s:System,index:number,systems:System[]) {
         'Open Circuit':'○','Voltage Sensor':'V','Current Sensor':'A','Mechanical Rotational Reference':'⊥',
         'Electrical Reference':'⏚','Ideal Angular Velocity Source':'ω','Controlled Voltage Source':'±',
         'Simulink-PS Converter':'→','PS-Simulink Converter':'→','Solver Configuration':'ƒ',
+        'Mechanical Translational Reference':'⊥','Thermal Reference':'⊥','Thermal Mass':'m · c','Thermal Resistance':'R th',
+        'Temperature Sensor':'T','Temperature Source':'T₀','Ideal Translational Motion Sensor':'v','Translational Spring':'k','Translational Damper':'D','Mass':'m',
         'Resistor':'R','Capacitor':'C','Inductor':'L','PID 1dof':'PID'
     }
     const minX=Math.min(...nodes.map(b=>b.x))-100,minY=Math.min(...nodes.map(b=>b.y))-50
@@ -296,6 +314,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         ${compact?'':`<text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(name.slice(0,32))}</text>`}</g>`
     }).join('')
     return `<section class="interactive system" data-inport="${s.blocks.filter(b=>b.type==='Inport').length===1}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
+    ${s.blocks.map(b=>b.machine?stateList(b.machine):'').join('')}
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg>
@@ -317,7 +336,7 @@ export function diagrams(systems:System[],editing=false) {
     <label>Durée (s)<input id="duration" type="number" value="5" min="0" step="any"></label>
     <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
-    <label>Intégration<select id="solver"><option value="fixed">Pas fixe</option><option value="adaptive">Adaptative</option></select></label>
+    <label>Intégration<select id="solver"><option value="fixed">Pas fixe</option><option value="adaptive">Adaptative</option><option value="stiff">Raide · implicite</option></select></label>
     <button id="simulate">▶ Simuler</button></div>
     ${editing?'<div class="bindings" hidden></div>':''}
     ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>name.startsWith('Signal:')?`<label>${html(name.slice(7))} · scénario manuel (temps:valeur)<input type="text" name="${html(name)}" required maxlength="16384" placeholder="0:0 1:0 1:1 5:1"></label>`:`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}

@@ -15,6 +15,7 @@ mod script;
 mod signal;
 mod simulation;
 mod simulink;
+mod stiff;
 pub use simulation::simulate;
 mod tables;
 pub use figures::figure;

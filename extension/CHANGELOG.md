@@ -1,5 +1,13 @@
 # Historique
 
+## 0.16.0
+
+- Sous-systèmes à 1–4 entrées et 1–4 sorties, mélangeur, noms des ports et protection des liaisons.
+- Lecture des états exclusifs imbriqués et vue des transitions Stateflow.
+- Réseaux thermiques et mécaniques en translation, méthode TR-BDF2 et fonction `ode23tb`.
+- Réponse des filtres avec `freqz` et `impz`, fenêtres, conversions de décibels et statistiques.
+- Plan du code, recherche dans les fichiers MAT et lecture des valeurs 2D, polaires et d’histogramme.
+
 ## 0.15.0
 
 - Édition de sous-systèmes imbriqués, navigation par niveau et export expérimental SLX.

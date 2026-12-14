@@ -171,6 +171,46 @@ test('worker: MIMO, class files, error bars and referenced model files',async t=
     await assert.rejects(s.call('models',Buffer.from([0,5,0,0,0,6])),/incomplet/)
 })
 
+test('stiff integration, filter response and physical networks through WebAssembly',async t=>{
+    const { RustSession }=bundle('RustSession')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    for(const name of ['raide','filtre']){
+        const {plots}=await s.call('run',readFileSync('../examples/'+name+'.m'))
+        assert.equal(plots.length,2)
+        if(name==='raide')assert.ok(Math.max(...plots[1].y)<2e-6)
+        else assert.ok(Math.abs(plots[1].y[0]-.2)<1e-12)
+    }
+    for(const name of ['thermique','ressort']){
+        const {systems}=await s.call('diagram',readFileSync('../examples/'+name+'.mdl'))
+        const result=await s.call('simulate',JSON.stringify([{...systems[0],solver:'adaptive'},1,.01,1]))
+        assert.match(result.method,/Euler implicite adaptatif/)
+        assert.ok(Math.abs(result.traces[0].values.at(-1)-(name==='thermique'?302.13:-.269))<.02)
+    }
+})
+
+test('multiport editor preserves numbered channels through MDL, SLX and editable copy',async t=>{
+    const { RustSession }=bundle('RustSession')
+    const {mixer,resizePorts,encode,decode}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const m=mixer(), original=encode(m)
+    for(const k of ['Inport','Outport']){
+        assert.throws(()=>resizePorts(m,2,k,1),/Débranchez/)
+        resizePorts(m,2,k,4)
+        assert.deepEqual(await decode(encode(m),x=>s.call('diagram',x)),m)
+        resizePorts(m,2,k,2)
+        assert.equal(encode(m),original)
+    }
+    const {systems}=await s.call('diagram',await s.call('saveSlx',original))
+    const copy=editableCopy(systems[0],systems)
+    const result=await s.call('simulate',JSON.stringify([(await s.call('diagram',encode(copy))).systems[0],1,0.1,1]))
+    assert.deepEqual(result.traces.map(t=>[t.values[0],t.values.at(-1)]),[[.25,1.25],[-.25,.75]])
+    m.blocks[2].child.blocks[1].params.Port='1'
+    assert.throws(()=>encode(m),/invalide/)
+})
+
 test('nested edit, SLX archive, hierarchy and routing survive WebAssembly round-trips',async t=>{
     const { RustSession }=bundle('RustSession')
     const {encode,decode,readTree,makeBlock,feedback}=bundle('BlockModel')

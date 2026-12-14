@@ -4,6 +4,19 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.16.0
+
+| À essayer | Parcours dans VS Code |
+|---|---|
+| Diagramme multiport | Créez un **Mélangeur à deux voies**, puis lancez la simulation. À partir de 0,5 s les deux courbes valent 1,25 et 0,75. Sélectionnez **Mélangeur** pour régler les ports ou ouvrir le sous-système. |
+| Système raide | Dans un diagramme continu, sélectionnez **Raide · implicite** pour utiliser TR-BDF2. Dans un script, essayez `[t,y] = ode23tb(@(t,y) -1000*y, [0 0.01 0.1 1], 1);`. |
+| Réseau physique | Ouvrez un modèle compatible de translation ou de transfert thermique et choisissez **Adaptative** pour affiner la résolution par Euler implicite. |
+| Automate Stateflow | Ouvrez le sous-système du diagramme SLX pour lire les états exclusifs, les enfants initiaux et les conditions de transition reconnues. |
+| Analyse du signal | Appelez `[H,f] = freqz(b,a,256,1000);` et `[h,t] = impz(b,a,40,1000);` pour un filtre échantillonné à 1 kHz. |
+| Navigation | Dans le panneau **Plan**, sélectionnez une section `%%`, une fonction ou une classe. Dans les fichiers MAT, filtrez par nom, dimensions, type ou possibilité de lecture. Dans les tracés 2D, survolez un point ou utilisez les flèches. |
+
+**Compatibilité partielle.** L’éditeur conserve 1 à 4 entrées et 1 à 4 sorties par sous-système. Un port encore relié doit être débranché avant sa suppression. Les modèles physiques sont limités à des réseaux linéaires d’un seul domaine. Les états parallèles, les actions Stateflow générales et certaines données MAT et FIG restent à prendre en charge. L’export SLX est expérimental et sa réouverture dans Simulink reste à vérifier.
+
 ## Créer un diagramme de blocs
 
 Ouvrez la palette de commandes et choisissez **MATLAB: Nouveau diagramme de blocs**. Partez d’un diagramme vide ou d’un exemple prêt à simuler, puis choisissez un nouveau fichier local `.mdl`.
@@ -14,18 +27,18 @@ Ouvrez la palette de commandes et choisissez **MATLAB: Nouveau diagramme de bloc
 
 La bibliothèque réunit **36 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
-Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles à une entrée et une sortie. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion.
+Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles ayant chacun 1 à 4 entrées et 1 à 4 sorties. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion.
 
 L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers produits avec l’éditeur Simulink d’origine n’a pas été vérifiée.
 
 Dans la visionneuse, un scénario **Signal Editor** scalaire peut être fourni manuellement. Saisissez des couples temps et valeur séparés par des espaces, par exemple `0:0 1:0 1:1 5:1` pour un échelon à 1 seconde. Le fichier MAT du scénario n’est pas chargé automatiquement.
 
-## Nouveautés de la version 0.15.0
+## Autres fonctions de l’éditeur et du moteur
 
 - Choisissez **Sous-systèmes imbriqués**, ouvrez **Commande**, réglez le gain sur 4 et lancez la simulation. À 5 secondes, la sortie du modèle complet est proche de 3,956. Ouvrez **Procédé** pour modifier le transfert et utilisez le fil d’Ariane pour revenir au modèle.
 - Dans **Routage**, combinez deux signaux avec Mux ou Bus Creator, puis séparez les voies avec Demux ou Bus Selector. Le bouton **Exporter SLX** crée une archive expérimentale distincte du document MDL.
 - Sélectionnez l’intégration **Adaptative** pour affiner les calculs entre deux mesures. La cadence des échantillons reste inchangée. Certains circuits RLC acceptent désormais une source de courant ou de tension continue ou commandée.
-- Le lecteur SLX reconnaît certains automates Stateflow plats à deux ports scalaires, avec fronts et temporisations en nombre de pas.
+- Le lecteur SLX reconnaît certains automates Stateflow hiérarchiques à deux ports scalaires, avec fronts et temporisations en nombre de pas.
 - Les scripts peuvent lisser un signal avec `conv` et `hann`, calculer son énergie avec `cumtrapz` et interpoler des mesures avec `interp1`. La visionneuse FIG restitue aussi certains histogrammes à classes inégales et convertit les séries polaires numériques en coordonnées cartésiennes.
 
 ## Autres exemples depuis la version 0.12.0
@@ -66,7 +79,7 @@ Survolez un point en 3D pour lire ses coordonnées. Activez **Synchroniser** pou
 
 Ouvrez un fichier `.slx` ou `.mdl`, sélectionnez un système et réglez la durée et le pas en secondes. **Simuler** calcule les signaux des blocs Scope et Outport. Dans l’oscilloscope, cliquez sur la légende pour masquer une voie, faites glisser pour sélectionner une période et cliquez pour fixer le curseur. Les flèches changent d’échantillon.
 
-Sélectionnez le système racine pour simuler aussi ses sous-systèmes virtuels. Le moteur utilise RK4 pour les états continus et met à jour les états discrets à leurs instants d’échantillonnage. Pour les intégrateurs, PID, fonctions de transfert et représentations d’état compatibles, utilisez des signaux scalaires et un pas qui divise chaque période. Un solveur électrique distinct traite certains circuits RLC simples par Euler arrière.
+Sélectionnez le système racine pour simuler aussi ses sous-systèmes virtuels. Le moteur utilise par défaut RK4 pour les états continus et met à jour les états discrets à leurs instants d’échantillonnage. Pour les intégrateurs, PID, fonctions de transfert et représentations d’état compatibles, utilisez des signaux scalaires et un pas qui divise chaque période. Un solveur électrique distinct traite certains circuits RLC simples par Euler arrière.
 
 Pour une analyse fréquentielle, lancez par exemple ce script et utilisez les flèches du clavier sur les graphiques.
 

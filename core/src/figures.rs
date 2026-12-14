@@ -98,7 +98,7 @@ fn extract(kind: &str, p: &Workspace) -> Option<Value> {
             .map(|(a, r)| (a.re.cos() * r.re, a.re.sin() * r.re))
             .unzip();
         return Some(
-            json!({"kind":if kind.contains("scatter"){"scatter"}else{"plot"},"x":x,"y":y,"polar":true}),
+            json!({"kind":if kind.contains("scatter"){"scatter"}else{"plot"},"x":x,"y":y,"polar":true,"theta":t.real_data().ok()?,"radius":r.real_data().ok()?}),
         );
     }
     let x = numeric(p, "XData");

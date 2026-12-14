@@ -195,7 +195,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                             typeof msg.values[i]==='string'&&msg.values[i].length<=16384:Number.isFinite(msg.values[i])))
                             throw Error('Paramètres numériques attendus')
                         const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))
-                        const result=await solver.call('simulate',JSON.stringify([{...system,bindings,solver:msg.solver==='adaptive'?'adaptive':'fixed'},msg.duration,msg.step,msg.input]))
+                        const result=await solver.call('simulate',JSON.stringify([{...system,bindings,solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},msg.duration,msg.step,msg.input]))
                         await panel.webview.postMessage({type:'result',index,result})
                     }catch(e){
                         await panel.webview.postMessage({type:'result',index,error:(e as Error).message})
@@ -211,9 +211,12 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 panel.webview.html = page(title + '<p>Code uniquement · Utilisez « MATLAB: Extraire le code MLX vers un script » pour ouvrir une copie modifiable.</p><pre>' + escape(code) + '</pre>')
             } else {
                 const {entries}: {entries:Entry[]} = await this.engine.call('inspect',data)
-                panel.webview.html = page(title + `<p>${entries.length} variable(s) · Aperçu limité à 12 lignes et 10 colonnes. Utilisez « MATLAB: Importer un fichier MAT dans Rust » pour calculer.</p>` +
-                    entries.map(e => `<article><h2>${escape(e.name)} <small> · ${e.shape.join(' × ')} · ${escape(e.class)}${e.complex?' complexe':''}</small></h2>
-                    ${e.loaded ? '<pre>'+escape(e.preview!)+'</pre>' : escape(e.reason || 'Métadonnées uniquement')}</article>`).join(''))
+                showInteractive(panel,title+`<div id="mat-browser">
+                    <nav><input type="search" aria-label="Rechercher une variable" id="mat-search" placeholder="Nom, type ou dimensions">
+                    <select id="mat-mode" aria-label="Type de données"><option value="">Toutes les variables</option><option value="loaded">Lisibles</option><option value="metadata">Métadonnées seules</option><option value="complex">Complexes</option></select></nav>
+                    <p><strong id="mat-total" role="status"></strong> · Aperçu limité à 12 lignes et 10 colonnes.</p>` +
+                    entries.map(e => `<article data-mode="${e.loaded?'loaded':'metadata'}${e.complex?' complex':''}"><h2>${escape(e.name)} <small> · ${e.shape.join(' × ')} · ${escape(e.class)}${e.complex?' complexe':''}</small></h2>
+                    ${e.loaded ? '<pre>'+escape(e.preview!)+'</pre>' : escape(e.reason || 'Métadonnées uniquement')}</article>`).join('')+'</div>')
             }
         } catch (e) {
             panel.webview.html = page(title + '<p>'+escape((e as Error).message)+'</p>')

@@ -2,6 +2,8 @@ import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 
 const signatures: Record<string,string> = {
+    freqz:'[h,f] = freqz(b,a,n,fs)',impz:'[h,t] = impz(b,a,n,fs)',blackman:"blackman(n,'periodic')",bartlett:'bartlett(n)',
+    sinc:'sinc(x)',nextpow2:'nextpow2(x)',mag2db:'mag2db(x)',db2mag:'db2mag(x)',pow2db:'pow2db(x)',db2pow:'db2pow(x)',median:'median(x)',var:'var(x)',
     conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
     trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',diff:'diff(x)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
     rms:'rms(x)',hann:"hann(n,'periodic')",hamming:'hamming(n)',rectwin:'rectwin(n)',
@@ -11,7 +13,7 @@ const signatures: Record<string,string> = {
     tf:'tf(num,den,Ts)',feedback:'feedback(G,H,sign)',dcgain:'dcgain(sys)',filter:'filter(b,a,x)',
     step:'[y,t] = step(sys,t)',impulse:'[y,t] = impulse(sys,t)',lsim:'[y,t] = lsim(sys,u,t)',
     eig:'[V,D] = eig(A)',svd:"[U,S,V] = svd(A,'econ')",rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
-    ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
+    ode23tb:'[t,y] = ode23tb(fun,tspan,y0)',ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
     subplot:'subplot(rows,cols,index)',scatter:'scatter(x,y)',surf:'surf(X,Y,Z)',mesh:'mesh(X,Y,Z)',
     meshgrid:'[X,Y] = meshgrid(x,y)',plot:'plot(x,y)',reshape:'reshape(A,m,n,...)',
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
@@ -72,6 +74,27 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
                     item.detail=signatures[name]??'MATLAB Free · Rust'
                     return item
                 }))
+            }
+        }),
+        vscode.languages.registerDocumentSymbolProvider('matlab',{
+            provideDocumentSymbols(doc){
+                const headings:{line:number,name:string,kind:vscode.SymbolKind}[]=[]
+                let comment=false
+                for(let line=0;line<doc.lineCount;line++){
+                    const text=doc.lineAt(line).text.trim()
+                    if(text==='%{'){comment=true;continue}
+                    if(text==='%}'){comment=false;continue}
+                    if(comment)continue
+                    const fn=/^function\s+(?:(?:\[[^\]]*\]|\w+)\s*=\s*)?([a-zA-Z]\w*(?:\.\w+)*)/.exec(text)
+                    const cls=/^classdef\s+(?:\([^)]*\)\s*)?([a-zA-Z]\w*)/.exec(text)
+                    if(fn||cls)headings.push({line,name:(fn||cls)![1],kind:fn?vscode.SymbolKind.Function:vscode.SymbolKind.Class})
+                    else if(text.startsWith('%%'))headings.push({line,name:text.slice(2).trim()||'Section '+(line+1),kind:vscode.SymbolKind.Module})
+                }
+                return headings.map(({line,name,kind},i)=>{
+                    const title=doc.lineAt(line).range
+                    const end=doc.lineAt((headings[i+1]?.line??doc.lineCount)-1).range.end
+                    return new vscode.DocumentSymbol(name,'',kind,new vscode.Range(title.start,end),title)
+                })
             }
         }),
         vscode.languages.registerHoverProvider('matlab',{

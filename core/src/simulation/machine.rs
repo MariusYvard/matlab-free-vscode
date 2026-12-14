@@ -11,12 +11,14 @@ enum Guard {
 }
 struct State {
     value: f64,
+    parent: Option<usize>,
+    default: Option<usize>,
+    entered: usize,
     edges: Vec<(Guard, usize)>,
 }
 pub(super) struct Machine {
     states: Vec<State>,
     active: usize,
-    entered: usize,
     last: f64,
 }
 impl Machine {
@@ -35,7 +37,14 @@ impl Machine {
                 return Err("État en double".into());
             }
             states.push(State {
-                value: row["value"].as_f64().ok_or("Sortie scalaire attendue")?,
+                value: if row["default"].is_string() {
+                    0.
+                } else {
+                    row["value"].as_f64().ok_or("Sortie scalaire attendue")?
+                },
+                parent: None,
+                default: None,
+                entered: 0,
                 edges: vec![],
             })
         }
@@ -44,7 +53,35 @@ impl Machine {
                 .copied()
                 .ok_or("Transition vers un état inconnu")
         };
-        let active = lookup(&table["initial"])?;
+        let mut active = lookup(&table["initial"])?;
+        for (i, row) in raw.iter().enumerate() {
+            if row["parent"].as_str().is_some_and(|p| !p.is_empty()) {
+                states[i].parent = Some(lookup(&row["parent"])?)
+            }
+            if !row["default"].is_null() {
+                states[i].default = Some(lookup(&row["default"])?)
+            }
+        }
+        for (i, state) in states.iter().enumerate() {
+            if state.default.is_some_and(|j| states[j].parent != Some(i))
+                || state.parent.is_some_and(|j| states[j].default.is_none())
+            {
+                return Err("Hiérarchie Stateflow incohérente".into());
+            }
+            let mut cursor = state.parent;
+            for _ in 0..8 {
+                cursor = cursor.and_then(|j| states[j].parent)
+            }
+            if cursor.is_some() {
+                return Err("Hiérarchie cyclique ou trop profonde".into());
+            }
+        }
+        if states[active].parent.is_some() {
+            return Err("État initial hors racine".into());
+        }
+        while let Some(next) = states[active].default {
+            active = next
+        }
         for edge in table["edges"]
             .as_array()
             .filter(|v| v.len() <= 128)
@@ -78,14 +115,15 @@ impl Machine {
                     .ok_or("Comparateur attendu")?;
                 Guard::Compare(Cmp::parse(op)?, super::number(&cond[op.len()..])?)
             };
-            states[lookup(&edge["src"])?]
-                .edges
-                .push((guard, lookup(&edge["dst"])?))
+            let (src, dst) = (lookup(&edge["src"])?, lookup(&edge["dst"])?);
+            if states[src].parent != states[dst].parent {
+                return Err("Transition entre niveaux non prise en charge".into());
+            }
+            states[src].edges.push((guard, dst))
         }
         Ok(Self {
             states,
             active,
-            entered: 0,
             last: 0.,
         })
     }
@@ -93,11 +131,19 @@ impl Machine {
         if tick == 0 {
             return None;
         }
-        self.states[self.active].edges.iter().find_map(|(g, dst)| {
+        self.choose(self.active, x, tick)
+    }
+    fn choose(&self, index: usize, x: f64, tick: usize) -> Option<usize> {
+        let state = &self.states[index];
+        // An outgoing transition of an enclosing state preempts its children.
+        if let Some(dst) = state.parent.and_then(|p| self.choose(p, x, tick)) {
+            return Some(dst);
+        }
+        state.edges.iter().find_map(|(g, dst)| {
             let pass = match g {
                 Guard::Rise => self.last <= 0. && x > 0.,
                 Guard::Fall => self.last > 0. && x <= 0.,
-                Guard::After(n) => tick - self.entered >= *n,
+                Guard::After(n) => tick.saturating_sub(state.entered) >= *n,
                 Guard::Compare(op, c) => op.test(x, *c),
                 Guard::Always => true,
             };
@@ -105,15 +151,22 @@ impl Machine {
         })
     }
     pub fn output(&self, x: f64, tick: Option<usize>) -> f64 {
-        let index = tick
+        let mut index = tick
             .and_then(|k| self.transition(x, k))
             .unwrap_or(self.active);
+        while let Some(next) = self.states[index].default {
+            index = next
+        }
         self.states[index].value
     }
     pub fn latch(&mut self, x: f64, tick: usize) {
         if let Some(next) = self.transition(x, tick) {
-            self.entered = tick;
-            self.active = next
+            let mut cursor = Some(next);
+            while let Some(i) = cursor {
+                self.states[i].entered = tick;
+                self.active = i;
+                cursor = self.states[i].default
+            }
         }
         self.last = x
     }

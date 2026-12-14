@@ -36,7 +36,7 @@ function bundle(file){
     return mod.exports
 }
 const {BlockEditor,importDiagram}=bundle('BlockEditor')
-const {starter,encode,cascade}=bundle('BlockModel')
+const {starter,encode,cascade,mixer}=bundle('BlockModel')
 async function importCheck(file){
     const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-copy-'))
     const uri=path=>({path,scheme:'file',fsPath:path})
@@ -209,6 +209,10 @@ async function main(){
         assert.match(await page.locator('#status').innerText(),/adaptatif/)
         assert.match(await page.locator('#samples').innerText(),/3.955/)
         await snap('hierarchie')
+        await page.selectOption('#solver','stiff')
+        await run()
+        assert.match(await page.locator('#status').innerText(),/TR-BDF2/)
+        assert.match(await page.locator('#samples').innerText(),/3.955/)
         await page.click('[data-kind=SubSystem]')
         await page.click('#open-child')
         assert.equal(await page.locator('#levels button').count(),3)
@@ -237,6 +241,19 @@ async function main(){
             if(fs.existsSync(slx))fs.unlinkSync(slx)
             fs.rmdirSync(folder)
         }
+        modelText=encode(mixer())
+        doc.version++
+        editListener({document:doc})
+        await page.click('[data-kind=SubSystem]')
+        await page.selectOption('[data-ports=Inport]','1')
+        assert.match(await page.locator('#guide').innerText(),/Débranchez/)
+        await page.selectOption('[data-ports=Outport]','3')
+        assert.equal(await page.locator('.chosen .out').count(),3)
+        await page.selectOption('[data-ports=Outport]','2')
+        await run()
+        assert.equal(await page.locator('#signals button').count(),2)
+        assert.equal(await page.locator('#matches').innerText(),'36')
+        await snap('multiports')
         modelText='Model {\n  Name "Foreign"\n}\n'
         doc.version++
         editListener({document:doc})

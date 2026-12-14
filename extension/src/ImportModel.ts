@@ -7,7 +7,8 @@ type Source=Graph & {name?:string;expanded?:Graph;expansionError?:string;paramet
 export function editableCopy(source:Source,systems?:Source[],depth=0,budget={left:100}):Model{
     if(depth>8)throw Error('Huit niveaux maximum dans la copie.')
     if(source.expansionError)throw Error(source.expansionError)
-    if(source.parameters?.length)throw Error('Paramètres externes à remplacer par des nombres avant import · '+source.parameters.join(', '))
+    const external=source.parameters?.filter(p=>!depth||!p.startsWith('In:'))
+    if(external?.length)throw Error('Paramètres externes à remplacer par des nombres avant import · '+external.join(', '))
     const {blocks:raw,links}=systems?source:(source.expanded??source)
     budget.left-=raw.length
     if(budget.left<0)throw Error('Import limité à 100 blocs au total.')
@@ -38,6 +39,7 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
             if(!raw[i].ref||!child)throw Error('Sous-système non résolu · '+name)
             b.child=editableCopy(child,systems,depth+1,budget)
         }
+        if(depth&&['Inport','Outport'].includes(kind)&&p.Port&&p.Port!=='1')b.params.Port=p.Port
         const stem=name.replace(/[^\p{L}\d +_.-]+/gu,' ').trim().slice(0,36).trim()||b.name
         b.name=stem
         for(let n=2;names.has(b.name);n++)b.name=stem+' '+n

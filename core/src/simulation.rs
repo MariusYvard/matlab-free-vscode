@@ -163,6 +163,17 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             }
         }
         for key in [
+            "mass",
+            "sp_heat",
+            "T",
+            "thickness",
+            "area",
+            "th_cond",
+            "temperature",
+            "heat_flow",
+            "v",
+            "spr_rate",
+            "x",
             "v0",
             "i0",
             "DCVoltage",
@@ -931,10 +942,10 @@ impl Network {
             }
         }
     }
-    fn step(&mut self, x: &mut [f64], t: f64, end: f64) -> Result<()> {
+    fn step(&mut self, x: &mut [f64], t: f64, end: f64, stiff: bool) -> Result<()> {
         let h = end - t;
-        advance(x, h, |fraction, state, dx| {
-            self.eval(t + fraction * h, t + h / 2., state, None);
+        let mut derivative = |at: f64, state: &[f64], dx: &mut [f64]| {
+            self.eval(at, t + h / 2., state, None);
             for b in &self.blocks {
                 if let Op::Dynamic {
                     sys: tf,
@@ -946,7 +957,18 @@ impl Network {
                     tf.derivative(&state[*k..], self.values[b.inputs[0]], &mut dx[*k..]);
                 }
             }
-        })
+        };
+        if stiff {
+            crate::stiff::step(x, t, end, &mut |at, state| {
+                let mut dx = vec![0.; state.len()];
+                derivative(at, state, &mut dx);
+                Ok(dx)
+            })
+        } else {
+            advance(x, h, |fraction, state, dx| {
+                derivative(t + fraction * h, state, dx)
+            })
+        }
     }
 }
 
@@ -1031,6 +1053,10 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     events.dedup();
     let mut event = 0;
     let mut start = 0.;
+    let stiff = system["solver"] == "stiff";
+    if stiff && x.len().saturating_mul(x.len()).saturating_mul(time.len()) > 2_000_000 {
+        return Err("Trop de calculs implicites. Augmentez le pas.".into());
+    }
     let adaptive = system["solver"] == "adaptive";
     let mut solver = crate::adaptive::Integrator::new(4);
     let mut count = 0;
@@ -1041,11 +1067,11 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
                     &mut x,
                     from,
                     to,
-                    |state, a, b| model.step(state, a, b),
+                    |state, a, b| model.step(state, a, b, false),
                     |v| *v,
                 )
             } else {
-                model.step(&mut x, from, to)
+                model.step(&mut x, from, to, stiff)
             }
         };
         // Split each RK4 interval at discontinuities, sample the right limit.
@@ -1091,6 +1117,6 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
             )
     });
     Ok(
-        json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
+        json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
     )
 }

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
-import { encode,decode,starter,feedback,cascade,type Model } from './BlockModel'
+import { encode,decode,starter,feedback,cascade,mixer,type Model } from './BlockModel'
 import { RustSession } from './RustSession'
 import { editableCopy } from './ImportModel'
 import { showInteractive,file,readDiagram } from './RustTools'
@@ -12,6 +12,7 @@ export async function createDiagram(){
     const initial=await vscode.window.showQuickPick([
         {label:'Échelon, gain et transfert',description:'Premier système prêt à simuler',model:starter()},
         {label:'Sous-systèmes imbriqués',description:'Ouvrir Commande puis Procédé',model:cascade()},
+        {label:'Mélangeur à deux voies',description:'Addition et différence dans un sous-système',model:mixer()},
         {label:'Boucle PID',description:'Comparer la consigne à la sortie du procédé',model:feedback()},
         {label:'Diagramme vide',description:'Construire une boucle bloc par bloc',model:{blocks:[],wires:[]}}
     ],{title:'Nouveau diagramme de blocs'})
@@ -102,7 +103,7 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
                     if(!msg.model.blocks.length)throw Error('Ajoutez un bloc pour commencer.')
                     if(!msg.model.blocks.some((b:{kind:string})=>b.kind==='Scope'))throw Error('Ajoutez un oscilloscope et reliez-le à une sortie.')
                     const {systems}=await engine.call('diagram',source)
-                    const result=await engine.call('simulate',JSON.stringify([{...systems[0],solver:msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
+                    const result=await engine.call('simulate',JSON.stringify([{...systems[0],solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
                     await send({type:'result',index:0,stamp:msg.stamp,result})
                 }catch(e){await send({type:'result',index:0,stamp:msg.stamp,error:(e as Error).message})}
                 return

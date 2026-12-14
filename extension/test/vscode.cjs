@@ -16,11 +16,14 @@ exports.run = async function () {
     assert.deepEqual(file.plots[0].y,[2,3])
     const completion = await commands.executeCommand('vscode.executeCompletionItemProvider',doc.uri,new vscode.Position(0,0))
     assert.ok(completion.items.some(i=>i.label==='ode45'))
+    assert.ok(completion.items.some(i=>i.label==='ode23tb'))
+    const outline=await commands.executeCommand('vscode.executeDocumentSymbolProvider',doc.uri)
+    assert.deepEqual(outline.map(s=>s.name),['Test','Deux'])
     await commands.executeCommand('matlab-free.clearWorkspace')
 
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
     const root = require('node:path').resolve(__dirname, '../../examples')
-    for (const [file,expected] of [['science.m',/area =/],['filter.m',/power =\n100\n/],['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/],['mimo.m',/.*/],['calibration.m',/.*/]]) {
+    for (const [file,expected] of [['science.m',/area =/],['filter.m',/power =\n100\n/],['measure.m',/^2\n/],['spectrum.m',/peak =\n5\n/],['mimo.m',/.*/],['calibration.m',/.*/],['raide.m',/.*/],['filtre.m',/.*/]]) {
         const sample = await workspace.openTextDocument(vscode.Uri.file(root + '/' + file))
         await window.showTextDocument(sample)
         const result = await commands.executeCommand('matlab-free.runRust')

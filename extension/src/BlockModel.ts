@@ -56,9 +56,11 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='Function')return ['min','max']
 }
 export const hasOutput=(kind:string)=>kind!=='Scope'&&kind!=='Terminator'&&kind!=='Outport'
-export const outputs=(b:Block)=>b.kind==='Demux'?2:b.kind==='BusSelector'?b.params.OutputSignals.split(',').length:Number(hasOutput(b.kind))
+const width=(b:Block,k:string)=>b.child?.blocks.filter(p=>p.kind===k).length??0
+export const outputs=(b:Block)=>b.kind==='SubSystem'?width(b,'Outport'):b.kind==='Demux'?2:b.kind==='BusSelector'?b.params.OutputSignals.split(',').length:Number(hasOutput(b.kind))
 export const boundary=(b:Block)=>['Inport','Outport'].includes(b.kind)
 export function ports(b:Block){
+    if(b.kind==='SubSystem')return width(b,'Inport')
     if(b.kind==='Scope')return Number(b.params.NumInputPorts)
     if(b.kind==='Sum')return b.params.Inputs.length
     if(b.kind==='Logic'&&b.params.Operator==='NOT')return 1
@@ -80,6 +82,46 @@ export function makeBlock(kind:string,x:number,y:number):Block{
         b.child.blocks[1].params.Gain='1'
     }
     return b
+}
+// Keep port numbers stable. Shrinking a connected interface must never discard wires.
+export function resizePorts(parent:Model,index:number,kind:'Inport'|'Outport',count:number){
+    const block=parent.blocks[index],child=block.child
+    check(!!child&&Number.isInteger(count)&&count>=1&&count<=4)
+    if(!child)return
+    const input=kind==='Inport'
+    const remove=new Set<number>()
+    child.blocks.forEach((b,i)=>{if(b.kind===kind&&Number(b.params.Port||1)>count)remove.add(i)})
+    if(parent.wires.some(([a,b,p,q=1])=>input?b===index&&p>count:a===index&&q>count)||
+       child.wires.some(([a,b])=>remove.has(a)||remove.has(b)))
+        throw Error('Débranchez les ports à retirer dans le modèle et le sous-système.')
+    for(const i of [...remove].reverse()){
+        child.blocks.splice(i,1)
+        for(const wire of child.wires){
+            if(wire[0]>i)wire[0]--
+            if(wire[1]>i)wire[1]--
+        }
+    }
+    const first=child.blocks.find(b=>b.kind===kind)!
+    for(let i=width(block,kind)+1;i<=count;i++){
+        const b=makeBlock(kind,first.x,first.y)
+        b.params.Port=String(i)
+        let n=i
+        do{b.name=catalog[kind].label+' '+n++}while(child.blocks.some(p=>p.name===b.name))
+        while(child.blocks.some(p=>Math.abs(p.x-b.x)<150&&Math.abs(p.y-b.y)<85))b.y+=100
+        child.blocks.push(b)
+    }
+}
+export function mixer():Model{
+    const blocks=['Step','Constant','SubSystem','Scope'].map((k,i)=>makeBlock(k,[50,50,290,540][i],[60,200,130,130][i]))
+    blocks[1].params.Value='0.25'
+    blocks[2].name='Mélangeur'
+    blocks[3].params.NumInputPorts='2'
+    const inner=['Inport','Inport','Sum','Sum','Outport','Outport'].map((k,i)=>makeBlock(k,50+Math.floor(i/2)*230,60+i%2*140))
+    for(const i of [1,5]){inner[i].params.Port='2';inner[i].name+=' 2'}
+    inner[2].name='Addition';inner[2].params.Inputs='++'
+    inner[3].name='Différence';inner[3].params.Inputs='+-'
+    blocks[2].child={blocks:inner,wires:[[0,2,1],[1,2,2],[0,3,1],[1,3,2],[2,4,1],[3,5,1]]}
+    return {blocks,wires:[[0,2,1],[1,2,2],[2,3,1],[2,3,2,2]]}
 }
 export function cascade():Model{
     const chain=(kinds:string[])=>({
@@ -104,7 +146,10 @@ export function encode(model:Model){
     let total=0
     function system({blocks,wires}:Model,depth:number):string{
     check(depth<=8&&Array.isArray(blocks)&&(total+=blocks.length)<=100)
-    for(const k of ['Inport','Outport'])check(blocks.filter(b=>b.kind===k).length===Number(depth>0))
+    for(const k of ['Inport','Outport']){
+        const pins=blocks.filter(b=>b.kind===k).map(b=>b.params.Port??'1').sort()
+        check((depth>0?pins.length>=1&&pins.length<=4:pins.length===0)&&pins.every((v,i)=>v===String(i+1)))
+    }
     check(Array.isArray(blocks)&&blocks.length<=100&&Array.isArray(wires)&&wires.length<=256)
     const names=new Set<string>(),used=new Set<string>()
     let text=''
@@ -115,6 +160,7 @@ export function encode(model:Model){
         names.add(b.name)
         check([b.x,b.y].every(n=>Number.isInteger(n)&&n>=0&&n<=4000))
         text+=`    Block {\n      BlockType ${b.kind}\n      Name "${b.name}"\n      Position [${b.x}, ${b.y}, ${b.x+130}, ${b.y+64}]\n`
+        if(boundary(b)&&b.params.Port)text+='      Port "'+b.params.Port+'"\n'
         for(const key of Object.keys(catalog[b.kind].params)){
             const value=b.params[key]
             const choices=options(b.kind,key)

@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bldc;
+mod foundation;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
 enum Element {
@@ -141,6 +142,14 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         return Err("Réseau physique trop grand".into());
     }
     let pins = ports(sys)?;
+    if let Some(domain) = raw.iter().map(kind).find(|k| {
+        matches!(
+            k.as_str(),
+            "Thermal Reference" | "Mechanical Translational Reference"
+        )
+    }) {
+        return foundation::simulate(sys, time, h, input, &pins, domain == "Thermal Reference");
+    }
     if raw.iter().any(|b| kind(b) == "BLDC") {
         return bldc::simulate(sys, time, &pins, input);
     }

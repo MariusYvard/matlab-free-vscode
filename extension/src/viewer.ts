@@ -19,6 +19,24 @@ else if (systems) {
     })
 }
 
+const mat=document.getElementById('mat-browser')
+if(mat){
+    const search=mat.querySelector<HTMLInputElement>('#mat-search')!
+    const mode=mat.querySelector<HTMLSelectElement>('#mat-mode')!
+    const entries=Array.from(mat.querySelectorAll('article'),item=>({item,text:item.querySelector('h2')!.textContent!.toLowerCase()}))
+    function filterMat(){
+        let visible=0
+        const word=search.value.toLowerCase().trim()
+        for(const {item,text} of entries){
+            item.hidden=!text.includes(word)||!item.dataset.mode!.includes(mode.value)
+            if(!item.hidden)visible++
+        }
+        document.getElementById('mat-total')!.textContent=visible+' / '+entries.length+' variables'
+    }
+    search.oninput=mode.onchange=filterMat
+    filterMat()
+}
+
 function normalizer(data:number[]) {
     const lo=Math.min(...data),hi=Math.max(...data)
     return (v:number)=>hi===lo?0:(v-lo)/(hi-lo)-.5
@@ -327,7 +345,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
 
 // Read the sampled response without evaluating expressions from chart labels.
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
-    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean}=JSON.parse(svg.dataset.spectrum!)
+    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=JSON.parse(svg.dataset.spectrum!)
     const parent=svg.parentElement!
     const label=document.createElement('div')
     label.className='probe'
@@ -343,6 +361,8 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
         const x=(u-80)/670*rect.width,y=((mirror?360-v:v)-30)/300*rect.height
         const sign=mirror?-1:1
         label.textContent=data.w?`ω  ${fmt(data.w[index]*sign)} rad/s\nRe  ${fmt(data.x[index])}    Im  ${fmt(data.y[index]*sign)}`:
+            data.theta&&data.radius?`θ  ${fmt(data.theta[index])} rad\nr  ${fmt(data.radius[index])}`:
+            data.edges?`${fmt(data.edges[index])} – ${fmt(data.edges[index+1])}\nValeur  ${fmt(data.y[index])}`:
             `${fmt(data.x[index])}  ·  ${fmt(data.y[index])}`
         label.hidden=false
         label.style.left=Math.max(0,Math.min(x+10,rect.width-label.offsetWidth))+'px'
@@ -352,11 +372,18 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
     svg.onpointermove=e=>{
         const rect=svg.getBoundingClientRect()
         let index=0,distance=Infinity,mirror=false
+        if(data.bins){
+            const sx=80+(e.clientX-rect.left)*670/rect.width
+            const bins=data.bins
+            const i=bins.findIndex((v,j)=>j>0&&sx>=Math.min(v,bins[j-1])&&sx<=Math.max(v,bins[j-1]))
+            if(i>0)show(i-1)
+            return
+        }
         data.coords.forEach(([u,v],i)=>{
             const dx=(u-80)*rect.width/670-(e.clientX-rect.left)
             for(const sign of data.mirror?[1,-1]:[1]){
                 const dy=((sign<0?360-v:v)-30)*rect.height/300-(e.clientY-rect.top)
-                const d=dx*dx+(data.mirror?dy*dy:0)
+                const d=dx*dx+(data.mirror||data.spatial?dy*dy:0)
                 if(d<distance){index=i;distance=d;mirror=sign<0}
             }
         })

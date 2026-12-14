@@ -9,7 +9,28 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.15.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.16.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.16.0
+
+| À essayer | Parcours dans VS Code |
+|---|---|
+| Diagramme multiport | Créez un **Mélangeur à deux voies**, puis lancez la simulation. À partir de 0,5 s les deux courbes valent 1,25 et 0,75. Sélectionnez **Mélangeur** pour régler les ports ou ouvrir le sous-système. |
+| Système raide | Dans un diagramme continu, sélectionnez **Raide · implicite** pour utiliser TR-BDF2. Dans un script, essayez `[t,y] = ode23tb(@(t,y) -1000*y, [0 0.01 0.1 1], 1);`. |
+| Réseau physique | Ouvrez un modèle compatible de translation ou de transfert thermique et choisissez **Adaptative** pour affiner la résolution par Euler implicite. |
+| Automate Stateflow | Ouvrez le sous-système du diagramme SLX pour lire les états exclusifs, les enfants initiaux et les conditions de transition reconnues. |
+| Analyse du signal | Appelez `[H,f] = freqz(b,a,256,1000);` et `[h,t] = impz(b,a,40,1000);` pour un filtre échantillonné à 1 kHz. |
+| Navigation | Dans le panneau **Plan**, sélectionnez une section `%%`, une fonction ou une classe. Dans les fichiers MAT, filtrez par nom, dimensions, type ou possibilité de lecture. Dans les tracés 2D, survolez un point ou utilisez les flèches. |
+
+**Compatibilité partielle.** L’éditeur conserve 1 à 4 entrées et 1 à 4 sorties par sous-système. Un port encore relié doit être débranché avant sa suppression. Les modèles physiques sont limités à des réseaux linéaires d’un seul domaine. Les états parallèles, les actions Stateflow générales et certaines données MAT et FIG restent à prendre en charge. L’export SLX est expérimental et sa réouverture dans Simulink reste à vérifier.
+
+### Exemples prêts à ouvrir
+
+- [Mélangeur](examples/melangeur.mdl) avec deux entrées et deux sorties. Dans l’explorateur, choisissez **MATLAB: Modifier un diagramme de blocs**.
+- [Masse, ressort et amortisseur](examples/ressort.mdl) et [refroidissement d’une masse](examples/thermique.mdl). Ouvrez les fichiers en lecture seule et cliquez sur **Simuler**.
+- [Équation différentielle raide](examples/raide.m) avec comparaison analytique et [filtre numérique](examples/filtre.m) avec réponse fréquentielle et impulsionnelle. Lancez **MATLAB: Exécuter le fichier en Rust**.
+
+![Mélangeur à deux voies et signaux de sortie](docs/multiports.png)
 
 ## Créer un diagramme de blocs dans VS Code
 
@@ -24,16 +45,16 @@ Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**.
 
 La bibliothèque réunit **36 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
-Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles à une entrée et une sortie. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/hierarchie.mdl).
+Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles ayant chacun 1 à 4 entrées et 1 à 4 sorties. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/hierarchie.mdl).
 
 L’ouverture ordinaire reste en lecture seule. La compatibilité des fichiers produits avec l’éditeur Simulink d’origine n’a pas été vérifiée.
 
-## Nouveautés de la version 0.15.0
+## Autres fonctions de l’éditeur et du moteur
 
 - Choisissez **Sous-systèmes imbriqués**, ouvrez **Commande**, réglez le gain sur 4 et lancez la simulation. À 5 secondes, la sortie du modèle complet est proche de 3,956. Ouvrez **Procédé** pour modifier le transfert et utilisez le fil d’Ariane pour revenir au modèle.
 - Dans **Routage**, combinez deux signaux avec Mux ou Bus Creator, puis séparez les voies avec Demux ou Bus Selector. Le bouton **Exporter SLX** crée une archive expérimentale distincte du document MDL.
 - Sélectionnez l’intégration **Adaptative** pour affiner les calculs entre deux mesures. La cadence des échantillons reste inchangée. Certains circuits RLC acceptent désormais une source de courant ou de tension continue ou commandée.
-- Le lecteur SLX reconnaît certains automates Stateflow plats à deux ports scalaires, avec fronts et temporisations en nombre de pas.
+- Le lecteur SLX reconnaît certains automates Stateflow hiérarchiques à deux ports scalaires, avec fronts et temporisations en nombre de pas.
 - Les scripts peuvent lisser un signal avec `conv` et `hann`, calculer son énergie avec `cumtrapz` et interpoler des mesures avec `interp1`. La visionneuse FIG restitue aussi certains histogrammes à classes inégales et convertit les séries polaires numériques en coordonnées cartésiennes.
 
 ## Autres exemples depuis la version 0.12.0
@@ -138,8 +159,8 @@ Le [guide Marketplace](docs/marketplace.md) décrit le compte éditeur et la pub
 
 ### Option A — VSIX pré-compilé (recommandé)
 
-1. Si la version souhaitée est publiée, allez sur la page [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases)
-2. Téléchargez le fichier `matlab-free-vscode-x.x.x.vsix`
+1. Ouvrez [GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain) avec votre compte GitHub et sélectionnez une exécution réussie de `main`.
+2. Dans **Artifacts**, téléchargez l’archive et extrayez le fichier `.vsix`. La durée de conservation des artefacts est de 14 jours. Les versions publiées séparément apparaissent dans [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases).
 3. Dans VS Code ou Antigravity : `Ctrl+Shift+P` → **Extensions: Install from VSIX** → sélectionnez le fichier
 4. Redémarrez l'éditeur si demandé
 

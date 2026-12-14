@@ -1,0 +1,126 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Échelon"
+      Position [50, 60, 180, 124]
+      Time "0.5"
+      Before "0"
+      After "1"
+    }
+    Block {
+      BlockType Constant
+      Name "Constante"
+      Position [50, 200, 180, 264]
+      Value "0.25"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Mélangeur"
+      Position [290, 130, 420, 194]
+      System {
+        Block {
+          BlockType Inport
+          Name "Entrée"
+          Position [50, 60, 180, 124]
+        }
+        Block {
+          BlockType Inport
+          Name "Entrée 2"
+          Position [50, 200, 180, 264]
+          Port "2"
+        }
+        Block {
+          BlockType Sum
+          Name "Addition"
+          Position [280, 60, 410, 124]
+          Inputs "++"
+        }
+        Block {
+          BlockType Sum
+          Name "Différence"
+          Position [280, 200, 410, 264]
+          Inputs "+-"
+        }
+        Block {
+          BlockType Outport
+          Name "Sortie"
+          Position [510, 60, 640, 124]
+        }
+        Block {
+          BlockType Outport
+          Name "Sortie 2"
+          Position [510, 200, 640, 264]
+          Port "2"
+        }
+        Line {
+          SrcBlock "Entrée"
+          SrcPort 1
+          DstBlock "Addition"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Entrée 2"
+          SrcPort 1
+          DstBlock "Addition"
+          DstPort 2
+        }
+        Line {
+          SrcBlock "Entrée"
+          SrcPort 1
+          DstBlock "Différence"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Entrée 2"
+          SrcPort 1
+          DstBlock "Différence"
+          DstPort 2
+        }
+        Line {
+          SrcBlock "Addition"
+          SrcPort 1
+          DstBlock "Sortie"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Différence"
+          SrcPort 1
+          DstBlock "Sortie 2"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [540, 130, 670, 194]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Échelon"
+      SrcPort 1
+      DstBlock "Mélangeur"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Constante"
+      SrcPort 1
+      DstBlock "Mélangeur"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Mélangeur"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Mélangeur"
+      SrcPort 2
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

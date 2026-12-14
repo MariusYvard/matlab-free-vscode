@@ -300,3 +300,52 @@ F=freqresp(G,w);
     close(data['r'].ravel(),np.correlate(x,x,'full'))
     close(data['a'].item(),np.sqrt(np.mean(np.abs(x)**2)))
     print('Sampled chart, FIG bins, polar coordinates and complex signals verified')
+
+    # A default child and a timed parent exit. At tick 5 both transitions
+    # are eligible. The parent must win even after a child changed at tick 3.
+    with ZipFile(model) as z:
+        parts={name:z.read(name) for name in z.namelist()}
+    chart='simulink/stateflow/chart_1.xml'
+    xml=parts[chart].decode()
+    parts[chart]=xml.replace('On\nentry: y=5;</P>',"""On</P><Children>
+        <state SSID="3"><P Name="labelString">Low\nentry: y=3;</P></state>
+        <state SSID="4"><P Name="labelString">High\nentry: y=9;</P></state>
+        <transition><src/><dst><P Name="SSID">3</P></dst></transition>
+        <transition><src><P Name="SSID">3</P></src><dst><P Name="SSID">4</P></dst>
+        <P Name="labelString">[after(1,tick)]</P><P Name="executionOrder">1</P></transition>
+        <transition><src><P Name="SSID">4</P></src><dst><P Name="SSID">3</P></dst>
+        <P Name="labelString">[after(2,tick)]</P><P Name="executionOrder">1</P></transition>
+        </Children>""").encode()
+    with ZipFile(model,'w',compression=ZIP_DEFLATED) as z:
+        for name,value in parts.items():
+            z.writestr(name,value)
+    sim=json.loads(subprocess.check_output([exe,'simulate',model,'.8','.1']))
+    close(sim['traces'][0]['values'],[0,0,3,9,9,0,0,0,0])
+    from scipy import signal
+    for name in ['filtre','raide']:
+        dst=folder/(name+'.mat')
+        cli(root/'examples'/(name+'.m'),'--save',dst)
+        data=io.loadmat(dst)
+        if name=='filtre':
+            freq,response=signal.freqz([.2],[1,-.8],worN=256,fs=1000)
+            close(data['f'].ravel(),freq)
+            close(data['H'].ravel(),response)
+            close(data['h'].ravel(),.2*.8**np.arange(40))
+            close(data['t'].ravel(),np.arange(40)/1000)
+            gain=20*np.log10(abs(response))
+            close(data['niveau'].item(),np.median(gain))
+            close(data['dispersion'].item(),np.var(gain,ddof=1))
+        else:
+            t=data['T'].ravel()
+            np.testing.assert_allclose(data['Y'].ravel(),np.cos(t)-np.exp(-1000*t),atol=2e-6)
+    script.write_text("""b=blackman(17); w=bartlett(6); n=nextpow2([0 1 3 8]);
+v=sinc([-1 0 0.5]); p=pow2db([1 100]); q=db2pow(p); g=db2mag([-20 0 20]);
+[T,Y]=ode23tb(@(t,y) [-500*y(1); -y(2)],linspace(0,1,11),[1;1]);""")
+    dst=folder/'extra.mat'
+    cli(script,'--save',dst)
+    d=io.loadmat(dst)
+    for k,target in [('b',np.blackman(17)),('w',np.bartlett(6)),('n',[0,0,2,3]),
+                     ('v',np.sinc([-1,0,.5])),('p',[0,20]),('q',[1,100]),('g',[.1,1,10])]:
+        close(d[k].ravel(),target)
+    np.testing.assert_allclose(d['Y'],np.exp(-d['T']*np.array([[500,1]])),atol=2e-5)
+    print('Nested Stateflow, TR-BDF2, DSP and statistics verified')

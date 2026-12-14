@@ -216,75 +216,121 @@ fn compile(sys: &Value, chart: &Node) -> Option<Value> {
     )
 }
 
-// Exactly one scalar input/output, flat OR states, constant entry actions.
-// Refuse nested states, events with code, and ambiguous priorities.
-fn machine(sys: &Value, chart: &Node) -> Option<Value> {
-    let data = &child(chart, "Children")?.children;
-    if data.len() > 164 {
+// Exclusive states only. Each region selects one default child and
+// transitions stay within that sibling group. Composite states have no actions.
+fn region(
+    node: &Node,
+    parent: &str,
+    output: &str,
+    states: &mut Vec<Value>,
+    edges: &mut BTreeMap<(String, usize), Value>,
+    depth: usize,
+) -> Option<String> {
+    if depth > 8 {
         return None;
     }
-    let mut input = None;
-    let mut output = None;
+    let mut ids = BTreeSet::new();
     let mut initial = None;
-    let mut edges = BTreeMap::new();
-    let mut states = Vec::new();
-    for item in data {
+    let items = &child(node, "Children")?.children;
+    for item in items {
         match item.kind.as_str() {
-            "data" => {
-                let name = item.prop("name");
-                if !crate::script::valid_name(name) {
-                    return None;
-                }
-                match item.prop("scope") {
-                    "INPUT_DATA" if input.is_none() => input = Some(name),
-                    "OUTPUT_DATA" if output.is_none() => output = Some(name),
-                    _ => return None,
-                }
-            }
-            "state" => {}
-            "transition" => {
-                let src = child(item, "src")?.prop("SSID");
-                let dst = child(item, "dst")?.prop("SSID");
-                let label = item.prop("labelString").trim();
-                if src.is_empty() {
-                    if !label.is_empty() || initial.replace(dst).is_some() {
-                        return None;
-                    }
-                    continue;
-                }
-                let guard = if label.is_empty() {
-                    ""
-                } else {
-                    label.strip_prefix('[')?.strip_suffix(']')?
-                };
-                let order = item.prop("executionOrder").parse::<usize>().ok()?;
-                if edges
-                    .insert((src, order), json!({"src":src,"dst":dst,"guard":guard}))
-                    .is_some()
+            "state" => {
+                let id = item.prop("SSID");
+                if id.is_empty() || !ids.insert(id) || !matches!(item.prop("type"), "" | "OR_STATE")
                 {
                     return None;
                 }
+                let label = item.prop("labelString").trim();
+                let mut row = json!({"id":id,"parent":parent,"name":label.lines().next()?.trim()});
+                if child(item, "Children").is_some_and(|c| !c.children.is_empty()) {
+                    if !crate::script::valid_name(label)
+                        || !matches!(item.prop("decomposition"), "" | "CLUSTER_STATE")
+                    {
+                        return None;
+                    }
+                    row["default"] = json!(region(item, id, output, states, edges, depth + 1)?)
+                } else {
+                    let (name, action) = label.split_once('\n')?;
+                    let (key, expr) = action.trim().split_once(':')?;
+                    if !matches!(key.trim(), "entry" | "en")
+                        || !crate::script::valid_name(name.trim())
+                    {
+                        return None;
+                    }
+                    let (dest, rhs) = expr.trim().trim_end_matches(';').split_once('=')?;
+                    if dest.trim() != output {
+                        return None;
+                    }
+                    row["value"] = json!(rhs.trim().parse::<f64>().ok().filter(|v| v.is_finite())?)
+                }
+                if states.len() >= 32 {
+                    return None;
+                }
+                states.push(row)
             }
+            "transition" => {}
+            "data" if depth == 0 => {}
+            _ => return None,
+        }
+    }
+    for item in items.iter().filter(|i| i.kind == "transition") {
+        let src = child(item, "src")?.prop("SSID");
+        let dst = child(item, "dst")?.prop("SSID");
+        let label = item.prop("labelString").trim();
+        if !ids.contains(dst) {
+            return None;
+        }
+        if src.is_empty() {
+            if !label.is_empty() || initial.replace(dst.to_owned()).is_some() {
+                return None;
+            }
+            continue;
+        }
+        if !ids.contains(src) || edges.len() >= 128 {
+            return None;
+        }
+        let guard = if label.is_empty() {
+            ""
+        } else {
+            label.strip_prefix('[')?.strip_suffix(']')?
+        };
+        let order = item.prop("executionOrder").parse::<usize>().ok()?;
+        if edges
+            .insert(
+                (src.into(), order),
+                json!({"src":src,"dst":dst,"guard":guard}),
+            )
+            .is_some()
+        {
+            return None;
+        }
+    }
+    initial
+}
+fn machine(sys: &Value, chart: &Node) -> Option<Value> {
+    if !matches!(chart.prop("decomposition"), "" | "CLUSTER_STATE") {
+        return None;
+    }
+    let (mut input, mut output) = (None, None);
+    for item in child(chart, "Children")?
+        .children
+        .iter()
+        .filter(|x| x.kind == "data")
+    {
+        let name = item.prop("name");
+        if !crate::script::valid_name(name) {
+            return None;
+        }
+        match item.prop("scope") {
+            "INPUT_DATA" if input.is_none() => input = Some(name),
+            "OUTPUT_DATA" if output.is_none() => output = Some(name),
             _ => return None,
         }
     }
     let (input, output) = (input?, output?);
-    for state in data.iter().filter(|x| x.kind == "state") {
-        if child(state, "Children").is_some() || !matches!(state.prop("type"), "" | "OR_STATE") {
-            return None;
-        }
-        let (name, action) = state.prop("labelString").split_once('\n')?;
-        let (key, expr) = action.trim().split_once(':')?;
-        if !matches!(key.trim(), "entry" | "en") || !crate::script::valid_name(name.trim()) {
-            return None;
-        }
-        let (dest, rhs) = expr.trim().trim_end_matches(';').split_once('=')?;
-        if dest.trim() != output {
-            return None;
-        }
-        let value = rhs.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
-        states.push(json!({"id":state.prop("SSID"),"value":value}))
-    }
+    let mut states = Vec::new();
+    let mut edges = BTreeMap::new();
+    let initial = region(chart, "", output, &mut states, &mut edges, 0)?;
     let blocks = sys["blocks"].as_array()?;
     let port = |kind: &str, name: &str| {
         blocks
@@ -296,7 +342,7 @@ fn machine(sys: &Value, chart: &Node) -> Option<Value> {
     let mut dst = port("Outport", output)?;
     src["id"] = json!("in");
     dst["id"] = json!("out");
-    let table = json!({"initial":initial?,"input":input,"states":states,"edges":edges.into_values().collect::<Vec<_>>()});
+    let table = json!({"initial":initial,"input":input,"states":states,"edges":edges.into_values().collect::<Vec<_>>()});
     let control = json!({"id":"machine","name":"États","type":"StateMachine","machine":table,"params":{},"pos":[170,90,300,150]});
     Some(
         json!({"name":sys["name"],"stateChart":true,"parameters":[],"blocks":[src,control,dst],

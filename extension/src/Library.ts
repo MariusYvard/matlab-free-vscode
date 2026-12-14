@@ -56,7 +56,7 @@ const icons:Record<string,string>={DigitalClock:'Clock',Delay:'UnitDelay',Discre
 const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
 export function library(){
     return `<aside id="library" aria-label="Bibliothèque de blocs">
-    <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">${Object.keys(catalog).length}</small>
+    <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">${groups.reduce((sum,g)=>sum+g.length-1,0)}</small>
     <label><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12L17 17"/></svg><input id="query" type="search" aria-label="Rechercher un bloc" placeholder="Rechercher un bloc" autocomplete="off"><kbd>/</kbd></label></div>
     <div id="families">${groups.map(([group,...keys],index)=>`<details open class="family f${index}"><summary>${group}<small>${keys.length}</small></summary>
         ${keys.map(key=>{

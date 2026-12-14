@@ -17,6 +17,13 @@ body:is(.vscode-dark,.vscode-high-contrast,.dark) {
 }
 body:is(.vscode-high-contrast,.vscode-high-contrast-light) {--line:var(--ink);--muted:var(--ink)}
 * {box-sizing:border-box}
+#mat-browser{max-width:1024px;margin:auto}
+#mat-browser nav{position:sticky;top:0;background:var(--wash);padding:10px 0}
+#mat-browser input,#mat-browser select{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;max-width:100%}
+#mat-browser input{flex:1;min-width:170px}
+#mat-browser article{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 16px;margin-bottom:12px;overflow-wrap:anywhere}
+#mat-browser small{color:var(--muted)}
+#mat-browser pre{margin:0;padding:8px;background:var(--wash)}
 [hidden] {display:none!important}
 body:has(.figures){padding:0}
 .topbar,header,.actions,.layout,button,.mark,.zoom,footer,footer span,nav {display:flex;align-items:center}

@@ -245,6 +245,8 @@ impl<'a> Parser<'a> {
                     | "step"
                     | "impulse"
                     | "lsim"
+                    | "freqz"
+                    | "impz"
                     | "filter"
             ) {
                 return crate::control::call(name, args, nout);
@@ -252,7 +254,7 @@ impl<'a> Parser<'a> {
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
                 return crate::linalg::call(name, args, nout);
             }
-            if matches!(name, "integral" | "ode45" | "fzero") {
+            if matches!(name, "integral" | "ode45" | "ode23tb" | "fzero") {
                 return self.scientific(name, args, nout);
             }
             if name == "meshgrid" && (1..=2).contains(&args.len()) && (1..=2).contains(&nout) {

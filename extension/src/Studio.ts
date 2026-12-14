@@ -1,4 +1,4 @@
-import { catalog,encode,makeBlock,ports,options,boundary,outputs,type Model,type Block } from './BlockModel'
+import { catalog,encode,makeBlock,ports,options,resizePorts,boundary,outputs,type Model,type Block } from './BlockModel'
 import { arrange } from './ImportModel'
 import { attachLibrary } from './Library'
 import { setupScope } from './Scope'
@@ -80,8 +80,7 @@ export function studio(select:HTMLSelectElement){
     const edit=(change:(m:Model)=>void)=>{
         if(locked)return
         const candidate=structuredClone(root)
-        change(locate(candidate))
-        try{encode(candidate)}catch(e){
+        try{change(locate(candidate));encode(candidate)}catch(e){
             inspect()
             guide.textContent=(e as Error).message+' Modification refusée.'
             return
@@ -128,7 +127,7 @@ export function studio(select:HTMLSelectElement){
     function inspect(){
         const b=model.blocks[selected]
         if(!b){tools.innerHTML='<h3>Propriétés</h3><div class="placeholder">Sélectionnez un bloc pour changer son nom ou ses paramètres.</div>';return}
-        const props=Object.entries({Name:b.name,...b.params})
+        const props=Object.entries({Name:b.name,...b.params}).filter(([key])=>key!=='Port')
         tools.innerHTML=`<h3>${catalog[b.kind].label}</h3>${b.kind==='Switch'?'<div class="placeholder">De haut en bas, signal vrai, commande u2, signal faux.</div>':''}${props.map(([key,v])=>{
             const choices=options(b.kind,key)
             const control=choices?`<select data-key="${key}">${choices.map(t=>`<option ${t===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`:
@@ -141,6 +140,17 @@ export function studio(select:HTMLSelectElement){
             open.textContent='Ouvrir le sous-système'
             open.onclick=()=>navigate([...route,selected])
             tools.querySelector('h3')!.after(open)
+            for(const kind of ['Inport','Outport'] as const){
+                const label=document.createElement('label')
+                label.textContent=kind==='Inport'?'Entrées':'Sorties'
+                const select=document.createElement('select')
+                select.dataset.ports=kind
+                for(const n of [1,2,3,4])select.add(new Option(String(n),String(n)))
+                select.value=String(kind==='Inport'?ports(b):outputs(b))
+                select.onchange=()=>edit(m=>resizePorts(m,selected,kind,Number(select.value)))
+                label.append(select)
+                tools.insertBefore(label,field('copy-block'))
+            }
         }
         field('copy-block').hidden=field('remove-block').hidden=boundary(b)
         field('copy-block').onclick=duplicate
@@ -180,10 +190,14 @@ export function studio(select:HTMLSelectElement){
         field('total').textContent=`${b.length} bloc${b.length===1?'':'s'} · ${model.wires.length} liaison${model.wires.length===1?'':'s'}`
         sheet.innerHTML='<svg id="wires"></svg>'+(b.length?'':'<div class="empty">Glissez un bloc ici ou double-cliquez sur la grille.</div>')+b.map((node,i)=>{
             const spec=catalog[node.kind],count=ports(node)
-            const label=({BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
+            const label=({SubSystem:count+' → '+outputs(node)+' · Ouvrir ↗',Inport:'In '+(node.params.Port||1),Outport:'Out '+(node.params.Port||1),BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
                 Bias:'+ '+node.params.Bias,Product:node.params.Inputs,Delay:'z^−'+node.params.DelayLength,RelationalOperator:node.params.Operator,
                 Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
-            const pin=(p:number,q=1)=>`<button class="pin ${p?'in':'out'} ${(p?model.wires.some(([,to,k])=>to===i&&k===p):from===i&&sourcePort===q)?'lit':''}" style="top:${p?yPort(count,p):yPort(outputs(node),q)}px" aria-label="${p?'Entrée '+p:'Sortie '+q} · ${esc(node.name)}" data-pin="${p}" data-output="${q}"></button>`
+            const portLabel=(p:number,q:number)=>{
+                const channel=node.child?.blocks.find(b=>b.kind===(p?'Inport':'Outport')&&Number(b.params.Port||1)===(p||q))
+                return esc((p?'Entrée '+p:'Sortie '+q)+' · '+node.name+(channel?' · '+channel.name:''))
+            }
+            const pin=(p:number,q=1)=>`<button class="pin ${p?'in':'out'} ${(p?model.wires.some(([,to,k])=>to===i&&k===p):from===i&&sourcePort===q)?'lit':''}" style="top:${p?yPort(count,p):yPort(outputs(node),q)}px" title="${portLabel(p,q)}" aria-label="${portLabel(p,q)}" data-pin="${p}" data-output="${q}"></button>`
             return `<div data-box="${i}" class="box ${selected===i?'chosen':''}" style="left:${node.x}px;top:${node.y}px">
             <button class="body" title="${esc(node.name)}" data-kind="${node.kind}"><strong>${esc(node.name)}</strong><span>${esc(label)}</span></button>
             ${Array.from({length:count},(_,j)=>pin(j+1)).join('')}${Array.from({length:outputs(node)},(_,j)=>pin(0,j+1)).join('')}</div>`

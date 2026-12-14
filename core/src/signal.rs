@@ -15,7 +15,7 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
     a.logical = false;
     let n = a.data.len();
     let m = match name {
-        "hann" | "hamming" | "rectwin" => {
+        "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" => {
             let size = count(a.number()?)?;
             let periodic = match args
                 .first()
@@ -32,11 +32,13 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                 if size == 1 || name == "rectwin" {
                     1.
                 } else {
-                    alpha
-                        - (1. - alpha)
-                            * (std::f64::consts::TAU * i as f64
-                                / (size - usize::from(!periodic)) as f64)
-                                .cos()
+                    let x = i as f64 / (size - usize::from(!periodic)) as f64;
+                    let phi = std::f64::consts::TAU * x;
+                    match name {
+                        "blackman" => 0.42 - 0.5 * phi.cos() + 0.08 * (2. * phi).cos(),
+                        "bartlett" => 1. - (2. * x - 1.).abs(),
+                        _ => alpha - (1. - alpha) * phi.cos(),
+                    }
                 }
             })?
         }

@@ -401,7 +401,7 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         }
         ("norm2", 1)
         | ("any" | "all" | "sum" | "mean" | "prod", 1 | 2)
-        | ("min" | "max" | "std", 1) => {
+        | ("min" | "max" | "std" | "var" | "median", 1) => {
             let dim = if arity == 2 {
                 count(arg(0)?)?
             } else if name == "norm2" || a.rows == 1 {
@@ -411,6 +411,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             };
             if dim > 2 {
                 return Err("Dimension 1 ou 2 attendue".into());
+            }
+            if name == "median" && a.complex() {
+                return Err("Médiane réelle attendue".into());
             }
             let n = if dim == 1 { a.rows } else { a.cols };
             Matrix::new(
@@ -426,13 +429,23 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                         "min" => Z::from(v.map(|x| x.re).fold(f64::INFINITY, f64::min)),
                         "max" => Z::from(v.map(|x| x.re).fold(f64::NEG_INFINITY, f64::max)),
                         "norm2" => Z::from(v.map(|x| x.norm_sqr()).sum::<f64>().sqrt()),
-                        "std" => {
+                        "median" => {
+                            let mut sorted: Vec<_> = v.map(|x| x.re).collect();
+                            if sorted.iter().any(|x| x.is_nan()) {
+                                return Z::from(f64::NAN);
+                            }
+                            sorted.sort_by(f64::total_cmp);
+                            Z::from(0.5 * sorted[n / 2] + 0.5 * sorted[(n - 1) / 2])
+                        }
+                        "std" | "var" => {
                             let m = v.clone().sum::<Z>() / n as f64;
-                            Z::from(
-                                (v.map(|x| (x - m).norm_sqr()).sum::<f64>()
-                                    / (n - 1).max(1) as f64)
-                                    .sqrt(),
-                            )
+                            let variance =
+                                v.map(|x| (x - m).norm_sqr()).sum::<f64>() / (n - 1).max(1) as f64;
+                            Z::from(if name == "std" {
+                                variance.sqrt()
+                            } else {
+                                variance
+                            })
                         }
                         _ => v.sum::<Z>(),
                     }
@@ -440,8 +453,37 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             )
             .map(|m| m.typed(matches!(name, "any" | "all")))
         }
+        ("mag2db" | "db2mag" | "pow2db" | "db2pow", 1) => {
+            if a.complex() {
+                return Err("Valeurs réelles attendues".into());
+            }
+            let scale = if name.contains("mag") { 20. } else { 10. };
+            for x in &mut a.data {
+                x.re = if name.starts_with("db") {
+                    10f64.powf(x.re / scale)
+                } else {
+                    x.re.log10() * scale
+                }
+            }
+            Ok(a.typed(false))
+        }
         (_, 1) => {
             let f: fn(Z) -> Z = match name {
+                "sinc" => |x| {
+                    if x == Z::default() {
+                        Z::from(1.)
+                    } else {
+                        let t = x * std::f64::consts::PI;
+                        t.sin() / t
+                    }
+                },
+                "nextpow2" => |x| {
+                    Z::from(if x == Z::default() {
+                        0.
+                    } else {
+                        x.norm().log2().ceil()
+                    })
+                },
                 "exp" => Z::exp,
                 "sin" => Z::sin,
                 "cos" => Z::cos,
