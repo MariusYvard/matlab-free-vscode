@@ -7,6 +7,7 @@ end
 dynamic;
 ramp_reference;
 pulse_reference;
+deadzone_reference;
 mdl = 'mfv_decay';
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));

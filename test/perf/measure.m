@@ -1,6 +1,6 @@
 function measure
 % Each script is repository-owned, deterministic and independent of the model archive.
-names = {'matrix','fourier','filtering','singular','response'};
+names = {'matrix','large','power','fourier','filtering','singular','response'};
 for i=1:numel(names)
     samples.(names{i}) = script_times(names{i});
 end

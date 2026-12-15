@@ -1,5 +1,11 @@
 # Historique
 
+## 0.25.0
+
+- Extrema glissants `movmin` et `movmax`, bloc Zone morte à seuils fixes.
+- Puissances matricielles par carrés successifs, FFT native avec AVX si disponible et parallélisme sur les grands produits réels.
+- Réduction des copies des échanges binaires et regroupement des petites réponses natives.
+
 ## 0.24.0
 
 - Deux éditions autonomes, portable WebAssembly et native avec WebAssembly en secours.

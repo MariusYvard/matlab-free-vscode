@@ -1,4 +1,4 @@
-"""Alternate the two trusted extracted 0.24 VSIX workers against MATLAB reference files."""
+"""Alternate the two trusted extracted 0.25 VSIX workers against MATLAB reference files."""
 from pathlib import Path
 import json
 import subprocess
@@ -12,7 +12,7 @@ here = Path(__file__).resolve().parents[1]/'test'/'perf'
 portable, native, references, destination = map(Path, sys.argv[1:])
 model = references/'parity'/'mfv_decay.slx'
 workers = {'vsix': portable, 'native': native}
-keys = ['matrix', 'fourier', 'filtering', 'singular', 'response', 'simulation']
+keys = ['matrix', 'large', 'power', 'fourier', 'filtering', 'singular', 'response', 'simulation']
 samples = []
 for i in range(6):
     trial = {}

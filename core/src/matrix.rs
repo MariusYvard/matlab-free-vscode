@@ -43,6 +43,37 @@ pub fn count(n: f64) -> Result<usize> {
     Ok(n as usize)
 }
 
+// Split only large products along complete columns. Each thread writes a
+// disjoint output view, with the original inner dimension and no reduction.
+fn real_product(a: nalgebra::DMatrix<f64>, b: nalgebra::DMatrix<f64>) -> nalgebra::DMatrix<f64> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if a.len() * b.ncols() >= 12_000_000 && b.ncols() >= 64 {
+        let workers = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4);
+        if workers > 1 {
+            let rows = a.nrows();
+            let cols = b.ncols().div_ceil(workers);
+            let mut out = nalgebra::DMatrix::zeros(rows, b.ncols());
+            std::thread::scope(|scope| {
+                let fill = |(i, dst): (usize, &mut [f64])| {
+                    let n = dst.len() / rows;
+                    let view = b.columns(i * cols, n);
+                    nalgebra::DMatrixViewMut::from_slice(dst, rows, n).gemm(1., &a, &view, 0.);
+                };
+                let mut groups = out.as_mut_slice().chunks_mut(rows * cols).enumerate();
+                let first = groups.next().unwrap();
+                for group in groups {
+                    scope.spawn(move || fill(group));
+                }
+                fill(first);
+            });
+            return out;
+        }
+    }
+    a * b
+}
+
 impl Matrix {
     pub fn new<T: Into<Z>>(
         rows: usize,
@@ -221,7 +252,7 @@ impl Matrix {
                             m.data.iter().map(|z| z.re),
                         )
                     };
-                    let product = real(&a) * real(&b);
+                    let product = real_product(real(&a), real(&b));
                     return Ok(Self {
                         rows: a.rows,
                         cols: b.cols,
@@ -261,12 +292,27 @@ impl Matrix {
                 if a.rows != a.cols || p.fract() != 0. || p.abs() > 64. {
                     return Err("Puissance matricielle entière entre -64 et 64 attendue".into());
                 }
-                let mut out = Self::new(a.rows, a.rows, |i, j| (i == j) as u8 as f64)?;
-                let base = if p < 0. { a.solve(out.clone())? } else { a };
-                for _ in 0..p.abs() as usize {
-                    out = out.binary("*", base.clone())?
+                let n = a.rows;
+                let identity = || Self::new(n, n, |i, j| (i == j) as u8 as f64);
+                if p == 0. {
+                    return identity();
                 }
-                return Ok(out);
+                let mut base = if p < 0. { a.solve(identity()?)? } else { a };
+                let mut power = p.abs() as usize;
+                let mut product: Option<Self> = None;
+                loop {
+                    if power & 1 != 0 {
+                        product = Some(match product {
+                            Some(x) => x.binary("*", base.clone())?,
+                            None => base.clone(),
+                        });
+                    }
+                    power >>= 1;
+                    if power == 0 {
+                        return Ok(product.unwrap());
+                    }
+                    base = base.clone().binary("*", base)?;
+                }
             }
             _ => {}
         }
@@ -673,6 +719,17 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_product_has_no_gaps_at_column_boundaries() {
+        let a = Matrix::new(239, 241, |i, j| (i + j) as f64).unwrap();
+        let b = Matrix::new(241, 223, |i, j| (i == j) as u8 as f64).unwrap();
+        let c = a.binary("*", b).unwrap();
+        assert_eq!((c.rows, c.cols), (239, 223));
+        for (i, z) in c.data.iter().enumerate() {
+            assert_eq!(z.re, (i % 239 + i / 239) as f64);
+        }
+    }
 
     #[test]
     fn rectangular_products_match_column_major_dot_products() {

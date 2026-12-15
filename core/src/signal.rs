@@ -96,8 +96,8 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
     let mut a = args.remove(0).matrix()?;
     a.logical = false;
     let n = a.data.len();
-    if matches!(name, "movsum" | "movmean") {
-        return moving(a, args, name == "movmean");
+    if matches!(name, "movsum" | "movmean" | "movmin" | "movmax") {
+        return moving(a, args, name);
     }
     if name == "diff" && !args.is_empty() {
         let order = match args.remove(0) {
@@ -429,7 +429,12 @@ impl Rolling {
     }
 }
 
-fn moving(a: M, mut args: Vec<V>, mean: bool) -> Result<V> {
+fn moving(a: M, mut args: Vec<V>, name: &str) -> Result<V> {
+    let mean = name == "movmean";
+    let extrema = matches!(name, "movmin" | "movmax");
+    if extrema && a.complex() {
+        return Err("Extrema glissants sur données réelles uniquement".into());
+    }
     let win = args.remove(0).matrix()?;
     let (left, right) = match win.real_data()?.as_slice() {
         [k] => {
@@ -460,7 +465,7 @@ fn moving(a: M, mut args: Vec<V>, mean: bool) -> Result<V> {
         2 => (a.cols, a.rows, a.rows),
         _ => return Err("Dimension 1 ou 2 attendue".into()),
     };
-    let mut omit = false;
+    let mut omit = extrema;
     let mut discard = false;
     while !args.is_empty() {
         match args.remove(0).text()?.to_ascii_lowercase().as_str() {
@@ -485,11 +490,47 @@ fn moving(a: M, mut args: Vec<V>, mean: bool) -> Result<V> {
         return Ok(V::Empty);
     }
     let mut result = vec![Z::default(); width * lanes];
+    let mut deque = std::collections::VecDeque::<(usize, f64)>::new();
     for lane in 0..lanes {
         let base = if dim == 1 { lane * len } else { lane };
         let dest = if dim == 1 { lane * width } else { lane };
         let (mut re, mut im) = (Rolling::default(), Rolling::default());
         let (mut start, mut end, mut missing) = (0, 0, 0i32);
+        if extrema {
+            // Monotone queue. Each index enters and leaves at most once.
+            deque.clear();
+            let mut last_nan = None;
+            let minimum = name == "movmin";
+            for j in 0..width {
+                let at = if discard { j + left } else { j };
+                let begin = at.saturating_sub(left);
+                while deque.front().is_some_and(|&(i, _)| i < begin) {
+                    deque.pop_front();
+                }
+                while end < (at + right + 1).min(len) {
+                    let value = a.data[base + end * stride].re;
+                    if value.is_nan() {
+                        last_nan = Some(end);
+                    } else {
+                        while deque
+                            .back()
+                            .is_some_and(|&(_, v)| if minimum { v > value } else { v < value })
+                        {
+                            deque.pop_back();
+                        }
+                        deque.push_back((end, value));
+                    }
+                    end += 1;
+                }
+                let missing = !omit && last_nan.is_some_and(|i| i >= begin);
+                result[dest + j * stride] = Z::from(if missing {
+                    f64::NAN
+                } else {
+                    deque.front().map_or(f64::NAN, |&(_, v)| v)
+                });
+            }
+            continue;
+        }
         for j in 0..width {
             let at = if discard { j + left } else { j };
             let mut update = |idx: usize, sign: i32| {
@@ -528,4 +569,33 @@ fn moving(a: M, mut args: Vec<V>, mean: bool) -> Result<V> {
         logical: false,
         data: result.into(),
     }))
+}
+
+#[cfg(test)]
+mod rolling_tests {
+    use super::*;
+    #[test]
+    fn moving_extrema_ignore_missing_by_default_and_expire_nan() {
+        let x = [f64::NAN, 4., 1., 5., -2.];
+        let a = V::Num(M::new(1, x.len(), |_, i| x[i]).unwrap());
+        for (name, expected) in [("movmin", [4., 1., 1., -2.]), ("movmax", [4., 4., 5., 5.])] {
+            let y = call(name, vec![a.clone(), V::scalar(2.)])
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(y.data[0].re.is_nan());
+            for (v, want) in y.data[1..].iter().zip(expected) {
+                assert_eq!(v.re, want);
+            }
+        }
+        let y = call(
+            "movmax",
+            vec![a, V::scalar(2.), V::Text("includenan".into())],
+        )
+        .unwrap()
+        .matrix()
+        .unwrap();
+        assert!(y.data[1].re.is_nan());
+        assert_eq!(y.data[2].re, 4.);
+    }
 }

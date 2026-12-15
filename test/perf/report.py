@@ -37,7 +37,7 @@ if 'native' in engines:
     result['nativeWarm']=stats(reports['native']['warm'])
     print('native startup + request / warm request',result['nativeCold']['p50'],result['nativeWarm']['p50'])
 print(result['platform'],cpu,'| median / p95, milliseconds')
-for case in ['matrix','fourier','filtering','singular','response','simulation']:
+for case in ['matrix','large','power','fourier','filtering','singular','response','simulation']:
     ref=read(engines[0],case)
     values={}
     for key in engines:

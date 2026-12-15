@@ -46,7 +46,7 @@ async function main(){
             if(i>=5)samples.warm.push(performance.now()-start)
         }
     })
-    for(const key of ['matrix','fourier','filtering','singular','response','simulation']){
+    for(const key of ['matrix','large','power','fourier','filtering','singular','response','simulation']){
         await session(file,async call=>{
             const sim=key==='simulation'
             const data=sim?JSON.stringify([(await call('diagram',fs.readFileSync(model))).systems[0],2,0.01,1]):

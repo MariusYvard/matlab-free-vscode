@@ -44,7 +44,9 @@ async function execute({ operation, data = '' }: Request | {operation:'runtime',
                     const clear = operation === 'run' && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
                     if (clear || operation === 'load') journal.length = size = 0
                     if (!clear) {
-                        journal.push({operation, data: typeof data === 'string' ? input : Uint8Array.from(input)})
+                        // The message port already cloned incoming byte arrays.
+                        const owned = input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length
+                        journal.push({operation, data: owned || typeof data === 'string' ? input : Uint8Array.from(input)})
                         size += input.length
                     }
                 }
@@ -57,6 +59,17 @@ async function execute({ operation, data = '' }: Request | {operation:'runtime',
     return { result: wasm!.call(operation, data) }
 }
 
+// Both engines create a detached-from-session Uint8Array for binary exports.
+// Transfer its standalone backing store instead of cloning it a second time.
+function respond(reply: { result?: unknown, error?: string }) {
+    const data = reply.result
+    if (data instanceof Uint8Array && data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength) {
+        parentPort!.postMessage(reply, [data.buffer])
+    } else {
+        parentPort!.postMessage(reply)
+    }
+}
+
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
@@ -65,7 +78,7 @@ if (!MFV_TARGET || workerData?.wasm) {
     parentPort!.on('message', ({operation, data}) => {
         try {
             const result = operation === 'runtime' ? info : core.call(operation, data)
-            parentPort!.postMessage({result})
+            respond({result})
         } catch (e) {
             parentPort!.postMessage({error: (e as Error).message})
         }
@@ -74,7 +87,7 @@ if (!MFV_TARGET || workerData?.wasm) {
     let queue = Promise.resolve()
     parentPort!.on('message', request => {
         queue = queue.then(async () => {
-            try { parentPort!.postMessage(await execute(request)) }
+            try { respond(await execute(request)) }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         })
     })

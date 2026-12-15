@@ -16,6 +16,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut record = json!({});
     for case in [
         "matrix",
+        "large",
+        "power",
         "fourier",
         "filtering",
         "singular",

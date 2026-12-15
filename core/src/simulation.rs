@@ -131,6 +131,7 @@ enum Op {
     Square(f64, f64),
     Gain(f64),
     Saturate(f64, f64),
+    DeadZone(f64, f64),
     Sum(Vec<f64>),
     Dynamic {
         sys: State,
@@ -157,6 +158,7 @@ impl Block {
             | Op::Gain(_)
             | Op::Sum(_)
             | Op::Saturate(..)
+            | Op::DeadZone(..)
             | Op::Formula(_)
             | Op::Limited(_)
             | Op::Machine(_) => true,
@@ -987,6 +989,14 @@ fn parse(
             ),
             0,
         ),
+        "DeadZone" => {
+            let lo = num("LowerValue", -0.5)?;
+            let hi = num("UpperValue", 0.5)?;
+            if lo > hi {
+                return Err("Seuils de zone morte inversés".into());
+            }
+            (Op::DeadZone(lo, hi), 1)
+        }
         "Saturate" => {
             let lo = num("LowerLimit", -0.5)?;
             let hi = num("UpperLimit", 0.5)?;
@@ -1418,6 +1428,10 @@ impl Network {
                     }
                 }
                 Op::Sine(a, w, p, b) => a * (w * t + p).sin() + b,
+                Op::DeadZone(lo, hi) => {
+                    let u = v[inputs[0]];
+                    u - u.clamp(*lo, *hi)
+                }
                 Op::Saturate(lo, hi) => v[inputs[0]].clamp(*lo, *hi),
                 Op::Gain(g) => v[inputs[0]] * g,
                 Op::Sum(weights) => weights.iter().zip(inputs).map(|(s, &j)| s * v[j]).sum(),

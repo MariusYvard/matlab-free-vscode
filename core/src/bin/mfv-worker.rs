@@ -2,7 +2,9 @@
 use mfv_core::{handle, Session};
 use std::io::{self, Read, Write};
 
-fn serve(mut input: impl Read, mut output: impl Write) -> io::Result<()> {
+fn serve(mut input: impl Read, output: impl Write) -> io::Result<()> {
+    // A single write for a small header + payload. Large payloads bypass the buffer.
+    let mut output = io::BufWriter::with_capacity(16 * 1024, output);
     output.write_all(b"MFV1")?;
     output.flush()?;
     let mut session = Session::default();

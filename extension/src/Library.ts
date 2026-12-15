@@ -26,6 +26,7 @@ const paths:Record<string,string>={
     Integrator:'M20 3C10 0 18 24 8 21',
     TransferFcn:'M5 12H23M12 5L14 3V9M10 16H14L10 21H14M19 16V21M16.5 18.5H21.5',
     SaturationDynamic:'M2 19H8L20 5H26M4 3H14M14 21H24',
+    DeadZone:'M2 21L10 12H18L26 3',
     DeadZoneDynamic:'M2 21L10 12H18L26 3M10 9V15M18 9V15',
     Saturate:'M2 19H8L20 5H26',
     UnitDelay:'M4 10H13L4 20H13M15 6H19M21 5L23 3V9',
@@ -38,7 +39,7 @@ const paths:Record<string,string>={
 }
 const groups=[
     ['Sources','Step','Ramp','DiscretePulseGenerator','Constant','Sin','Clock'],
-    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate','SaturationDynamic','DeadZoneDynamic'],
+    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
     ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
@@ -52,7 +53,7 @@ const aliases:Record<string,string>={
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
     CompareToConstant:'compare constante seuil condition',Logic:'et ou non booleen logique and or xor',
     Step:'marche transition instant',DiscretePulseGenerator:'pulse generator impulsion creneau pwm periode rapport cyclique',Ramp:'ramp rampe pente lineaire depart',Constant:'valeur fixe',Sin:'sinus sine wave onde',
-    Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',SaturationDynamic:'saturation dynamic borne haute entree basse',DeadZoneDynamic:'dead zone dynamic borne haute entree basse',
+    Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',SaturationDynamic:'saturation dynamic borne haute entree basse',DeadZone:'dead zone fixe seuils insensibilite',DeadZoneDynamic:'dead zone dynamic borne haute entree basse',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
     StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'

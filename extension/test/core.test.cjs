@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,43)
+    assert.equal(Object.keys(catalog).length,44)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
@@ -587,4 +587,45 @@ test('journal switches to WebAssembly before exceeding the operation cap', {
     assert.equal((await s.runtime()).engine,'native')
     assert.equal((await s.call('run','disp(a+1)')).text,'1024\n')
     assert.equal((await s.runtime()).engine,'wasm')
+})
+
+test('0.25 binary transfers, moving extrema and integer powers', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=code=>s.call('run',code)
+    assert.equal((await run('disp(movmin([5 2 4 1],3))')).text.trim().split(/\s+/).join(','),'2,2,1,1')
+    assert.equal((await run("disp(movmax([5 2 4 1],3,'Endpoints','discard'))")).text.trim().split(/\s+/).join(','),'5,4')
+    await assert.rejects(run('movmin(1+2i,2)'),/réelles/)
+    await assert.rejects(run('movmax([1 2],0)'),/Entier/)
+    assert.equal((await run('A=[1 1;0 1]; B=A^63; disp(B(1,2))')).text,'63\n')
+    assert.equal((await run('C=A^-13; disp(C(1,2))')).text,'-13\n')
+    await run('v=1:65536;')
+    const data=await s.call('save')
+    assert.ok(data.byteLength>65536)
+    await run('clear')
+    await s.call('load',data)
+    assert.ok(data.byteLength>65536)
+    assert.equal((await run('disp(v(65536))')).text,'65536\n')
+    assert.deepEqual(await s.call('save'),data)
+    assert.equal((await s.runtime()).engine, process.env.MFV_EXPECT || 'wasm')
+})
+
+test('fixed dead zone in editor, SLX and simulator', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {makeBlock,encode}=bundle('BlockModel')
+    const blocks=['Constant','DeadZone','Scope'].map((k,i)=>makeBlock(k,i*180,40))
+    const sys=async()=>{
+        const mdl=encode({blocks,wires:[[0,1,1],[1,2,1]]})
+        const bytes=await s.call('saveSlx',mdl)
+        return (await s.call('diagram',bytes)).systems[0]
+    }
+    const simulate=async()=>s.call('simulate',JSON.stringify([await sys(),1,0.1,0]))
+    blocks[1].params={LowerValue:'-1',UpperValue:'2'}
+    for(const [x,y] of [[-2,-1],[-1,0],[0,0],[2,0],[5,3]]) {
+        blocks[0].params.Value=String(x)
+        assert.ok((await simulate()).traces[0].values.every(v=>v===y))
+    }
+    blocks[1].params.LowerValue='3'
+    await assert.rejects(simulate(),/inversés/)
 })

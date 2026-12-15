@@ -43,6 +43,7 @@ export const catalog:Record<string,Spec>={
     UnitDelay:{label:'Retard',symbol:'z⁻¹',inputs:1,params:{InitialCondition:'0',SampleTime:'0.05'}},
     ZeroOrderHold:{label:'Maintien',symbol:'ZOH',inputs:1,params:{SampleTime:'0.05'}},
     SaturationDynamic:{label:'Saturation dynamique',symbol:'min / max',inputs:3,params:{}},
+    DeadZone:{label:'Zone morte',symbol:'Δ u',inputs:1,params:{LowerValue:'-0.5',UpperValue:'0.5'}},
     DeadZoneDynamic:{label:'Zone morte dynamique',symbol:'Δ u',inputs:3,params:{}},
     Saturate:{label:'Saturation',symbol:'⌇',inputs:1,params:{LowerLimit:'-1',UpperLimit:'1'}},
     Terminator:{label:'Terminaison',symbol:'⊣',inputs:1,params:{}},

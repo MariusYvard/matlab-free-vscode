@@ -3,11 +3,13 @@ generate(false,false);
 generate(true,false);
 generate(false,true);
 generate(true,true);
+generate(false,false,true);
 end
 
-function generate(ac,milli)
+function generate(ac,milli,reverse)
+if nargin<3, reverse=false; end
 % Produce a native physical network with two resistors and a voltage probe.
-if ac && milli, mdl = 'mfv_kilovolts'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
+if reverse, mdl='mfv_reverse'; elseif ac && milli, mdl = 'mfv_kilovolts'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
@@ -23,6 +25,11 @@ else
 end
 a = add_block([elements 'Resistor'],[mdl '/First'],'R','1000');
 b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
+if reverse
+    set_param(s,'v0','-5');
+    set_param(a,'R_unit','kOhm','R','3');
+    set_param(b,'R','1000');
+end
 g = add_block([elements 'Electrical Reference'],[mdl '/Ground']);
 v = add_block('fl_lib/Electrical/Electrical Sensors/Voltage Sensor',[mdl '/Probe']);
 c = add_block('nesl_utility/PS-Simulink Converter',[mdl '/Readout'],'Unit','V');
@@ -50,6 +57,11 @@ wire(pc.Outport(1),py.Inport(1));
 save_system(mdl,fullfile(pwd,[mdl '.slx']));
 out = sim(mdl,'ReturnWorkspaceOutputs','on');
 voltage = out.get('yout');
+if reverse
+    assert(numel(voltage)==21 && all(abs(voltage+1.25)<1e-7,'all'));
+    save('reverse_output.mat','voltage','-v7');
+    return
+end
 if ac && milli
     assert(numel(voltage)==21 && abs(voltage(1)-4000)<1e-6);
     save('kilovolts_output.mat','voltage','-v7');

@@ -69,6 +69,14 @@ export class Native {
             } else if (!this.body) {
                 const size = Math.abs(dst.readInt32LE())
                 if (!size || size > 256 * 1024 * 1024) return this.close()
+                // Small frames usually arrive in one read. Keep a view until
+                // decoding finishes instead of allocating and copying the body.
+                if (chunk.length - start === size) {
+                    clearTimeout(this.timer)
+                    this.pending.resolve(chunk.subarray(start))
+                    this.pending = undefined
+                    return
+                }
                 this.body = Buffer.allocUnsafe(size)
                 continue
             }
@@ -80,12 +88,15 @@ export class Native {
 
     async request(operation: Operation, input: Uint8Array) {
         if (this.closed) throw Error('Moteur arrêté')
-        const frame = Buffer.allocUnsafe(8 + input.length)
+        // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
+        const separate = input.length >= 65536
+        const frame = Buffer.allocUnsafe(separate ? 8 : 8 + input.length)
         frame.writeUInt32LE(operations.indexOf(operation))
         frame.writeUInt32LE(input.length, 4)
-        frame.set(input, 8)
+        if (!separate) frame.set(input, 8)
         const reply = this.wait(8500)
         this.pipe.stdin.write(frame)
+        if (separate) this.pipe.stdin.write(input)
         const bytes = await reply
         if (this.header.readInt32LE() < 0) return { error: bytes.toString() }
         return { result: operation.startsWith('save') ? Uint8Array.from(bytes) : JSON.parse(bytes.toString()) }

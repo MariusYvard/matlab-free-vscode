@@ -4,6 +4,21 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.25.0
+
+- `movmin` et `movmax` calculent les extrema glissants des vecteurs et matrices réels. Les fenêtres centrées ou asymétriques acceptent les axes 1 et 2, `omitnan` et `includenan`, ainsi que les bords `shrink` et `discard`.
+- Le bloc **Zone morte** applique deux seuils fixes à une entrée scalaire. Cherchez « zone morte » dans la bibliothèque. Le bloc dynamique reste disponible pour des seuils pilotés par deux signaux.
+- Le moteur calcule les puissances matricielles entières par élévation au carré. La version native peut employer AVX pour la FFT et répartir les grands produits réels sur quatre threads au maximum.
+- Les deux éditions transfèrent les exports binaires au lieu de les recopier entre le worker et l’extension.
+
+```matlab
+x = [4 1 3 8 2 5];
+bas = movmin(x,[2 0])
+haut = movmax(x,3,'Endpoints','discard')
+A = [1 1; 0 1];
+B = A^32
+```
+
 ## Version 0.24.0
 
 ### Choisir le moteur dans VS Code
@@ -204,7 +219,7 @@ Ouvrez la palette de commandes et choisissez **MATLAB: Nouveau diagramme de bloc
 - Cliquez sur la sortie droite puis sur l’entrée gauche. Une entrée accepte un fil, une sortie peut alimenter plusieurs blocs. Cliquez sur un fil pour le retirer. Un oscilloscope affiche jusqu’à quatre entrées.
 - Cliquez sur **Simuler** puis sur **Enregistrer**. Pour modifier à nouveau le fichier, utilisez **MATLAB: Modifier un diagramme de blocs** dans le menu contextuel de l’explorateur.
 
-La bibliothèque réunit **41 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+La bibliothèque réunit **42 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
 Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles ayant chacun 1 à 4 entrées et 1 à 4 sorties. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion.
 
