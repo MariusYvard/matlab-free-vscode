@@ -52,7 +52,7 @@ cargo build --release --locked --manifest-path core/Cargo.toml
 python test/parity/compare.py /chemin/reference/test/parity
 ```
 
-Pour le VSIX, définissez `MFV_VSIX` avec le chemin d’un paquet de confiance et utilisez la même commande Python avec Node disponible. Le test démarre le fichier `worker.js` livré et son module WebAssembly. `MFV_REPORT` permet de choisir le fichier JSON de destination. Les références de la première génération couvrent 35 sorties, les suivantes ajoutent le circuit physique. La génération n’installe rien dans le VSIX. Le [second essai](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49510193360) a contrôlé les 36 sorties, circuit inclus, avec le binaire et le moteur WebAssembly. Le workflow peut être relancé manuellement depuis Actions ou par un changement du banc sur main.
+Pour le VSIX, définissez `MFV_VSIX` avec le chemin d’un paquet de confiance et utilisez la même commande Python avec Node disponible. Le test démarre le fichier `worker.js` livré et son module WebAssembly par défaut. Pour vérifier le binaire du VSIX de votre plateforme, définissez aussi `MFV_EXPECT=native`. Une bascule vers WebAssembly fait alors échouer le contrôle. `MFV_REPORT` permet de choisir le fichier JSON de destination. Les références de la première génération couvrent 35 sorties, les suivantes ajoutent le circuit physique. La génération n’installe rien dans le VSIX. Le [second essai](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49510193360) a contrôlé les 36 sorties, circuit inclus, avec le binaire et le moteur WebAssembly. Le workflow peut être relancé manuellement depuis Actions ou par un changement du banc sur main.
 
 ### Nouveautés du simulateur 0.20.0
 

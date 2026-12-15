@@ -572,3 +572,17 @@ test('a missing packaged executable falls back before the first assignment', {
         assert.equal((await call('run','disp(v+1)')).text,'20\n')
     })
 })
+
+test('journal switches to WebAssembly before exceeding the operation cap', {
+    skip: process.env.MFV_EXPECT !== 'native'
+}, async t => {
+    const { RustSession } = bundle('RustSession')
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    await assert.rejects(s.call('run',new Uint8Array(32*1024*1024+1)),/32 Mio/)
+    await s.call('run','a=0;')
+    for(let i=0;i<1023;i++) await s.call('run','a=a+1;')
+    assert.equal((await s.runtime()).engine,'native')
+    assert.equal((await s.call('run','disp(a+1)')).text,'1024\n')
+    assert.equal((await s.runtime()).engine,'wasm')
+})

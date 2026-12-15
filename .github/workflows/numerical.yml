@@ -8,6 +8,9 @@ on:
       - 'test/parity/**'
       - 'test/perf/**'
       - 'core/examples/timings.rs'
+      - 'extension/src/worker.ts'
+      - 'extension/src/Native.ts'
+      - 'core/src/bin/mfv-worker.rs'
 
 permissions:
   contents: read
@@ -53,8 +56,9 @@ jobs:
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=native-worker.json python test/parity/compare.py
       - name: Time the native release build and the packaged VSIX on this runner
         run: |
-          cargo build --release --example timings --locked --manifest-path core/Cargo.toml
-          core/target/release/examples/timings test/perf test/parity/mfv_decay.slx
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --release --target "$host" --example timings --locked --manifest-path core/Cargo.toml
+          core/target/"$host"/release/examples/timings test/perf test/parity/mfv_decay.slx
           portable=$(ls extension/matlab-free-vscode-[0-9]*.vsix)
           native=$(ls extension/*linux-x64*.vsix)
           unzip -q "$native" 'extension/out/*' -d "$RUNNER_TEMP/native"

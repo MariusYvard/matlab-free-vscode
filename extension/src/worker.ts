@@ -26,11 +26,8 @@ function recover(why: string) {
 
 async function execute({ operation, data = '' }: Request | {operation:'runtime',data?:string}) {
     if (!native && !wasm) {
-        if (workerData?.wasm) reason = 'WebAssembly sélectionné'
-        else {
-            try { native = await Native.open() }
-            catch { reason = 'Démarrage natif impossible' }
-        }
+        try { native = await Native.open() }
+        catch { reason = 'Démarrage natif impossible' }
         if (!native) recover(reason || 'Édition portable ou plateforme différente')
     }
     if (native?.stopped) recover('Interruption du moteur natif, session rejouée')
@@ -60,10 +57,25 @@ async function execute({ operation, data = '' }: Request | {operation:'runtime',
     return { result: wasm!.call(operation, data) }
 }
 
-let queue = Promise.resolve()
-parentPort!.on('message', request => {
-    queue = queue.then(async () => {
-        try { parentPort!.postMessage(await execute(request)) }
-        catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
+declare const MFV_TARGET: string
+if (!MFV_TARGET || workerData?.wasm) {
+    // MessagePort FIFO already serializes synchronous WASM operations.
+    const core = new Core()
+    const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
+    parentPort!.on('message', ({operation, data}) => {
+        try {
+            const result = operation === 'runtime' ? info : core.call(operation, data)
+            parentPort!.postMessage({result})
+        } catch (e) {
+            parentPort!.postMessage({error: (e as Error).message})
+        }
     })
-})
+} else {
+    let queue = Promise.resolve()
+    parentPort!.on('message', request => {
+        queue = queue.then(async () => {
+            try { parentPort!.postMessage(await execute(request)) }
+            catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
+        })
+    })
+}

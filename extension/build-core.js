@@ -29,16 +29,16 @@ if (process.env.MFV_BUILD_NATIVE) {
 const seen = new Set()
 const notices = []
 for (const target of targets) {
-const metadata = JSON.parse(execFileSync('cargo', [
-    'metadata', '--locked', '--format-version', '1', '--filter-platform', target
-], {cwd: path.join(root,'core'), encoding:'utf8', maxBuffer:8*1024*1024}))
-for (const pkg of metadata.packages.filter(p => p.source)) {
-    if (seen.has(pkg.id)) continue
-    seen.add(pkg.id)
-    const dir = path.dirname(pkg.manifest_path)
-    const licenses = fs.readdirSync(dir).filter(name => /^LICENSE/.test(name))
-    notices.push(pkg.name + ' ' + pkg.version + ' · ' + pkg.license)
-    for (const name of licenses) notices.push(fs.readFileSync(path.join(dir,name),'utf8'))
-}
+    const metadata = JSON.parse(execFileSync('cargo', [
+        'metadata', '--locked', '--format-version', '1', '--filter-platform', target
+    ], {cwd: path.join(root,'core'), encoding:'utf8', maxBuffer:8*1024*1024}))
+    for (const pkg of metadata.packages.filter(p => p.source)) {
+        if (seen.has(pkg.id)) continue
+        seen.add(pkg.id)
+        const dir = path.dirname(pkg.manifest_path)
+        const licenses = fs.readdirSync(dir).filter(name => /^LICENSE/.test(name))
+        notices.push(pkg.name + ' ' + pkg.version + ' · ' + pkg.license)
+        for (const name of licenses) notices.push(fs.readFileSync(path.join(dir,name),'utf8'))
+    }
 }
 fs.writeFileSync('out/THIRD_PARTY.txt', notices.join('\n\n'))
