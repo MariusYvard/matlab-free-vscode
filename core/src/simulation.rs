@@ -125,6 +125,7 @@ enum Op {
     Constant(f64),
     Clock,
     Step(f64, f64, f64),
+    Ramp(f64, f64, f64),
     Sine(f64, f64, f64, f64),
     Square(f64, f64),
     Gain(f64),
@@ -322,6 +323,8 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "Maximum",
             "DelayTime",
             "InitialOutput",
+            "slope",
+            "start",
             "BacklashWidth",
             "DelayLength",
             "UpperIntegratorSaturationLimit",
@@ -500,6 +503,7 @@ fn parse(
             .split_whitespace()
             .collect::<String>();
         kind = match path.rsplit('/').next() {
+            Some("Ramp") => "Ramp",
             Some("SaturationDynamic") => "SaturationDynamic",
             Some("DeadZoneDynamic") => "DeadZoneDynamic",
             _ => kind,
@@ -919,6 +923,14 @@ fn parse(
         }
         "Inport" => (
             Op::Constant(bindings[format!("In:{name}")].as_f64().unwrap_or(input)),
+            0,
+        ),
+        "Ramp" => (
+            Op::Ramp(
+                num("start", 0.)?,
+                num("slope", 1.)?,
+                num("InitialOutput", 0.)?,
+            ),
             0,
         ),
         "Constant" => (Op::Constant(num("Value", 1.)?), 0),
@@ -1379,6 +1391,7 @@ impl Network {
                 Op::Constant(n) => *n,
                 Op::Signal(s) => s.at(t, event_time),
                 Op::Clock => t,
+                Op::Ramp(start, slope, initial) => initial + slope * (t - start).max(0.),
                 Op::Step(time, before, after) => {
                     if event_time < *time {
                         *before
@@ -1651,7 +1664,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
                     .filter(|v| *v < duration),
             );
         }
-        if let Op::Step(t, _, _) = b.op {
+        if let Op::Step(t, _, _) | Op::Ramp(t, _, _) = b.op {
             if t > 0. && t < duration {
                 events.push(t)
             }

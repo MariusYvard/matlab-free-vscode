@@ -190,6 +190,18 @@ impl Matrix {
                 if a.cols != b.rows || a.rows.saturating_mul(b.cols) > 50_000_000 / a.cols {
                     return Err("Produit matriciel incompatible ou trop grand".into());
                 }
+                // Reuse a temporary 2x2 operand. Buffer detaches shared inputs.
+                if (a.rows, a.cols, b.cols) == (2, 2, 2) {
+                    let mut out = a;
+                    let x = &mut out.data[..];
+                    let y = &b.data[..];
+                    for i in 0..2 {
+                        let (u, v) = (x[i], x[i + 2]);
+                        x[i] = u * y[0] + v * y[1];
+                        x[i + 2] = u * y[2] + v * y[3];
+                    }
+                    return Ok(out);
+                }
                 // Pack real operands only when a dense product amortizes both copies.
                 // Keep complex arithmetic for non-finite inputs, including Inf * 0i.
                 if a.rows > MAX / b.cols {
@@ -275,6 +287,27 @@ impl Matrix {
         // Scalar expansion and equal shapes can reuse one owned buffer.
         let mut a = a;
         let mut b = b;
+        // Keep the common scaling and addition loops statically dispatched.
+        if a.data.len() == 1 && matches!(op, "*" | ".*") {
+            let x = a.data[0];
+            for v in &mut b.data {
+                *v = x * *v;
+            }
+            return Ok(b);
+        }
+        if b.data.len() == 1 && matches!(op, "/" | "./") {
+            let y = b.data[0];
+            for v in &mut a.data {
+                *v = divide(*v, y);
+            }
+            return Ok(a);
+        }
+        if op == "+" && a.rows == b.rows && a.cols == b.cols {
+            for (x, y) in a.data.iter_mut().zip(&b.data) {
+                *x += *y;
+            }
+            return Ok(a);
+        }
         if a.data.len() == 1 {
             let x = a.data[0];
             for y in &mut b.data {
@@ -290,8 +323,8 @@ impl Matrix {
             return Ok(a.typed(logical));
         }
         if a.rows == b.rows && a.cols == b.cols {
-            for (x, y) in a.data.iter_mut().zip(b.data) {
-                *x = apply(*x, y);
+            for (x, y) in a.data.iter_mut().zip(&b.data) {
+                *x = apply(*x, *y);
             }
             return Ok(a.typed(logical));
         }

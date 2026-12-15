@@ -12,6 +12,7 @@ struct Plan {
     fft: Arc<dyn Fft<f64>>,
     inverse: bool,
     scratch: Vec<Z>,
+    twiddles: Vec<Z>,
 }
 
 impl Plan {
@@ -27,6 +28,7 @@ impl Plan {
             fft,
             inverse,
             scratch,
+            twiddles: Vec::new(),
         }
     }
 
@@ -89,6 +91,43 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
     })
 }
 
+// Pack even/odd samples into one half-length transform. Recombine the
+// conjugate bins in place, writing the redundant negative frequencies last.
+fn real_fft(data: &mut [Z]) {
+    let n = data.len();
+    let half = n / 2;
+    with_plan(half, false, |plan| {
+        if plan.twiddles.is_empty() {
+            plan.twiddles = (1..=half / 2)
+                .map(|k| {
+                    let (s, c) = (-std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
+                    Z::new(s, -c)
+                })
+                .collect();
+        }
+        for j in 0..half {
+            data[j] = Z::new(data[2 * j].re, data[2 * j + 1].re);
+        }
+        plan.run(&mut data[..half]);
+        let dc = data[0];
+        data[0] = Z::from(dc.re + dc.im);
+        data[half] = Z::from(dc.re - dc.im);
+        for (i, &w) in plan.twiddles.iter().enumerate() {
+            let k = i + 1;
+            let a = data[k] * 0.5;
+            let b = data[half - k].conj() * 0.5;
+            let even = a + b;
+            let odd = w * (a - b);
+            data[k] = even + odd;
+            data[half - k] = (even - odd).conj();
+        }
+        let (positive, negative) = data.split_at_mut(half + 1);
+        for (dst, src) in negative.iter_mut().zip(positive[1..half].iter().rev()) {
+            *dst = src.conj();
+        }
+    });
+}
+
 fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
     if n == 1 {
         return;
@@ -138,6 +177,52 @@ fn resize(m: &mut Matrix, dims: &mut [usize], axis: usize, n: usize) -> Result<(
     Ok(())
 }
 
+// Form the analytic signal column by column. A row vector remains a row.
+pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
+    let mut m = args.remove(0).matrix()?;
+    if m.complex() {
+        return Err("hilbert attend un signal réel".into());
+    }
+    let row = m.rows == 1;
+    let mut dims = if row {
+        vec![m.cols, 1]
+    } else {
+        vec![m.rows, m.cols]
+    };
+    let n = if let Some(arg) = args.pop() {
+        count(arg.number()?)?
+    } else {
+        dims[0]
+    };
+    resize(&mut m, &mut dims, 0, n)?;
+    axis(&mut m.data, 1, n, false);
+    for column in m.data.chunks_exact_mut(n) {
+        for z in &mut column[1..n.div_ceil(2)] {
+            *z *= 2.;
+        }
+        column[n / 2 + 1..].fill(Z::default());
+    }
+    axis(&mut m.data, 1, n, true);
+    if row {
+        dims.swap(0, 1);
+    }
+    Data::shaped(dims, m.typed(false))
+}
+
+fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
+    for page in data.chunks_exact_mut(stride * n) {
+        for j in 0..stride {
+            page[j].im = 0.;
+            if n.is_multiple_of(2) {
+                page[(n / 2) * stride + j].im = 0.;
+            }
+            for k in 1..n.div_ceil(2) {
+                page[(n - k) * stride + j] = page[k * stride + j].conj();
+            }
+        }
+    }
+}
+
 pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let mut dims = args[0].dims();
     let mut m = match args.remove(0) {
@@ -145,6 +230,15 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
         _ => return Err("Tableau numérique attendu".into()),
     };
     let inverse = name.starts_with('i');
+    let symmetric = if name == "ifft" && matches!(args.last(), Some(Data::Text(_))) {
+        match args.pop().unwrap().text()?.to_ascii_lowercase().as_str() {
+            "symmetric" => true,
+            "nonsymmetric" => false,
+            _ => return Err("Option ifft attendue · symmetric ou nonsymmetric".into()),
+        }
+    } else {
+        false
+    };
     let length = |i: usize| match &args[i] {
         Data::Num(m) => count(m.number()?),
         _ => Err("Longueur FFT scalaire attendue".into()),
@@ -224,7 +318,25 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
     }
     for d in axes {
-        axis(&mut m.data, dims[..d].iter().product(), dims[d], inverse);
+        if symmetric {
+            mirror_spectrum(&mut m.data, dims[..d].iter().product(), dims[d]);
+        }
+        let n = dims[d];
+        if !inverse
+            && n == m.data.len()
+            && (256..=65536).contains(&n)
+            && n.is_power_of_two()
+            && m.data.iter().all(|v| v.im == 0. && v.re.is_finite())
+        {
+            real_fft(&mut m.data);
+        } else {
+            axis(&mut m.data, dims[..d].iter().product(), n, inverse);
+        }
+    }
+    if symmetric {
+        for v in &mut m.data {
+            v.im = 0.;
+        }
     }
     Data::shaped(dims, m.typed(false))
 }
@@ -282,5 +394,29 @@ mod tests {
         assert_eq!(out.data[0], Z::from(36.));
         assert!(transform("fftn", vec![v.clone(), Data::scalar(2.)]).is_err());
         assert!(transform("fft", vec![v, Data::scalar(1e6), Data::scalar(3.)]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod packed_tests {
+    use super::*;
+    #[test]
+    fn packed_fft_matches_complex_plan_including_quarter_bins() {
+        for n in [256, 512, 8192, 65536] {
+            let mut x: Vec<_> = (0..n)
+                .map(|k| Z::from(((k * 37) % 109) as f64 / 109. - 0.5))
+                .collect();
+            let mut reference = x.clone();
+            axis(&mut reference, 1, n, false);
+            real_fft(&mut x);
+            for (i, (a, b)) in x.iter().zip(reference).enumerate() {
+                assert!((*a - b).norm() < 1e-10, "n={n} bin={i}");
+            }
+            assert_eq!(x[0].im, 0.);
+            assert_eq!(x[n / 2].im, 0.);
+            for k in 1..n / 2 {
+                assert_eq!(x[n - k], x[k].conj());
+            }
+        }
     }
 }

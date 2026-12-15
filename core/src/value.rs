@@ -227,6 +227,8 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             Ok(Num(m))
         }
+        ("conv2", 2..=4) => crate::signal::conv2(args),
+        ("hilbert", 1 | 2) => crate::fourier::hilbert(args),
         ("conv", 2 | 3)
         | ("xcorr", 1 | 2)
         | ("polyval", 2)

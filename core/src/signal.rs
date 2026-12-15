@@ -310,3 +310,50 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
     };
     Ok(V::Num(m))
 }
+
+// Direct 2-D convolution in MATLAB column order. Construct the separable
+// kernel without conjugating the row, including when its samples are complex.
+pub fn conv2(mut args: Vec<V>) -> Result<V> {
+    let shape = if matches!(args.last(), Some(V::Text(_))) {
+        args.pop().unwrap().text()?.to_ascii_lowercase()
+    } else {
+        "full".to_owned()
+    };
+    let (a, b) = match args.len() {
+        2 => (args.remove(0).matrix()?, args.remove(0).matrix()?),
+        3 => {
+            let u = args.remove(0).matrix()?;
+            let v = args.remove(0).matrix()?;
+            vector(&u)?;
+            vector(&v)?;
+            let kernel = M::new(u.data.len(), v.data.len(), |i, j| u.data[i] * v.data[j])?;
+            (args.remove(0).matrix()?, kernel)
+        }
+        _ => return Err("conv2 attend deux matrices ou deux vecteurs et une matrice".into()),
+    };
+    let extent = |n: usize, k: usize| match shape.as_str() {
+        "full" => Ok((n + k - 1, 0)),
+        "same" => Ok((n, k / 2)),
+        "valid" => Ok(((n + 1).saturating_sub(k), k - 1)),
+        _ => Err("Forme conv2 attendue · full, same ou valid"),
+    };
+    let (rows, dr) = extent(a.rows, b.rows)?;
+    let (cols, dc) = extent(a.cols, b.cols)?;
+    if rows == 0 || cols == 0 {
+        return Ok(V::Empty);
+    }
+    if a.data.len() > 50_000_000 / b.data.len() {
+        return Err("Convolution 2D trop grande".into());
+    }
+    Ok(V::Num(M::new(rows, cols, |r, c| {
+        let i = r + dr;
+        let j = c + dc;
+        let mut sum = Z::default();
+        for y in (j + 1).saturating_sub(a.cols)..b.cols.min(j + 1) {
+            for x in (i + 1).saturating_sub(a.rows)..b.rows.min(i + 1) {
+                sum += a.get(i - x, j - y) * b.get(x, y);
+            }
+        }
+        sum
+    })?))
+}

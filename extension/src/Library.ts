@@ -15,6 +15,7 @@ const paths:Record<string,string>={
     RelationalOperator:'M21 4L6 10l15 6M6 20h15',CompareToConstant:'M4 19L23 4M2 12h4m4 0h4m4 0h4',
     Switch:'M3 4h5M3 20h5M3 12h5M8 4l13 8h4',
     DiscreteDerivative:'M4 18L10 6l6 12ZM20 5v14M17 8l3-3 3 3',
+    Ramp:'M2 19H9L26 4',
     Step:'M3 19H12V5H25',
     Constant:'M3 18V6M3 12H25',
     Sin:'M2 12Q8 -5 14 12T26 12',
@@ -35,7 +36,7 @@ const paths:Record<string,string>={
     StateSpace:'M9 4H5V20H9M19 4H23V20H19M10 9H12M16 9H18M10 15H12M16 15H18'
 }
 const groups=[
-    ['Sources','Step','Constant','Sin','Clock'],
+    ['Sources','Step','Ramp','Constant','Sin','Clock'],
     ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate','SaturationDynamic','DeadZoneDynamic'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
@@ -49,7 +50,7 @@ const aliases:Record<string,string>={
     Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
     CompareToConstant:'compare constante seuil condition',Logic:'et ou non booleen logique and or xor',
-    Step:'marche transition instant',Constant:'valeur fixe',Sin:'sinus sine wave onde',
+    Step:'marche transition instant',Ramp:'ramp rampe pente lineaire depart',Constant:'valeur fixe',Sin:'sinus sine wave onde',
     Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',SaturationDynamic:'saturation dynamic borne haute entree basse',DeadZoneDynamic:'dead zone dynamic borne haute entree basse',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',

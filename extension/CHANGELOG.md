@@ -1,5 +1,12 @@
 # Historique
 
+## 0.22.0
+
+- Accélération de la FFT réelle, de la lecture de matrices littérales et du produit 2 × 2.
+- Ajout de `hilbert`, `conv2` et des options `symmetric` et `nonsymmetric` de `ifft`.
+- Bloc Rampe dans la bibliothèque, l’import et la simulation.
+- Conversion des tensions et courants avec préfixes SI aux frontières des réseaux électriques.
+
 ## 0.21.0
 
 - Copie à l’écriture des tableaux numériques et mise en cache du type réel ou complexe.

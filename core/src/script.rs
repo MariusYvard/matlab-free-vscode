@@ -398,7 +398,57 @@ impl<'a> Parser<'a> {
         self.expect(if brace { "}" } else { ")" })?;
         Ok(out)
     }
+    // Read a rectangular literal in one pass. On expressions, signed terms
+    // or ambiguous separators, the normal parser still owns the entire block.
+    fn numeric_literal(&self) -> Option<(M, usize)> {
+        let mut i = self.at;
+        let mut values = Vec::new();
+        let mut cols = 0;
+        let mut row_start = 0;
+        loop {
+            let item = self.t.get(i)?.s;
+            if !matches!(item.as_bytes().first(), Some(b'0'..=b'9' | b'.')) {
+                return None;
+            }
+            let number = match item.as_bytes() {
+                &[digit @ b'0'..=b'9'] => f64::from(digit - b'0'),
+                _ => item.parse::<f64>().ok()?,
+            };
+            values.push(number);
+            if values.len() > MAX {
+                return None;
+            }
+            i += 1;
+            let separator = self.t.get(i)?;
+            match separator.s {
+                "," => i += 1,
+                ";" | "\n" | "]" => {
+                    let width = values.len() - row_start;
+                    if cols == 0 {
+                        cols = width;
+                    }
+                    if width != cols {
+                        return None;
+                    }
+                    if separator.s == "]" {
+                        let m =
+                            M::new(values.len() / cols, cols, |r, c| values[r * cols + c]).ok()?;
+                        return Some((m, i + 1));
+                    }
+                    row_start = values.len();
+                    i += 1;
+                }
+                _ if separator.space => {}
+                _ => return None,
+            }
+        }
+    }
+
     fn literal(&mut self) -> Result<M> {
+        if let Some((matrix, end)) = self.numeric_literal() {
+            self.at = end;
+            return Ok(matrix);
+        }
         let mut all = None;
         loop {
             let mut row = self.expr(0, true)?.matrix()?;

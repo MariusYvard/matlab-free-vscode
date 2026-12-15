@@ -255,3 +255,59 @@ fn dynamic_bounds_preserve_port_order() {
         );
     }
 }
+
+#[test]
+fn ramp_splits_integration_at_start() {
+    let mut m = chain("Integrator", json!({"InitialCondition":"-1"}));
+    m["blocks"][0] = json!({"id":"s","name":"u","type":"Ramp","params":{"start":"0.25","slope":"-2","InitialOutput":"3"}});
+    for dt in [0.1, 0.01] {
+        let r = simulate(&m, 2., dt, 0.).unwrap();
+        for (i, y) in r["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let t = i as f64 * dt;
+            let exact = -1. + 3. * t - (t - 0.25).max(0.).powi(2);
+            assert!((y.as_f64().unwrap() - exact).abs() < 1e-10);
+        }
+    }
+}
+#[test]
+fn converters_rescale_both_boundaries_and_validate_dimensions() {
+    let mut m = electrical("Resistor");
+    m["blocks"][3]["params"]["Unit"] = json!("mV");
+    m["blocks"][8]["params"]["Unit"] = json!("uV");
+    let r = simulate(&m, 0.1, 0.01, 0.).unwrap();
+    assert!((r["traces"][0]["values"][5].as_f64().unwrap() - 500.).abs() < 1e-8);
+    m["blocks"][8]["params"]["Unit"] = json!("mA");
+    assert!(simulate(&m, 0.1, 0.01, 0.).is_err());
+    m["blocks"][8]["params"]["Unit"] = json!("V");
+    m["blocks"][3]["params"]["Unit"] = json!("hV");
+    assert!(simulate(&m, 0.1, 0.01, 0.).is_err());
+}
+#[test]
+fn spectral_and_convolution_cases_execute() {
+    let mut s = Session::default();
+    s.run(include_str!("../../test/parity/dsp.m")).unwrap();
+    assert_eq!(s.run("disp(tiny)").unwrap()["text"], "5\t10\n13\t22\n");
+    assert_eq!(s.run("disp(hilbert(7))").unwrap()["text"], "7\n");
+    assert_eq!(
+        s.run("disp(conv2([1 2; 3 4],[1 2;3 4],'valid'))").unwrap()["text"],
+        "20\n"
+    );
+    for code in ["conv2(1,2,'other')", "hilbert(1,0)", "ifft([1 2],'bad')"] {
+        assert!(s.run(code).is_err());
+    }
+}
+#[test]
+fn numeric_literals_preserve_parser_fallback_and_matrix_aliases() {
+    let mut s = Session::default();
+    let code = "a=[1, 2;3,4]; b=a; c=a*a; disp(b); disp(c); disp([2.5e-2 -3; a(2) 1+2]);";
+    assert_eq!(
+        s.run(code).unwrap()["text"],
+        "1\t2\n3\t4\n7\t10\n15\t22\n0.025\t-3\n3\t3\n"
+    );
+    assert!(s.run("x=[1 2;3];").is_err());
+}

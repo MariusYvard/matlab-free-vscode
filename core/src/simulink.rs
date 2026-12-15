@@ -121,6 +121,8 @@ const PARAMETERS: &[&str] = &[
     "BacklashWidth",
     "DelayTime",
     "InitialOutput",
+    "slope",
+    "start",
     "TransDelayFeedthrough",
     "NumInputs",
     "Mode",

@@ -1,11 +1,12 @@
 function divider
-generate(false);
-generate(true);
+generate(false,false);
+generate(true,false);
+generate(false,true);
 end
 
-function generate(ac)
+function generate(ac,milli)
 % Produce a native physical network with two resistors and a voltage probe.
-if ac, mdl = 'mfv_ac'; else, mdl = 'mfv_divider'; end
+if ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
@@ -21,6 +22,7 @@ b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
 g = add_block([elements 'Electrical Reference'],[mdl '/Ground']);
 v = add_block('fl_lib/Electrical/Electrical Sensors/Voltage Sensor',[mdl '/Probe']);
 c = add_block('nesl_utility/PS-Simulink Converter',[mdl '/Readout'],'Unit','V');
+if milli, set_param(c,'Unit','mV'); end
 h = add_block('nesl_utility/Solver Configuration',[mdl '/Configuration']);
 y = add_block('simulink/Sinks/Out1',[mdl '/Voltage']);
 handles = [s a b g v c h y];
@@ -47,6 +49,11 @@ voltage = out.get('yout');
 if ac
     assert(numel(voltage)==21);
     save('ac_output.mat','voltage','-v7');
+    return
+end
+if milli
+    assert(all(abs(voltage-8000)<1e-6,'all') && numel(voltage)==21);
+    save('millivolts_output.mat','voltage','-v7');
     return
 end
 assert(all(abs(voltage-8)<1e-8,'all') && numel(voltage)==21);

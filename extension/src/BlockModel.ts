@@ -24,6 +24,7 @@ export const catalog:Record<string,Spec>={
     Switch:{label:'Commutateur',symbol:'u₂ > 0',inputs:3,params:{Criteria:'u2 > Threshold',Threshold:'0'}},
     Delay:{label:'Retard multiple',symbol:'z⁻ⁿ',inputs:1,params:{DelayLength:'3',InitialCondition:'0'}},
     DiscreteDerivative:{label:'Dérivée discrète',symbol:'Δu / Ts',inputs:1,params:{gainval:'1',SampleTime:'0.05'}},
+    Ramp:{label:'Rampe',symbol:'↗',inputs:0,params:{slope:'1',start:'0',InitialOutput:'0'}},
     Step:{label:'Échelon',symbol:'↱',inputs:0,params:{Time:'0.5',Before:'0',After:'1'}},
     Constant:{label:'Constante',symbol:'1',inputs:0,params:{Value:'1'}},
     Sin:{label:'Sinusoïde',symbol:'∿',inputs:0,params:{Amplitude:'1',Frequency:'2',Phase:'0',Bias:'0'}},

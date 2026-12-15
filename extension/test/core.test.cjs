@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,41)
+    assert.equal(Object.keys(catalog).length,42)
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
@@ -449,4 +449,13 @@ test('portable MEX C: two equal arrays, scalar coefficient, reject incompatible 
     assert.equal((await api.evaluateMex(scalar,'disp(gateway([0 4],4))')).text,'3\t4\n')
     await assert.rejects(api.evaluateMex(scalar,'disp(gateway([0 4],[4 0]))'),/scalaire/)
     await assert.rejects(api.evaluateMex(source.replace('b[i]','b[i+1]'),'gateway([0 4],[4 0])'))
+})
+
+test('real FFT, inverse symmetry, 2-D convolution and analytic signals in the worker', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    await s.call('run',readFileSync('../test/parity/dsp.m'))
+    const {text}=await s.call('run',"disp(tiny); disp(conv2([1 2;3 4],[1 2;3 4],'valid')); disp(real(hilbert(6)));")
+    assert.equal(text,'5\t10\n13\t22\n20\n6\n')
+    await assert.rejects(s.call('run',"ifft(1,'unknown')"))
 })

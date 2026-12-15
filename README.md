@@ -9,7 +9,35 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.21.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.22.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.22.0
+
+### Analyse de signaux et d’images
+
+Le moteur accélère la FFT directe des vecteurs réels finis de 256 à 65 536 points dont la longueur est une puissance de deux. Les autres tailles et les entrées complexes conservent le chemin général. Le calcul des petits produits 2 × 2 et la lecture des matrices littérales ont également été revus.
+
+```matlab
+t = 0:8191;
+x = cos(2*pi*37*t/8192) + 0.4*sin(2*pi*133*t/8192);
+enveloppe = abs(hilbert(x));
+signal = ifft(fft(x),'symmetric');
+image = reshape(1:20,4,5);
+contours = conv2(image,[1 0 -1; 2 0 -2; 1 0 -1],'same');
+disp(contours)
+```
+
+- `hilbert(x,n)` traite un vecteur réel ou les colonnes d’une matrice réelle. La longueur facultative `n` permet de tronquer le signal ou de le compléter avec des zéros.
+- `ifft(...,'symmetric')` reconstruit les fréquences négatives par symétrie conjuguée et renvoie des valeurs réelles. Réservez cette option aux signaux réels.
+- `conv2` accepte un noyau 2D ou deux vecteurs séparables, des coefficients complexes et les formes `full`, `same` et `valid`. La convolution directe est limitée à 50 millions de produits potentiels.
+
+### Diagrammes et circuits
+
+Dans l’éditeur, recherchez **Rampe** parmi les sources. Réglez la pente, l’instant de départ et la valeur initiale. Le simulateur découpe le pas d’intégration au départ de la rampe, y compris entre deux échantillons.
+
+Les convertisseurs Simulink-PS et PS-Simulink des circuits électriques pris en charge acceptent les volts et les ampères avec les préfixes nano, micro, milli et kilo. Le calcul interne reste en unités SI. Une incompatibilité entre tension et courant provoque une erreur.
+
+La couverture reste partielle pour les scripts, les bibliothèques de blocs, les réseaux physiques et les formats propriétaires. Ces ajouts ne permettent pas d’exécuter arbitrairement un MEX, du P-code ou une application App Designer.
 
 ## Version 0.21.0
 

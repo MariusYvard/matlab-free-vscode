@@ -109,6 +109,26 @@ fn solve(
     }
     Ok(v)
 }
+// The network equations use SI. A converter scales each boundary only once.
+fn converter_unit(p: &Value, current: bool) -> Result<(&str, f64)> {
+    let unit = p["Unit"].as_str().unwrap_or("inherit");
+    let base = if current { "A" } else { "V" };
+    if matches!(unit, "inherit" | "1") {
+        return Ok((base, 1.));
+    }
+    let prefix = unit
+        .strip_suffix(base)
+        .ok_or("Le convertisseur doit respecter la grandeur physique du port")?;
+    let scale = match prefix {
+        "" => 1.,
+        "m" => 1e-3,
+        "u" | "µ" => 1e-6,
+        "n" => 1e-9,
+        "k" => 1e3,
+        _ => return Err(format!("Unité de convertisseur inconnue · {unit}")),
+    };
+    Ok((unit, scale))
+}
 fn param(p: &Value, key: &str, default: f64, bindings: &Value) -> Result<f64> {
     let Some(s) = p[key].as_str() else {
         return Ok(default);
@@ -253,15 +273,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             | "Inport"
             | "Constant"
             | "Terminator" => continue,
-            "Simulink-PS Converter" | "PS-Simulink Converter" => {
-                if !matches!(
-                    p["Unit"].as_str().unwrap_or("inherit"),
-                    "inherit" | "1" | "V" | "A"
-                ) {
-                    return Err("Conversion d’unité non prise en charge".into());
-                }
-                continue;
-            }
+            "Simulink-PS Converter" | "PS-Simulink Converter" => continue,
             "Resistor" => {
                 let r = get("R", 1.)?;
                 if r <= 0. {
@@ -382,12 +394,17 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     .get(source(converter, 1)?)
                     .ok_or("Commande introuvable")?;
                 let read = |k, d| param(&signal["params"], k, d, bindings);
-                drive = Some(match kind(signal).as_str() {
+                let (_, scale) = converter_unit(
+                    &blocks[converter]["params"],
+                    kind(b) == "Controlled Current Source",
+                )?;
+                let (at, before, after) = match kind(signal).as_str() {
                     "Step" => (read("Time", 1.)?, read("Before", 0.)?, read("After", 1.)?),
                     "Constant" => (0., 0., read("Value", 1.)?),
                     "Inport" => (0., 0., input),
                     _ => return Err("La commande physique attend Step, Constant ou Inport".into()),
-                });
+                };
+                drive = Some((at, before * scale, after * scale));
                 neg = "rconn:2";
                 (
                     if kind(b) == "Controlled Current Source" {
@@ -434,19 +451,16 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             let &(i, sensor) = sensors
                 .get(&net(converter, "lconn:1")?)
                 .ok_or("Capteur non connecté")?;
+            let (unit, scale) = converter_unit(
+                &blocks[converter]["params"],
+                matches!(branches[i].kind, Element::Current),
+            )?;
             traces.push((
                 b["name"].clone(),
                 j,
-                format!(
-                    "{} ({})",
-                    sensor["name"].as_str().unwrap_or("Capteur"),
-                    if matches!(branches[i].kind, Element::Current) {
-                        "A"
-                    } else {
-                        "V"
-                    }
-                ),
+                format!("{} ({unit})", sensor["name"].as_str().unwrap_or("Capteur")),
                 i,
+                scale,
                 Vec::new(),
             ));
         }
@@ -501,15 +515,20 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             t,
             &initial,
         )?;
-        for (_, _, _, j, y) in &mut traces {
-            y.push(if matches!(branches[*j].kind, Element::Current) {
+        for (_, _, _, j, scale, y) in &mut traces {
+            let reading = if matches!(branches[*j].kind, Element::Current) {
                 v[n + *j]
             } else {
                 branches[*j].voltage(&v)
-            })
+            };
+            let value = reading / *scale;
+            if !value.is_finite() {
+                return Err("Conversion électrique non finie".into());
+            }
+            y.push(value);
         }
     }
-    let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
+    let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
     Ok(
         json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),
     )
