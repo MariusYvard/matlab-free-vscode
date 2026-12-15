@@ -1,0 +1,38 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Ramp
+      Name "Rampe"
+      Position [50, 100, 180, 164]
+      slope "-2"
+      start "0.25"
+      InitialOutput "3"
+    }
+    Block {
+      BlockType DeadZone
+      Name "Zone morte"
+      Position [245, 100, 375, 164]
+      LowerValue "-0.25"
+      UpperValue "1.25"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [440, 100, 570, 164]
+      NumInputPorts "1"
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Zone morte"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Zone morte"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+  }
+}

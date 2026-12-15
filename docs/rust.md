@@ -2,6 +2,13 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.25.0
+
+- Sur des vecteurs et matrices réels, [movmin](https://www.mathworks.com/help/matlab/ref/movmin.html) et [movmax](https://www.mathworks.com/help/matlab/ref/movmax.html) utilisent une file monotone par ligne ou colonne. La fenêtre avance en temps linéaire. Les valeurs manquantes sont ignorées par défaut. Une fenêtre entièrement manquante produit NaN. Les grilles temporelles irrégulières et le remplissage des bords restent à implémenter.
+- La [zone morte à seuils fixes](https://www.mathworks.com/help/simulink/slref/deadzone.html) utilise LowerValue et UpperValue. L’exemple [zone-morte.mdl](../examples/zone-morte.mdl) fait passer une rampe de 3 à −0,5 par deux seuils asymétriques. Le [générateur SLX](../test/parity/deadzone_reference.m) teste la même configuration sur 201 instants.
+- La [référence Simscape](../test/parity/divider.m) inclut une alimentation de −5 V et deux résistances de 3 kΩ et 1 000 Ω. La tension aux bornes de la deuxième résistance vaut −1,25 V.
+- Les puissances de matrices carrées pour les exposants entiers de −64 à 64 utilisent des carrés successifs. Les arrondis peuvent différer d’un produit répété dans un ordre différent.
+
 ## Exécution dans VS Code à partir de la 0.24.0
 
 Le [processus de calcul](../core/src/bin/mfv-worker.rs) échange sur ses tubes standard avec le [worker](../extension/src/worker.ts). Il envoie la signature `MFV1` au lancement. Chaque demande commence par deux entiers u32 petit-boutistes donnant le numéro d’opération et le nombre d’octets. La réponse est précédée d’une longueur i32 signée, négative pour une erreur de calcul. Les résultats binaires restent des octets. Les autres réponses sont en JSON UTF-8. Les requêtes sont limitées à 32 Mio, ou 128 Mio pour la lecture d’une toolbox. Le client natif limite les réponses à 256 Mio.
@@ -12,7 +19,7 @@ Le journal en mémoire conserve les exécutions réussies, leurs fonctions réso
 
 ## Comparer les résultats à MATLAB
 
-Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi quatre modèles Simulink et quatre circuits Simscape. Les huit modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.
+Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi cinq modèles Simulink et cinq circuits Simscape. Les dix modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.
 
 - [Algèbre et calcul](../test/parity/arrays.m) couvre entre autres la résolution de systèmes, les valeurs singulières, les pseudo-inverses réelle et complexe, un zéro et une intégrale.
 - Les [fenêtres glissantes](https://www.mathworks.com/help/matlab/ref/movmean.html), les différences d’ordre deux et trois et les deux états finaux d’un filtre sont comparés dans [dsp.m](../test/parity/dsp.m).

@@ -614,6 +614,16 @@ test('fixed dead zone in editor, SLX and simulator', async t=>{
     const s=new (bundle('RustSession').RustSession)()
     t.after(()=>s.dispose())
     const {makeBlock,encode}=bundle('BlockModel')
+    const source=readFileSync('../examples/zone-morte.mdl','utf8').replace(/\r\n/g,'\n')
+    const {decode}=bundle('BlockModel')
+    assert.equal(encode(await decode(source,bytes=>s.call('diagram',bytes))),source)
+    const example=(await s.call('diagram',source)).systems[0]
+    const trace=(await s.call('simulate',JSON.stringify([example,2,0.01,0]))).traces[0]
+    assert.equal(trace.values.length,201)
+    for(const [i,y] of trace.values.entries()){
+        const u=3-2*Math.max(0,i/100-0.25)
+        assert.ok(Math.abs(y-(u<-0.25?u+0.25:u>1.25?u-1.25:0))<1e-10)
+    }
     const blocks=['Constant','DeadZone','Scope'].map((k,i)=>makeBlock(k,i*180,40))
     const sys=async()=>{
         const mdl=encode({blocks,wires:[[0,1,1],[1,2,1]]})

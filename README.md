@@ -26,6 +26,16 @@ A = [1 1; 0 1];
 B = A^32
 ```
 
+### Mesures de la 0.25.0
+
+Ouvrez le [diagramme de zone morte](examples/zone-morte.mdl) pour simuler une rampe traversant deux seuils asymétriques et comparer sa trace aux données du banc.
+
+Sur le [banc MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49563225473), le moteur en ligne de commande et les deux VSIX valident chacun **89 sorties et 82 747 valeurs**, dont les traces de dix modèles Simulink et Simscape. Les huit scénarios chronométrés vérifient séparément 112 834 valeurs.
+
+Sur le même serveur Linux, avec les échanges du worker, le VSIX natif obtient une médiane inférieure à celle de MATLAB pour **un script sur sept**, la réponse à un échelon (0,254 ms contre 1,515 ms). La simulation est mesurée séparément. Le banc inclut désormais un produit de matrices 256 × 256 et une puissance matricielle d’ordre 32. Le périmètre et le matériel influencent fortement les résultats.
+
+Sous Windows, le calcul de la puissance 32 d’une matrice 64 × 64 passe de 2,063 à 1,286 ms en natif et de 3,441 à 0,864 ms en portable. L’export MAT de 131 072 doubles est 1,26 fois plus rapide en natif et 1,93 fois plus rapide en portable. La FFT native recule de 0,766 à 0,814 ms dans cette série. Les gains et ralentissements figurent dans les [mesures par scénario](docs/performances.md), le [rapport interactif hors ligne](docs/performances-0.25.0.html) et les [données du banc](docs/benchmark-0.25.0.json).
+
 ## Version 0.24.0
 
 ### Choisir le moteur dans VS Code

@@ -1,5 +1,72 @@
 # Performances de MATLAB Free
 
+## Version 0.25.0 du 15 décembre 2026
+
+[Rapport interactif](performances-0.25.0.html) · [Données](benchmark-0.25.0.json) · [Code testé](https://github.com/MariusYvard/matlab-free-vscode/commit/5a0ce9e845b9e9f38fb1057cced7fb7259ed0980)
+
+### Comparaison sur le même serveur Linux
+
+Le [banc R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49563225473) mesure les mêmes scripts sur Intel(R) Xeon(R) 6975P-C. Chaque temps est la médiane en millisecondes de 31 exécutions après cinq passages de chauffe. La colonne Rust seul mesure le calcul en processus. Les colonnes VSIX incluent la communication avec le worker et excluent l’affichage. La simulation MATLAB inclut aussi la préparation du modèle et la collecte des résultats. Elle est exclue du décompte des sept scripts.
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif |
+|---|---:|---:|---:|---:|
+| Produit 128 × 128 | 0,342 | 0,334 | 0,886 | 0,549 |
+| Produit 256 × 256 | 1,519 | 1,462 | 5,071 | 1,686 |
+| Puissance 32 | 0,076 | 0,157 | 0,507 | 0,277 |
+| FFT | 0,183 | 0,146 | 0,591 | 0,259 |
+| Filtrage | 0,374 | 0,263 | 0,484 | 0,405 |
+| SVD | 0,109 | 0,109 | 0,418 | 0,207 |
+| Échelon | 1,515 | 0,264 | 0,301 | 0,254 |
+| Simulation | 56,181 | 0,038 | 0,256 | 0,161 |
+
+Sur sept scripts, le VSIX natif obtient une médiane inférieure à MATLAB sur la réponse à un échelon. Il devance le portable sur tous les scénarios. Les quatre colonnes sont mesurées sur le même serveur. Le serveur de la version 0.24.0 utilisait un autre processeur, ce qui empêche de déduire une évolution de vitesse à partir des deux bancs Linux. Les matrices sont générées dans les scripts chronométrés. Les deux nouveaux cas changent le périmètre depuis la 0.24.0. Ces mesures ne démontrent aucune supériorité générale.
+
+### Comparaison entre versions sous Windows x64
+
+Le [comparateur de versions](bench-versions.cjs) alterne les appels entre deux workers issus des VSIX locaux. Le poste utilise Node 24.22.2 et le moteur natif Windows GNU x64. Chaque cellule donne la médiane de 155 appels par version, en cinq séries de 31 mesures après cinq échauffements par série. Le rapport divise le temps de la 0.24.0 par celui de la 0.25.0. Une valeur supérieure à 1 indique une accélération. Le calcul du rapport précède l’arrondi. Les tests MAT emploient 131 072 doubles. Ils excluent l’accès au disque. Le comparateur vérifie les espaces de travail après chaque scénario, avec une comparaison numérique si les fichiers diffèrent.
+
+| Scénario | Natif 0.24 | Natif 0.25 | Rapport | Portable 0.24 | Portable 0.25 | Rapport |
+|---|---:|---:|---:|---:|---:|---:|
+| Produit 128 × 128 | 1,400 | 1,375 | 1,02× | 1,166 | 1,177 | 0,99× |
+| Produit 256 × 256 | 4,256 | 3,826 | 1,11× | 6,354 | 6,441 | 0,99× |
+| Puissance 32 | 2,063 | 1,286 | 1,60× | 3,441 | 0,864 | 3,98× |
+| FFT | 0,766 | 0,814 | 0,94× | 0,525 | 0,525 | 1,00× |
+| Filtrage | 1,190 | 1,205 | 0,99× | 0,661 | 0,668 | 0,99× |
+| SVD | 0,481 | 0,488 | 0,99× | 0,414 | 0,423 | 0,98× |
+| Échelon | 0,864 | 0,841 | 1,03× | 0,409 | 0,416 | 0,98× |
+| Export MAT | 4,560 | 3,630 | 1,26× | 1,677 | 0,868 | 1,93× |
+| Import MAT | 4,631 | 3,726 | 1,24× | 3,097 | 3,107 | 1,00× |
+
+Les gains les plus nets concernent la puissance et les exports MAT. Sur ce poste, la médiane de la FFT native augmente de 0,766 à 0,814 ms. Le script FFT portable reste proche de 0,525 ms. Les résultats proches de 1 peuvent varier avec la charge.
+
+Les puissances utilisent des carrés successifs. Le chemin natif des grands produits réels répartit des colonnes indépendantes sur quatre threads au plus, à partir de 12 millions de multiplications élémentaires et 64 colonnes de sortie. Le produit 128 × 128 reste séquentiel. Les plans FFT natifs peuvent exploiter AVX sur les machines compatibles. Ces mesures incluent les échanges, allocations et variations de charge. Elles ne permettent pas d’isoler le gain de chaque optimisation.
+
+### Deux éditions de la 0.25.0 sur le poste Windows
+
+Les [six séries alternées](bench-workers.py) utilisent les sorties MATLAB comme référence et inversent l’ordre des éditions à chaque série. Chaque cellule donne la médiane de 186 mesures en ms, sauf le démarrage (66 créations avec une première requête). La dernière colonne compare les médianes de chaque paire de séries. Ce banc est indépendant de la comparaison avec la version antérieure.
+
+| Scénario | Portable | Natif | Séries gagnées par le natif |
+|---|---:|---:|---:|
+| Démarrage | 58,130 | 98,826 | 0/6 |
+| Calcul scalaire à chaud | 0,077 | 0,247 | 0/6 |
+| Produit 128 × 128 | 1,323 | 1,500 | 0/6 |
+| Produit 256 × 256 | 6,373 | 3,903 | 6/6 |
+| Puissance 32 | 0,841 | 1,321 | 0/6 |
+| FFT | 0,778 | 0,853 | 2/6 |
+| Filtrage | 0,847 | 1,317 | 0/6 |
+| SVD | 0,682 | 0,540 | 6/6 |
+| Échelon | 0,547 | 0,827 | 0/6 |
+| Simulation | 0,496 | 0,428 | 5/6 |
+
+Les 89 sorties de parité et les huit résultats chronométrés sont comparés sans réinterpolation, avec une tolérance absolue de 2 × 10⁻⁹ et relative de 2 × 10⁻⁷. Les dimensions doivent coïncider et les valeurs être finies.
+
+Pour reproduire la comparaison de versions, extraire les VSIX de confiance sous `avant` et `apres`. Installer Python, NumPy et SciPy pour les contrôles numériques puis utiliser Node 24. Remplacer `native` par `wasm` pour les paquets portables. Pour la comparaison des éditions, extraire les dossiers `test/parity` et `test/perf` de l’artefact GitHub sous `reference`.
+
+```sh
+node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native
+python docs/bench-workers.py portable/extension/out/worker.js natif/extension/out/worker.js reference mesures.json
+```
+
 ## Version 0.24.0 du 15 décembre 2026
 
 [Rapport interactif hors ligne](performances-0.24.0.html) · [Données](benchmark-0.24.0.json) · [Code testé](https://github.com/MariusYvard/matlab-free-vscode/commit/29c1415c0329a7fb3223e6bc887cfa4dd1de3aa8)
