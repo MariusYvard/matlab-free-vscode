@@ -1,12 +1,21 @@
 function divider
+generate(false);
+generate(true);
+end
+
+function generate(ac)
 % Produce a native physical network with two resistors and a voltage probe.
-mdl = 'mfv_divider';
+if ac, mdl = 'mfv_ac'; else, mdl = 'mfv_divider'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
     'StopTime','0.2','SaveOutput','on','SaveFormat','Array','OutputSaveName','yout');
 elements = 'fl_lib/Electrical/Electrical Elements/';
-s = add_block('fl_lib/Electrical/Electrical Sources/DC Voltage Source',[mdl '/Supply'],'v0','12');
+if ac
+    s = add_block('fl_lib/Electrical/Electrical Sources/AC Voltage Source',[mdl '/Supply'],'amp','12','frequency','5','shift','30');
+else
+    s = add_block('fl_lib/Electrical/Electrical Sources/DC Voltage Source',[mdl '/Supply'],'v0','12');
+end
 a = add_block([elements 'Resistor'],[mdl '/First'],'R','1000');
 b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
 g = add_block([elements 'Electrical Reference'],[mdl '/Ground']);
@@ -32,9 +41,14 @@ wire(ps.RConn(1),pv.RConn(2));
 wire(ps.RConn(1),ph.RConn(1));
 wire(pv.RConn(1),pc.LConn(1));
 wire(pc.Outport(1),py.Inport(1));
-save_system(mdl,fullfile(pwd,'mfv_divider.slx'));
+save_system(mdl,fullfile(pwd,[mdl '.slx']));
 out = sim(mdl,'ReturnWorkspaceOutputs','on');
 voltage = out.get('yout');
+if ac
+    assert(numel(voltage)==21);
+    save('ac_output.mat','voltage','-v7');
+    return
+end
 assert(all(abs(voltage-8)<1e-8,'all') && numel(voltage)==21);
 save('divider_output.mat','voltage','-v7');
 end

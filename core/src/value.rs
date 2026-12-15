@@ -359,25 +359,15 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             Ok(Num(all.ok_or("Tableau vide")?))
         }
-        _ => {
-            let numeric = args
-                .into_iter()
-                .enumerate()
-                .map(|(i, a)| {
-                    if i == 1 && matches!(name, "fft" | "ifft") && matches!(a, Empty) {
-                        Ok(Matrix {
-                            logical: false,
-                            rows: 0,
-                            cols: 0,
-                            data: vec![],
-                        })
-                    } else {
-                        a.matrix()
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Ok(Num(matrix::call(name, numeric)?))
+        ("fft" | "ifft" | "fft2" | "ifft2" | "fftn" | "ifftn" | "fftshift" | "ifftshift", n)
+            if n > 0 =>
+        {
+            crate::fourier::transform(name, args)
         }
+        _ => Ok(Num(matrix::call(
+            name,
+            args.into_iter().map(Data::matrix).collect::<Result<_>>()?,
+        )?)),
     }
 }
 

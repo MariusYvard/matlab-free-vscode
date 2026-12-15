@@ -37,6 +37,11 @@ export async function activate(context: vscode.ExtensionContext) {
         }))
     }
 
+    register('parallelSections',()=>{
+        const doc=window.activeTextEditor?.document
+        if(doc?.languageId==='matlab')return rust.parallelSections(doc.getText())
+    })
+
     for (const name of ['runFile','runSelection','runSection','runRust']) {
         register(name, async () => {
             const editor = window.activeTextEditor

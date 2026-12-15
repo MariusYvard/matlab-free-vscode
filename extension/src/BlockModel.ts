@@ -40,6 +40,8 @@ export const catalog:Record<string,Spec>={
     DiscreteStateSpace:{label:'État discret',symbol:'A B C D',inputs:1,params:{A:'[0.8]',B:'[0.2]',C:'[1]',D:'0',X0:'[0]',SampleTime:'0.05'}},
     UnitDelay:{label:'Retard',symbol:'z⁻¹',inputs:1,params:{InitialCondition:'0',SampleTime:'0.05'}},
     ZeroOrderHold:{label:'Maintien',symbol:'ZOH',inputs:1,params:{SampleTime:'0.05'}},
+    SaturationDynamic:{label:'Saturation dynamique',symbol:'min / max',inputs:3,params:{}},
+    DeadZoneDynamic:{label:'Zone morte dynamique',symbol:'Δ u',inputs:3,params:{}},
     Saturate:{label:'Saturation',symbol:'⌇',inputs:1,params:{LowerLimit:'-1',UpperLimit:'1'}},
     Terminator:{label:'Terminaison',symbol:'⊣',inputs:1,params:{}},
     Scope:{label:'Oscilloscope',symbol:'∿',inputs:1,params:{NumInputPorts:'1'}}

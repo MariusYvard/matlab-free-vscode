@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,39)
+    assert.equal(Object.keys(catalog).length,41)
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])

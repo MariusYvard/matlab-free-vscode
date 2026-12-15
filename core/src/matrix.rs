@@ -420,9 +420,6 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         ("ctranspose", 1) => {
             Matrix::new(a.cols, a.rows, |i, j| a.get(j, i).conj()).map(|m| m.typed(a.logical))
         }
-        ("fft" | "ifft" | "fft2" | "ifft2" | "fftshift" | "ifftshift", _) => {
-            crate::fourier::transform(name, a, &args)
-        }
         ("min" | "max" | "complex", 2) => a.binary(name, args.remove(0)),
         ("norm", 1) if a.rows == 1 || a.cols == 1 => Ok(scalar(
             a.data.iter().fold(0.0_f64, |acc, &v| acc.hypot(v.norm())),

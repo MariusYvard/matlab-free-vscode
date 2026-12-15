@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.20.1",
+  "version": "0.21.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -81,6 +81,11 @@
         "command": "matlab-free.runSelection",
         "title": "MATLAB: Exécuter la sélection",
         "icon": "$(play)"
+      },
+      {
+        "command": "matlab-free.parallelSections",
+        "title": "MATLAB: Exécuter les sections indépendantes en parallèle",
+        "enablement": "editorLangId == matlab"
       },
       {
         "command": "matlab-free.runFile",

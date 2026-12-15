@@ -23,6 +23,8 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         if(kind==='Reference'){
             if(p.SourceBlock?.endsWith('/PID Controller')||p.SourceBlock?.endsWith('/Discrete PID Controller'))
                 kind=p.TimeDomain==='Discrete-time'||p.SourceBlock.includes('Discrete')?'DiscretePIDController':'PIDController'
+            else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/SaturationDynamic'))kind='SaturationDynamic'
+            else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/DeadZoneDynamic'))kind='DeadZoneDynamic'
             else if(p.SourceBlock==='simulink/Discrete/Discrete Derivative')kind='DiscreteDerivative'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/CompareToConstant'))kind='CompareToConstant'
         }

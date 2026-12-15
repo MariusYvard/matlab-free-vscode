@@ -14,6 +14,7 @@ here = Path(__file__).resolve().parent
 cli = Path(os.environ.get('MFV_CLI', here.parents[1] / 'core/target/release/mfv-core'))
 refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
 groups = {
+    'tensor': 'volumeFFT restored sized slices lanes centered reordered singleton',
     'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area',
     'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
     'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
@@ -52,6 +53,11 @@ def main():
         assert len(sim['traces']) == 1
         compare('simulink.time',reference['gridTime'],np.array(sim['time'])[:,None])
         compare('simulink.signal',reference['recorded'],np.array(sim['traces'][0]['values'])[:,None])
+        for name, key, case, duration in [('limits','limited','simulink.dynamic','2'),('ac','voltage','simscape.ac','0.2')]:
+            expected = loadmat(refs/(name+'_output.mat'))[key]
+            result = json.loads(run('simulate', refs/('mfv_'+name+'.slx'),duration,'0.01'))
+            assert len(result['traces']) == 1
+            compare(case, expected, np.array(result['traces'][0]['values'])[:,None])
         if (refs/'divider_output.mat').is_file():
             voltages = loadmat(refs/'divider_output.mat')['voltage']
             network = json.loads(run('simulate', refs/'mfv_divider.slx', '0.2', '0.01'))

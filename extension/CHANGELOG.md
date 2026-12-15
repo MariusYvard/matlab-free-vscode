@@ -1,5 +1,11 @@
 # Historique
 
+## 0.21.0
+
+- FFT SIMD, plans réutilisés, calcul en place et transformées sur tableaux multidimensionnels.
+- Commande d’exécution parallèle de sections indépendantes dans des sessions isolées.
+- Blocs de saturation et de zone morte à bornes variables. Sources électriques alternatives.
+
 ## 0.20.1
 
 - Multiplication optimisée des matrices réelles denses de taille suffisante.

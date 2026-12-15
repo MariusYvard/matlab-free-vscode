@@ -309,6 +309,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "v",
             "spr_rate",
             "x",
+            "amp",
+            "shift",
+            "frequency",
             "v0",
             "i0",
             "DCVoltage",
@@ -489,6 +492,17 @@ fn parse(
             "DiscretePIDController"
         } else {
             "PIDController"
+        };
+    }
+    if kind == "Reference" {
+        let path = prop("SourceBlock")
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<String>();
+        kind = match path.rsplit('/').next() {
+            Some("SaturationDynamic") => "SaturationDynamic",
+            Some("DeadZoneDynamic") => "DeadZoneDynamic",
+            _ => kind,
         };
     }
     if kind == "Reference" && prop("SourceBlock") == Some("simulink/Discrete/Discrete Derivative") {
@@ -898,7 +912,8 @@ fn parse(
             )
         }
         "Trigonometry" | "Math" | "Sqrt" | "Fcn" | "Product" | "Abs" | "Signum" | "MinMax"
-        | "Switch" | "RelationalOperator" | "CompareToConstant" | "Logic" | "Bias" => {
+        | "SaturationDynamic" | "DeadZoneDynamic" | "Switch" | "RelationalOperator"
+        | "CompareToConstant" | "Logic" | "Bias" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)
         }

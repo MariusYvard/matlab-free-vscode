@@ -1,0 +1,9 @@
+cube=reshape(1:24,2,3,4);
+volumeFFT=fftn(cube);
+restored=ifftn(volumeFFT);
+sized=fftn(cube,[3 2 5]);
+slices=fft2(cube,3,4);
+lanes=fft(cube,[],3);
+centered=fftshift(cube,2);
+reordered=ifftshift(fftshift(cube));
+singleton=fft([1 2],3,3);

@@ -71,6 +71,13 @@ exports.run = async function () {
     assert.ok(wired.variables.some(v=>v.name==='mesures'))
     assert.equal((await api.inspectComponent(await source('Conductance.ssc'))).value,4)
     console.log('VS Code extension host: workspace exchange and SSC conductance OK')
+    const parallel = await workspace.openTextDocument({language:'matlab',content:
+        '%% A\nv=30;disp(v)\n%% B\ndisp(v)\n%% C\nv=7;disp(v)\n%% D\ndisp(1+1)'})
+    await window.showTextDocument(parallel)
+    const batch = await commands.executeCommand('matlab-free.parallelSections')
+    assert.deepEqual(batch.map(x=>x.text.trim()),['30','','7','2'])
+    assert.ok(batch[1].error)
+    console.log('VS Code extension host: parallel isolated sections OK')
     const model = vscode.Uri.file(root + '/../examples/feedback.mdl')
     await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
     assert.ok((await commands.getCommands()).includes('matlab-free.importDiagram'))

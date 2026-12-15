@@ -110,6 +110,7 @@ pub(super) enum Formula {
     Math(fn(f64, f64) -> f64, usize),
     Compare(Cmp, Option<f64>),
     Switch(Cmp, f64),
+    DynamicLimits(bool),
     Abs,
     Sign,
     Bias(f64),
@@ -185,6 +186,9 @@ impl Formula {
                 Self::Compare(Cmp::parse(prop("Operator").unwrap_or("<="))?, None),
                 2,
             ),
+            "SaturationDynamic" | "DeadZoneDynamic" => {
+                (Self::DynamicLimits(kind == "DeadZoneDynamic"), 3)
+            }
             "Abs" => (Self::Abs, 1),
             "Bias" => (Self::Bias(num("Bias")?), 1),
             "Signum" => (Self::Sign, 1),
@@ -238,6 +242,22 @@ impl Formula {
             Self::Product(div) => values
                 .zip(div)
                 .fold(1., |r, (x, d)| if *d { r / x } else { r * x }),
+            Self::DynamicLimits(dead_zone) => {
+                let x = v[inputs[1]];
+                let low = v[inputs[2]];
+                let limited = if x > a {
+                    a
+                } else if x < low {
+                    low
+                } else {
+                    x
+                };
+                if *dead_zone {
+                    x - limited
+                } else {
+                    limited
+                }
+            }
             Self::Abs => a.abs(),
             Self::Sign => {
                 if a == 0. {

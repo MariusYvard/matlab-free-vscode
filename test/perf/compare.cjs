@@ -27,11 +27,26 @@ async function compare(key, source, setup) {
                 if (i>=5) times[index].push(performance.now()-start)
             }
         }
-        const digest = hash(await a('save', ''))
-        if (hash(await b('save', '')) !== digest) throw Error(key + ': MAT files differ')
+        const left=await a('save',''), right=await b('save','')
+        const digest=hash(left), currentDigest=hash(right)
+        let maxAbs=0
+        if (digest !== currentDigest) {
+            // Different SIMD kernels can change rounding. Explicit opt-in only,
+            // outside the timing loop. Compare every saved numeric variable.
+            if (!process.env.MFV_COMPARE_PYTHON) throw Error(key + ': MAT files differ')
+            const {execFileSync}=require('node:child_process')
+            const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-bench-'))
+            try {
+                const files=[path.join(dir,'before.mat'),path.join(dir,'after.mat')]
+                fs.writeFileSync(files[0],left)
+                fs.writeFileSync(files[1],right)
+                maxAbs=JSON.parse(execFileSync(process.env.MFV_COMPARE_PYTHON,
+                    [path.join(__dirname,'compare_mat.py'),...files],{encoding:'utf8'}))
+            } finally { fs.rmSync(dir,{recursive:true,force:true}) }
+        }
         const [old, current] = times.map(summary)
         console.error(key, old.p50.toFixed(3), current.p50.toFixed(3), (old.p50/current.p50).toFixed(2)+'x')
-        return {old, current, speedup:old.p50/current.p50, digest}
+        return {old, current, speedup:old.p50/current.p50, digest, currentDigest, maxAbs}
     }))
 }
 
@@ -52,6 +67,7 @@ async function main() {
         ['small','answer=[1 2; 3 4]*[3 2; 1 4];'],
         ['rectangular','answer=A*B;', 'A=reshape(1:3840,80,48); B=reshape(1:2928,48,61);'],
         ['complex','answer=C*D;', 'C=reshape(1:1536,48,32)+1i; D=reshape(1:1024,32,32)-2i;'],
+        ['fftOnly','answer=fft(x);',script('fourier').split('answer=')[0]],
         ...['fourier','filtering','singular','response'].map(key => [key,script(key)])
     ]) cases[key] = await compare(key,source,setup)
     console.log(JSON.stringify({node:process.version,platform:process.platform,unit:'ms',builds,cases},null,2))

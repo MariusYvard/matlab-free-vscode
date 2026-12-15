@@ -12,12 +12,25 @@ type Pin = Option<usize>;
 #[derive(Clone, Copy)]
 enum Element {
     Resistor(f64),
-    Capacitor { c: f64, r: f64, g: f64 },
-    Inductor { l: f64, r: f64 },
+    Capacitor {
+        c: f64,
+        r: f64,
+        g: f64,
+    },
+    Inductor {
+        l: f64,
+        r: f64,
+    },
     Voltage,
     DrivenCurrent,
     FixedVoltage(f64),
     FixedCurrent(f64),
+    Ac {
+        current: bool,
+        peak: f64,
+        omega: f64,
+        phase: f64,
+    },
     Current,
     Probe,
 }
@@ -32,7 +45,7 @@ impl Branch {
     fn voltage(&self, v: &DVector<f64>) -> f64 {
         self.p.map_or(0., |i| v[i]) - self.n.map_or(0., |i| v[i])
     }
-    fn equation(&self, h: f64, source: f64) -> (f64, f64, f64) {
+    fn equation(&self, h: f64, source: f64, t: f64) -> (f64, f64, f64) {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
@@ -42,6 +55,19 @@ impl Branch {
             Element::Inductor { l, r } => (h, -l - h * r, -l * self.state),
             Element::FixedVoltage(v) => (1., 0., v),
             Element::FixedCurrent(i) => (0., 1., i),
+            Element::Ac {
+                current,
+                peak,
+                omega,
+                phase,
+            } => {
+                let x = peak * (omega * t + phase).sin();
+                if current {
+                    (0., 1., x)
+                } else {
+                    (1., 0., x)
+                }
+            }
             Element::DrivenCurrent => (0., 1., source),
             Element::Voltage => (1., 0., source),
             Element::Current => (1., 0., 0.),
@@ -53,7 +79,7 @@ fn factor(branches: &[Branch], nodes: usize, h: f64) -> Result<DMatrix<f64>> {
     let mut m = DMatrix::zeros(nodes + branches.len(), nodes + branches.len());
     for (i, b) in branches.iter().enumerate() {
         let row = nodes + i;
-        let (a, k, _) = b.equation(h, 0.);
+        let (a, k, _) = b.equation(h, 0., 0.);
         for (pin, sign) in [(b.p, 1.), (b.n, -1.)] {
             if let Some(j) = pin {
                 m[(j, row)] += sign;
@@ -70,11 +96,12 @@ fn solve(
     nodes: usize,
     h: f64,
     source: f64,
+    t: f64,
     inv: &DMatrix<f64>,
 ) -> Result<DVector<f64>> {
     let mut rhs = DVector::zeros(inv.nrows());
     for (i, b) in branches.iter().enumerate() {
-        rhs[nodes + i] = b.equation(h, source).2;
+        rhs[nodes + i] = b.equation(h, source, t).2;
     }
     let v = inv * rhs;
     if !v.iter().all(|v| v.is_finite()) {
@@ -280,6 +307,41 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     0.,
                 )
             }
+            "AC Voltage Source" | "AC Current Source" => {
+                let current = kind(b) == "AC Current Source";
+                let unit = |key: &str| p[key].as_str().unwrap_or("");
+                let frequency = scalar(p["frequency"].as_str().unwrap_or("60"), bindings)?
+                    * match unit("frequency_unit") {
+                        "" | "Hz" | "1/s" => 1.,
+                        "kHz" => 1e3,
+                        "MHz" => 1e6,
+                        other => return Err(format!("Unité de fréquence inconnue · {other}")),
+                    };
+                let shift = scalar(p["shift"].as_str().unwrap_or("0"), bindings)?;
+                let phase = match unit("shift_unit") {
+                    "" | "deg" => shift.to_radians(),
+                    "rad" => shift,
+                    other => return Err(format!("Unité de phase inconnue · {other}")),
+                };
+                let peak = get("amp", 1.)?;
+                if !matches!(
+                    (current, unit("amp_unit")),
+                    (_, "") | (true, "A" | "mA") | (false, "V" | "mV")
+                ) || frequency <= 0.
+                    || !frequency.is_finite()
+                {
+                    return Err("Fréquence ou unité de source alternative invalide".into());
+                }
+                (
+                    Element::Ac {
+                        current,
+                        peak,
+                        omega: std::f64::consts::TAU * frequency,
+                        phase,
+                    },
+                    0.,
+                )
+            }
             "DC Voltage Source" => {
                 let key = if p["v0"].is_string() {
                     "v0"
@@ -412,7 +474,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 } else {
                     &factor(branches, n, dt)?
                 };
-                let v = solve(branches, n, dt, source, inv)?;
+                let v = solve(branches, n, dt, source, b, inv)?;
                 for (j, b) in branches.iter_mut().enumerate() {
                     match b.kind {
                         Element::Capacitor { c, g, .. } => {
@@ -436,6 +498,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             n,
             0.,
             if t < at { before } else { after },
+            t,
             &initial,
         )?;
         for (_, _, _, j, y) in &mut traces {

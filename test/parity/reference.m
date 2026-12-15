@@ -1,9 +1,10 @@
 function reference
 % Fixed inputs only. No project hooks, user paths or external model files.
 fprintf('MATLAB %s on %s\n', version, computer);
-for group = ["arrays","spectrum","control"]
+for group = ["arrays","spectrum","control","tensor"]
     generate(group);
 end
+dynamic;
 mdl = 'mfv_decay';
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));

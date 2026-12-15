@@ -7,6 +7,7 @@ import { viewerStyle } from './ViewerStyle'
 import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
 import { basename } from 'path'
+import { availableParallelism } from 'node:os'
 import { RustSession } from './RustSession'
 import { VariableExplorerPanel, WorkspaceVar } from './VariableExplorerPanel'
 
@@ -65,6 +66,9 @@ export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Ar
 export class RustTools implements vscode.CustomReadonlyEditorProvider {
     readonly output = window.createOutputChannel('MATLAB · Rust')
     private engine = new RustSession()
+    private jobs = new Set<RustSession>()
+    private batch = false
+    private disposed = false
     private vars: WorkspaceVar[] = []
     private figure?: vscode.WebviewPanel
 
@@ -78,9 +82,64 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     dispose() {
+        this.disposed=true
+        this.stopBatch()
         this.engine.dispose()
         this.output.dispose()
         this.figure?.dispose()
+    }
+
+    async parallelSections(source:string) {
+        const sections = source.split(/^\s*%%[^\r\n]*/m).map(code=>code.trim()).filter(Boolean)
+        if (sections.length < 2 || sections.length > 32)
+            throw Error('Délimitez 2 à 32 sections indépendantes avec %% dans le fichier actif.')
+        if (this.batch) throw Error('Un calcul parallèle est déjà en cours.')
+        this.batch = true
+        const results: {text:string, error?:string}[] = []
+        let next = 0
+        this.output.show(true)
+        try {
+            await window.withProgress({
+                location:vscode.ProgressLocation.Notification,
+                title:'MATLAB · Sections indépendantes',
+                cancellable:true
+            }, async (progress, token)=>{
+                const cancel = token.onCancellationRequested(()=>this.stopBatch())
+                const run = async ()=>{
+                    while (!token.isCancellationRequested && !this.disposed && next < sections.length) {
+                        const index = next++
+                        const task = new RustSession()
+                        this.jobs.add(task)
+                        try {
+                            const result = await task.call('run',sections[index])
+                            results[index] = {text:result.text || result.vars.length+' variable(s)'}
+                        } catch(e) {
+                            results[index] = {text:'',error:(e as Error).message}
+                        } finally {
+                            this.jobs.delete(task)
+                            task.dispose()
+                        }
+                        progress.report({increment:100/sections.length})
+                    }
+                }
+                try {
+                    const width = Math.min(4,sections.length,availableParallelism())
+                    await Promise.all(Array.from({length:width},run))
+                } finally { cancel.dispose() }
+                if (token.isCancellationRequested) throw Error('Calcul parallèle annulé.')
+            })
+            for (const [i,r] of results.entries())
+                this.output.appendLine('%% Section '+(i+1)+'\n'+(r.error?'Erreur · '+r.error:r.text))
+            return results
+        } finally {
+            this.stopBatch()
+            this.batch=false
+        }
+    }
+
+    private stopBatch() {
+        for (const task of this.jobs) task.dispose()
+        this.jobs.clear()
     }
 
     async run(source: string, uri?: vscode.Uri) {

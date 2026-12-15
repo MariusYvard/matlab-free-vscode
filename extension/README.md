@@ -4,6 +4,31 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.21.0
+
+### Calcul spectral et exécution parallèle
+
+Le moteur WebAssembly utilise les instructions SIMD pour la FFT. Il conserve jusqu’à quatre plans de transformation par thread pour les longueurs jusqu’à 32 768. Les vecteurs lignes et les colonnes contiguës sont transformés en place. Le moteur natif peut répartir de grands lots de colonnes indépendantes sur quatre threads au maximum.
+
+Dans un fichier MATLAB actif, lancez **MATLAB: Exécuter les sections indépendantes en parallèle** pour traiter 2 à 32 sections délimitées par `%%`. Chaque section dispose de sa propre session, avec quatre calculs simultanés au maximum. La sortie textuelle et les erreurs apparaissent dans l’ordre du fichier. Incluez les entrées dans chaque section. Les variables de la session interactive, les fichiers de fonctions voisins et les figures ne sont pas partagés. Pour les sections dépendantes ou graphiques, utilisez l’exécution habituelle.
+
+```matlab
+%% Transformée en trois dimensions
+cube = reshape(1:24,2,3,4);
+spectre = fftn(cube);
+disp(size(ifftn(spectre)))
+
+%% Transformée par page avec ajustement de taille
+cube = reshape(1:24,2,3,4);
+disp(size(fft2(cube,3,4)))
+```
+
+`fft`, `ifft`, `fftshift` et `ifftshift` acceptent les axes d’un tableau numérique. `fftn` et `ifftn` acceptent un vecteur de longueurs. Les limites restent de 16 dimensions et un million d’éléments par tableau.
+
+### Diagrammes et réseaux électriques
+
+Dans la catégorie **Calcul**, les blocs **Saturation dynamique** et **Zone morte dynamique** reçoivent la borne haute, le signal et la borne basse sur leurs trois entrées. Le solveur électrique prend en charge les sources sinusoïdales de tension ou de courant dans les circuits linéaires compatibles, avec amplitude crête, fréquence et déphasage.
+
 ## Version 0.20.1
 
 Le moteur accélère le produit de matrices réelles denses et les fonctions `sin` et `cos` sur les réels. Les opérations entre tableaux de même taille ou avec un scalaire réutilisent la mémoire d’une entrée. Les matrices complexes et les produits contenant des valeurs non finies conservent le calcul général.

@@ -207,3 +207,51 @@ fn adaptive_dc_and_controlled_networks() {
     c["blocks"][2]["params"]["SourceType"] = json!("Controlled Current Source");
     assert!((last(&c) + 4.).abs() < 1e-8);
 }
+
+#[test]
+fn ac_sources_in_series_network() {
+    let mut m = electrical("Resistor");
+    let links = m["links"].as_array_mut().unwrap();
+    links.remove(1);
+    links[4]["from"] = json!("s#rconn:1");
+    for (kind, unit, scale) in [
+        ("AC Voltage Source", "mV", 1.),
+        ("AC Current Source", "mA", -4.),
+    ] {
+        m["blocks"][2]["params"] = json!({"SourceType":kind,"amp":"2000","amp_unit":unit,"frequency":"0.001","frequency_unit":"kHz","shift":"90","shift_unit":"deg"});
+        let y = simulate(&m, 1., 0.125, 0.).unwrap();
+        for (i, p) in y["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            assert!(
+                (p.as_f64().unwrap() - scale * (i as f64 * std::f64::consts::FRAC_PI_4).cos())
+                    .abs()
+                    < 1e-10
+            );
+        }
+        m["blocks"][2]["params"]["frequency_unit"] = json!("rad/s");
+        assert!(simulate(&m, 1., 0.125, 0.).is_err());
+    }
+}
+
+#[test]
+fn dynamic_bounds_preserve_port_order() {
+    for (kind, expected) in [
+        ("Saturation Dynamic", [0.25, 0.5, 0.75]),
+        ("Dead Zone Dynamic", [-0.25, 0., 0.25]),
+    ] {
+        let model = json!({"blocks":[{"id":"h","type":"Constant","params":{"Value":"0.75"}},
+        {"id":"u","type":"Clock"},{"id":"l","type":"Constant","params":{"Value":"0.25"}},
+        {"id":"d","type":"Reference","params":{"SourceBlock":format!("simulink/Discontinuities/{kind}")}},
+        {"id":"o","type":"Scope","name":"wave"}],
+        "links":[{"from":"h#out:1","to":"d#in:1"},{"from":"u#out:1","to":"d#in:2"},
+        {"from":"l#out:1","to":"d#in:3"},{"from":"d#out:1","to":"o#in:1"}]});
+        assert_eq!(
+            simulate(&model, 1., 0.5, 0.).unwrap()["traces"][0]["values"],
+            json!(expected)
+        );
+    }
+}

@@ -62,7 +62,7 @@ fn errors_are_atomic() {
     for code in [
         "s.x=7;disp(s.missing)",
         "C={1};C{2}=9;",
-        "z=fft([1 2],[],3);",
+        "z=fft([1 2],[],17);",
         "z=fft(1,1e9);",
         "x=complex(1i,1)",
         "v=1; y=f();function a=f(),a=v;end",
