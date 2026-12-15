@@ -1,5 +1,13 @@
 # Historique
 
+## 0.29.0
+
+- Ajustement non linéaire par moindres carrés avec bornes simples.
+- Espaces de travail persistants dans l’API v1 des extensions VS Code.
+- Étiquettes globales et à visibilité limitée entre sous-systèmes virtuels.
+- Capacité drain-source et diode de corps en option sur les MOSFET idéaux.
+- Calcul du demi-spectre réel et partage du plan FFT sur les colonnes.
+
 ## 0.28.0
 
 - Résolution de systèmes non linéaires réels avec `fsolve`.

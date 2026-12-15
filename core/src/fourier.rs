@@ -91,49 +91,69 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
     })
 }
 
-// Pack even/odd samples into one half-length transform. Recombine the
-// conjugate bins in place. A shared input can be packed directly into the output.
-fn real_fft(data: &mut [Z], mirror: bool, source: Option<&[Z]>) {
-    let n = data.len();
-    let half = n / 2;
-    with_plan(half, false, |plan| {
-        if plan.twiddles.is_empty() {
-            plan.twiddles = (1..=half / 2)
-                .map(|k| {
-                    let (s, c) = (-std::f64::consts::TAU * k as f64 / n as f64).sin_cos();
-                    Z::new(s, -c)
-                })
-                .collect();
+// Work only on the independent half-spectrum, returning the Nyquist bin.
+// Combining symmetric pairs in disjoint slices avoids scattered mirror writes.
+fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
+    let half = data.len();
+    let pairs = (half - 1) / 2;
+    if plan.twiddles.is_empty() {
+        plan.twiddles = (1..=pairs)
+            .map(|k| {
+                let (s, c) = (-std::f64::consts::PI * k as f64 / half as f64).sin_cos();
+                Z::new(s * 0.5, -c * 0.5)
+            })
+            .collect();
+    }
+    plan.run(data);
+    let dc = data[0];
+    data[0] = Z::from(dc.re + dc.im);
+    let (a, b) = data[1..].split_at_mut(pairs);
+    for ((x, y), w) in a.iter_mut().zip(b.iter_mut().rev()).zip(&plan.twiddles) {
+        let v = y.conj();
+        let even = (*x + v) * 0.5;
+        let odd = (*x - v) * *w;
+        *x = even + odd;
+        *y = (even - odd).conj();
+    }
+    if half.is_multiple_of(2) {
+        data[half / 2].im *= -1.;
+    }
+    Z::from(dc.re - dc.im)
+}
+fn real_fft(data: &mut [Z], mirror: bool) {
+    let half = data.len() / 2;
+    for j in 0..half {
+        data[j] = Z::new(data[j * 2].re, data[j * 2 + 1].re);
+    }
+    let (positive, negative) = data.split_at_mut(half);
+    with_plan(half, false, |plan| negative[0] = packed(plan, positive));
+    if mirror {
+        for (dst, src) in negative[1..].iter_mut().zip(positive[1..].iter().rev()) {
+            *dst = src.conj();
         }
-        if let Some(src) = source {
-            for (dst, pair) in data[..half].iter_mut().zip(src.as_chunks::<2>().0) {
-                *dst = Z::new(pair[0].re, pair[1].re);
-            }
-        } else {
-            for j in 0..half {
-                data[j] = Z::new(data[2 * j].re, data[2 * j + 1].re);
-            }
-        }
-        plan.run(&mut data[..half]);
-        let dc = data[0];
-        data[0] = Z::from(dc.re + dc.im);
-        data[half] = Z::from(dc.re - dc.im);
-        for (i, &w) in plan.twiddles.iter().enumerate() {
-            let k = i + 1;
-            let a = data[k] * 0.5;
-            let b = data[half - k].conj() * 0.5;
-            let even = a + b;
-            let odd = w * (a - b);
-            let left = even + odd;
-            let right = (even - odd).conj();
-            data[k] = left;
-            data[half - k] = right;
-            if mirror {
-                data[n - k] = left.conj();
-                data[half + k] = right.conj();
+    }
+}
+
+// Fill a new buffer exactly once. Reuse one plan across all contiguous lanes.
+fn real_columns(src: &[Z], n: usize) -> Vec<Z> {
+    let mut dst = Vec::with_capacity(src.len());
+    with_plan(n / 2, false, |plan| {
+        for lane in src.chunks_exact(n) {
+            let base = dst.len();
+            dst.extend(
+                lane.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|[a, b]| Z::new(a.re, b.re)),
+            );
+            let nyquist = packed(plan, &mut dst[base..]);
+            dst.push(nyquist);
+            for j in (base + 1..base + n / 2).rev() {
+                dst.push(dst[j].conj());
             }
         }
     });
+    dst
 }
 
 // Welch needs only the independent bins. Reuse plans and scratch across
@@ -148,7 +168,7 @@ pub(crate) fn power_spectrum(x: &[f64], w: &[f64], stride: usize, n: usize) -> V
         }
         buffer[w.len()..].fill(Z::default());
         if packed {
-            real_fft(&mut buffer, false, None)
+            real_fft(&mut buffer, false)
         } else {
             with_plan(n, false, |p| p.run(&mut buffer))
         }
@@ -363,14 +383,10 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             && m.data.iter().all(|v| v.im == 0. && v.re.is_finite())
         {
             if m.data.shared() {
-                let mut out = vec![Z::default(); m.data.len()];
-                for (dst, src) in out.chunks_exact_mut(n).zip(m.data.chunks_exact(n)) {
-                    real_fft(dst, true, Some(src));
-                }
-                m.data = out.into();
+                m.data = real_columns(&m.data, n).into();
             } else {
                 for lane in m.data.chunks_exact_mut(n) {
-                    real_fft(lane, true, None);
+                    real_fft(lane, true);
                 }
             }
         } else {
@@ -388,6 +404,22 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_and_mirrored_bins_agree_with_complex_fft() {
+        for n in [64, 66, 128, 130, 1000, 8192] {
+            let src: Vec<Z> = (0..3 * n)
+                .map(|i| Z::from((i as f64 * 0.17).cos()))
+                .collect();
+            let got = real_columns(&src, n);
+            let mut reference = src.clone();
+            axis(&mut reference, 1, n, false);
+            assert_eq!(got.len(), reference.len());
+            assert!(reference
+                .iter()
+                .zip(got)
+                .all(|(a, b)| (*a - b).norm() < 1e-9));
+        }
+    }
     #[test]
     fn bounded_cache_and_native_parallel_batch() {
         PLANS.with_borrow_mut(Vec::clear);
@@ -452,7 +484,7 @@ mod packed_tests {
                 .collect();
             let mut reference = x.clone();
             axis(&mut reference, 1, n, false);
-            real_fft(&mut x, true, None);
+            real_fft(&mut x, true);
             for (i, (a, b)) in x.iter().zip(reference).enumerate() {
                 assert!((*a - b).norm() < 1e-10, "n={n} bin={i}");
             }

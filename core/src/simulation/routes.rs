@@ -22,7 +22,16 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     let virtual_kind = |b: &Value| {
         matches!(
             b["type"].as_str(),
-            Some("Mux" | "Concatenate" | "Demux" | "BusCreator" | "BusSelector" | "From" | "Goto")
+            Some(
+                "Mux"
+                    | "Concatenate"
+                    | "Demux"
+                    | "BusCreator"
+                    | "BusSelector"
+                    | "From"
+                    | "Goto"
+                    | "GotoTagVisibility"
+            )
         )
     };
     if !blocks.iter().any(virtual_kind) {
@@ -53,27 +62,64 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             return Err("Raccordement ambigu ou incomplet".into());
         }
     }
-    // Resolve local Goto/From pairs before grouping. A tag is local to the
-    // originating subsystem even when the hierarchy has been flattened.
-    fn tag(b: &Value) -> Result<(&str, &str)> {
+    // Resolve virtual channels inside their model or atomic domain.
+    // A scoped tag is visible below its nearest visibility declaration.
+    fn tag(b: &Value) -> Result<(u64, &str, &str)> {
         let text = b["params"]["GotoTag"]
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or("Étiquette Goto absente")?;
-        Ok((b["tagScope"].as_str().unwrap_or(""), text))
+        Ok((
+            b["tagDomain"].as_u64().unwrap_or(0),
+            b["tagScope"].as_str().unwrap_or(""),
+            text,
+        ))
     }
-    let mut tags = BTreeMap::new();
+    let mut markers = BTreeSet::new();
+    for (&id, b) in &ids {
+        if b["type"] == "GotoTagVisibility"
+            && (!markers.insert(tag(b)?)
+                || inputs
+                    .iter()
+                    .any(|(dst, (src, _))| dst.0 == id || src.0 == id))
+        {
+            return Err("Visibilité Goto dupliquée ou raccordée".into());
+        }
+    }
+    type Route<'a> = (u64, &'a str, &'a str, bool, (&'a str, usize));
+    let mut tags: Vec<Route> = Vec::new();
     for (&id, b) in &ids {
         if b["type"] == "Goto" {
-            if b["params"]["TagVisibility"].as_str().unwrap_or("local") != "local"
-                || inputs.keys().filter(|k| k.0 == id).count() != 1
-            {
-                return Err("Un Goto local doit avoir une entrée".into());
+            if inputs.keys().filter(|k| k.0 == id).count() != 1 {
+                return Err("Un Goto doit avoir une entrée".into());
             }
             let source = inputs.get(&(id, 0)).ok_or("Goto non relié")?.0;
-            if tags.insert(tag(b)?, source).is_some() {
-                return Err("Étiquette Goto locale ambiguë".into());
+            let (domain, path, text) = tag(b)?;
+            let (root, local) = match b["params"]["TagVisibility"].as_str().unwrap_or("local") {
+                "local" => (path, true),
+                "global" => ("", false),
+                "scoped" => {
+                    let root = markers
+                        .iter()
+                        .filter(|(d, p, t)| *d == domain && *t == text && path.starts_with(*p))
+                        .map(|&(_, p, _)| p)
+                        .max_by_key(|p| p.len())
+                        .ok_or("Bloc GotoTagVisibility absent")?;
+                    (root, false)
+                }
+                _ => return Err("Visibilité Goto inconnue".into()),
+            };
+            for &(other, label, prefix, exact, _) in &tags {
+                if other == domain
+                    && label == text
+                    && ((root == prefix)
+                        || (!local && prefix.starts_with(root))
+                        || (!exact && root.starts_with(prefix)))
+                {
+                    return Err(format!("Étiquette Goto ambiguë · {text}"));
+                }
             }
+            tags.push((domain, text, root, local, source));
         }
         if b["type"] == "From" && inputs.keys().any(|k| k.0 == id) {
             return Err("From ne prend aucune entrée".into());
@@ -85,9 +131,16 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             if source.1 != 0 || !seen.insert(source.0) {
                 return Err("Routage From invalide ou cyclique".into());
             }
-            *source = *tags
-                .get(&tag(ids[source.0])?)
-                .ok_or("Aucun Goto local correspondant")?;
+            let (domain, path, text) = tag(ids[source.0])?;
+            *source = tags
+                .iter()
+                .find(|(d, label, root, local, _)| {
+                    *d == domain
+                        && *label == text
+                        && (path == *root || (!local && path.starts_with(*root)))
+                })
+                .map(|v| v.4)
+                .ok_or_else(|| format!("Aucun Goto visible · {text}"))?;
         }
         if ids[source.0]["type"] == "Goto" {
             return Err("Goto ne possède aucune sortie".into());

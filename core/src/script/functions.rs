@@ -266,7 +266,7 @@ impl<'a> Parser<'a> {
             }
             if matches!(
                 name,
-                "integral" | "ode45" | "ode23tb" | "ode15i" | "fzero" | "fsolve"
+                "integral" | "ode45" | "ode23tb" | "ode15i" | "fzero" | "fsolve" | "lsqnonlin"
             ) {
                 return self.scientific(name, args, nout);
             }

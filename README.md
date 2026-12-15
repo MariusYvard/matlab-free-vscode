@@ -9,7 +9,27 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.28.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.29.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.29.0
+
+Ajustez une courbe à des mesures avec `lsqnonlin`. Dans cet exemple, le moteur estime une amplitude et un taux de décroissance à partir de neuf observations.
+
+```matlab
+t = (0:0.25:2)';
+y = 3*exp(-0.7*t);
+[p,cout,residu,etat] = lsqnonlin(@(u) u(1)*exp(-u(2)*t)-y,[1;1],[0;0],[5;3]);
+disp(p)
+disp(etat)
+```
+
+- Le résultat attendu est `[3;0.7]`. Le solveur traite des vecteurs réels de 1 à 32 inconnues et jusqu’à 4 096 résidus, avec ou sans bornes.
+- Les signaux `Goto` et `From` traversent les sous-systèmes virtuels par étiquette globale ou par zone déclarée avec `GotoTagVisibility`. Les modèles référencés et les sous-systèmes atomiques conservent leurs propres étiquettes.
+- Le profil MOSFET accepte une capacité drain-source, une tension initiale et une diode interne à seuil. Les effets thermiques et le modèle complet du semi-conducteur restent hors périmètre.
+- Les extensions VS Code peuvent garder un espace de travail Rust avec `api.createSession()`. Les appels existants à `api.evaluate` restent indépendants.
+- La FFT réelle regroupe les échantillons par paires et reconstitue les fréquences conjuguées à partir du demi-spectre. Les colonnes contiguës partagent le même plan de calcul.
+
+Essayez [l’ajustement exponentiel](examples/ajustement.m), [le routage entre sous-systèmes](examples/routage.mdl) et [le MOSFET avec charge capacitive](examples/mosfet_rc.mdl). Consultez les [signatures et limites](docs/rust.md) avant de transposer un modèle.
 
 ## Version 0.28.0
 

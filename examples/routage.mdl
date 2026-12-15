@@ -1,0 +1,69 @@
+Model {
+  Name "Etiquettes"
+  System {
+    Block {
+      BlockType Constant
+      Name "Source"
+      Value "7"
+      Position [20, 40, 100, 84]
+    }
+    Block {
+      BlockType Goto
+      Name "Envoi"
+      GotoTag "Consigne"
+      TagVisibility "scoped"
+      Position [140, 40, 240, 84]
+    }
+    Block {
+      BlockType GotoTagVisibility
+      Name "Zone"
+      GotoTag "Consigne"
+      Position [140, 130, 240, 174]
+    }
+    Block {
+      BlockType SubSystem
+      Name "Boucle"
+      Position [305, 40, 430, 125]
+      System {
+        Block {
+          BlockType From
+          Name "Reception"
+          GotoTag "Consigne"
+          Position [22, 42, 128, 89]
+        }
+        Block {
+          BlockType Gain
+          Name "Echelle"
+          Gain "3"
+          Position [170, 42, 250, 89]
+        }
+        Block {
+          BlockType Outport
+          Name "Sortie"
+          Position [300, 42, 380, 89]
+        }
+        Line {
+          SrcBlock "Reception"
+          DstBlock "Echelle"
+        }
+        Line {
+          SrcBlock "Echelle"
+          DstBlock "Sortie"
+        }
+      }
+    }
+    Block {
+      BlockType Scope
+      Name "Mesure"
+      Position [500, 40, 600, 114]
+    }
+    Line {
+      SrcBlock "Source"
+      DstBlock "Envoi"
+    }
+    Line {
+      SrcBlock "Boucle"
+      DstBlock "Mesure"
+    }
+  }
+}

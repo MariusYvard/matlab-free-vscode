@@ -197,7 +197,32 @@ export async function chooseBlock(engine:RustSession):Promise<Block|undefined>{
     return (await vscode.window.showQuickPick(choices,{title:'Insérer une copie du bloc ou du sous-système'}))?.block
 }
 
-export function extensionApi(){
+export function extensionApi(lifetime?: {dispose():void}[]){
+    // Each handle owns exactly one serialized workspace. Never reuse a
+    // persistent engine for the existing stateless entry points.
+    const active=new Set<RustSession>()
+    let closed=false
+    lifetime?.push({dispose(){
+        closed=true
+        for(const engine of active)engine.dispose()
+        active.clear()
+    }})
+    const evaluate=(s:RustSession,code:string,files:Record<string,string>)=>
+        s.project(code,async name=>Object.prototype.hasOwnProperty.call(files,name)?files[name]:undefined)
+    const createSession=()=>{
+        if(closed)throw Error('Extension arrêtée')
+        if(active.size>=8)throw Error('Limite de 8 sessions persistantes atteinte')
+        const s=new RustSession()
+        active.add(s)
+        return Object.freeze({
+            evaluate:(code:string,files:Record<string,string>={})=>evaluate(s,code,files),
+            saveMat:()=>s.call('save'),
+            loadMat:(bytes:Uint8Array)=>s.call('load',Uint8Array.from(bytes)),
+            clear:()=>s.call('run','clear'),
+            runtime:()=>s.runtime(),
+            dispose(){if(active.delete(s))s.dispose()}
+        })
+    }
     const isolated=async<T>(run:(s:RustSession)=>Promise<T>)=>{
         const engine=new RustSession()
         try{return await run(engine)}finally{engine.dispose()}
@@ -211,9 +236,9 @@ export function extensionApi(){
     }
     return Object.freeze({
         apiVersion:1,
+        createSession,
         evaluateBatch:(scripts:string[])=>isolated(s=>s.call('evaluateBatch',JSON.stringify(scripts))),
-        evaluate:(code:string,files:Record<string,string>={})=>isolated(s=>s.project(code,async name=>
-            Object.prototype.hasOwnProperty.call(files,name)?files[name]:undefined)),
+        evaluate:(code:string,files:Record<string,string>={})=>isolated(s=>evaluate(s,code,files)),
         inspectComponent:(text:string)=>isolated(s=>s.call('component',text)),
         extractApp:(bytes:Uint8Array)=>isolated(s=>s.call('extract',bytes)),
         evaluateMex:(source:string,code:string)=>isolated(s=>s.project(code,async name=>name==='gateway'?'#mfv-mex-c\n'+source:undefined)),

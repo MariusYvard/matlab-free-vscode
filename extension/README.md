@@ -4,6 +4,24 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.29.0
+
+Ajustez une courbe à des mesures avec `lsqnonlin`. Dans cet exemple, le moteur estime une amplitude et un taux de décroissance à partir de neuf observations.
+
+```matlab
+t = (0:0.25:2)';
+y = 3*exp(-0.7*t);
+[p,cout,residu,etat] = lsqnonlin(@(u) u(1)*exp(-u(2)*t)-y,[1;1],[0;0],[5;3]);
+disp(p)
+disp(etat)
+```
+
+- Le résultat attendu est `[3;0.7]`. Le solveur traite des vecteurs réels de 1 à 32 inconnues et jusqu’à 4 096 résidus, avec ou sans bornes.
+- Les signaux `Goto` et `From` traversent les sous-systèmes virtuels par étiquette globale ou par zone déclarée avec `GotoTagVisibility`. Les modèles référencés et les sous-systèmes atomiques conservent leurs propres étiquettes.
+- Le profil MOSFET accepte une capacité drain-source, une tension initiale et une diode interne à seuil. Les effets thermiques et le modèle complet du semi-conducteur restent hors périmètre.
+- Les extensions VS Code peuvent garder un espace de travail Rust avec `api.createSession()`. Les appels existants à `api.evaluate` restent indépendants.
+- La FFT réelle regroupe les échantillons par paires et reconstitue les fréquences conjuguées à partir du demi-spectre. Les colonnes contiguës partagent le même plan de calcul.
+
 ## Version 0.28.0
 
 Résolvez un système non linéaire et concevez un filtre numérique à deux fréquences de coupure directement dans un fichier `.m`.

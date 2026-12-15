@@ -38,3 +38,5 @@ clear pivotMatrix
 [bsB,bsA]=butter(2,[0.25 0.65],'stop');
 bpOut=filter(bpB,bpA,[1 zeros(1,31)]);
 fsRoot=fsolve(@(x) [x(1)^2+x(2)-5;x(1)+x(2)^2-3],[1;1]);
+
+[fitX,fitNorm,fitResidual]=lsqnonlin(@(u) [u(1)-1;u(2)-2;u(1)+u(2)-4],[0;0]);

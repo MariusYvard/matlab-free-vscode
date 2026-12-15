@@ -38,3 +38,31 @@ fn repeated_spectra_are_value_sensitive() {
         assert_eq!(s.run(&format!("disp({q})")).unwrap()["text"], v);
     }
 }
+
+#[test]
+fn least_squares_bounds_and_overdetermined_systems() {
+    let mut s = Session::default();
+    s.run(include_str!("../../examples/ajustement.m")).unwrap();
+    assert_eq!(
+        s.run("disp(max(abs(p-[3;0.7]))<1e-7)").unwrap()["text"],
+        "1\n"
+    );
+    s.run("[x,c,r,flag,info]=lsqnonlin(@(u) [u(1)-3;u(2)+1;u(2)+3],[1 1],[0 -4],[2 2]);")
+        .unwrap();
+    for (q, v) in [
+        ("flag", "1\n"),
+        ("abs(c-3)<1e-7", "1\n"),
+        ("x(1)", "2\n"),
+        ("abs(x(2)+2)<1e-7", "1\n"),
+        ("numel(r)", "3\n"),
+    ] {
+        assert_eq!(s.run(&format!("disp({q})")).unwrap()["text"], v, "{q}");
+    }
+    for bad in [
+        "lsqnonlin(@(x) x,0,1,-1)",
+        "lsqnonlin(@(x) x,[1;2],0,1)",
+        "lsqnonlin(@(x) x,1,2)",
+    ] {
+        assert!(s.run(bad).is_err());
+    }
+}

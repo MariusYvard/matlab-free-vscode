@@ -15,7 +15,15 @@ struct Graph {
     visits: usize,
 }
 impl Graph {
-    fn expand(&mut self, systems: &[Value], idx: usize, path: &str, depth: usize) -> Result<Ports> {
+    fn expand(
+        &mut self,
+        systems: &[Value],
+        idx: usize,
+        path: &str,
+        depth: usize,
+        scope: &str,
+        domain: usize,
+    ) -> Result<Ports> {
         self.visits += 1;
         if depth > 16 || self.visits > 256 || path.len() > 1024 {
             return Err("Hiérarchie trop profonde ou cyclique".into());
@@ -47,7 +55,23 @@ impl Graph {
                 if matches.next().is_some() {
                     return Err(format!("{name} · référence ambiguë"));
                 }
-                ports = self.expand(systems, child, &format!("{name}/"), depth + 1)?;
+                // Use instance IDs, not user names (names may contain slashes).
+                // Referenced models and atomic subsystems start a fresh routing domain.
+                let instance = self.visits + 1;
+                let isolated = kind == "ModelReference" || b["params"]["TreatAsAtomicUnit"] == "on";
+                let child_scope = if isolated {
+                    String::new()
+                } else {
+                    format!("{scope}{instance}/")
+                };
+                ports = self.expand(
+                    systems,
+                    child,
+                    &format!("{name}/"),
+                    depth + 1,
+                    &child_scope,
+                    if isolated { instance } else { domain },
+                )?;
             } else {
                 let index = self.blocks.len();
                 if index >= 256 || name.len() > 2048 || b.to_string().len() > 16384 {
@@ -55,8 +79,12 @@ impl Graph {
                 }
                 let mut block = b.clone();
                 block["name"] = json!(name);
-                if matches!(block["type"].as_str(), Some("Goto" | "From")) {
-                    block["tagScope"] = json!(path);
+                if matches!(
+                    block["type"].as_str(),
+                    Some("Goto" | "From" | "GotoTagVisibility")
+                ) {
+                    block["tagScope"] = json!(scope);
+                    block["tagDomain"] = json!(domain);
                 }
                 block["id"] = json!(index.to_string());
                 if depth > 0 && matches!(kind, "Inport" | "Outport") {
@@ -101,7 +129,7 @@ impl Graph {
             if self.links.len() >= 1024 || link["physical"] == true {
                 return Err("Hiérarchie physique ou trop de connexions".into());
             }
-            self.links.push(json!({"from":translate(&link["from"],true)?,"to":translate(&link["to"],false)?,"physical":false}));
+            self.links.push(json!({"from":translate(&link["from"],true)?,"to":translate(&link["to"],false)?,"physical":false,"signal":link["signal"]}));
         }
         Ok(interface)
     }
@@ -118,7 +146,7 @@ pub fn prepare(systems: &mut [Value]) {
             continue;
         }
         let mut g = Graph::default();
-        match g.expand(systems, i, "", 0) {
+        match g.expand(systems, i, "", 0, "", 0) {
             Ok(_) => {
                 let size = g.blocks.iter().map(|b| b.to_string().len()).sum::<usize>()
                     + g.links.len() * 100;

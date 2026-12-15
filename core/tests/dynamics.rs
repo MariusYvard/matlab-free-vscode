@@ -586,3 +586,59 @@ fn electrical_gate_controls_ideal_mosfet_polarity_and_off_leakage() {
     sys["blocks"][k]["params"]["Rds_on"] = json!("0");
     assert!(simulate(&sys, 1., 0.1, 0.).is_err());
 }
+
+#[test]
+fn mosfet_capacitance_and_body_diode() {
+    let doc = diagram(include_bytes!("../../examples/mosfet_rc.mdl")).unwrap();
+    let mut sys = doc["systems"][0].clone();
+    let find = |name: &str| {
+        sys["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|b| b["name"] == name)
+            .unwrap()
+    };
+    let k = find("Transistor N");
+    let supply = find("Alimentation");
+    // Up to 50 ms the gate stays below threshold. The drain charges
+    // through 1 kOhm in parallel with the off-state conductance.
+    let r = simulate(&sys, 0.05, 0.0001, 0.).unwrap();
+    assert_eq!(r["states"], 1);
+    let g = 1.0001f64;
+    let expected = 12. / g * (1. - (1. + 0.01 * g).powi(-100));
+    assert!((r["traces"][0]["values"][100].as_f64().unwrap() - expected).abs() < 1e-8);
+    sys["blocks"][k]["params"]["Cds"] = json!("0");
+    for (name, sign) in [
+        ("N-Channel MOSFET (Ideal)", -1.),
+        ("P-Channel MOSFET (Ideal)", 1.),
+    ] {
+        sys["blocks"][k]["params"]["SourceType"] = json!(name);
+        sys["blocks"][supply]["params"]["v0"] = json!((sign * 12.).to_string());
+        let r = simulate(&sys, 0.01, 0.001, 0.).unwrap();
+        let actual = r["traces"][0]["values"][0].as_f64().unwrap();
+        assert!((actual - sign * 712. / 1001.0001).abs() < 1e-9);
+    }
+    sys["blocks"][k]["params"]["Cds"] = json!("-1");
+    assert!(simulate(&sys, 0.01, 0.001, 0.).is_err());
+}
+
+#[test]
+fn scoped_routing_respects_subsystem_boundaries() {
+    let src = include_str!("../../examples/routage.mdl");
+    let run = |text: &str| {
+        let doc = diagram(text.as_bytes()).unwrap();
+        simulate(&doc["systems"][0], 0.1, 0.01, 0.)
+    };
+    for mode in ["scoped", "global"] {
+        assert_eq!(
+            run(&src.replace("scoped", mode)).unwrap()["traces"][0]["values"][1],
+            21.
+        );
+    }
+    assert!(run(&src.replace("scoped", "local")).is_err());
+    assert!(run(&src.replace("SubSystem", "SubSystem\n      TreatAsAtomicUnit \"on\"")).is_err());
+    assert!(run(&src.replace("GotoTagVisibility", "Terminator"))
+        .unwrap_err()
+        .contains("GotoTagVisibility"));
+}

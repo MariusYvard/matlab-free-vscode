@@ -98,5 +98,5 @@ export async function activate(context: vscode.ExtensionContext) {
     register('clearWorkspace', () => rust.run('clear'))
     register('restart', () => rust.restart())
     updateStatus()
-    return extensionApi()
+    return extensionApi(context.subscriptions)
 }

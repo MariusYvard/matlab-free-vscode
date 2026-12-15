@@ -260,7 +260,7 @@ fn param(p: &Value, key: &str, default: f64, bindings: &Value) -> Result<f64> {
         "MOhm" => 1e6,
         "mOhm" | "mF" | "mH" | "mV" | "mA" => 1e-3,
         "kV" | "kA" => 1e3,
-        "uF" | "uH" | "uV" | "uA" | "µV" | "µA" => 1e-6,
+        "uF" | "µF" | "uH" | "uV" | "uA" | "µV" | "µA" => 1e-6,
         "nF" | "nH" | "nV" | "nA" => 1e-9,
         "pF" => 1e-12,
         _ => return Err(format!("Unité électrique non prise en charge · {unit}")),
@@ -428,6 +428,50 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 let polarity = if kind(b).starts_with("P-") { -1. } else { 1. };
                 pos = "rconn:1";
                 neg = "rconn:2";
+                // Stamp optional parallel branches. The capacitance uses the
+                // same accepted/trial state bookkeeping as a discrete capacitor.
+                let drain = pin(id, pos)?;
+                let source = pin(id, neg)?;
+                let c = get("Cds", 0.)?;
+                let initial = get("Vds0", 0.)?;
+                if !c.is_finite() || c < 0. || !initial.is_finite() || (c == 0. && initial != 0.) {
+                    return Err("Cds positive attendue pour une tension initiale Vds0".into());
+                }
+                if c > 0. {
+                    states += 1;
+                    branches.push(Branch {
+                        kind: Element::Capacitor { c, r: 0., g: 0. },
+                        state: initial,
+                        p: drain,
+                        n: source,
+                    });
+                }
+                match p["BodyDiode"].as_str().unwrap_or("off") {
+                    "off" => {}
+                    "on" => {
+                        let vf = get("Vf", f64::NAN)?;
+                        let resistance = get("Ron", f64::NAN)?;
+                        if ![vf, resistance].iter().all(|v| v.is_finite() && *v > 0.) {
+                            return Err("Diode interne : Vf et Ron positifs requis".into());
+                        }
+                        let (p, n) = if polarity > 0. {
+                            (source, drain)
+                        } else {
+                            (drain, source)
+                        };
+                        branches.push(Branch {
+                            kind: Element::Diode {
+                                vf,
+                                ron: resistance,
+                                goff: 0.,
+                            },
+                            state: 0.,
+                            p,
+                            n,
+                        });
+                    }
+                    _ => return Err("BodyDiode attend on ou off".into()),
+                }
                 (
                     Element::Mosfet {
                         gate,

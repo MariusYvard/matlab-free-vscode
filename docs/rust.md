@@ -2,6 +2,36 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.29.0
+
+### Ajustement de données
+
+`[x,resnorm,residual,exitflag,output]=lsqnonlin(fun,x0,lb,ub)` minimise la somme des carrés d’un vecteur de résidus réels. On peut omettre les deux bornes, passer `[]` pour un côté libre ou donner un vecteur de même longueur que `x0` par côté. Le moteur projette le point initial dans l’intervalle. La solution conserve la forme de `x0` et le résidu celle du résultat de `fun`. L’algorithme utilise des différences finies dans les bornes, un gradient projeté et des pas amortis. Les seuils de succès sont 10⁻¹⁰ sur le résidu maximal ou 10⁻⁹ sur le gradient projeté. Les codes locaux 1, 0 et −2 indiquent succès, limite de 64 itérations et stagnation. Examiner le coût même en cas de succès. Le modèle accepte 1 à 32 inconnues et de 1 à 4 096 résidus. Contraintes générales, jacobien fourni, options et multiplicateurs ne sont pas gérés. Les codes et itérations peuvent différer de MATLAB.
+
+### Sessions persistantes de l’API v1
+
+```js
+const session = api.createSession()
+try {
+    await session.evaluate('x=21;')
+    const reply = await session.evaluate('disp(2*x)')
+    const bytes = await session.saveMat()
+    await session.clear()
+    await session.loadMat(bytes)
+    console.log(reply.text, await session.runtime())
+} finally {
+    session.dispose()
+}
+```
+
+Une session sérialise ses appels et garde ses variables entre deux calculs réussis. Une erreur de script annule les affectations du calcul en cours. Un arrêt du worker ou un dépassement de délai peut réinitialiser cet espace. Le premier calcul démarre le moteur choisi. La récupération native et le secours WebAssembly suivent les mêmes règles que dans l’éditeur. L’API autorise huit sessions ouvertes par instance. Libérer chaque session en fin d’usage. L’extension ferme les sessions restantes à sa désactivation. `api.evaluate` et `api.evaluateBatch` restent isolés.
+
+### Sous-systèmes et MOSFET
+
+`local` limite une étiquette au système d’origine. `global` l’étend aux sous-systèmes virtuels du même domaine. `scoped` prend pour racine le plus proche ancêtre déclarant `GotoTagVisibility` avec la même étiquette, système courant inclus. Les références de modèles et `TreatAsAtomicUnit=on` créent des domaines séparés. Les déclarations ambiguës ou absentes renvoient une erreur. Ce routage n’ajoute pas la gestion des sous-systèmes déclenchés.
+
+Le profil électrique local accepte `Cds` en F (zéro par défaut), `Vds0` en V et `BodyDiode` à `on` ou `off`. La diode optionnelle exige `Vf` en V et `Ron` en Ω strictement positifs. Elle conduit de la source au drain sur le canal N et en sens inverse sur le canal P. La charge capacitive utilise les états du solveur électrique. Les deux branches partagent la limite de taille du réseau. Les essais analytiques contrôlent la charge RC et la conduction inverse. La correspondance avec toutes les variantes de blocs Simscape n’est pas établie.
+
 ## Ajouts de la 0.28.0
 
 ### Calcul scientifique

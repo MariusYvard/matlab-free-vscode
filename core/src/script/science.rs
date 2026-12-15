@@ -14,11 +14,25 @@ impl Parser<'_> {
         let V::Handle(f) = args.remove(0) else {
             return Err("Utilisez @ pour fournir une fonction".into());
         };
+        if name == "lsqnonlin" {
+            if !matches!(args.len(), 1 | 3) {
+                return Err("Signature attendue : lsqnonlin(fun,x0[,lb,ub])".into());
+            }
+            let x = args.remove(0).matrix()?;
+            let bounds = if args.is_empty() {
+                (V::Empty, V::Empty)
+            } else {
+                (args.remove(0), args.remove(0))
+            };
+            return crate::nonlinear::solve(x, nout, Some(bounds), |x| {
+                self.apply(&f, vec![V::Num(x)])?.matrix()
+            });
+        }
         if name == "fsolve" {
             if args.len() != 1 {
                 return Err("Signature attendue : fsolve(fun,x0)".into());
             }
-            return crate::nonlinear::solve(args.remove(0).matrix()?, nout, |x| {
+            return crate::nonlinear::solve(args.remove(0).matrix()?, nout, None, |x| {
                 self.apply(&f, vec![V::Num(x)])?.matrix()
             });
         }
