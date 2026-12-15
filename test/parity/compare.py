@@ -14,7 +14,7 @@ here = Path(__file__).resolve().parent
 cli = Path(os.environ.get('MFV_CLI', here.parents[1] / 'core/target/release/mfv-core'))
 refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
 groups = {
-    'dsp': 'wide back packed analytic analyticPad analyticTrim mirror whole center inside separated complexConv tiny rectangularSvd complexProduct wideS wideRebuilt',
+    'dsp': 'wide back packed analytic analyticPad analyticTrim mirror whole center inside separated complexConv tiny rectangularSvd complexProduct wideS wideRebuilt box trailing validBox complexBox d2 d3 tone biquad ending',
     'tensor': 'volumeFFT restored sized slices lanes centered reordered singleton',
     'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area',
     'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
@@ -56,6 +56,8 @@ def main():
         compare('simulink.signal',reference['recorded'],np.array(sim['traces'][0]['values'])[:,None])
         for name, key, case, duration in [
             ('limits','limited','simulink.dynamic','2'),
+            ('pulse','pulses','simulink.pulse','2'),
+            ('micro','voltage','simscape.micro','0.2'),
             ('ramp','rampArea','simulink.ramp','2'),
             ('ac','voltage','simscape.ac','0.2'),
             ('millivolts','voltage','simscape.millivolts','0.2'),

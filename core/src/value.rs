@@ -235,7 +235,9 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("interp1", 3 | 4)
         | ("trapz" | "cumtrapz", 1..=3)
         | ("blackman" | "hann" | "hamming" | "cumsum" | "cumprod" | "rms", 1 | 2)
-        | ("bartlett" | "diff" | "rectwin", 1) => crate::signal::call(name, args),
+        | ("diff", 1..=3)
+        | ("movsum" | "movmean", 2..=6)
+        | ("bartlett" | "rectwin", 1) => crate::signal::call(name, args),
         ("isobject", 1) => bool_value(matches!(args[0], Object(..))),
         ("class", 1) => Ok(Text(args[0].kind().trim_start_matches("complex ").into())),
         ("isa", 2) => bool_value(args[0].kind().trim_start_matches("complex ") == args[1].text()?),

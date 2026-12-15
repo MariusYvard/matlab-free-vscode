@@ -4,9 +4,11 @@ Le moteur est une implémentation indépendante de calcul matriciel. Le même co
 
 ## Comparer les résultats à MATLAB
 
-Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi trois modèles Simulink et trois circuits Simscape. Les six modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.
+Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi quatre modèles Simulink et quatre circuits Simscape. Les huit modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.
 
 - [Algèbre et calcul](../test/parity/arrays.m) couvre entre autres la résolution de systèmes, les valeurs singulières, les pseudo-inverses réelle et complexe, un zéro et une intégrale.
+- Les [fenêtres glissantes](https://www.mathworks.com/help/matlab/ref/movmean.html), les différences d’ordre deux et trois et les deux états finaux d’un filtre sont comparés dans [dsp.m](../test/parity/dsp.m).
+- Le [générateur d’impulsions](https://www.mathworks.com/help/simulink/slref/pulsegenerator.html) est testé par [pulse_reference.m](../test/parity/pulse_reference.m). Une variante du diviseur compare la conversion de 12 000 µV à 0,005 kHz vers une mesure en mV. Le circuit à deux sources commandées est vérifié séparément par la loi des nœuds dans [dynamics.rs](../core/tests/dynamics.rs).
 - [Calcul spectral et convolution](../test/parity/dsp.m) couvre les FFT réelles, [ifft symétrique](https://www.mathworks.com/help/matlab/ref/ifft.html), [hilbert](https://www.mathworks.com/help/signal/ref/hilbert.html), [conv2](https://www.mathworks.com/help/matlab/ref/conv2.html) et le produit 2 × 2.
 - [Signal](../test/parity/spectrum.m) vérifie la FFT directe et inverse, les réponses fréquentielle et impulsionnelle et les états de filtres complexes et segmentés.
 - [Tableaux multidimensionnels](../test/parity/tensor.m) vérifie les transformées sur un volume, par page et sur le troisième axe, le décalage, le changement de taille et les dimensions unitaires.

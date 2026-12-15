@@ -6,7 +6,7 @@ const signatures: Record<string,string> = {
     freqz:'[h,f] = freqz(b,a,n,fs)',impz:'[h,t] = impz(b,a,n,fs)',blackman:"blackman(n,'periodic')",bartlett:'bartlett(n)',
     sinc:'sinc(x)',nextpow2:'nextpow2(x)',mag2db:'mag2db(x)',db2mag:'db2mag(x)',pow2db:'pow2db(x)',db2pow:'db2pow(x)',median:'median(x)',var:'var(x)',
     conv2:"conv2(A,B,'same')",hilbert:"hilbert(x,n)",conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
-    trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',diff:'diff(x)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
+    trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',movmean:'movmean(x,k,dim)',movsum:'movsum(x,k,dim)',diff:'diff(x,n,dim)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
     pwelch:'[P,f] = pwelch(x,window,noverlap,nfft,fs)',periodogram:'[P,f] = periodogram(x,[],nfft,fs)',
     quiver:'quiver(X,Y,U,V)',ode15i:'[t,y] = ode15i(F,tspan,y0,yp0)',
     rms:'rms(x)',hann:"hann(n,'periodic')",hamming:'hamming(n)',rectwin:'rectwin(n)',

@@ -1,5 +1,12 @@
 # Historique
 
+## 0.23.0
+
+- Accélération de `sin` et `cos` sur grilles régulières et des filtres réels d’ordre deux.
+- Calculs `movmean`, `movsum` et différences successives par axe.
+- Générateur d’impulsions temporel et échantillonné dans l’éditeur et le simulateur.
+- Commandes électriques multiples et génération de signaux physiques par branche.
+
 ## 0.22.0
 
 - Accélération de la FFT réelle, de la lecture de matrices littérales et du produit 2 × 2.

@@ -390,6 +390,51 @@ pub fn extrema(name: &str, m: Matrix, dim: usize) -> Result<Vec<Matrix>> {
     Ok(vec![values, indices])
 }
 
+// Evaluate nearly uniform real grids by angle addition. Re-anchor each
+// block independently, so rounding cannot accumulate along a long signal.
+fn grid_trig(a: &mut Matrix, cosine: bool) -> bool {
+    const BLOCK: usize = 32;
+    if a.data.len() < 256 || a.rows.min(a.cols) != 1 {
+        return false;
+    }
+    let step = a.data[1].re - a.data[0].re;
+    if !step.is_finite() || step.abs() > 1. {
+        return false;
+    }
+    let offsets = std::array::from_fn::<_, BLOCK, _>(|i| step * i as f64);
+    // Validate before detaching a shared buffer or modifying any samples.
+    for block in a.data.chunks(BLOCK) {
+        let base = block[0].re;
+        if block.iter().zip(offsets.iter()).any(|(x, offset)| {
+            x.im != 0. || !x.re.is_finite() || ((x.re - base) - offset).abs() > 1e-10
+        }) {
+            return false;
+        }
+    }
+    let angles = offsets.map(f64::sin_cos);
+    for block in a.data.chunks_mut(BLOCK) {
+        let base = block[0].re;
+        let (s, c) = base.sin_cos();
+        for (i, x) in block.iter_mut().enumerate() {
+            let (ds, dc) = angles[i];
+            let sn = s * dc + c * ds;
+            let cs = c * dc - s * ds;
+            // The residual includes rounding of the input grid. Its square
+            // is below 1e-20. Use libm near zeros to preserve relative error.
+            let r = (x.re - base) - offsets[i];
+            let y = if cosine { cs - sn * r } else { sn + cs * r };
+            x.re = if y.abs() > 1e-6 && y.abs() < 1. {
+                y
+            } else if cosine {
+                x.re.cos()
+            } else {
+                x.re.sin()
+            };
+        }
+    }
+    true
+}
+
 pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
     let arity = args.len();
     if arity == 0 {
@@ -565,6 +610,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             Ok(a.typed(false))
         }
         (_, 1) => {
+            if matches!(name, "sin" | "cos") && grid_trig(&mut a, name == "cos") {
+                return Ok(a);
+            }
             let f: fn(Z) -> Z = match name {
                 "sinc" => |x| {
                     if x == Z::default() {
@@ -682,6 +730,26 @@ mod tests {
         let row = Matrix::new(1, 3, |_, j| j as f64).unwrap();
         let outer = col.binary("-", row).unwrap();
         assert_eq!(outer.data[..], [0., 1., -1., 0., -2., -1.].map(Z::from));
+    }
+
+    #[test]
+    fn grid_trig_preserves_real_values_and_falls_back_atomically() {
+        for step in [0., 1., -0.1, 0.01, std::f64::consts::TAU * 37. / 8192.] {
+            for cosine in [false, true] {
+                let mut m = Matrix::new(1, 16385, |_, i| i as f64 * step).unwrap();
+                let input = m.clone();
+                assert!(grid_trig(&mut m, cosine));
+                for (x, y) in input.data.iter().zip(&m.data) {
+                    let expected = if cosine { x.re.cos() } else { x.re.sin() };
+                    assert!((expected - y.re).abs() < 6e-15);
+                }
+            }
+        }
+        let mut m = Matrix::new(256, 1, |i, _| i as f64).unwrap();
+        m.data[255].im = 1.;
+        let old = m.clone();
+        assert!(!grid_trig(&mut m, false));
+        assert_eq!(m.data[..], old.data[..]);
     }
 
     #[test]

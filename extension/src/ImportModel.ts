@@ -25,10 +25,12 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
                 kind=p.TimeDomain==='Discrete-time'||p.SourceBlock.includes('Discrete')?'DiscretePIDController':'PIDController'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/SaturationDynamic'))kind='SaturationDynamic'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/DeadZoneDynamic'))kind='DeadZoneDynamic'
+            else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/PulseGenerator'))kind='DiscretePulseGenerator'
             else if(p.SourceBlock?.endsWith('/Ramp'))kind='Ramp'
             else if(p.SourceBlock==='simulink/Discrete/Discrete Derivative')kind='DiscreteDerivative'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/CompareToConstant'))kind='CompareToConstant'
         }
+        if(kind==='PulseGenerator')kind='DiscretePulseGenerator'
         if(kind==='Add')kind='Sum'
         if(kind==='SineWave')kind='Sin'
         if(kind==='RateTransition')kind='ZeroOrderHold'

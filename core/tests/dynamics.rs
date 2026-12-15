@@ -311,3 +311,111 @@ fn numeric_literals_preserve_parser_fallback_and_matrix_aliases() {
     );
     assert!(s.run("x=[1 2;3];").is_err());
 }
+
+#[test]
+fn pulse_edges_split_steps_and_observe_right_limits() {
+    let mut m = chain("Integrator", json!({}));
+    m["blocks"][0] = json!({"id":"s","type":"DiscretePulseGenerator","name":"wave","params":{"PhaseDelay":"0.05","Period":"0.4","PulseWidth":"25","Amplitude":"3"}});
+    for step in [0.1, 0.01] {
+        let r = simulate(&m, 2., step, 0.).unwrap();
+        let values = r["traces"][0]["values"].as_array().unwrap();
+        assert!((values.last().unwrap().as_f64().unwrap() - 1.5).abs() < 1e-10);
+    }
+    m["blocks"][1]["type"] = json!("Gain");
+    m["blocks"][1]["params"] = json!({"Gain":"1"});
+    let r = simulate(&m, 2., 0.01, 0.).unwrap();
+    for (i, v) in r["traces"][0]["values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            v.as_f64().unwrap(),
+            if (5..15).contains(&(i % 40)) { 3. } else { 0. },
+            "at {i}"
+        );
+    }
+    m["blocks"][0]["params"] = json!({"PulseType":"Sample based","SampleTime":"0.1","PhaseDelay":"1","Period":"4","PulseWidth":"2"});
+    let r = simulate(&m, 0.6, 0.1, 0.).unwrap();
+    assert_eq!(
+        r["traces"][0]["values"],
+        json!([0., 1., 1., 0., 0., 1., 1.])
+    );
+    m["blocks"][0]["params"]["Period"] = json!("1.5");
+    assert!(simulate(&m, 1., 0.1, 0.).is_err());
+    m["blocks"][0]["params"] = json!({"Period":"1e-12"});
+    assert!(simulate(&m, 1., 0.1, 0.).is_err());
+}
+
+#[test]
+fn electrical_controls_are_independent_across_branches() {
+    let mut m = electrical("Resistor");
+    m["blocks"][0] =
+        json!({"id":"u","type":"Ramp","params":{"slope":"2","start":"0.05","InitialOutput":"1"}});
+    let blocks = m["blocks"].as_array_mut().unwrap();
+    blocks.push(
+        json!({"id":"i","type":"Reference","params":{"SourceType":"Controlled Current Source"}}),
+    );
+    blocks.push(json!({"id":"cin","type":"Reference","params":{"SourceType":"Simulink-PS Converter","Unit":"mA"}}));
+    blocks.push(json!({"id":"pulse","type":"DiscretePulseGenerator","params":{"Period":"0.4","PulseWidth":"50","Amplitude":"250"}}));
+    let links = m["links"].as_array_mut().unwrap();
+    for (from, to) in [
+        ("i#rconn:2", "g#lconn:1"),
+        ("i#lconn:1", "load#lconn:1"),
+        ("cin#rconn:1", "i#rconn:1"),
+        ("pulse#out:1", "cin#in:1"),
+    ] {
+        links.push(json!({"from":from,"to":to,"physical":from.contains("conn")}));
+    }
+    for solver in ["adaptive", "fixed"] {
+        m["solver"] = json!(solver);
+        let r = simulate(&m, 0.8, 0.1, 0.).unwrap();
+        for (i, v) in r["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            // Both branches have 2 ohms. The load sees V/2 - I * 1 ohm.
+            let expected =
+                0.5 + (i as f64 * 0.1 - 0.05).max(0.) - if i % 4 < 2 { 0.25 } else { 0. };
+            assert!((v.as_f64().unwrap() - expected).abs() < 1e-10);
+        }
+    }
+}
+
+#[test]
+fn moving_windows_expire_outliers_and_preserve_dimensions() {
+    let mut s = Session::default();
+    let run =
+        |s: &mut Session, code: &str| s.run(code).unwrap()["text"].as_str().unwrap().to_string();
+    assert_eq!(
+        run(&mut s, "disp(movmean([1 2 3 4],2))"),
+        "1\t1.5\t2.5\t3.5\n"
+    );
+    assert_eq!(
+        run(&mut s, "disp(movsum([1e16 1 1],2))"),
+        "10000000000000000\t10000000000000000\t2\n"
+    );
+    assert_eq!(
+        run(
+            &mut s,
+            "disp(movsum([1 2 3 4; 4 3 2 1],[1 0],2,'Endpoints','discard'))"
+        ),
+        "3\t5\t7\n7\t5\t3\n"
+    );
+    assert_eq!(
+        run(&mut s, "disp(movmean([1 NaN 3 5],2,'omitnan'))"),
+        "1\t1\t3\t4\n"
+    );
+    assert_eq!(run(&mut s, "disp(diff([1 4 9 16],2))"), "2\t2\n");
+    for code in [
+        "movsum(1,0)",
+        "movmean(1,[-1 1])",
+        "diff(1,1.2)",
+        "movmean(1,2,3)",
+    ] {
+        assert!(s.run(code).is_err());
+    }
+}

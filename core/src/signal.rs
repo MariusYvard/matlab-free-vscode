@@ -96,6 +96,39 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
     let mut a = args.remove(0).matrix()?;
     a.logical = false;
     let n = a.data.len();
+    if matches!(name, "movsum" | "movmean") {
+        return moving(a, args, name == "movmean");
+    }
+    if name == "diff" && !args.is_empty() {
+        let order = match args.remove(0) {
+            V::Empty => 1,
+            v => count(v.number()?)?,
+        };
+        let dim = if let Some(v) = args.pop() {
+            count(v.number()?)?
+        } else if a.rows == 1 {
+            2
+        } else {
+            1
+        };
+        if dim > 2 {
+            return Err("Dimension 1 ou 2 attendue".into());
+        }
+        if order >= if dim == 1 { a.rows } else { a.cols } {
+            return Ok(V::Empty);
+        }
+        if order > 50_000_000 / n {
+            return Err("Ordre de différence trop élevé".into());
+        }
+        for _ in 0..order {
+            a = if dim == 1 {
+                M::new(a.rows - 1, a.cols, |i, j| a.get(i + 1, j) - a.get(i, j))?
+            } else {
+                M::new(a.rows, a.cols - 1, |i, j| a.get(i, j + 1) - a.get(i, j))?
+            };
+        }
+        return Ok(V::Num(a));
+    }
     let m = match name {
         "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" => {
             let size = count(a.number()?)?;
@@ -356,4 +389,143 @@ pub fn conv2(mut args: Vec<V>) -> Result<V> {
         }
         sum
     })?))
+}
+
+// A compensated sum avoids repeatedly losing small samples as a large
+// observation enters and leaves a window. Nonfinite samples expire too.
+#[derive(Default)]
+struct Rolling {
+    sum: f64,
+    correction: f64,
+    pos: i32,
+    neg: i32,
+}
+impl Rolling {
+    fn update(&mut self, value: f64, sign: i32) {
+        if value == f64::INFINITY {
+            self.pos += sign;
+            return;
+        }
+        if value == f64::NEG_INFINITY {
+            self.neg += sign;
+            return;
+        }
+        let x = value * f64::from(sign);
+        let y = self.sum + x;
+        self.correction += if self.sum.abs() >= x.abs() {
+            (self.sum - y) + x
+        } else {
+            (x - y) + self.sum
+        };
+        self.sum = y;
+    }
+    fn value(&self) -> f64 {
+        match (self.pos > 0, self.neg > 0) {
+            (true, true) => f64::NAN,
+            (true, false) => f64::INFINITY,
+            (false, true) => f64::NEG_INFINITY,
+            _ => self.sum + self.correction,
+        }
+    }
+}
+
+fn moving(a: M, mut args: Vec<V>, mean: bool) -> Result<V> {
+    let win = args.remove(0).matrix()?;
+    let (left, right) = match win.real_data()?.as_slice() {
+        [k] => {
+            let k = count(*k)?;
+            (k / 2, (k - 1) / 2)
+        }
+        [l, r]
+            if *l >= 0.
+                && *r >= 0.
+                && l.fract() == 0.
+                && r.fract() == 0.
+                && *l <= MAX as f64
+                && *r <= MAX as f64 =>
+        {
+            (*l as usize, *r as usize)
+        }
+        _ => return Err("Fenêtre positive ou [avant après] attendue".into()),
+    };
+    let dim = if matches!(args.first(), Some(V::Num(_))) {
+        count(args.remove(0).number()?)?
+    } else if a.rows == 1 {
+        2
+    } else {
+        1
+    };
+    let (len, lanes, stride) = match dim {
+        1 => (a.rows, a.cols, 1),
+        2 => (a.cols, a.rows, a.rows),
+        _ => return Err("Dimension 1 ou 2 attendue".into()),
+    };
+    let mut omit = false;
+    let mut discard = false;
+    while !args.is_empty() {
+        match args.remove(0).text()?.to_ascii_lowercase().as_str() {
+            "omitnan" | "omitmissing" => omit = true,
+            "includenan" | "includemissing" => omit = false,
+            "endpoints" if !args.is_empty() => {
+                discard = match args.remove(0).text()?.to_ascii_lowercase().as_str() {
+                    "shrink" => false,
+                    "discard" => true,
+                    _ => return Err("Bords shrink ou discard attendus".into()),
+                }
+            }
+            _ => return Err("Option de fenêtre non prise en charge".into()),
+        }
+    }
+    let width = if discard {
+        len.saturating_sub(left + right)
+    } else {
+        len
+    };
+    if width == 0 {
+        return Ok(V::Empty);
+    }
+    let mut result = vec![Z::default(); width * lanes];
+    for lane in 0..lanes {
+        let base = if dim == 1 { lane * len } else { lane };
+        let dest = if dim == 1 { lane * width } else { lane };
+        let (mut re, mut im) = (Rolling::default(), Rolling::default());
+        let (mut start, mut end, mut missing) = (0, 0, 0i32);
+        for j in 0..width {
+            let at = if discard { j + left } else { j };
+            let mut update = |idx: usize, sign: i32| {
+                let z = a.data[base + idx * stride];
+                if z.is_nan() {
+                    missing += sign;
+                } else {
+                    re.update(z.re, sign);
+                    im.update(z.im, sign);
+                }
+            };
+            while start < at.saturating_sub(left) {
+                update(start, -1);
+                start += 1;
+            }
+            while end < (at + right + 1).min(len) {
+                update(end, 1);
+                end += 1;
+            }
+            let n = end - start - missing as usize;
+            result[dest + j * stride] = if (!omit && missing != 0) || (mean && n == 0) {
+                Z::from(f64::NAN)
+            } else {
+                Z::new(re.value(), im.value()) / if mean { n as f64 } else { 1. }
+            };
+        }
+    }
+    let (rows, cols) = if dim == 1 {
+        (width, lanes)
+    } else {
+        (lanes, width)
+    };
+    Ok(V::Num(M {
+        rows,
+        cols,
+        logical: false,
+        data: result.into(),
+    }))
 }

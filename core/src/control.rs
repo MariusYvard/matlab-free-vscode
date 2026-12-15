@@ -313,23 +313,47 @@ fn filter(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         _ => return Err(format!("État initial attendu de taille {order} × {lanes}")),
     };
     x.logical = false;
+    // A real biquad with contiguous channels needs just two registers
+    // per channel. Read the initial state before updating the output.
+    let biquad = order == 2
+        && (lanes == 1 || !along_rows)
+        && !a.complex()
+        && !b.complex()
+        && !delays.as_ref().unwrap().complex()
+        && x.data.iter().all(|v| v.im == 0. && v.re.is_finite());
+    let samples = &mut x.data[..];
     for lane in 0..lanes {
         let state = delays.as_mut().map_or(&mut [][..], |m| {
             &mut m.data[lane * order..(lane + 1) * order]
         });
+        if biquad {
+            let (mut d1, mut d2) = (state[0].re, state[1].re);
+            let (b0, b1, b2) = (b.data[0].re, b.data[1].re, b.data[2].re);
+            let (a1, a2) = (a.data[1].re, a.data[2].re);
+            for sample in &mut samples[lane * length..(lane + 1) * length] {
+                let u = sample.re;
+                let y = b0 * u + d1;
+                d1 = d2 + b1 * u - a1 * y;
+                d2 = b2 * u - a2 * y;
+                sample.re = y;
+            }
+            state[0] = Z::from(d1);
+            state[1] = Z::from(d2);
+            continue;
+        }
         for sample in 0..length {
             let k = if along_rows {
                 lane + sample * x.rows
             } else {
                 sample + lane * x.rows
             };
-            let u = x.data[k];
+            let u = samples[k];
             let y = b.data[0] * u + state.first().copied().unwrap_or_default();
             for j in 0..order {
                 state[j] = state.get(j + 1).copied().unwrap_or_default() + b.data[j + 1] * u
                     - a.data[j + 1] * y;
             }
-            x.data[k] = y;
+            samples[k] = y;
         }
     }
     let mut result = vec![V::Num(x)];

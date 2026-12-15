@@ -4,6 +4,32 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.23.0
+
+### Fenêtres glissantes et filtrage
+
+```matlab
+t = 0:4095;
+x = cos(0.01*t) + 0.2*sin(0.1*t);
+moyenne = movmean(x,16);
+energie = movsum(x.^2,[31 0]);
+variation = diff(moyenne,2,2);
+[y,etat] = filter([0.1 0.2 0.1],[1 -0.5 0.25],x);
+plot(t,y)
+```
+
+`movmean` et `movsum` traitent des vecteurs et matrices réels ou complexes sur les axes 1 et 2. La fenêtre peut être centrée ou définie par `[avant après]`. Par défaut, elle se réduit aux bords. Les options `'Endpoints','discard'` et `'omitnan'` permettent de supprimer les bords incomplets et d’ignorer les valeurs manquantes. `diff(X,n,dim)` accepte les ordres supérieurs sur ces deux axes.
+
+Sur les longues grilles régulières, `sin` et `cos` réutilisent les angles par groupes de 32 points. Le filtre réel du second ordre traite les colonnes contiguës avec deux variables d’état. Les autres filtres conservent le calcul général.
+
+### Impulsions et circuits commandés
+
+Dans **Sources**, ajoutez **Impulsions périodiques**. En mode `Time based`, la période et le délai sont en secondes et la largeur en pourcentage. En mode `Sample based`, ces trois paramètres sont des nombres d’échantillons. Le simulateur découpe les pas d’intégration aux fronts du signal.
+
+Les réseaux électriques linéaires pris en charge acceptent plusieurs sources commandées en tension ou en courant. Chaque commande scalaire passe par son propre convertisseur Simulink-PS. Elle peut provenir d’une rampe, d’une sinusoïde temporelle, d’un générateur d’impulsions, d’un échelon, d’une constante ou d’une entrée. Les sources alternatives acceptent aussi les amplitudes en microvolts et microampères.
+
+Les scripts, fichiers FIG, blocs et composants physiques restent partiellement compatibles. Les MEX binaires, le P-code et les bibliothèques propriétaires arbitraires ne sont pas exécutables par le seul moteur Rust.
+
 ## Version 0.22.0
 
 ### Analyse de signaux et d’images

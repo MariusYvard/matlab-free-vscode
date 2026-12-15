@@ -23,8 +23,16 @@ function stats(raw){
     const sorted=[...raw].sort((a,b)=>a-b)
     return {p50:sorted[15],p95:(sorted[28]+sorted[29])/2,raw}
 }
+const matrix=fs.readFileSync(path.join(__dirname,'matrix.m'),'utf8')
+const prep=matrix.split('answer=')[0]
 const cases={}
 for(const [name,source,batch,setup] of [
+    ['workspace','z=1+1;',64,'a=ones(1,262144);'],
+    ['inputs',prep,4],
+    ['matrix',matrix,4],
+    ['multiply','answer=A*B;',4,prep],
+    ['complex','answer=C*D;',32,'C=reshape(1:1536,48,32)+1i; D=reshape(1:1024,32,32)-2i;'],
+    ['singular',fs.readFileSync(path.join(__dirname,'singular.m'),'utf8'),8],
     ['small','answer=[1 2; 3 4]*[3 2; 1 4];',128],
     ['fftOnly','answer=fft(x);',8,fft.split('answer=')[0]],
     ['fourier',fft,4],

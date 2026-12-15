@@ -10,6 +10,31 @@ mod foundation;
 mod joule;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
+enum Drive {
+    Fixed(f64),
+    Step(f64, f64, f64),
+    Ramp(f64, f64, f64),
+    Sine(f64, f64, f64, f64),
+    Pulse(crate::simulation::Pulse),
+}
+impl Drive {
+    fn value(self, t: f64, event_time: f64) -> f64 {
+        match self {
+            Self::Fixed(value) => value,
+            Self::Step(at, before, after) => {
+                if event_time < at {
+                    before
+                } else {
+                    after
+                }
+            }
+            Self::Ramp(at, slope, initial) => initial + slope * (t - at).max(0.),
+            Self::Sine(a, w, p, b) => a * (w * t + p).sin() + b,
+            Self::Pulse(p) => p.at(event_time),
+        }
+    }
+}
+#[derive(Clone, Copy)]
 enum Element {
     Resistor(f64),
     Capacitor {
@@ -21,8 +46,11 @@ enum Element {
         l: f64,
         r: f64,
     },
-    Voltage,
-    DrivenCurrent,
+    Controlled {
+        current: bool,
+        signal: Drive,
+        scale: f64,
+    },
     FixedVoltage(f64),
     FixedCurrent(f64),
     Ac {
@@ -45,7 +73,7 @@ impl Branch {
     fn voltage(&self, v: &DVector<f64>) -> f64 {
         self.p.map_or(0., |i| v[i]) - self.n.map_or(0., |i| v[i])
     }
-    fn equation(&self, h: f64, source: f64, t: f64) -> (f64, f64, f64) {
+    fn equation(&self, h: f64, event_time: f64, t: f64) -> (f64, f64, f64) {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
@@ -68,8 +96,18 @@ impl Branch {
                     (1., 0., x)
                 }
             }
-            Element::DrivenCurrent => (0., 1., source),
-            Element::Voltage => (1., 0., source),
+            Element::Controlled {
+                current,
+                signal,
+                scale,
+            } => {
+                let x = scale * signal.value(t, event_time);
+                if current {
+                    (0., 1., x)
+                } else {
+                    (1., 0., x)
+                }
+            }
             Element::Current => (1., 0., 0.),
             Element::Probe => (0., 1., 0.),
         }
@@ -95,13 +133,13 @@ fn solve(
     branches: &[Branch],
     nodes: usize,
     h: f64,
-    source: f64,
+    event_time: f64,
     t: f64,
     inv: &DMatrix<f64>,
 ) -> Result<DVector<f64>> {
     let mut rhs = DVector::zeros(inv.nrows());
     for (i, b) in branches.iter().enumerate() {
-        rhs[nodes + i] = b.equation(h, source, t).2;
+        rhs[nodes + i] = b.equation(h, event_time, t).2;
     }
     let v = inv * rhs;
     if !v.iter().all(|v| v.is_finite()) {
@@ -139,8 +177,9 @@ fn param(p: &Value, key: &str, default: f64, bindings: &Value) -> Result<f64> {
         "kOhm" => 1e3,
         "MOhm" => 1e6,
         "mOhm" | "mF" | "mH" | "mV" | "mA" => 1e-3,
-        "uF" | "uH" => 1e-6,
-        "nF" | "nH" => 1e-9,
+        "kV" | "kA" => 1e3,
+        "uF" | "uH" | "uV" | "uA" | "µV" | "µA" => 1e-6,
+        "nF" | "nH" | "nV" | "nA" => 1e-9,
         "pF" => 1e-12,
         _ => return Err(format!("Unité électrique non prise en charge · {unit}")),
     };
@@ -172,6 +211,13 @@ fn ports(sys: &Value) -> Result<BTreeMap<String, usize>> {
     Ok(groups)
 }
 fn kind(block: &Value) -> String {
+    if block["type"] == "Reference"
+        && block["params"]["SourceBlock"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("/Ramp"))
+    {
+        return "Ramp".into();
+    }
     if block["type"] == "Reference" {
         block["params"]["SourceType"]
             .as_str()
@@ -257,7 +303,8 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     };
     let mut branches = vec![];
     let mut sensors = BTreeMap::new();
-    let mut drive = None;
+    let duration = time.last().copied().unwrap_or_default();
+    let mut events = Vec::new();
     let bindings = &sys["bindings"];
     let mut states = 0;
     for (&id, b) in &blocks {
@@ -270,6 +317,11 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             | "Scope"
             | "Outport"
             | "Step"
+            | "Ramp"
+            | "Sin"
+            | "SineWave"
+            | "PulseGenerator"
+            | "DiscretePulseGenerator"
             | "Inport"
             | "Constant"
             | "Terminator" => continue,
@@ -338,7 +390,9 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 let peak = get("amp", 1.)?;
                 if !matches!(
                     (current, unit("amp_unit")),
-                    (_, "") | (true, "A" | "mA") | (false, "V" | "mV")
+                    (_, "")
+                        | (true, "A" | "mA" | "uA" | "µA" | "nA" | "kA")
+                        | (false, "V" | "mV" | "uV" | "µV" | "nV" | "kV")
                 ) || frequency <= 0.
                     || !frequency.is_finite()
                 {
@@ -379,9 +433,6 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 (Element::FixedCurrent(get(key, 0.)?), 0.)
             }
             "Controlled Voltage Source" | "Controlled Current Source" => {
-                if drive.is_some() {
-                    return Err("Une seule source commandée prise en charge".into());
-                }
                 let port = net(id, "rconn:1")?;
                 let converter = blocks
                     .iter()
@@ -398,19 +449,49 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     &blocks[converter]["params"],
                     kind(b) == "Controlled Current Source",
                 )?;
-                let (at, before, after) = match kind(signal).as_str() {
-                    "Step" => (read("Time", 1.)?, read("Before", 0.)?, read("After", 1.)?),
-                    "Constant" => (0., 0., read("Value", 1.)?),
-                    "Inport" => (0., 0., input),
-                    _ => return Err("La commande physique attend Step, Constant ou Inport".into()),
+                let p = &signal["params"];
+                let drive = match kind(signal).as_str() {
+                    "Step" => {
+                        Drive::Step(read("Time", 1.)?, read("Before", 0.)?, read("After", 1.)?)
+                    }
+                    "Constant" => Drive::Fixed(read("Value", 1.)?),
+                    "Inport" => Drive::Fixed(input),
+                    "Ramp" => Drive::Ramp(
+                        read("start", 0.)?,
+                        read("slope", 1.)?,
+                        read("InitialOutput", 0.)?,
+                    ),
+                    "Sin" | "SineWave"
+                        if p["SineType"].as_str().unwrap_or("Time based") == "Time based"
+                            && p["TimeSource"].as_str().unwrap_or("Use simulation time")
+                                == "Use simulation time"
+                            && matches!(read("SampleTime", 0.)?, -1. | 0.) =>
+                    {
+                        Drive::Sine(
+                            read("Amplitude", 1.)?,
+                            read("Frequency", 1.)?,
+                            read("Phase", 0.)?,
+                            read("Bias", 0.)?,
+                        )
+                    }
+                    "DiscretePulseGenerator" | "PulseGenerator" => {
+                        Drive::Pulse(crate::simulation::Pulse::parse(p, bindings, h)?)
+                    }
+                    _ => return Err("Commande électrique non prise en charge".into()),
                 };
-                drive = Some((at, before * scale, after * scale));
+                match drive {
+                    Drive::Step(at, ..) | Drive::Ramp(at, ..) if at > 0. && at < duration => {
+                        events.push(at)
+                    }
+                    Drive::Pulse(p) => p.events(duration, &mut events)?,
+                    _ => {}
+                }
                 neg = "rconn:2";
                 (
-                    if kind(b) == "Controlled Current Source" {
-                        Element::DrivenCurrent
-                    } else {
-                        Element::Voltage
+                    Element::Controlled {
+                        current: kind(b) == "Controlled Current Source",
+                        signal: drive,
+                        scale,
                     },
                     0.,
                 )
@@ -424,7 +505,9 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             n: pin(id, neg)?,
         });
     }
-    let (at, before, after) = drive.unwrap_or((0., 0., 0.));
+    events.sort_by(f64::total_cmp);
+    events.dedup();
+    let mut events = events.into_iter().peekable();
     let adaptive = sys["solver"] == "adaptive";
     let mut solver = crate::adaptive::Integrator::new(1);
     let mut traces = vec![];
@@ -476,11 +559,17 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     let regular = factor(&branches, n, h)?;
     let mut start = 0.;
     for &t in time {
-        for end in [at.min(t), t] {
+        // Split every branch at the union of input edges. Continuous
+        // controls use the endpoint, steps use the interval's interior.
+        while start < t {
+            let end = if events.peek().is_some_and(|&edge| edge <= t) {
+                events.next().unwrap()
+            } else {
+                t
+            };
             if end <= start {
                 continue;
             }
-            let source = if start < at { before } else { after };
             let evolve = |branches: &mut [Branch], a: f64, b: f64| -> Result<()> {
                 let dt = b - a;
                 let inv = if (dt / h - 1.).abs() < 1e-9 {
@@ -488,7 +577,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 } else {
                     &factor(branches, n, dt)?
                 };
-                let v = solve(branches, n, dt, source, b, inv)?;
+                let v = solve(branches, n, dt, a + dt * 0.5, b, inv)?;
                 for (j, b) in branches.iter_mut().enumerate() {
                     match b.kind {
                         Element::Capacitor { c, g, .. } => {
@@ -507,14 +596,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             }
             start = end;
         }
-        let v = solve(
-            &branches,
-            n,
-            0.,
-            if t < at { before } else { after },
-            t,
-            &initial,
-        )?;
+        let v = solve(&branches, n, 0., t, t, &initial)?;
         for (_, _, _, j, scale, y) in &mut traces {
             let reading = if matches!(branches[*j].kind, Element::Current) {
                 v[n + *j]

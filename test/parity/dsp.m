@@ -25,3 +25,12 @@ complexProduct=lhs*rhs;
 wideMatrix=sin([0;1;2;3] + 7*(0:6));
 [wideU,wideS,wideV]=svd(wideMatrix);
 wideRebuilt=wideU*wideS*wideV';
+
+box=movmean(field,4,2);
+trailing=movsum(channels,[2 0]);
+validBox=movmean(field,[1 1],1,'Endpoints','discard');
+complexBox=movsum(field+2i*field,3,2);
+d2=diff(field,2,2);
+d3=diff(channels,3,1);
+tone=sin(0.01*(0:4095));
+[biquad,ending]=filter([0.1 0.2 0.1],[1 -0.5 0.25],tone,[0.25; -0.5]);

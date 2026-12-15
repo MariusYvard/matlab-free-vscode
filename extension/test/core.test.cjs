@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,42)
+    assert.equal(Object.keys(catalog).length,43)
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
@@ -458,4 +458,16 @@ test('real FFT, inverse symmetry, 2-D convolution and analytic signals in the wo
     const {text}=await s.call('run',"disp(tiny); disp(conv2([1 2;3 4],[1 2;3 4],'valid')); disp(real(hilbert(6)));")
     assert.equal(text,'5\t10\n13\t22\n20\n6\n')
     await assert.rejects(s.call('run',"ifft(1,'unknown')"))
+})
+
+test('window boundaries, differences and pulse source in the packaged engine',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {text}=await s.call('run',"disp(movmean([1 2 3 4],2)); disp(diff([1 4 9],2));")
+    assert.equal(text,'1\t1.5\t2.5\t3.5\n2\n')
+    const {catalog}=bundle('BlockModel')
+    const blocks=[{id:'p',name:'p',type:'DiscretePulseGenerator',params:{...catalog.DiscretePulseGenerator.params,Period:'0.4',PulseWidth:'50'}},{id:'out',name:'out',type:'Scope'}]
+    const links=[{from:'p',to:'out'}]
+    const r=await s.call('simulate',JSON.stringify([{blocks,links},0.4,0.1,0]))
+    assert.deepEqual(r.traces[0].values,[1,1,0,0,1])
 })

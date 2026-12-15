@@ -434,3 +434,26 @@ whole=conv2(a,k); center=conv2(a,k,'same'); inside=conv2(a,k,'valid');""")
             assert d[key].shape == value.shape
             close(d[key],value)
     print("42 FFT, analytic signal and convolution comparisons passed")
+
+    # Compare rolling windows to independent slices, including an even window.
+    for case,(rows,cols) in enumerate([(9,7),(33,32),(8,12),(15,17)]):
+        a = rng.standard_normal((rows,cols)) + 1j*rng.standard_normal((rows,cols))
+        x = rng.standard_normal((rows,cols))
+        initial = rng.standard_normal((2,cols))
+        io.savemat(src,dict(a=a,x=x,zi=initial))
+        script.write_text("""ma=movmean(a,4); ms=movsum(a,[1 2],2);
+trim=movmean(a,[3 0],1,'Endpoints','discard');
+d=diff(a,3,2);
+[bq,zf]=filter([0.25 0.125],[2 -1 0.25],x,zi);""")
+        dst=folder/f'windows-{case}.mat'
+        cli(script,'--load',src,'--save',dst)
+        d=io.loadmat(dst)
+        bq,zf=signal.lfilter([0.25,0.125],[2,-1,0.25],x,axis=0,zi=initial)
+        expected=dict(ma=np.stack([a[max(0,i-2):i+2].mean(axis=0) for i in range(rows)]),
+                      ms=np.stack([a[:,max(0,j-1):j+3].sum(axis=1) for j in range(cols)],axis=1),
+                      trim=np.stack([a[i:i+4].mean(axis=0) for i in range(rows-3)]),
+                      d=np.diff(a,n=3,axis=1),bq=bq,zf=zf)
+        for key,value in expected.items():
+            assert d[key].shape==value.shape
+            close(d[key],value)
+    print("24 rolling window, difference and filter comparisons passed")

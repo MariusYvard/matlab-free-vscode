@@ -126,6 +126,7 @@ enum Op {
     Clock,
     Step(f64, f64, f64),
     Ramp(f64, f64, f64),
+    Pulse(Pulse),
     Sine(f64, f64, f64, f64),
     Square(f64, f64),
     Gain(f64),
@@ -323,6 +324,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "Maximum",
             "DelayTime",
             "InitialOutput",
+            "Period",
+            "PulseWidth",
+            "PhaseDelay",
             "slope",
             "start",
             "BacklashWidth",
@@ -503,6 +507,7 @@ fn parse(
             .split_whitespace()
             .collect::<String>();
         kind = match path.rsplit('/').next() {
+            Some("PulseGenerator") => "DiscretePulseGenerator",
             Some("Ramp") => "Ramp",
             Some("SaturationDynamic") => "SaturationDynamic",
             Some("DeadZoneDynamic") => "DeadZoneDynamic",
@@ -570,7 +575,9 @@ fn parse(
         kind = "ZeroOrderHold";
     }
 
-    let sample = if fixed_constant {
+    let pulse = matches!(kind, "DiscretePulseGenerator" | "PulseGenerator");
+    let timed = pulse && prop("PulseType").unwrap_or("Time based") == "Time based";
+    let sample = if fixed_constant || timed {
         -1.
     } else if let Some(s) = prop("OutPortSampleTime").or_else(|| prop("SampleTime")) {
         if s.trim().starts_with('[') {
@@ -585,7 +592,7 @@ fn parse(
     } else {
         -1.
     };
-    let discrete = kind.starts_with("Discrete")
+    let discrete = (kind.starts_with("Discrete") || pulse) && !timed
         || matches!(
             kind,
             "UnitDelay" | "ZeroOrderHold" | "DigitalClock" | "Delay" | "UniformRandomNumber"
@@ -925,6 +932,9 @@ fn parse(
             Op::Constant(bindings[format!("In:{name}")].as_f64().unwrap_or(input)),
             0,
         ),
+        "DiscretePulseGenerator" | "PulseGenerator" => {
+            (Op::Pulse(Pulse::parse(p, bindings, step)?), 0)
+        }
         "Ramp" => (
             Op::Ramp(
                 num("start", 0.)?,
@@ -1391,6 +1401,7 @@ impl Network {
                 Op::Constant(n) => *n,
                 Op::Signal(s) => s.at(t, event_time),
                 Op::Clock => t,
+                Op::Pulse(p) => p.at(event_time),
                 Op::Ramp(start, slope, initial) => initial + slope * (t - start).max(0.),
                 Op::Step(time, before, after) => {
                     if event_time < *time {
@@ -1653,6 +1664,9 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
                 return Err("Trop de ruptures dans les signaux".into());
             }
         }
+        if let Op::Pulse(p) = b.op {
+            p.events(duration, &mut events)?;
+        }
         if let Op::Square(_, half) = b.op {
             let transitions = (duration / half).floor();
             if transitions > 20000. || events.len() + transitions as usize > 20000 {
@@ -1792,4 +1806,106 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
     Ok(
         json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
     )
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pulse {
+    gain: f64,
+    delay: f64,
+    period: f64,
+    width: f64,
+}
+impl Pulse {
+    pub(crate) fn parse(p: &Value, bindings: &Value, step: f64) -> Result<Self> {
+        let read = |key: &str, d: f64| {
+            p[key]
+                .as_str()
+                .map(|s| scalar(s, bindings))
+                .unwrap_or(Ok(d))
+        };
+        let mut period = read("Period", 10.)?;
+        let mut delay = read("PhaseDelay", 0.)?;
+        let mut width = read("PulseWidth", 5.)?;
+        let gain = read("Amplitude", 1.)?;
+        if period <= 0.
+            || delay < 0.
+            || width < 0.
+            || p["TimeSource"]
+                .as_str()
+                .is_some_and(|s| s != "Use simulation time")
+        {
+            return Err("Période, largeur, délai ou horloge incorrects".into());
+        }
+        match p["PulseType"].as_str().unwrap_or("Time based") {
+            "Time based" if width <= 100. => width = period * (width / 100.),
+            "Sample based"
+                if period.fract() == 0.
+                    && delay.fract() == 0.
+                    && width.fract() == 0.
+                    && width <= period =>
+            {
+                let mut dt = read("SampleTime", 1.)?;
+                if dt == -1. {
+                    dt = step;
+                }
+                if dt <= 0.
+                    || dt < step * (1. - 1e-9)
+                    || ((dt / step).round() - dt / step).abs() > 1e-8
+                {
+                    return Err("Période d’échantillonnage incompatible".into());
+                }
+                period *= dt;
+                delay *= dt;
+                width *= dt;
+            }
+            _ => return Err("Paramètres du générateur d’impulsions invalides".into()),
+        }
+        if ![gain, period, delay, width].iter().all(|v| v.is_finite()) || period <= 0. {
+            return Err("Impulsion non finie".into());
+        }
+        Ok(Self {
+            gain,
+            delay,
+            period,
+            width,
+        })
+    }
+    pub(crate) fn at(&self, t: f64) -> f64 {
+        if self.width == 0. {
+            return 0.;
+        }
+        let dt = t - self.delay;
+        let tol = 8. * f64::EPSILON * t.abs().max(self.period);
+        if dt < -tol {
+            return 0.;
+        }
+        let phase = (dt + tol).rem_euclid(self.period);
+        if phase < self.width {
+            self.gain
+        } else {
+            0.
+        }
+    }
+    pub(crate) fn events(self, duration: f64, out: &mut Vec<f64>) -> Result<()> {
+        if self.delay >= duration || self.width == 0. {
+            return Ok(());
+        }
+        if self.width == self.period {
+            out.push(self.delay);
+            return Ok(());
+        }
+        let cycles = ((duration - self.delay) / self.period).ceil();
+        if cycles > 10000. || out.len() + 2 * cycles as usize > 20000 {
+            return Err("Trop de fronts d’impulsion".into());
+        }
+        for i in 0..cycles as usize {
+            let at = self.delay + i as f64 * self.period;
+            for edge in [at, at + self.width] {
+                if edge > 0. && edge < duration {
+                    out.push(edge);
+                }
+            }
+        }
+        Ok(())
+    }
 }
