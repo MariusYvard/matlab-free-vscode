@@ -4,6 +4,7 @@ mod arrays;
 mod control;
 mod dae;
 mod electrical;
+mod exchange;
 mod figures;
 mod fourier;
 mod hierarchy;
@@ -170,6 +171,17 @@ mod wasm {
             16 => return save_slx(bytes),
             17 => toolbox::read(bytes)?,
             18 => ssc::compile(text()?)?,
+            20 => session.model_bindings(
+                &serde_json::from_slice::<Vec<String>>(bytes).map_err(|e| e.to_string())?,
+            )?,
+            21 => {
+                session.import_traces(&serde_json::from_slice(bytes).map_err(|e| e.to_string())?)?
+            }
+            22 => {
+                let (src, keys): (String, Vec<String>) =
+                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+                session.action(&src, &keys)?
+            }
             19 => {
                 crate::kernel::Mex::parse(text()?)?;
                 json!(true)

@@ -231,20 +231,47 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 const {systems}=await readDiagram(this.engine,uri,data)
                 // Accept numeric settings, never a graph or code supplied by the panel.
                 const solver=new RustSession()
+                let last:{index:number,report:string}|undefined
                 let busy=false
                 const receiver=panel.webview.onDidReceiveMessage(async msg=>{
-                    if(busy||msg?.type!=='simulate'||!Number.isInteger(msg.index)||!systems[msg.index]||
+                    if(busy||!Number.isInteger(msg?.index)||!systems[msg.index])return
+                    if(msg.type==='pullBindings'||msg.type==='storeTraces'){
+                        busy=true
+                        const index=msg.index
+                        const reply=(payload:object)=>panel.webview.postMessage({type:'workspace',index,...payload})
+                        try{
+                            if(!workspace.isTrusted)throw Error('Ouvrez un espace de confiance pour échanger les variables.')
+                            if(msg.type==='pullBindings'){
+                                last=undefined
+                                const names=systems[index].parameters
+                                const bindings=await this.engine.call('modelBindings',JSON.stringify(names))
+                                await reply({bindings,message:`${Object.keys(bindings).length} / ${names.length} paramètres lus. Les autres champs restent inchangés.`})
+                            }else{
+                                if(!last||last.index!==index)throw Error('Relancez la simulation.')
+                                const report=await this.engine.call('importTraces',last.report)
+                                last=undefined
+                                this.vars=report.vars
+                                VariableExplorerPanel.update(this.vars)
+                                await reply({stored:true,message:'Sorties importées dans les variables · temps en première colonne.'})
+                            }
+                        }catch(e){await reply({message:(e as Error).message})}
+                        finally{busy=false}
+                        return
+                    }
+                    if(msg.type!=='simulate'||
                         ![msg.duration,msg.step,msg.input].every(Number.isFinite))return
                     busy=true
                     const index=msg.index
                     try{
+                        last=undefined
                         const system=systems[index]
                         const names:string[]=system.parameters
-                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!names.every((name,i)=>name.startsWith('Signal:')?
+                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!names.every((name,i)=>/^(Signal|Coeffs|LTI):/.test(name)?
                             typeof msg.values[i]==='string'&&msg.values[i].length<=16384:Number.isFinite(msg.values[i])))
                             throw Error('Paramètres numériques attendus')
                         const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))
                         const result=await solver.call('simulate',JSON.stringify([{...system,bindings,solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},msg.duration,msg.step,msg.input]))
+                        last={index,report:JSON.stringify(result)}
                         await panel.webview.postMessage({type:'result',index,result})
                     }catch(e){
                         await panel.webview.postMessage({type:'result',index,error:(e as Error).message})

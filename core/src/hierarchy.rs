@@ -55,6 +55,9 @@ impl Graph {
                 }
                 let mut block = b.clone();
                 block["name"] = json!(name);
+                if matches!(block["type"].as_str(), Some("Goto" | "From")) {
+                    block["tagScope"] = json!(path);
+                }
                 block["id"] = json!(index.to_string());
                 if depth > 0 && matches!(kind, "Inport" | "Outport") {
                     let pin = b["params"]["Port"]

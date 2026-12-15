@@ -22,6 +22,7 @@ const code=buildSync({entryPoints:['src/RustTools.ts'],platform:'node',bundle:tr
 new Function('module','require','__dirname',code)(mod, k=>k==='vscode'?host:require(k),packaged)
 const tools = new mod.exports.RustTools()
 async function main(){
+    let pendingCleanup
     const browser=await chromium.launch({channel:'chrome',headless:true})
     try{
         const page=await browser.newPage({viewport:{width:1180,height:940}})
@@ -175,10 +176,10 @@ async function main(){
             }
             await shot(name,true)
         }
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl','../examples/Amplifier.m',...process.argv.slice(2)]){
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl','../examples/Amplifier.m','../examples/atelier.mdl',...process.argv.slice(2)]){
             let clean
             const panel={
-                onDidDispose:cb=>{clean=cb},
+                onDidDispose:cb=>{pendingCleanup=cb;clean=()=>{pendingCleanup=undefined;cb()}},
                 webview:{
                     onDidReceiveMessage:callback=>{receive=callback;return {dispose(){}}},
                     postMessage:msg=>page.evaluate(data=>window.postMessage(data,'*'),msg)
@@ -186,6 +187,27 @@ async function main(){
             }
             await tools.resolveCustomEditor({uri:{path:file,scheme:"file",fsPath:path.resolve(file)}},panel)
             await display(panel)
+            if(file.endsWith('atelier.mdl')){
+                // Exercise collision handling independently of previous examples.
+                await tools.engine.call('run','mesures=123;')
+                await tools.run(fs.readFileSync('../examples/atelier.m','utf8'),{path:'atelier.m'})
+                await page.click('#pull-params')
+                await page.waitForFunction(()=>document.querySelector('[name="K"]').value==='4')
+                assert.equal(await page.inputValue('[name="Signal:drive"]'),'0:0 1:1 2:0')
+                await page.fill('#duration','2')
+                await page.click('#simulate')
+                await page.click('#store-traces')
+                await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('existe déjà'))
+                assert.equal((await tools.engine.call('run','disp(mesures)')).text.trim(),'123')
+                await tools.engine.call('run','clear mesures')
+                await page.click('#store-traces')
+                await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('importées'))
+                assert.equal((await tools.engine.call('run','disp(mesures(101,3))')).text.trim(),'4')
+                await shot('atelier',true)
+                clean()
+                console.log(file,'workspace parameters and traces OK')
+                continue
+            }
             if(/\.(mlapp|m)$/i.test(file)){
                 const original=panel.webview.html
                 await page.fill('[data-control=Input]','4')
@@ -322,6 +344,6 @@ async function main(){
         }
         assert.deepEqual(errors,[])
         console.log('3D pointer, zoom, pan, reset, keyboard, linked views, probe, gallery, theme, narrow panel, 2D model zoom and interactive scope OK')
-    } finally {await browser.close()}
+    } finally {pendingCleanup?.();await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>tools.dispose())

@@ -63,6 +63,11 @@ exports.run = async function () {
         assert.match((await companion.activate()).text,/answer =\n42/)
         console.log('VS Code extension host: companion OK')
     }
+    const wired=await api.simulateProject(await workspace.fs.readFile(vscode.Uri.file(root+'/atelier.mdl')),await source('atelier.m'),2,.01)
+    assert.equal(wired.result.traces[1].values[100],4)
+    assert.ok(wired.variables.some(v=>v.name==='mesures'))
+    assert.equal((await api.inspectComponent(await source('Conductance.ssc'))).value,4)
+    console.log('VS Code extension host: workspace exchange and SSC conductance OK')
     const model = vscode.Uri.file(root + '/../examples/feedback.mdl')
     await commands.executeCommand('vscode.openWith',model,'matlab-free.files')
     assert.ok((await commands.getCommands()).includes('matlab-free.importDiagram'))

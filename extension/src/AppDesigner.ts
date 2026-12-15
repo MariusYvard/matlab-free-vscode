@@ -11,20 +11,45 @@ export function readApp(source:string):App{
     const name=source.match(/^\s*classdef\s+([A-Za-z]\w*)\s*<\s*matlab\.apps\.AppBase/m)?.[1]
     if(!name)throw Error('Classe App Designer attendue')
     const fields=new Map<string,Field>(),handlers=new Map<string,string[]>()
-    let current:string[]|undefined,unsupported=0
+    let current:string[]|undefined,unsupported=0,depth=0,handler=""
     for(const raw of source.split(/\r?\n/)){
         const line=raw.trim()
         if(line.length>65536)throw Error('Ligne de code trop longue')
         if(!line||line.startsWith('%'))continue
-        const fn=/^function\s+([A-Za-z]\w*)\s*\(\s*app\s*,\s*(?:event|~)\s*\)\s*$/.exec(line)
-        if(fn){
-            current=[]
-            handlers.set(fn[1],current)
+        if(/^function\b/.test(line)){
+            const fn=/^function\s+([A-Za-z]\w*)\s*\(\s*app\s*,\s*(?:event|~)\s*\)\s*(?:%.*)?$/.exec(line)
+            current=fn?[]:undefined
+            handler=fn?.[1]||''
+            depth=0
             continue
         }
         if(current){
-            if(/^end\b/.test(line))current=undefined
-            else current.push(line)
+            // A callback must be complete, including the code after any nested end.
+            let quote='',start=0
+            for(let i=0;i<=line.length;i++){
+                const c=line[i]
+                if(quote){
+                    if(!c)current.push('unsupported')
+                    if(c===quote){if(line[i+1]===quote)i++;else quote=''}
+                    continue
+                }
+                if(c==="'"||c==='"'){quote=c;continue}
+                if(c&&c!==';'&&c!=='%')continue
+                const stmt=line.slice(start,i).trim()
+                start=i+1
+                if(stmt){
+                    if(stmt==='end'&&depth===0){
+                        if(c===';'&&!/^\s*(%.*)?$/.test(line.slice(start)))current.push('unsupported')
+                        handlers.set(handler,current)
+                        current=undefined
+                        break
+                    }
+                    if(/^(if|for|while|switch|try|parfor|arguments)\b/.test(stmt))depth++
+                    if(stmt==='end')depth--
+                    current.push(stmt)
+                }
+                if(c==='%')break
+            }
             continue
         }
         const init=/^app\.(\w+)\s*=\s*(ui\w+)\s*\((.*)\);?$/.exec(line)
@@ -44,9 +69,10 @@ export function readApp(source:string):App{
         const rhs=m[3]
         if(m[2]==='Text'&&/^'[^']*'$/.test(rhs))f.text=rhs.slice(1,-1)
         if(m[2]==='Value'&&Number.isFinite(Number(rhs)))f.value=Number(rhs)
+        if(m[2]==='Value'&&/^(true|false)$/.test(rhs))f.value=Number(rhs==='true')
         if(m[2]==='Limits'&&rhs.startsWith('[')&&rhs.endsWith(']')){
             const v=rhs.slice(1,-1).trim().split(/[\s,]+/).map(Number)
-            if(v.length===2&&v.every(Number.isFinite)&&v[1]>v[0]){f.min=v[0];f.max=v[1]}
+            if(v.length===2&&v.every(Number.isFinite)&&v[1]>v[0]){f.min=v[0];f.max=v[1];f.value=Math.min(f.max,Math.max(f.min,f.value))}
         }
         if(m[2].endsWith('Fcn'))f.callback=rhs.match(/^createCallbackFcn\(\s*app,\s*@(\w+),\s*true\s*\)$/)?.[1]
     }
@@ -91,47 +117,69 @@ function prepare(app:App,id:string,values:Record<string,number>){
         if(!Number.isFinite(v)||f.min!==undefined&&v<f.min||f.max!==undefined&&v>f.max)throw Error('Valeur hors limites · '+f.name)
         f.value=v
     }
+    const init=new Map<Field,string>(),branches:boolean[]=[]
+    const slot=(field:Field)=>{
+        if(!init.has(field))init.set(field,'mfvWidget'+init.size)
+        return init.get(field)!
+    }
     const expr=(s:string)=>{
+        if(/\bmfvWidget/i.test(s))throw Error('Nom réservé')
         const code=s.replace(/\bapp\.(\w+)\.Value\b/g,(_,key)=>{
             const f=fields.get(key)
-            if(!f||!input(f)||targets.includes(f))throw Error('Composant numérique inconnu · '+key)
-            return '( '+f.value+' )'
+            if(!f||!input(f))throw Error('Composant numérique inconnu · '+key)
+            return slot(f)
         })
-        if(!/^[\w\s.+*/^():,-]+$/.test(code)||code.length>512)throw Error('Expression non prise en charge')
-        for(const word of code.match(/[a-zA-Z]\w*/g)||[]){
-            if(!locals.has(word)&&!['sin','cos','exp','tan','sqrt','abs','log','pi','linspace','sum','mean','round','e','E'].includes(word))
+        const plain=code.replace(/'(significant|decimals)'/g,'0')
+        if(!/^[\w\s.+*/^():,~<>=&|-]+$/.test(plain)||/(?<![~=<>])=(?!=)|===/.test(plain)||code.length>512)throw Error('Expression non prise en charge')
+        for(const word of plain.match(/[a-zA-Z]\w*/g)||[]){
+            if(!/^mfvWidget\d+$/.test(word)&&!locals.has(word)&&!['sin','cos','exp','tan','sqrt','abs','log','pi','linspace','sum','mean','round','min','max','floor','ceil','true','false','e','E'].includes(word))
                 throw Error('Expression non prise en charge · '+word)
         }
         return code
     }
     for(const line of body){
         if(line.length>1024)throw Error('Instruction trop longue')
+        const branch=/^(if|elseif)\b\s*(.+)$/.exec(line)
+        if(branch||line==='else'||line==='end'){
+            if(branch?.[1]==='if')branches.push(false)
+            else if(!branches.length||line!=='end'&&branches[branches.length-1])throw Error('Condition incorrecte')
+            else if(line==='else')branches[branches.length-1]=true
+            else if(line==='end')branches.pop()
+            script.push(branch?branch[1]+' '+expr(branch[2]):line)
+            continue
+        }
         const set=/^app\.(\w+)\.(Value|Text)\s*=\s*(.+?);?$/.exec(line)
         const plot=/^plot\(\s*app\.(\w+)\s*,\s*(.+)\);?$/.exec(line)
         const local=/^([A-Za-z]\w{0,62})\s*=\s*(.+?);?$/.exec(line)
         if(set){
             const field=fields.get(set[1])
-            if(field&&targets.includes(field))throw Error('Écritures multiples non prises en charge')
             if(!field||(set[2]==='Text'?field.kind!=='uilabel':!input(field)))throw Error('Sortie incompatible')
             const rhs=set[2]==='Text'?set[3].match(/^num2str\((.+)\)$/)?.[1]:set[3]
             if(!rhs)throw Error('Sortie numérique attendue')
-            script.push('disp('+expr(rhs)+');')
-            targets.push(field)
+            script.push(slot(field)+'='+expr(rhs)+';')
+            if(!targets.includes(field))targets.push(field)
         }else if(plot&&fields.get(plot[1])?.kind==='uiaxes')script.push('plot('+expr(plot[2])+');')
-        else if(local){
+        else if(local&&!/^(mfvWidget|if$|end$|else$|elseif$)/i.test(local[1])){
             script.push(local[1]+'='+expr(local[2])+';')
             locals.add(local[1])
         }else throw Error('Action non prise en charge · '+cb)
     }
     if(!targets.length&&!script.some(s=>s.startsWith('plot(')))throw Error('Aucun résultat affichable')
-    return {script,fields,targets}
+    if(branches.length)throw Error('Condition incomplète')
+    const inputs=[...init].filter(([f])=>input(f)).map(([f,key])=>key+'='+f.value+';')
+    return {script:inputs.concat(script),fields,targets,keys:targets.map(slot)}
 }
 export async function runAction(app:App,id:string,values:Record<string,number>,engine:RustSession){
-    const {script,fields,targets}=prepare(app,id,values)
-    const report=await engine.call('run','clear\n'+script.join('\n'))
-    const lines=report.text.trim()?report.text.trim().split('\n'):[]
-    if(lines.length!==targets.length||lines.some((s:string)=>!Number.isFinite(Number(s))))throw Error('Chaque sortie doit être un scalaire réel')
-    targets.forEach((f,i)=>{if(f.kind==='uilabel')f.text=lines[i];else f.value=Number(lines[i])})
+    const {script,fields,targets,keys}=prepare(app,id,values)
+    const report=await engine.call('action',JSON.stringify([script.join('\n'),keys]))
+    targets.forEach((f,i)=>{
+        const v=report.outputs[i]
+        if(!Number.isFinite(v)||f.min!==undefined&&v<f.min||f.max!==undefined&&v>f.max||
+           f.kind==='uicheckbox'&&v!==0&&v!==1)throw Error('Sortie hors limites · '+f.name)
+        if(f.kind==='uilabel')f.text=String(v)
+        else f.value=v
+    })
+    const html=report.plots.length?charts(report.plots,app.name):''
     app.fields=fields
-    return report.plots.length?charts(report.plots,app.name):''
+    return html
 }

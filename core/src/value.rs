@@ -172,6 +172,61 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("round", 2 | 3) => {
+            let significant = match args
+                .get(2)
+                .map(Data::text)
+                .transpose()?
+                .unwrap_or("decimals")
+            {
+                "significant" => true,
+                "decimals" => false,
+                _ => return Err("Mode decimals ou significant attendu".into()),
+            };
+            let n = args[1].clone().number()?;
+            if !(-308. ..=308.).contains(&n) || n.fract() != 0. || significant && n < 1. {
+                return Err("Nombre entier de chiffres invalide".into());
+            }
+            let round = |x: f64| {
+                if !x.is_finite() || x == 0. {
+                    return x;
+                }
+                let digits = if significant {
+                    n as i32 - 1 - x.abs().log10().floor() as i32
+                } else {
+                    n as i32
+                };
+                if digits > 308 {
+                    return x;
+                }
+                if digits < -308 {
+                    return 0.;
+                }
+                let factor = 10f64.powi(digits.abs());
+                let scaled = if digits >= 0 { x * factor } else { x / factor };
+                if !scaled.is_finite() || scaled.abs() >= 4503599627370496. {
+                    return x;
+                }
+                let half = scaled.abs().floor() + 0.5;
+                let v = if (scaled.abs() - half).abs() <= f64::EPSILON * half {
+                    half.copysign(scaled)
+                } else {
+                    scaled
+                };
+                if digits >= 0 {
+                    v.round() / factor
+                } else {
+                    v.round() * factor
+                }
+            };
+            let mut m = args.remove(0).matrix()?;
+            m.logical = false;
+            for x in &mut m.data {
+                x.re = round(x.re);
+                x.im = round(x.im)
+            }
+            Ok(Num(m))
+        }
         ("conv", 2 | 3)
         | ("xcorr", 1 | 2)
         | ("polyval", 2)

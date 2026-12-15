@@ -4,6 +4,11 @@ use serde_json::json;
 use std::collections::BTreeSet;
 
 fn width(b: &Value, key: &str) -> Result<usize> {
+    let key = if b["type"] == "Concatenate" {
+        "NumInputs"
+    } else {
+        key
+    };
     b["params"][key]
         .as_str()
         .unwrap_or("2")
@@ -17,7 +22,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     let virtual_kind = |b: &Value| {
         matches!(
             b["type"].as_str(),
-            Some("Mux" | "Demux" | "BusCreator" | "BusSelector")
+            Some("Mux" | "Concatenate" | "Demux" | "BusCreator" | "BusSelector" | "From" | "Goto")
         )
     };
     if !blocks.iter().any(virtual_kind) {
@@ -48,10 +53,57 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             return Err("Raccordement ambigu ou incomplet".into());
         }
     }
+    // Resolve local Goto/From pairs before grouping. A tag is local to the
+    // originating subsystem even when the hierarchy has been flattened.
+    fn tag(b: &Value) -> Result<(&str, &str)> {
+        let text = b["params"]["GotoTag"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or("Étiquette Goto absente")?;
+        Ok((b["tagScope"].as_str().unwrap_or(""), text))
+    }
+    let mut tags = BTreeMap::new();
+    for (&id, b) in &ids {
+        if b["type"] == "Goto" {
+            if b["params"]["TagVisibility"].as_str().unwrap_or("local") != "local"
+                || inputs.keys().filter(|k| k.0 == id).count() != 1
+            {
+                return Err("Un Goto local doit avoir une entrée".into());
+            }
+            let source = inputs.get(&(id, 0)).ok_or("Goto non relié")?.0;
+            if tags.insert(tag(b)?, source).is_some() {
+                return Err("Étiquette Goto locale ambiguë".into());
+            }
+        }
+        if b["type"] == "From" && inputs.keys().any(|k| k.0 == id) {
+            return Err("From ne prend aucune entrée".into());
+        }
+    }
+    for (source, _) in inputs.values_mut() {
+        let mut seen = BTreeSet::new();
+        while ids[source.0]["type"] == "From" {
+            if source.1 != 0 || !seen.insert(source.0) {
+                return Err("Routage From invalide ou cyclique".into());
+            }
+            *source = *tags
+                .get(&tag(ids[source.0])?)
+                .ok_or("Aucun Goto local correspondant")?;
+        }
+        if ids[source.0]["type"] == "Goto" {
+            return Err("Goto ne possède aucune sortie".into());
+        }
+    }
     let mut groups = BTreeMap::new();
     for (&id, b) in &ids {
-        if !matches!(b["type"].as_str(), Some("BusCreator" | "Mux")) {
+        if !matches!(
+            b["type"].as_str(),
+            Some("BusCreator" | "Mux" | "Concatenate")
+        ) {
             continue;
+        }
+        if b["type"] == "Concatenate" && b["params"]["Mode"].as_str().is_some_and(|s| s != "Vector")
+        {
+            return Err("Concaténation vectorielle attendue".into());
         }
         let n = width(b, "Inputs")?;
         let names = b["params"]["InputSignalNames"]
@@ -97,10 +149,10 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             for &(label, source) in group {
                 if groups.contains_key(source.0) {
                     if source.1 != 0
-                        || ids[id]["type"] != "BusCreator"
-                        || ids[source.0]["type"] != "BusCreator"
+                        || (ids[id]["type"] == "BusCreator")
+                            != (ids[source.0]["type"] == "BusCreator")
                     {
-                        return Err("Seuls les bus virtuels nommés peuvent être imbriqués".into());
+                        return Err("Impossible de combiner bus et vecteurs".into());
                     }
                     let Some(child) = leaves.get(source.0) else {
                         list.clear();
@@ -145,7 +197,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             .get(src)
             .ok_or("Reliez directement le sélecteur au groupe")?;
         if b["type"] == "Demux" {
-            if ids[src]["type"] != "Mux" || width(b, "Outputs")? != signals.len() {
+            if ids[src]["type"] == "BusCreator" || width(b, "Outputs")? != signals.len() {
                 return Err("Largeurs Mux et Demux différentes".into());
             }
             for (i, &(_, pin)) in signals.iter().enumerate() {
@@ -183,7 +235,10 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
         }
         let channels = if let Some(group) = groups.get(source.0) {
             if source.1 != 0
-                || ids[dst]["type"] != "Scope"
+                || !matches!(
+                    ids[dst]["type"].as_str(),
+                    Some("Scope" | "ToWorkspace" | "Outport")
+                )
                 || pin != 0
                 || ids[dst]["params"]["NumInputPorts"]
                     .as_str()

@@ -73,7 +73,10 @@ fn command() -> Result<(), String> {
                 {
                     return Err(format!("Paramètre inconnu {key}"));
                 }
-                if key.starts_with("Signal:") {
+                if ["Signal:", "Coeffs:", "LTI:"]
+                    .iter()
+                    .any(|prefix| key.starts_with(prefix))
+                {
                     sys["bindings"][key] = serde_json::Value::from(value);
                     continue;
                 }

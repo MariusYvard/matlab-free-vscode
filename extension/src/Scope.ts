@@ -148,7 +148,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     const groups=Array.from(document.querySelectorAll<HTMLElement>('.bindings'))
     const parameters=Array.from(document.querySelectorAll<HTMLInputElement>('.bindings input'))
     const solver=byId('solver') as HTMLSelectElement
+    const pull=document.getElementById('pull-params') as HTMLButtonElement|null
+    const store=document.getElementById('store-traces') as HTMLButtonElement|null
     const busy=(value:boolean)=>{
+        if(pull)pull.disabled=value
+        if(store)store.disabled=value
         solver.disabled=value
         run.disabled=select.disabled=value
         fields.concat(parameters).forEach(input=>input.disabled=value)
@@ -157,6 +161,8 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
         result=undefined;scope.hidden=true
         groups.forEach((g,i)=>g.hidden=i!==select.selectedIndex||!g.childElementCount)
+        if(pull)pull.hidden=groups[select.selectedIndex].hidden
+        if(store)store.hidden=true
         status.textContent=groups[select.selectedIndex].hidden?hint:'Renseignez les paramètres du système. Ces valeurs restent dans ce panneau.'
     }
     fields.concat(parameters).forEach(field=>field.oninput=reset)
@@ -169,7 +175,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         const values=[]
         for(const field of Array.from(groups[select.selectedIndex].querySelectorAll('input'))){
-            if(field.name.startsWith('Signal:')){values.push(field.value.trim());continue}
+            if(/^(Signal|Coeffs|LTI):/.test(field.name)){values.push(field.value.trim());continue}
             if(!Number.isFinite(field.valueAsNumber)){
                 status.textContent='Valeur numérique requise pour '+field.name
                 field.focus()
@@ -177,10 +183,24 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             }
             values.push(field.valueAsNumber)
         }
+        if(store)store.hidden=true
         busy(true);status.textContent='Simulation en cours…'
         api.postMessage({type:'simulate',index:select.selectedIndex,duration,step,input,values,solver:solver.value})
     }
     window.addEventListener('message',({data})=>{
+        if(data?.type==='workspace'&&pull&&store){
+            busy(false)
+            if(data.index!==select.selectedIndex)return
+            if(data.bindings){
+                reset()
+                for(const field of Array.from(groups[data.index].querySelectorAll('input'))){
+                    if(Object.prototype.hasOwnProperty.call(data.bindings,field.name))field.value=String(data.bindings[field.name])
+                }
+            }
+            if(data.stored)store.hidden=true
+            status.textContent=data.message
+            return
+        }
         if(data?.type!=='result')return
         busy(false)
         if(data.index!==select.selectedIndex||(stamp&&stamp()!==data.stamp))return
@@ -189,8 +209,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             status.textContent='Simulation indisponible · '+data.error
             return
         }
+        if(store)store.hidden=!data.result.traces.some((tr:{variable?:string})=>tr.variable)
         display(data.result)
         status.textContent=`${data.result.method} · ${data.result.states} état${data.result.states===1?'':'s'} · ${data.result.time.length} échantillons par signal`
     })
+    if(pull)pull.onclick=()=>{busy(true);api.postMessage({type:'pullBindings',index:select.selectedIndex})}
+    if(store)store.onclick=()=>{busy(true);api.postMessage({type:'storeTraces',index:select.selectedIndex})}
     return reset
 }

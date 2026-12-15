@@ -9,19 +9,35 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.18.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.19.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
-## Version 0.18.0
+## Version 0.19.0
+
+### Simuler un modèle avec les variables d’un script
+
+1. Dans un espace de travail de confiance, exécutez [atelier.m](examples/atelier.m) avec **MATLAB: Exécuter le fichier en Rust**. Il définit une consigne triangulaire et trois paramètres.
+2. Ouvrez [atelier.mdl](examples/atelier.mdl) en lecture et cliquez sur **Lire les variables**. Vérifiez que les quatre paramètres sont renseignés. Réglez la durée sur 2 secondes et le pas sur 0,01 seconde.
+3. Cliquez sur **Simuler**, puis **Importer les sorties**. Exécutez `disp(mesures(101,:))` dans la même session. À une seconde, la consigne vaut 1 et le carré du signal amplifié vaut 4. La ligne obtenue est `[1 1 4]`.
+
+Chaque bloc `To Workspace` produit une matrice réelle qui contient le temps puis une colonne par voie. L’import préserve les variables existantes. Pour recommencer avec le même nom, exécutez `clear mesures`. Les formats MATLAB `timeseries` et `Structure With Time` ne sont pas reproduits.
+
+La visionneuse accepte désormais des signaux `From Workspace`, certains transferts continus `tf`, les expressions de gain, les étiquettes locales `Goto/From` et des groupes `Mux` imbriqués. Le simulateur gère aussi des retards de transport, le jeu mécanique, les relais à hystérésis et les limitations de pente sur la grille de calcul.
+
+Les actions numériques App Designer peuvent enchaîner des écritures, relire un champ, tester une condition et appeler `round(x,n)`. Une erreur de calcul annule les mises à jour de l’action. La compatibilité MATLAB, FIG, Simulink et Simscape reste partielle.
+
+### Essai sur des fichiers réels
+
+Le [protocole reproductible](docs/rust.md#essai-de-compatibilité-0190) distingue la lecture des fichiers, le calcul avec des données d’essai et la validation numérique. Sur un corpus externe de 63 modèles SLX, un modèle termine sans paramètres fournis et 27 terminent avec des paramètres d’essai, premier modèle inclus. Sur 51 applications, 114 des 525 actions associées à des contrôles passent l’analyse statique. Ces chiffres ne mesurent pas la fidélité des résultats à MATLAB.
 
 ### Ce que vous pouvez réutiliser
 
 | Fichier ou bloc | Dans VS Code | Limites |
 |---|---|---|
-| Source MEX `.c` | Activez le dossier ou la toolbox puis appelez le nom du fichier depuis un script. Le moteur Rust interprète une passerelle scalaire ou une boucle élément par élément. | Une ou deux entrées scalaires ou une matrice réelle, une sortie. Les sources doivent respecter les formes documentées. |
+| Source MEX `.c` | Activez le dossier ou la toolbox puis appelez le nom du fichier depuis un script. Le moteur Rust interprète une passerelle scalaire ou une boucle élément par élément. | Une ou deux entrées scalaires, une matrice réelle seule ou avec un scalaire, ou deux matrices réelles de même taille. Une sortie. Les sources doivent respecter les formes documentées. |
 | MEX natif et P-code `.p` | Utilisez **MATLAB: Identifier un fichier P-code ou MEX**. Une source compatible de même nom peut fournir le calcul. | Le VSIX n’exécute aucun binaire natif et ne décode pas le P-code. Le relais facultatif `interop/mfv_call.m` du dépôt exige MATLAB et reste à valider dans ce logiciel. |
 | App Designer | Ouvrez un `.mlapp` ou choisissez **MATLAB: Prévisualiser une application (.mlapp ou classe .m)**. Modifiez une valeur puis cliquez sur une action reconnue. | Vue simplifiée, calculs numériques et tracés 2D. Le démarrage automatique, les interfaces complexes et les autres actions restent désactivés. |
 | Blocs personnalisés | Dans la bibliothèque, cherchez **Fonction** et saisissez par exemple `sin(u) + u^2`. Enregistrez le diagramme puis simulez-le. | Une entrée et une sortie scalaires. Les S-Functions natives restent exclues. |
-| Simscape `.ssc` | Activez une bibliothèque de composants avant d’ouvrir un modèle qui les référence. | Cinq formes d’équations reconnues pour la résistance, le condensateur, l’inductance, la résistance thermique et l’amortisseur en translation. |
+| Simscape `.ssc` | Activez une bibliothèque de composants avant d’ouvrir un modèle qui les référence. | Composants linéaires à deux bornes, dont les conductances électrique et thermique, résistances, condensateurs, inductances et amortisseurs en translation. |
 
 Les archives `.mlappinstall` compatibles se consultent comme des bibliothèques. Aucune installation automatique. Les résultats d’une application restent dans son panneau. Une action inconnue ne donne jamais au fichier le droit d’exécuter du code natif.
 

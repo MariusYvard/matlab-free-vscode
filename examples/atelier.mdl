@@ -1,0 +1,86 @@
+Model {
+  Name "Atelier"
+  System {
+    Block {
+      BlockType FromWorkspace
+      Name "Consigne"
+      Position [28, 46, 162, 106]
+      VariableName "drive"
+      Interpolate "on"
+    }
+    Block {
+      BlockType Gain
+      Name "Amplification"
+      Position [208, 46, 342, 106]
+      Gain "K/(a+b)"
+    }
+    Block {
+      BlockType Math
+      Name "Carré"
+      Position [390, 46, 524, 106]
+      Operator "square"
+    }
+    Block {
+      BlockType Mux
+      Name "Groupe"
+      Position [566, 124, 700, 184]
+      Inputs "2"
+    }
+    Block {
+      BlockType ToWorkspace
+      Name "Mesures"
+      Position [752, 124, 886, 184]
+      VariableName "mesures"
+      SaveFormat "Array"
+    }
+    Block {
+      BlockType Goto
+      Name "Émission"
+      Position [213, 199, 347, 259]
+      GotoTag "entree"
+      TagVisibility "local"
+    }
+    Block {
+      BlockType From
+      Name "Réception"
+      Position [384, 199, 518, 259]
+      GotoTag "entree"
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Amplification"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Amplification"
+      SrcPort 1
+      DstBlock "Carré"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Émission"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Réception"
+      SrcPort 1
+      DstBlock "Groupe"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Carré"
+      SrcPort 1
+      DstBlock "Groupe"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Groupe"
+      SrcPort 1
+      DstBlock "Mesures"
+      DstPort 1
+    }
+  }
+}

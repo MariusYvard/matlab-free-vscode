@@ -52,11 +52,32 @@ impl Expr {
     }
 }
 
+// A dedicated parameter mode accepts identifiers only as numeric bindings.
+// Parsing never executes a workspace expression or calls user functions.
+pub(crate) fn parameter(
+    text: &str,
+    bindings: Option<&serde_json::Value>,
+) -> Result<(f64, Vec<String>)> {
+    let mut p = Parser::new(text, false)?;
+    p.parameters = true;
+    p.bindings = bindings;
+    let e = p.expr(0, 0)?;
+    p.done()?;
+    let result = e.eval([0.; 2]);
+    if bindings.is_some() && !result.is_finite() {
+        return Err("Paramètre non fini".into());
+    }
+    Ok((result, p.names))
+}
 struct Parser<'a> {
+    parameters: bool,
+    bindings: Option<&'a serde_json::Value>,
+    names: Vec<String>,
     rest: &'a str,
     c: bool,
     inputs: Vec<&'a str>,
     index: Option<&'a str>,
+    second_array: bool,
     left: usize,
 }
 impl<'a> Parser<'a> {
@@ -66,9 +87,13 @@ impl<'a> Parser<'a> {
         }
         Ok(Self {
             rest: text,
+            parameters: false,
+            bindings: None,
+            names: Vec::new(),
             c,
             inputs: vec![],
             index: None,
+            second_array: false,
             left: 96,
         })
     }
@@ -149,13 +174,28 @@ impl<'a> Parser<'a> {
             Expr::Number(self.number()?)
         } else {
             let id = self.name()?;
-            if !self.c && id == "u" {
+            if self.parameters && id != "pi" && !self.rest.trim_start().starts_with('(') {
+                if !crate::script::valid_name(id)
+                    || matches!(id.to_ascii_lowercase().as_str(), "inf" | "nan")
+                {
+                    return Err("Paramètre invalide".into());
+                }
+                self.names.push(id.to_owned());
+                let v = match self.bindings {
+                    Some(map) => map[id]
+                        .as_f64()
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| format!("Renseignez le paramètre {id}"))?,
+                    None => 1.,
+                };
+                Expr::Number(v)
+            } else if !self.c && id == "u" {
                 if self.eat("(") {
                     self.expect("1 )")?
                 }
                 Expr::Input(0)
             } else if let Some(i) = self.inputs.iter().position(|v| *v == id) {
-                if let Some(idx) = self.index {
+                if let Some(idx) = self.index.filter(|_| i == 0 || self.second_array) {
                     self.expect("[")?;
                     self.expect(idx)?;
                     self.expect("]")?
@@ -214,6 +254,7 @@ pub(crate) struct Mex {
     expr: Expr,
     inputs: usize,
     array: bool,
+    second_array: bool,
 }
 impl Mex {
     pub fn parse(source: &str) -> Result<Self> {
@@ -235,7 +276,9 @@ impl Mex {
         let mut p = Parser::new(&body, true)?;
         p.expect("void mexFunction ( int nlhs , mxArray * plhs [ ] , int nrhs , const mxArray * prhs [ ] ) {")?;
         p.eat("const");
-        p.expect("double")?;
+        if !p.eat("mxDouble") {
+            p.expect("double")?;
+        }
         let array = p.eat("*");
         let x = p.name()?;
         p.inputs.push(x);
@@ -247,19 +290,41 @@ impl Mex {
             }
             p.expect("( prhs [ 0 ] ) ;")?;
             p.eat("const");
+            if p.eat("double") || p.eat("mxDouble") {
+                p.second_array = p.eat("*");
+                let rhs = p.name()?;
+                if rhs == x {
+                    return Err("Variable MEX dupliquée".into());
+                }
+                p.inputs.push(rhs);
+                p.expect("=")?;
+                p.expect(if p.second_array {
+                    getter
+                } else {
+                    "mxGetScalar"
+                })?;
+                p.expect("( prhs [ 1 ] ) ;")?;
+                p.eat("const");
+            }
             p.expect("mwSize")?;
             let n = p.name()?;
-            p.expect("= mxGetNumberOfElements ( prhs [ 0 ] ) ; plhs [ 0 ] = mxCreateDoubleMatrix ( mxGetM ( prhs [ 0 ] ) , mxGetN ( prhs [ 0 ] ) , mxREAL ) ; double *")?;
+            p.expect("= mxGetNumberOfElements ( prhs [ 0 ] ) ; plhs [ 0 ] = mxCreateDoubleMatrix ( mxGetM ( prhs [ 0 ] ) , mxGetN ( prhs [ 0 ] ) , mxREAL ) ;")?;
+            if !p.eat("mxDouble") {
+                p.expect("double")?;
+            }
+            p.expect("*")?;
             let y = p.name()?;
             p.expect("=")?;
             p.expect(getter)?;
             p.expect("( plhs [ 0 ] ) ; for ( mwIndex")?;
             let i = p.name()?;
-            if [x, n, y, i]
+            if p.inputs
                 .iter()
+                .copied()
+                .chain([n, y, i])
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
-                != 4
+                != p.inputs.len() + 3
             {
                 return Err("Variables MEX ambiguës".into());
             }
@@ -300,6 +365,7 @@ impl Mex {
             expr,
             inputs: p.inputs.len(),
             array,
+            second_array: p.second_array,
         })
     }
     pub fn call(&self, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
@@ -314,16 +380,22 @@ impl Mex {
         if m.logical || m.complex() || (!self.array && m.data.len() != 1) {
             return Err("MEX · double réel de taille compatible attendu".into());
         }
-        let b = if let Some(v) = args.next() {
-            let s = v.matrix()?;
-            if s.logical {
+        let rhs = args.next().map(|v| v.matrix()).transpose()?;
+        if let Some(s) = &rhs {
+            if s.logical || s.complex() {
                 return Err("Double réel attendu".into());
             }
-            s.number()?
-        } else {
-            0.
-        };
-        for value in &mut m.data {
+            if self.second_array && (m.rows, m.cols) != (s.rows, s.cols) {
+                return Err("MEX · deux matrices de même taille attendues".into());
+            }
+            if !self.second_array && s.data.len() != 1 {
+                return Err("MEX · second argument scalaire attendu".into());
+            }
+        }
+        for (i, value) in m.data.iter_mut().enumerate() {
+            let b = rhs
+                .as_ref()
+                .map_or(0., |s| s.data[if self.second_array { i } else { 0 }].re);
             value.re = self.expr.eval([value.re, b]);
             if !value.re.is_finite() {
                 return Err("MEX · résultat non fini".into());

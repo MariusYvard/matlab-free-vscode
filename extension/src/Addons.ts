@@ -5,7 +5,7 @@ import { RustSession } from './RustSession'
 import { encode,makeBlock,type Block } from './BlockModel'
 import { editableCopy } from './ImportModel'
 
-interface Component {name:string,kind:string,key:string,unit:string,value:number}
+interface Component {name:string,kind:string,key:string,unit:string,value:number,inverse?:boolean,parameterUnit?:string}
 interface Package {
     components:Record<string,Component>
     apps:Record<string,string>
@@ -43,6 +43,15 @@ export function bindComponents(systems:any[],components=active.components){
                 if(!match||!Object.prototype.hasOwnProperty.call(components,match[2]))continue
                 const c=components[match[2]]
                 if(p.SourceType!==c.name)continue
+                if(c.inverse){
+                    if(p[c.key]!==undefined||p[c.key+'_unit']!==undefined||
+                        p.G_unit!==undefined&&p.G_unit!==c.parameterUnit)throw Error('Paramètres de conductance incompatibles')
+                    if(p.G!==undefined){
+                        const g=Number(p.G)
+                        if(!(g>0&&Number.isFinite(g)&&Number.isFinite(1/g)))throw Error('Conductance numérique positive requise')
+                        p[c.key]=String(1/g)
+                    }
+                }
                 p.SourceType=c.kind
                 p[c.key]??=String(c.value)
                 p[c.key+'_unit']??=c.unit
@@ -202,6 +211,16 @@ export function extensionApi(){
         evaluateMex:(source:string,code:string)=>isolated(s=>s.project(code,async name=>name==='gateway'?'#mfv-mex-c\n'+source:undefined)),
         inspectMat:(bytes:Uint8Array)=>isolated(s=>s.call('inspect',bytes)),
         readDiagram:(bytes:Uint8Array)=>isolated(s=>s.call('diagram',bytes)),
+        simulateProject:(bytes:Uint8Array,code:string,duration:number,step:number,input=1)=>isolated(async s=>{
+            const {systems}=await s.call('diagram',bytes)
+            const system=systems[0]
+            await s.call('run',code)
+            const bindings=await s.call('modelBindings',JSON.stringify(system.parameters))
+            const result=await s.call('simulate',JSON.stringify([{...system,bindings},duration,step,input]))
+            const workspace=result.traces.some((tr:{variable?:string})=>tr.variable)?
+                await s.call('importTraces',JSON.stringify(result)):undefined
+            return {bindings,result,variables:workspace?.vars}
+        }),
         simulate:(bytes:Uint8Array,duration:number,step:number,input=1)=>isolated(async s=>{
             const {systems}=await s.call('diagram',bytes)
             return s.call('simulate',JSON.stringify([systems[0],duration,step,input]))

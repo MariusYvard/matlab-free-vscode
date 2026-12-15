@@ -352,9 +352,11 @@ export function diagrams(systems:System[],editing=false) {
     <label>Pas (s)<input id="step" type="number" value="0.01" min="0" step="any"></label>
     <label id="input-label">Entrée constante<input id="input" type="number" value="1" step="any"></label>
     <label>Intégration<select id="solver"><option value="fixed">Pas fixe</option><option value="adaptive">Adaptative</option><option value="stiff">Raide · implicite</option></select></label>
-    <button id="simulate">▶ Simuler</button></div>
+    ${editing?'':'<button id="pull-params" hidden>Lire les variables</button>'}
+    <button id="simulate">▶ Simuler</button>
+    ${editing?'':'<button id="store-traces" hidden>Importer les sorties</button>'}</div>
     ${editing?'<div class="bindings" hidden></div>':''}
-    ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>name.startsWith('Signal:')?`<label>${html(name.slice(7))} · scénario manuel (temps:valeur)<input type="text" name="${html(name)}" required maxlength="16384" placeholder="0:0 1:0 1:1 5:1"></label>`:`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
+    ${systems.map((s,i)=>`<div class="bindings" hidden data-system="${i}">${(s.parameters||[]).map(name=>/^(Coeffs|LTI):/.test(name)?`<label>${html(name.split(':')[1])} · ${name.startsWith('LTI:')?'numérateur ; dénominateur':'coefficients'}<input type="text" name="${html(name)}" required maxlength="1024" placeholder="${name.startsWith('LTI:')?'1 ; 1 1':'1 0'}"></label>`:name.startsWith('Signal:')?`<label>${html(name.slice(7))} · scénario manuel (temps:valeur)<input type="text" name="${html(name)}" required maxlength="16384" placeholder="0:0 1:0 1:1 5:1"></label>`:`<label>${html(name)}<input type="number" step="any" name="${html(name)}" required></label>`).join('')}</div>`).join('')}
     <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>

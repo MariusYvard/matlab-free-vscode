@@ -1,5 +1,13 @@
 # Historique
 
+## 0.19.0
+
+- MEX C élément par élément avec deux matrices de même taille ou une matrice et un coefficient scalaire.
+- Échanges explicites entre la session Rust et la visionneuse de modèles. L’API v1 ajoute `simulateProject`.
+- Signaux temporels, expressions de paramètres, groupes imbriqués, transferts continus, retards, relais et limitations de pente.
+- Actions App Designer conditionnelles, mises à jour atomiques et arrondi décimal ou significatif.
+- Composants SSC à deux bornes avec identifiants locaux, équations réordonnées et conductances.
+
 ## 0.18.0
 
 - Passerelles C MEX pour calculs réels scalaires ou élémentaires, diagnostic P-code et MEX natifs.

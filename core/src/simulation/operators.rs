@@ -4,6 +4,7 @@ use super::{scalar, Result, Value};
 pub(super) struct Signal {
     pub points: Vec<(f64, f64)>,
     linear: bool,
+    after: String,
 }
 impl Signal {
     pub fn parse(raw: &str, linear: bool) -> Result<Self> {
@@ -29,11 +30,42 @@ impl Signal {
         if points.first().is_none_or(|p| p.0 != 0.) {
             return Err("Commencez le signal au temps zéro".into());
         }
-        Ok(Self { points, linear })
+        Ok(Self {
+            points,
+            linear,
+            after: "Holding final value".into(),
+        })
+    }
+    pub fn workspace(raw: &str, linear: bool, after: &str) -> Result<Self> {
+        let mut s = Self::parse(raw, linear)?;
+        if !matches!(
+            after,
+            "Holding final value" | "Setting to zero" | "Extrapolation"
+        ) {
+            return Err("Traitement après la fin du signal non pris en charge".into());
+        }
+        if after == "Extrapolation"
+            && (!linear
+                || s.points.len() < 2
+                || s.points[s.points.len() - 2].0 == s.points.last().unwrap().0)
+        {
+            return Err("Extrapolation impossible, fournissez deux instants finaux distincts et activez l’interpolation".into());
+        }
+        s.after = after.to_owned();
+        Ok(s)
     }
     pub fn at(&self, t: f64, probe: f64) -> f64 {
         let i = self.points.partition_point(|p| p.0 <= probe);
         let (a, y) = self.points[i.saturating_sub(1)];
+        if i == self.points.len() && probe > a {
+            if self.after == "Setting to zero" {
+                return 0.;
+            }
+            if self.after == "Extrapolation" {
+                let (b, z) = self.points[i - 2];
+                return y + (y - z) * (t - a) / (a - b);
+            }
+        }
         if self.linear && i < self.points.len() {
             let (b, z) = self.points[i];
             y + (z - y) * ((t - a) / (b - a)).clamp(0., 1.)
@@ -75,6 +107,7 @@ impl Cmp {
 }
 pub(super) enum Formula {
     Expr(crate::kernel::Expr),
+    Math(fn(f64, f64) -> f64, usize),
     Compare(Cmp, Option<f64>),
     Switch(Cmp, f64),
     Abs,
@@ -97,6 +130,35 @@ impl Formula {
                 .ok_or("2 à 32 entrées attendues")
         };
         Ok(match kind {
+            "Math" | "Sqrt" | "Trigonometry" => {
+                let default = match kind {
+                    "Math" => "exp",
+                    "Sqrt" => "sqrt",
+                    _ => "sin",
+                };
+                let (fun, n): (fn(f64, f64) -> f64, usize) =
+                    match (kind, prop("Operator").unwrap_or(default)) {
+                        ("Math", "square") => (|x, _| x * x, 1),
+                        ("Math", "reciprocal") => (|x, _| x.recip(), 1),
+                        ("Math", "exp") => (|x, _| x.exp(), 1),
+                        ("Math", "log") => (|x, _| x.ln(), 1),
+                        ("Math", "log10") => (|x, _| x.log10(), 1),
+                        ("Math", "pow") => (f64::powf, 2),
+                        ("Math", "hypot") => (f64::hypot, 2),
+                        ("Math", "magnitude^2") => (|x, _| x * x, 1),
+                        ("Sqrt", "sqrt") => (|x, _| x.sqrt(), 1),
+                        ("Sqrt", "rSqrt") => (|x, _| x.sqrt().recip(), 1),
+                        ("Trigonometry", "cos") => (|x, _| x.cos(), 1),
+                        ("Trigonometry", "sin") => (|x, _| x.sin(), 1),
+                        ("Trigonometry", "tan") => (|x, _| x.tan(), 1),
+                        ("Trigonometry", "acos") => (|x, _| x.acos(), 1),
+                        ("Trigonometry", "asin") => (|x, _| x.asin(), 1),
+                        ("Trigonometry", "atan") => (|x, _| x.atan(), 1),
+                        ("Trigonometry", "atan2") => (f64::atan2, 2),
+                        _ => return Err("Opérateur mathématique inconnu".into()),
+                    };
+                (Self::Math(fun, n), n)
+            }
             "Fcn" => (
                 Self::Expr(crate::kernel::Expr::fcn(
                     prop("Expr").ok_or("Expression Fcn absente")?,
@@ -163,6 +225,7 @@ impl Formula {
         let a = v[inputs[0]];
         let mut values = inputs.iter().map(|i| v[*i]);
         match self {
+            Self::Math(fun, n) => fun(a, if *n == 2 { v[inputs[1]] } else { 0. }),
             Self::Expr(e) => e.eval([a, 0.]),
             Self::Compare(op, b) => u8::from(op.test(a, b.unwrap_or_else(|| v[inputs[1]]))) as f64,
             Self::Switch(op, threshold) => {

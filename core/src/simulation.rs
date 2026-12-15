@@ -70,6 +70,28 @@ mod routes;
 use operators::{Formula, LimitedPi};
 
 enum Op {
+    Transport {
+        delay: f64,
+        initial: f64,
+        history: VecDeque<(f64, f64)>,
+    },
+    Backlash {
+        half: f64,
+        last: f64,
+    },
+    SampledSource(operators::Signal, usize, f64),
+    Relay {
+        on: f64,
+        off: f64,
+        high: f64,
+        low: f64,
+        active: bool,
+    },
+    Slew {
+        rising: f64,
+        falling: f64,
+        previous: Option<(f64, f64)>,
+    },
     Machine(machine::Machine),
     Formula(Formula),
     Signal(operators::Signal),
@@ -103,7 +125,10 @@ impl Block {
     fn feedthrough(&self) -> bool {
         match &self.op {
             Op::Dynamic { sys, .. } => sys.direct != 0.,
-            Op::Gain(_)
+            Op::Backlash { .. }
+            | Op::Relay { .. }
+            | Op::Slew { .. }
+            | Op::Gain(_)
             | Op::Sum(_)
             | Op::Saturate(..)
             | Op::Formula(_)
@@ -115,25 +140,34 @@ impl Block {
     }
 }
 // Restricted syntax only. Never interpret MATLAB code in a model parameter.
-fn symbolic(s: &str) -> Option<(&str, f64, bool)> {
-    let s = s.trim();
-    let (name, factor, reciprocal) = if let Some((n, k)) = s.split_once('/') {
-        (k.trim(), n.trim().parse::<f64>().ok()?, true)
-    } else if let Some((n, k)) = s.split_once('*') {
-        (k.trim(), n.trim().parse::<f64>().ok()?, false)
-    } else if let Some(name) = s.strip_prefix('-') {
-        (name, -1., false)
-    } else {
-        (s, 1., false)
-    };
-    if !factor.is_finite()
-        || !crate::script::valid_name(name)
-        || name.eq_ignore_ascii_case("inf")
-        || name.eq_ignore_ascii_case("nan")
-    {
-        return None;
+fn signal_name(b: &Value) -> &str {
+    b["params"]["VariableName"]
+        .as_str()
+        .unwrap_or_else(|| b["name"].as_str().unwrap_or("signal"))
+}
+fn terms(s: &str) -> impl Iterator<Item = &str> {
+    s.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .filter(|v| !v.is_empty())
+}
+fn coefficients(text: &str, bindings: &Value) -> Result<Vec<f64>> {
+    let s = text.trim();
+    if crate::script::valid_name(s) && s != "pi" {
+        let key = format!("Coeffs:{s}");
+        if let Some(raw) = bindings[&key].as_str() {
+            return vector(raw);
+        }
+        if let Some(x) = bindings[s].as_f64() {
+            return Ok(vec![x]);
+        }
+        return Err(format!("Fournissez les coefficients de {s}"));
     }
-    Some((name, factor, reciprocal))
+    if s.len() > 1024 || s.contains(';') || s.starts_with('[') != s.ends_with(']') {
+        return Err("Vecteur ligne attendu".into());
+    }
+    terms(s).map(|v| scalar(v, bindings)).collect()
 }
 
 pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
@@ -144,6 +178,30 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             && b["params"]["SourceBlock"] == "SignalEditorBlockLib/Signal Editor"
         {
             keys.insert(format!("Signal:{}", b["name"].as_str().unwrap_or_default()));
+        }
+        if b["type"] == "FromWorkspace" {
+            keys.insert(format!("Signal:{}", signal_name(b)));
+        }
+        if b["params"]["SourceBlock"] == "cstblocks/LTI System" {
+            if let Some(name) = b["params"]["sys"]
+                .as_str()
+                .filter(|v| crate::script::valid_name(v))
+            {
+                keys.insert(format!("LTI:{name}"));
+            }
+        }
+        for key in ["Numerator", "Denominator"] {
+            if let Some(s) = b["params"][key].as_str() {
+                if crate::script::valid_name(s.trim()) && s.trim() != "pi" {
+                    keys.insert(format!("Coeffs:{}", s.trim()));
+                } else {
+                    for term in terms(s) {
+                        if let Ok((_, names)) = crate::kernel::parameter(term, None) {
+                            keys.extend(names)
+                        }
+                    }
+                }
+            }
         }
         if b["type"] == "Inport" {
             let name = b["name"].as_str().unwrap_or_default();
@@ -184,10 +242,19 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "const",
             "Minimum",
             "Maximum",
+            "DelayTime",
+            "InitialOutput",
+            "BacklashWidth",
             "DelayLength",
             "LowerSaturationLimit",
             "UpperSaturationLimit",
             "Kb",
+            "OnSwitchValue",
+            "OffSwitchValue",
+            "OnOutputValue",
+            "OffOutputValue",
+            "RisingSlewLimit",
+            "FallingSlewLimit",
             "Gain",
             "Value",
             "Time",
@@ -218,9 +285,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "i_L",
             "V",
         ] {
-            if let Some((name, _, _)) = b["params"][key].as_str().and_then(symbolic) {
-                if name != "pi" {
-                    keys.insert(name.to_string());
+            if let Some(s) = b["params"][key].as_str() {
+                if let Ok((_, names)) = crate::kernel::parameter(s, None) {
+                    keys.extend(names)
                 }
             }
         }
@@ -235,36 +302,10 @@ fn number(s: &str) -> Result<f64> {
         .ok_or_else(|| "Nombre réel fini attendu".into())
 }
 pub(crate) fn scalar(s: &str, bindings: &Value) -> Result<f64> {
-    let literal = |s: &str| {
-        if s.trim() == "pi" {
-            Ok(std::f64::consts::PI)
-        } else {
-            number(s)
-        }
-    };
-    if let Some((a, b)) = s.split_once('/') {
-        if let (Ok(x), Ok(y)) = (literal(a), literal(b)) {
-            if !(x / y).is_finite() {
-                return Err("Division invalide".into());
-            }
-            return Ok(x / y);
-        }
+    if let Ok(x) = number(s) {
+        return Ok(x);
     }
-    let Some((name, factor, reciprocal)) = symbolic(s) else {
-        return number(s);
-    };
-    let v = if name == "pi" {
-        Some(std::f64::consts::PI)
-    } else {
-        bindings[name].as_f64()
-    }
-    .filter(|v| v.is_finite())
-    .ok_or_else(|| format!("Renseignez le paramètre {name}"))?;
-    let result = if reciprocal { factor / v } else { factor * v };
-    if !result.is_finite() {
-        return Err(format!("Valeur invalide pour {name}"));
-    }
-    Ok(result)
+    crate::kernel::parameter(s, Some(bindings)).map(|(x, _)| x)
 }
 fn vector(s: &str) -> Result<Vec<f64>> {
     let s = s.trim();
@@ -339,6 +380,14 @@ fn parse(
     {
         kind = "CompareToConstant";
     }
+    if kind == "Reference" && prop("SourceBlock") == Some("cstblocks/LTI System") {
+        if prop("IC").is_some_and(|s| !matches!(s, "[]" | "0"))
+            || prop("PadeOrder").is_some_and(|s| s != "0")
+        {
+            return Err("LTI continu sans retard et à état initial nul attendu".into());
+        }
+        kind = "ContinuousLTI";
+    }
     let limited = matches!(kind, "PIDController" | "DiscretePIDController" | "PID")
         && prop("LimitOutput") == Some("on");
     let theta = |key: &str| -> Result<f64> {
@@ -394,7 +443,7 @@ fn parse(
             kind,
             "UnitDelay" | "ZeroOrderHold" | "DigitalClock" | "Delay" | "UniformRandomNumber"
         )
-        || kind == "Step" && sample > 0.
+        || matches!(kind, "Step" | "FromWorkspace") && sample > 0.
         || prop("TimeDomain") == Some("Discrete-time");
     let boundary = matches!(kind, "Inport" | "Outport") && (sample / step - 1.).abs() < 1e-8;
     let period = if discrete {
@@ -415,6 +464,87 @@ fn parse(
         return Err("Période explicite sur un bloc sans traitement discret".into());
     }
     let (op, n) = match kind {
+        "TransportDelay" => {
+            let delay = num("DelayTime", 1.)?;
+            if delay == 0. {
+                (Op::Gain(1.), 1)
+            } else if delay < step {
+                return Err("Retard positif au moins égal au pas requis".into());
+            } else {
+                (
+                    Op::Transport {
+                        delay,
+                        initial: num("InitialOutput", 0.)?,
+                        history: VecDeque::new(),
+                    },
+                    1,
+                )
+            }
+        }
+        "Backlash" => {
+            let half = num("BacklashWidth", 1.)? / 2.;
+            if half < 0. {
+                return Err("Largeur de jeu négative".into());
+            }
+            (
+                Op::Backlash {
+                    half,
+                    last: num("InitialOutput", 0.)?,
+                },
+                1,
+            )
+        }
+        "FromWorkspace" => {
+            let key = format!("Signal:{}", signal_name(b));
+            let raw = bindings[&key]
+                .as_str()
+                .ok_or_else(|| format!("Série temporelle requise · {key}"))?;
+            let s = operators::Signal::workspace(
+                raw,
+                prop("Interpolate") != Some("off"),
+                prop("OutputAfterFinalValue").unwrap_or("Extrapolation"),
+            )?;
+            (
+                if discrete {
+                    Op::SampledSource(s, stride, 0.)
+                } else {
+                    Op::Signal(s)
+                },
+                0,
+            )
+        }
+        "RateLimiter" => {
+            let rising = num("RisingSlewLimit", 1.)?;
+            let falling = num("FallingSlewLimit", -1.)?;
+            if rising < 0. || falling > 0. {
+                return Err("Limites de pente incohérentes".into());
+            }
+            (
+                Op::Slew {
+                    rising,
+                    falling,
+                    previous: None,
+                },
+                1,
+            )
+        }
+        "Relay" => {
+            let on = num("OnSwitchValue", f64::EPSILON)?;
+            let off = num("OffSwitchValue", f64::EPSILON)?;
+            if off > on {
+                return Err("Seuils de relais inversés".into());
+            }
+            (
+                Op::Relay {
+                    on,
+                    off,
+                    low: num("OffOutputValue", 0.)?,
+                    high: num("OnOutputValue", 1.)?,
+                    active: false,
+                },
+                1,
+            )
+        }
         "StateMachine" => (Op::Machine(machine::Machine::parse(b)?), 1),
         "Inport" if !matches!(num("PortDimensions", -1.)?, -1. | 1.) => {
             let n = num("PortDimensions", -1.)?;
@@ -542,8 +672,8 @@ fn parse(
                 pins,
             )
         }
-        "Fcn" | "Product" | "Abs" | "Signum" | "MinMax" | "Switch" | "RelationalOperator"
-        | "CompareToConstant" | "Logic" | "Bias" => {
+        "Trigonometry" | "Math" | "Sqrt" | "Fcn" | "Product" | "Abs" | "Signum" | "MinMax"
+        | "Switch" | "RelationalOperator" | "CompareToConstant" | "Logic" | "Bias" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)
         }
@@ -613,6 +743,7 @@ fn parse(
         "StateSpace"
         | "DiscreteStateSpace"
         | "Integrator"
+        | "ContinuousLTI"
         | "TransferFcn"
         | "DiscreteTransferFcn"
         | "UnitDelay"
@@ -631,6 +762,16 @@ fn parse(
                     matrix(prop("C").unwrap_or("1"))?,
                     num("D", 0.)?,
                 )?,
+                "ContinuousLTI" => {
+                    let id = prop("sys")
+                        .filter(|s| crate::script::valid_name(s))
+                        .ok_or("Nom de système LTI attendu")?;
+                    let (num, den) = bindings[format!("LTI:{id}")]
+                        .as_str()
+                        .and_then(|v| v.split_once(';'))
+                        .ok_or_else(|| format!("Fournissez numérateur ; dénominateur pour {id}"))?;
+                    tf(vector(num)?, vector(den)?)?
+                }
                 "Integrator" => tf(vec![1.], vec![1., 0.])?,
                 "UnitDelay" => tf(vec![1.], vec![1., 0.])?,
                 "ZeroOrderHold" => tf(vec![1.], vec![1.])?,
@@ -691,8 +832,8 @@ fn parse(
                     }
                 }
                 _ => tf(
-                    vector(prop("Numerator").unwrap_or("[1]"))?,
-                    vector(prop("Denominator").unwrap_or("[1 1]"))?,
+                    coefficients(prop("Numerator").unwrap_or("[1]"), bindings)?,
+                    coefficients(prop("Denominator").unwrap_or("[1 1]"), bindings)?,
                 )?,
             };
             let n = sys.order();
@@ -721,7 +862,7 @@ fn parse(
                 1,
             )
         }
-        "Scope" => {
+        "Scope" | "ToWorkspace" | "Outport" => {
             let count = prop("NumInputPorts")
                 .unwrap_or("1")
                 .parse::<usize>()
@@ -731,7 +872,7 @@ fn parse(
             }
             (Op::Sink, count)
         }
-        "Outport" | "Terminator" => (Op::Sink, 1),
+        "Terminator" => (Op::Sink, 1),
         _ => return Err(format!("Bloc {kind} non pris en charge par le simulateur")),
     };
     Ok(Block {
@@ -861,6 +1002,70 @@ impl Network {
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             v[i] = match op {
+                Op::SampledSource(s, stride, held) => {
+                    if tick.is_some_and(|k| k % stride == 0) {
+                        s.at(t, event_time)
+                    } else {
+                        *held
+                    }
+                }
+                Op::Backlash { half, last } => {
+                    let u = v[inputs[0]];
+                    if u.is_finite() {
+                        last.clamp(u - half, u + half)
+                    } else {
+                        u
+                    }
+                }
+                Op::Transport {
+                    delay,
+                    initial,
+                    history,
+                } => {
+                    // Only committed grid points enter the history. Adaptive trial steps are read-only.
+                    let at = t - delay;
+                    if at < -1e-12 * delay || history.is_empty() {
+                        *initial
+                    } else {
+                        let j = history.partition_point(|(time, _)| *time <= at);
+                        if j == 0 {
+                            history[0].1
+                        } else if j == history.len() {
+                            history[j - 1].1
+                        } else {
+                            let (a, x) = history[j - 1];
+                            let (b, y) = history[j];
+                            x + (y - x) * ((at - a) / (b - a))
+                        }
+                    }
+                }
+                Op::Relay {
+                    on,
+                    off,
+                    low,
+                    high,
+                    active,
+                } => {
+                    let u = v[inputs[0]];
+                    if u >= *on || (*active && u > *off) {
+                        *high
+                    } else {
+                        *low
+                    }
+                }
+                Op::Slew {
+                    rising,
+                    falling,
+                    previous,
+                } => {
+                    let u = v[inputs[0]];
+                    if let Some((at, y)) = previous {
+                        let h = (t - at).max(0.);
+                        u.clamp(y + falling * h, y + rising * h)
+                    } else {
+                        u
+                    }
+                }
                 Op::Machine(m) => m.output(v[inputs[0]], tick),
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
@@ -911,10 +1116,25 @@ impl Network {
         }
     }
     // All simultaneous updates use the same pre-update signal values.
-    fn latch(&mut self, x: &mut [f64], tick: usize) {
+    fn latch(&mut self, x: &mut [f64], tick: usize, t: f64) {
         let mut next = [0.; 16];
         for (i, b) in self.blocks.iter_mut().enumerate() {
             match &mut b.op {
+                Op::SampledSource(_, _, held) => *held = self.values[i],
+                Op::Backlash { last, .. } => *last = self.values[i],
+                Op::Transport { delay, history, .. } => {
+                    while history.len() > 1 && history[1].0 <= t - *delay {
+                        history.pop_front();
+                    }
+                    history.push_back((t, self.values[b.inputs[0]]));
+                }
+                Op::Relay {
+                    active, on, off, ..
+                } => {
+                    let u = self.values[b.inputs[0]];
+                    *active = u >= *on || (*active && u > *off)
+                }
+                Op::Slew { previous, .. } => *previous = Some((t, self.values[i])),
                 Op::Machine(m) => m.latch(self.values[b.inputs[0]], tick),
                 Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
                     pi.update(&b.inputs, &self.values, x, self.values[i])
@@ -1034,9 +1254,16 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
             }
         }
         let kind = &system["blocks"][i]["type"];
-        if kind == "Scope" || kind == "Outport" {
+        if matches!(kind.as_str(), Some("Scope" | "Outport" | "ToWorkspace")) {
+            let label = if kind == "ToWorkspace" {
+                format!("Workspace · {}", signal_name(&system["blocks"][i]))
+            } else {
+                b.name.clone()
+            };
             for (j, &source) in b.inputs.iter().enumerate() {
-                signals.push((b.name.clone(), j + 1, source, Vec::new()));
+                let var =
+                    (kind == "ToWorkspace").then(|| signal_name(&system["blocks"][i]).to_owned());
+                signals.push((label.clone(), j + 1, source, Vec::new(), var));
             }
         }
     }
@@ -1044,7 +1271,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         // Block probes are read-only and do not alter the signal graph.
         for (i, b) in model.blocks.iter().enumerate() {
             if matches!(b.op, Op::Dynamic { .. }) {
-                signals.push(("Sonde".to_owned(), signals.len() + 1, i, Vec::new()));
+                signals.push(("Sonde".to_owned(), signals.len() + 1, i, Vec::new(), None));
             }
         }
     }
@@ -1092,12 +1319,12 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
         model.eval(t, t, &x, tick);
         if let Some(i) = tick {
-            model.latch(&mut x, i)
+            model.latch(&mut x, i, t)
         }
         if !model.values.iter().chain(&x).all(|v| v.is_finite()) {
             return Err("Signal non fini. Vérifiez le modèle et le pas.".into());
         }
-        for (_, _, source, values) in &mut signals {
+        for (_, _, source, values, _) in &mut signals {
             values.push(model.values[*source])
         }
         count += 1;
@@ -1110,12 +1337,30 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         }
     }
     time.truncate(count);
-    let traces:Vec<_>=signals.into_iter().map(|(scope,port,i,values)|json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values})).collect();
+    let traces: Vec<_> = signals
+        .into_iter()
+        .map(|(scope, port, i, values, var)| {
+            let mut tr =
+                json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values});
+            if let Some(name) = var {
+                tr["variable"] = json!(name)
+            }
+            tr
+        })
+        .collect();
     let sampled = model.blocks.iter().any(|b| {
         matches!(b.op,Op::Dynamic{stride,..} if stride>0)
             || matches!(
                 b.op,
-                Op::Machine(_) | Op::Limited(_) | Op::DigitalClock(..) | Op::Delay(_)
+                Op::Relay { .. }
+                    | Op::Slew { .. }
+                    | Op::Machine(_)
+                    | Op::Limited(_)
+                    | Op::Transport { .. }
+                    | Op::Backlash { .. }
+                    | Op::SampledSource(..)
+                    | Op::DigitalClock(..)
+                    | Op::Delay(_)
             )
     });
     Ok(

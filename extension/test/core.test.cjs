@@ -399,3 +399,54 @@ test('diagram editor: round trip, all block types, feedback, foreign and unsafe 
     const out=await s.call('simulate',JSON.stringify([systems[0],1,.01,1]))
     assert.ok(Math.abs(out.traces[0].values[100]-1+Math.exp(-1))<1e-8)
 })
+
+test('closed workspace loop, named vectors and atomic export',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const file=readFileSync('../examples/atelier.mdl'),code=readFileSync('../examples/atelier.m','utf8')
+    const {bindings,result,variables}=await bundle('Addons',{}).extensionApi().simulateProject(file,code,2,.01)
+    assert.deepEqual(bindings,{K:4,a:1,b:1,'Signal:drive':'0:0 1:1 2:0'})
+    assert.equal(result.traces[1].values[100],4)
+    assert.ok(variables.some(v=>v.name==='mesures'))
+    await s.call('importTraces',JSON.stringify(result))
+    assert.equal((await s.call('run','disp(mesures(51,3))')).text.trim(),'1')
+    await assert.rejects(s.call('importTraces',JSON.stringify(result)),/existe/)
+    await s.call('run','G=tf([1],[1 2]); den=[1 2];')
+    assert.deepEqual(await s.call('modelBindings','["Coeffs:den","LTI:G"]'),{'Coeffs:den':'1 2','LTI:G':'1;1 2'})
+})
+test('conditional UI updates read previous writes, retain precision and fail atomically',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {readApp,runAction,appPage}=bundle('AppDesigner')
+    const source=readFileSync('../examples/Amplifier.m','utf8').replace(/gain = app[\s\S]+?sin\(t\)\);/,`
+            if app.Input.Value > 0
+                app.Result.Value=round(app.Input.Value,2); % round once
+            elseif app.Input.Value < 0
+                app.Result.Value=-1;
+            else
+                app.Result.Value=1/3;
+            end
+            app.Result.Value=2*app.Result.Value;`)
+    const app=readApp(source)
+    const run=Input=>runAction(app,'Calculate',{Input,Result:0,Gain:2},s)
+    for(const [x,y] of [[.1234,.24],[-1,-2],[0,2/3]]){
+        await run(x)
+        assert.equal(app.fields.get('Result').value,y)
+    }
+    const unsafe=readApp(source.replace('2*app.Result.Value','system(1)'))
+    assert.doesNotMatch(appPage(unsafe),/data-action-app=/)
+    app.handlers.get('CalculatePushed').push('app.Gain.Value=42')
+    await assert.rejects(run(1),/limites/)
+    assert.equal(app.fields.get('Result').value,2/3)
+})
+
+test('portable MEX C: two equal arrays, scalar coefficient, reject incompatible arguments',async()=>{
+    const api=bundle('Addons',{}).extensionApi()
+    const source=readFileSync('../examples/blend.c','utf8')
+    assert.equal((await api.evaluateMex(source,'disp(gateway([0 4],[4 0]))')).text,'3\t1\n')
+    await assert.rejects(api.evaluateMex(source,'disp(gateway([0 4],[4;0]))'),/taille/)
+    const scalar=source.replace('*b = mxGetDoubles','b = mxGetScalar').replace('b[i]','b')
+    assert.equal((await api.evaluateMex(scalar,'disp(gateway([0 4],4))')).text,'3\t4\n')
+    await assert.rejects(api.evaluateMex(scalar,'disp(gateway([0 4],[4 0]))'),/scalaire/)
+    await assert.rejects(api.evaluateMex(source.replace('b[i]','b[i+1]'),'gateway([0 4],[4 0])'))
+})

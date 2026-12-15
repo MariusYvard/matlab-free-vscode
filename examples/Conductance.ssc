@@ -1,0 +1,20 @@
+component Conductance
+    nodes
+        left = foundation.electrical.electrical;
+        right = foundation.electrical.electrical;
+    end
+    parameters
+        G = {0.25, 'S'};
+    end
+    variables
+        current = {0, 'A'};
+        voltage = {0, 'V'};
+    end
+    branches
+        current : left.i -> right.i;
+    end
+    equations
+        G * voltage == current;
+        voltage == left.v - right.v;
+    end
+end

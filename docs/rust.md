@@ -37,12 +37,41 @@ plot(v)
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
 
+## Essai de compatibilité 0.19.0
+
+### Échanger des données
+
+Dans un espace de confiance, la visionneuse propose **Lire les variables** pour les paramètres reconnus et **Importer les sorties** pour le dernier résultat calculé. Une modification des réglages masque l’import jusqu’au prochain calcul. Les deux opérations sont explicites. Le panneau ne fournit ni code ni matrice de sortie à importer. Le moteur conserve le dernier résultat côté extension. Une collision de nom ou une sortie invalide annule l’import entier.
+
+| Paramètre | Valeur dans un script | Champ manuel |
+|---|---|---|
+| Gain scalaire `K/(a+b)` | `K=4; a=1; b=1;` | Un champ par variable |
+| `Signal:drive` | `drive=[0 0;1 1;2 0];` | `0:0 1:1 2:0` |
+| `Coeffs:d` | `d=[1 2];` | `1 2` |
+| `LTI:G` | `G=tf(1,[1 2]);` | `1 ; 1 2` |
+
+Les signaux utilisent deux colonnes réelles et jusqu’à 1 024 points. Les vecteurs de coefficients contiennent au plus 17 éléments. La référence `cstblocks/LTI System` couvre un transfert continu à une entrée et une sortie, sans retard et à état initial nul. Les actions App Designer acceptent les conditions numériques `if`, `elseif` et `else`, les branches imbriquées et les affectations successives de champs. Les sorties proviennent de scalaires évalués dans une session séparée.
+
+L’API v1 expose `await api.simulateProject(bytes, code, duration, step, input)`. Elle exécute le script donné par l’appelant dans une session neuve puis simule le premier système. La réponse contient les paramètres `bindings`, les courbes `result.traces` et les métadonnées `variables` en cas d’import. Le modèle ne déclenche aucun script de démarrage.
+
+Le retard de transport utilise l’historique des points de grille validés et une interpolation linéaire. Un retard positif inférieur au pas provoque une erreur. Relais, jeu mécanique et limitation de pente mettent leur état à jour sur la grille. Les étiquettes `Goto/From` restent locales. Les groupes vectoriels ne se propagent pas à tous les opérateurs. L’import `To Workspace` restitue la grille complète en matrice `[temps voie1 …]` indépendamment des options de stockage ou de décimation du modèle.
+
+### Mesurer les écarts
+
+Après `npm ci` et `npm test` dans `extension`, exécutez `node test/corpus.cjs chemin/vers/archive.mltbx`. Ce test local facultatif lit les modèles et les applications en mémoire sans installer le paquet ni lancer ses scripts. Le corpus ne fait pas partie du VSIX.
+
+- Empreinte SHA-256 du paquet mesuré le 15 décembre 2026, `246d9233b6b987d096802de03eac7b2ad049e311b5d548bfab60c97d731353ab`.
+- Chaque système racine est simulé pendant une seconde avec un pas de 0,01 s et une entrée constante de 1. Le premier essai utilise le modèle seul. Le second fournit des scalaires et signaux synthétiques définis dans [le test](../extension/test/corpus.cjs). Il vérifie le dernier instant et la présence de traces finies de même longueur. Résultats respectifs sur 63 modèles SLX, 1 et 27. Le second total inclut le premier. Un transfert d’essai peut changer la dynamique ou la nature discrète du système.
+- Sur 51 applications MLAPP, le lecteur trouve 1 501 composants et 525 actions associées. La préparation statique en accepte 114. Aucun callback du paquet n’est exécuté. Les erreurs résiduelles incluent des paramètres symboliques, des modes PID et des blocs FMU.
+- La justesse des calculs est testée séparément sur des cas déterministes dans [workspace.rs](../core/tests/workspace.rs). La comparaison avec les sorties originales de MATLAB et Simulink reste à faire.
+
 ## Extensions portables 0.18.0
 
 ### MEX et P-code
 
-Le [lecteur Rust](../core/src/kernel.rs) reconnaît deux signatures de calcul dans une passerelle C à paramètres `nlhs, plhs, nrhs, prhs`. Les [exemples](../examples/extensions) définissent la syntaxe exacte. Ces fichiers de démonstration ciblent le lecteur intégré. Ils ne contiennent pas les contrôles d’arguments nécessaires pour une compilation native.
+Le [lecteur Rust](../core/src/kernel.rs) reconnaît des calculs scalaires et matriciels dans une passerelle C à paramètres `nlhs, plhs, nrhs, prhs`. Les [exemples](../examples/extensions) définissent la syntaxe exacte. Ces fichiers de démonstration ciblent le lecteur intégré. Ils ne contiennent pas les contrôles d’arguments nécessaires pour une compilation native.
 
+- [blend.c](../examples/blend.c) pondère deux matrices de même taille. Le second argument peut aussi être déclaré comme scalaire par `const double b = mxGetScalar(prhs[1]);` et utilisé sans indice. Ces exemples sont destinés à l’interpréteur Rust.
 - [hypot2.c](../examples/extensions/hypot2.c) affecte un ou deux `double` avec `mxGetScalar` et renvoie un `mxCreateDoubleScalar`.
 - [quadratic.c](../examples/extensions/quadratic.c) lit `mxGetDoubles` ou `mxGetPr`, crée une sortie de même taille et parcourt les éléments avec un indice `mwIndex`. Seuls les réels double 2D sont visés.
 - Les opérateurs `+ - * /` utilisent l’arithmétique réelle double, même pour les constantes entières. Certaines fonctions mathématiques sont admises, notamment `sin`, `sqrt` et `fabs`. Aucun préprocesseur, compilateur, pointeur arbitraire ou appel externe. Une passerelle doit tenir dans 16 Kio ASCII et respecter la grammaire complète. Les résultats non finis sont refusés.
@@ -56,7 +85,7 @@ Le lecteur décompresse seulement le document `matlab/document.xml` de l’appli
 ### Blocs
 
 - `Fcn` utilise `u` ou `u(1)`, `pi`, les opérations arithmétiques, la puissance et des fonctions mathématiques usuelles. L’expression est analysée une fois au début de la simulation. Les paramètres de modèle ne peuvent pas lancer du code.
-- Le [lecteur SSC](../core/src/ssc.rs) reconnaît les déclarations, branches, unités et équations des cinq exemples. Gardez les noms de variables, la structure des sections et les unités. Adaptez le nom du composant, le nom du fichier et le coefficient positif. Dans le modèle, utilisez un bloc `Reference` avec `SourceBlock` de la forme `custom_lib/Insulation` et `SourceType` égal au nom du composant. Un paramètre de bloc explicite remplace la valeur par défaut. Réouvrez le modèle après activation de la bibliothèque. Le solveur utilise les lois physiques déjà implémentées. Les composants SSC arbitraires et les S-Functions ne sont pas émulés.
+- Le [lecteur SSC](../core/src/ssc.rs) reconnaît les déclarations, branches, unités et équations des cinq exemples. Depuis la 0.19.0, les noms locaux des bornes et variables, l’ordre des deux équations et des facteurs peuvent varier. Les conductances `G` en `S` et `W/K` sont ramenées à des résistances par inversion. Voir [Conductance.ssc](../examples/Conductance.ssc). Gardez les noms des paramètres, la structure des sections et les unités. Adaptez le nom du composant, le nom du fichier et le coefficient positif. Dans le modèle, utilisez un bloc `Reference` avec `SourceBlock` de la forme `custom_lib/Insulation` et `SourceType` égal au nom du composant. Un paramètre de bloc explicite remplace la valeur par défaut. Réouvrez le modèle après activation de la bibliothèque. Le solveur utilise les lois physiques déjà implémentées. Les composants SSC arbitraires et les S-Functions ne sont pas émulés.
 
 L’API v1 ajoute `evaluateMex(source, code)` avec une fonction de session nommée `gateway`, `extractApp(bytes)` et `inspectComponent(source)`. Les [tests du moteur](../core/tests/portable.rs) et [tests du worker](../extension/test/core.test.cjs) couvrent les calculs, l’activation et des cas de refus.
 
