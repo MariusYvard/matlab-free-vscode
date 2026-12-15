@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/numerical.yml'
       - 'test/parity/**'
+      - 'test/perf/**'
+      - 'core/examples/timings.rs'
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
           products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox
       - uses: matlab-actions/run-command@v3
         with:
-          command: cd('test/parity'); reference; divider
+          command: cd('test/parity'); reference; divider; cd('../perf'); measure
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -44,6 +46,13 @@ jobs:
           rustup default stable
           (cd extension && npm ci && npm run package)
           MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
+      - name: Time the native release build and the packaged VSIX on this runner
+        run: |
+          cargo build --release --example timings --locked --manifest-path core/Cargo.toml
+          core/target/release/examples/timings test/perf test/parity/mfv_decay.slx
+          unzip -q extension/*.vsix extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
+          node test/perf/worker.cjs "$RUNNER_TEMP/bench/extension/out/worker.js" test/perf test/parity/mfv_decay.slx
+          python test/perf/report.py test/perf extension/*.vsix
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -51,6 +60,9 @@ jobs:
           path: |
             test/parity/*.mat
             test/parity/*.slx
+            test/perf/timings.json
+            test/perf/matlab-*.mat
+            test/perf/matlab.json
             worker.json
             comparison.json
           if-no-files-found: warn
