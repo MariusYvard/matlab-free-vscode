@@ -1,5 +1,57 @@
 # Performances de MATLAB Free
 
+## Version 0.24.0 du 15 décembre 2026
+
+[Rapport interactif hors ligne](performances-0.24.0.html) · [Données](benchmark-0.24.0.json) · [Code testé](https://github.com/MariusYvard/matlab-free-vscode/commit/29c1415c0329a7fb3223e6bc887cfa4dd1de3aa8)
+
+### Mesures face à MATLAB R2025b
+
+Sur le [serveur Linux commun](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49556484698), les deux éditions et le moteur en ligne de commande valident **76 sorties sur 76**, soit 29 140 valeurs. Le banc couvre notamment huit modèles Simulink et Simscape. Les six mesures de performance contrôlent séparément 43 202 valeurs.
+
+Les durées ci-dessous sont les médianes de 31 exécutions en millisecondes après cinq passages de chauffe. Les colonnes VSIX incluent la communication avec le worker et excluent l’affichage. La colonne Rust seul mesure le calcul dans le processus.
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif |
+|---|---:|---:|---:|---:|
+| Produit matriciel | 0,676 | 0,522 | 1,318 | 0,991 |
+| FFT | 0,304 | 0,185 | 1,004 | 0,348 |
+| Filtrage | 0,619 | 0,337 | 0,649 | 0,526 |
+| SVD | 0,182 | 0,136 | 0,663 | 0,336 |
+| Échelon | 2,122 | 0,225 | 0,599 | 0,414 |
+| Simulation | 65,232 | 0,046 | 0,459 | 0,246 |
+
+Sur cette machine, le moteur Rust seul devance MATLAB sur les cinq scripts. Avec les échanges du worker, le natif devance le portable sur les six scénarios et MATLAB sur le filtrage et la réponse à un échelon.
+
+Le coût de préparation et de collecte des sorties de la simulation diffère entre les moteurs. La simulation est donc présentée séparément du bilan des cinq scripts. Ces résultats ne démontrent aucune supériorité générale ni une compatibilité complète.
+
+### Éditions Windows x64
+
+Les [six séries alternées](bench-workers.py) emploient les deux VSIX Windows locaux (Rust x86_64-pc-windows-gnu) sur le même poste, avec Node 24.22.2. Chaque série comporte 31 appels mesurés après cinq passages de chauffe. Chaque cellule donne la médiane globale en ms de 186 mesures par moteur, sauf le démarrage qui utilise 66 créations de worker avec une première requête. La dernière colonne compare les médianes de chaque paire de séries.
+
+| Scénario | Portable | Natif | Séries gagnées par le natif |
+|---|---:|---:|---:|
+| Démarrage | 43,587 | 80,144 | 0/6 |
+| Calcul scalaire à chaud | 0,093 | 0,214 | 1/6 |
+| Produit matriciel | 1,119 | 1,303 | 1/6 |
+| FFT | 0,588 | 0,743 | 2/6 |
+| Filtrage | 0,617 | 1,124 | 0/6 |
+| SVD | 0,461 | 0,417 | 4/6 |
+| Échelon | 0,446 | 0,668 | 0/6 |
+| Simulation | 0,369 | 0,285 | 5/6 |
+
+La communication avec le processus natif et le coût de lancement peuvent absorber le gain de calcul. Le natif favorise ici la SVD et la simulation. Les durées Windows et Linux proviennent de machines distinctes. Les résultats varient selon la charge.
+
+### Contrôle des régressions du portable
+
+Le [comparateur](../test/perf/compare.cjs) exécute alternativement deux workers sur le poste Windows, avec cinq séries de 31 mesures par version. Les 14 cas donnent les mêmes données MAT. En divisant la médiane de la 0.23.0 par celle de la 0.24.0 dans chaque série, puis en retenant la médiane de ces cinq rapports, le filtrage atteint 1,05× et le script FFT complet 1,02×. Des ralentissements persistent sur la FFT avec entrée déjà préparée (0,92×), le calcul scalaire dans un espace chargé (0,93×) et l’affectation (0,95×). Le test de réponse à un échelon atteint 0,97×. Les rapports proches de 1 sont sensibles au bruit de mesure.
+
+Pour rejouer les essais, extraire les deux VSIX de confiance dans `portable` et `natif` et les répertoires `test/parity` et `test/perf` de l’artefact de référence sous `reference`. Avec Python, NumPy, SciPy et Node disponibles, lancer depuis la racine du dépôt la commande suivante.
+
+```sh
+python docs/bench-workers.py portable/extension/out/worker.js natif/extension/out/worker.js reference mesures.json
+```
+
+Le test exige que le moteur natif reste actif lors de chaque essai natif. Il compare les dimensions, rejette les valeurs non finies et vérifie chaque résultat avec une tolérance absolue de 2 × 10⁻⁹ et relative de 2 × 10⁻⁷.
+
 ## Version 0.23.0 du 15 décembre 2026
 
 Le [rapport interactif](performances-0.23.0.html) s’ouvre hors ligne après téléchargement. Le sélecteur permet de passer du Worker au WebAssembly direct ou de comparer MATLAB et Rust sur un même serveur. Les graphiques proposent la médiane et le 95ᵉ percentile.

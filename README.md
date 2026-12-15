@@ -24,6 +24,14 @@ Installez une seule édition. Ouvrez un fichier `.m`, exécutez une section puis
 
 Le moteur natif partage les 23 opérations du moteur WebAssembly, y compris les imports MAT et les simulations de diagrammes. Si le binaire manque ou ne démarre pas, WebAssembly prend le relais. En cas d’interruption du processus natif, le worker tente de reconstituer la session en mémoire à partir des entrées validées, fichiers résolus compris. Il passe aussi à WebAssembly avant de dépasser 1 024 requêtes mémorisées ou 32 Mio. Le journal disparaît à la fermeture. Un calcul qui dépasse le délai global de 10 secondes peut réinitialiser la session. Pensez à sauvegarder les résultats importants au format MAT.
 
+### Mesures de la 0.24.0
+
+Sur le [banc Linux avec MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49556484698), les deux VSIX valident les **76 sorties de référence** sur 29 140 valeurs. Avec les échanges du worker, le VSIX natif obtient un temps médian inférieur à celui de MATLAB sur **deux des cinq scripts**. Le filtrage passe de 0,619 à 0,526 ms et la réponse à un échelon de 2,122 à 0,414 ms. MATLAB conserve l’avantage sur le produit matriciel, la FFT et la SVD. La simulation est mesurée séparément. Ces résultats portent sur les scénarios testés.
+
+Sur le poste Windows x64, le natif réduit la médiane de la SVD de 0,461 à 0,417 ms et celle de la simulation de 0,369 à 0,285 ms. Le portable démarre plus vite et reste devant sur les scripts de produit matriciel, FFT, filtrage et réponse à un échelon. Pour ces tâches, le réglage `wasm` permet de garder le même VSIX natif et d’utiliser le moteur portable à la prochaine session.
+
+Consultez les [mesures et limites](docs/performances.md), le [rapport interactif à télécharger](docs/performances-0.24.0.html) ou les [données du banc](docs/benchmark-0.24.0.json).
+
 ## Version 0.23.0
 
 ### Fenêtres glissantes et filtrage
@@ -311,7 +319,7 @@ Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**.
 
 ![Éditeur de blocs et simulation intégrée](docs/editor.png)
 
-La bibliothèque réunit **37 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+La bibliothèque réunit **41 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
 Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles ayant chacun 1 à 4 entrées et 1 à 4 sorties. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/hierarchie.mdl).
 

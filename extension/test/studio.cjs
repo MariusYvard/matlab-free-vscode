@@ -36,7 +36,9 @@ function bundle(file){
     return mod.exports
 }
 const {BlockEditor,importDiagram}=bundle('BlockEditor')
-const {starter,encode,cascade,mixer}=bundle('BlockModel')
+const {starter,encode,cascade,mixer,catalog}=bundle('BlockModel')
+// Interface ports are managed by the subsystem inspector.
+const insertable=Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort()
 async function importCheck(file){
     const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-copy-'))
     const uri=path=>({path,scheme:'file',fsPath:path})
@@ -99,7 +101,8 @@ async function main(){
         await run()
         assert.match(await page.locator('#samples').innerText(),/1.977/)
         await snap('studio')
-        assert.equal(await page.locator('.tile').count(),37)
+        const tiles=await page.locator('.tile').evaluateAll(nodes=>nodes.map(el=>el.dataset.block).sort())
+        assert.deepEqual(tiles,insertable)
         await page.click('#copy-block')
         assert.equal(await page.locator('[data-kind=Gain]').count(),2)
         assert.equal(await page.locator('[data-wire]').count(),3)
@@ -252,7 +255,7 @@ async function main(){
         await page.selectOption('[data-ports=Outport]','2')
         await run()
         assert.equal(await page.locator('#signals button').count(),2)
-        assert.equal(await page.locator('#matches').innerText(),'37')
+        assert.equal(await page.locator('#matches').innerText(),String(insertable.length))
         await snap('multiports')
         host.window.showOpenDialog=async()=>[{path:'../examples/melangeur.mdl'}]
         for(const kind of ['SubSystem','Sum']){
