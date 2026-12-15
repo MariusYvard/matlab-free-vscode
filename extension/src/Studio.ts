@@ -5,7 +5,7 @@ import { setupScope } from './Scope'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 
 const field=(id:string)=>document.getElementById(id) as HTMLInputElement
-const texts:Record<string,string>={InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
+const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 const snap=(v:number)=>Math.max(0,Math.min(4000,Math.round(v/10)*10))
 export function studio(select:HTMLSelectElement){
@@ -136,6 +136,12 @@ export function studio(select:HTMLSelectElement){
                 `<input data-key="${key}" value="${esc(v)}" maxlength="${key==='Name'?40:120}">`
             return `<label>${key==='Inputs'&&b.kind!=='Sum'?(b.kind==='Product'?'Opérations':'Entrées'):texts[key]||'Nom'}${control}</label>`
         }).join('')}<button id="copy-block" title="Dupliquer sans les fils (Ctrl+D)">Dupliquer</button><button id="remove-block">Supprimer le bloc</button>`
+        if(b.kind==='Fcn'){
+            const hint=document.createElement('p')
+            hint.className='placeholder'
+            hint.textContent='Exemple · sin(u) + u^2. Utilisez u pour l’entrée scalaire.'
+            tools.querySelector('h3')!.after(hint)
+        }
         if(b.kind==='BusCreator'||b.kind==='BusSelector'){
             const hint=document.createElement('p')
             hint.className='placeholder'
@@ -200,7 +206,7 @@ export function studio(select:HTMLSelectElement){
             const spec=catalog[node.kind],count=ports(node)
             const label=({SubSystem:count+' → '+outputs(node)+' · Ouvrir ↗',Inport:'In '+(node.params.Port||1),Outport:'Out '+(node.params.Port||1),BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
                 Bias:'+ '+node.params.Bias,Product:node.params.Inputs,Delay:'z^−'+node.params.DelayLength,RelationalOperator:node.params.Operator,
-                Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
+                Fcn:node.params.Expr,Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
             const portLabel=(p:number,q:number)=>{
                 const channel=node.child?.blocks.find(b=>b.kind===(p?'Inport':'Outport')&&Number(b.params.Port||1)===(p||q))
                 return esc((p?'Entrée '+p:'Sortie '+q)+' · '+node.name+(channel?' · '+channel.name:''))

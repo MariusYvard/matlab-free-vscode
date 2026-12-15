@@ -94,6 +94,7 @@ const PARAMETERS: &[&str] = &[
     "angular_position_specify",
     "ModelName",
     "ModelNameDialog",
+    "Expr",
     "Gain",
     "Inputs",
     "InitialCondition",

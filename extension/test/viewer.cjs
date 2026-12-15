@@ -175,7 +175,7 @@ async function main(){
             }
             await shot(name,true)
         }
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl',...process.argv.slice(2)]){
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl','../examples/Amplifier.m',...process.argv.slice(2)]){
             let clean
             const panel={
                 onDidDispose:cb=>{clean=cb},
@@ -186,7 +186,18 @@ async function main(){
             }
             await tools.resolveCustomEditor({uri:{path:file,scheme:"file",fsPath:path.resolve(file)}},panel)
             await display(panel)
-            if(/\.mat$/i.test(file)){
+            if(/\.(mlapp|m)$/i.test(file)){
+                const original=panel.webview.html
+                await page.fill('[data-control=Input]','4')
+                await page.click('[data-action-app=Calculate]')
+                for(let i=0;i<100&&panel.webview.html===original;i++)await page.waitForTimeout(50)
+                await display(panel)
+                assert.equal(await page.inputValue('[data-control=Result]'),'12')
+                assert.equal(await page.locator('.plane svg').count(),1)
+                await shot('amplifier',true)
+                clean()
+                console.log(file,'App Designer action, numeric result and interactive plot OK')
+            }else if(/\.mat$/i.test(file)){
                 const first=page.locator('#mat-browser article h2').first()
                 const key=(await first.innerText()).split(' ')[0]
                 await page.fill('#mat-search','__introuvable__')

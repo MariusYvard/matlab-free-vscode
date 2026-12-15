@@ -1,5 +1,12 @@
 # Historique
 
+## 0.18.0
+
+- Passerelles C MEX pour calculs réels scalaires ou élémentaires, diagnostic P-code et MEX natifs.
+- Aperçu des applications App Designer, actions numériques et courbes dans VS Code, lecture de paquets MLAPPINSTALL.
+- Bloc Fonction, expressions scalaires et cinq formes de composants SSC dans les bibliothèques actives.
+- API v1 enrichie de `evaluateMex`, `extractApp` et `inspectComponent`.
+
 ## 0.17.0
 
 - Activation locale de sources et modèles depuis un dossier ou une archive MLTBX ou ZIP, avec confirmation et désactivation.

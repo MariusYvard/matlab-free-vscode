@@ -1,0 +1,20 @@
+component Friction
+    nodes
+        p = foundation.mechanical.translational.translational;
+        n = foundation.mechanical.translational.translational;
+    end
+    parameters
+        D = {4, 'N/(m/s)'};
+    end
+    variables
+        v = {0, 'm/s'};
+        f = {0, 'N'};
+    end
+    branches
+        f : p.f -> n.f;
+    end
+    equations
+        v == p.v - n.v;
+        f == D * v;
+    end
+end

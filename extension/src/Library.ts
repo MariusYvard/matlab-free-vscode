@@ -19,6 +19,7 @@ const paths:Record<string,string>={
     Constant:'M3 18V6M3 12H25',
     Sin:'M2 12Q8 -5 14 12T26 12',
     Sum:'M4 5H10M7 2V8M4 19H10M14 5L24 12L14 19Z',
+    Fcn:'M3 19H26M6 22V2M7 17C15 17 10 5 18 5S20 13 26 13',
     Gain:'M5 3V21L24 12Z',
     Integrator:'M20 3C10 0 18 24 8 21',
     TransferFcn:'M5 12H23M12 5L14 3V9M10 16H14L10 21H14M19 16V21M16.5 18.5H21.5',
@@ -33,7 +34,7 @@ const paths:Record<string,string>={
 }
 const groups=[
     ['Sources','Step','Constant','Sin','Clock'],
-    ['Calcul','Gain','Sum','Product','Bias','Abs','Signum','MinMax','Saturate'],
+    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
     ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
@@ -47,7 +48,7 @@ const aliases:Record<string,string>={
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
     CompareToConstant:'compare constante seuil condition',Logic:'et ou non booleen logique and or xor',
     Step:'marche transition instant',Constant:'valeur fixe',Sin:'sinus sine wave onde',
-    Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',
+    Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
     StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'

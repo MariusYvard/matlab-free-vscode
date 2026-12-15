@@ -147,6 +147,7 @@ struct Parser<'a> {
     loops: usize,
     flow: Option<LoopFlow>,
     functions: BTreeMap<&'a str, Function<'a>>,
+    mex: BTreeMap<String, crate::kernel::Mex>,
     missing: Option<String>,
     calls: usize,
     returning: bool,
@@ -1053,6 +1054,7 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
         classes: BTreeMap::new(),
+        mex: BTreeMap::new(),
         missing: None,
         calls: 0,
         loops: 0,
@@ -1071,6 +1073,16 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
     // Append only validated function bodies. Their token indices share the same
     // table as local functions, but script execution still stops at the original boundary.
     for (name, src) in files {
+        if let Some(c) = src.strip_prefix("#mfv-mex-c\n") {
+            if !valid_name(name) {
+                return Err("Nom de passerelle invalide".into());
+            }
+            p.mex.insert(
+                name.clone(),
+                crate::kernel::Mex::parse(c).map_err(|e| format!("{name}.c · {e}"))?,
+            );
+            continue;
+        }
         let mut tokens = lex(src.trim_start_matches('\u{feff}'))?;
         let initial = tokens.iter().position(|t| t.s != "\n").unwrap_or(0);
         if !matches!(tokens[initial].s, "function" | "classdef") || !valid_name(name) {

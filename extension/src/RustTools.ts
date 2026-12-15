@@ -1,4 +1,5 @@
-import {lookup,libraryModel} from './Addons'
+import {readApp,appPage,runAction} from './AppDesigner'
+import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
 import { randomBytes } from 'node:crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -47,7 +48,7 @@ export async function file(uri: vscode.Uri) {
 }
 
 export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Array){
-    return engine.diagram(data,async name=>{
+    const report=await engine.diagram(data,async name=>{
         if(workspace.isTrusted&&uri.scheme==='mfv-library')return libraryModel(name,uri.path.slice(1))
         if(!workspace.isTrusted || uri.scheme!=='file' || uri.authority)return
         const dir=dirname(uri.fsPath)
@@ -57,6 +58,8 @@ export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Ar
         const index=stats.findIndex(s=>s?.isFile() && s.size<=32*1024*1024)
         if(index>=0)return fs.readFile(paths[index])
     })
+    bindComponents(report.systems)
+    return report
 }
 
 export class RustTools implements vscode.CustomReadonlyEditorProvider {
@@ -84,14 +87,27 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.output.show(true)
         try {
             const report = await this.engine.project(source, async name => {
-                if (uri?.scheme !== 'file') return lookup(name)
+                const resolve=()=>{
+                    const body=lookup(name)
+                    if(!body&&compiledFile(name))throw Error(name+' · P-code ou MEX natif détecté. Activez une source compatible ou utilisez le relais MATLAB séparé.')
+                    return body
+                }
+                if (uri?.scheme !== 'file') return resolve()
                 const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
                 try {
                     const stat = await workspace.fs.stat(sibling)
                     if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
                     const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
                     return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
-                } catch { return lookup(name) }
+                } catch {
+                    if(workspace.isTrusted&&!uri.authority){
+                        for(const ext of ['p','mexw64','mexa64','mexmaci64','mexmaca64']){
+                            const stat=await fs.lstat(join(dirname(uri.fsPath||uri.path),name+'.'+ext)).catch(()=>undefined)
+                            if(stat?.isFile()&&!lookup(name))throw Error(name+'.'+ext+' · source .m ou passerelle C compatible requise. Relais MATLAB disponible séparément.')
+                        }
+                    }
+                    return resolve()
+                }
             })
             this.vars = report.vars
             VariableExplorerPanel.update(this.vars)
@@ -186,7 +202,31 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const title = `<h1>${escape(basename(uri.path))}</h1>`
         panel.webview.options = {enableScripts:false,localResourceRoots:[]}
         try {
+            if(/\.(p|mexw64|mexa64|mexmaci64|mexmaca64)$/i.test(uri.path)){
+                const pcode=/\.p$/i.test(uri.path)
+                panel.webview.html=page(title+'<h2>'+(pcode?'P-code MATLAB':'Module MEX natif')+'</h2><p>Format identifié par son extension. Ce fichier reste fermé dans le moteur WebAssembly.</p><p>Activez un dossier contenant une fonction .m ou une passerelle .c compatible de même nom. Pour exécuter le fichier original, consultez interop/mfv_call.m dans le dépôt. MATLAB et un fichier de confiance sont requis.</p>')
+                return
+            }
             const data = bytes??await file(uri)
+            if(/\.(mlapp|m)$/i.test(uri.path)){
+                const source=/\.mlapp$/i.test(uri.path)?(await this.engine.call('extract',data)).code:Buffer.from(data).toString('utf8')
+                const app=readApp(source)
+                let busy=false
+                const receiver=panel.webview.onDidReceiveMessage(async msg=>{
+                    if(busy||msg?.type!=='appAction'||typeof msg.id!=='string')return
+                    busy=true
+                    const worker=new RustSession()
+                    try{
+                        if(!workspace.isTrusted)throw Error('Ouvrez un espace de confiance pour calculer.')
+                        const output=await runAction(app,msg.id,msg.values,worker)
+                        showInteractive(panel,appPage(app,output))
+                    }catch(err){showInteractive(panel,appPage(app,'',(err as Error).message))}
+                    finally{busy=false;worker.dispose()}
+                })
+                panel.onDidDispose(()=>receiver.dispose())
+                showInteractive(panel,appPage(app))
+                return
+            }
             if (/\.(slx|mdl)$/i.test(uri.path)) {
                 const {systems}=await readDiagram(this.engine,uri,data)
                 // Accept numeric settings, never a graph or code supplied by the panel.

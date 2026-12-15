@@ -5,13 +5,17 @@ import { RustSession } from './RustSession'
 import { encode,makeBlock,type Block } from './BlockModel'
 import { editableCopy } from './ImportModel'
 
+interface Component {name:string,kind:string,key:string,unit:string,value:number}
 interface Package {
+    components:Record<string,Component>
+    apps:Record<string,string>
+    opaque:string[]
     files:Record<string,string>
     models:Record<string,string>
     duplicates:string[]
     skipped:number
 }
-const empty=():Package=>({files:Object.create(null),models:Object.create(null),duplicates:[],skipped:0})
+const empty=():Package=>({apps:Object.create(null),opaque:[],components:Object.create(null),files:Object.create(null),models:Object.create(null),duplicates:[],skipped:0})
 let active=empty()
 let label=''
 export const toolboxNames=()=>Object.keys(active.files)
@@ -24,30 +28,75 @@ export function libraryModel(name:string,source:string){
     const candidates=local.length?local:paths
     if(candidates.length===1)return Buffer.from(active.models[candidates[0]],'hex')
 }
+export function compiledFile(name:string){
+    return active.opaque.find(p=>basename(p).split('.')[0]===name)
+}
+// Bind only explicit library references to a verified constitutive law.
+export function bindComponents(systems:any[],components=active.components){
+    for(const sys of systems){
+        for(const graph of [sys,sys.expanded]){
+            if(!graph)continue
+            for(const b of graph.blocks){
+                if(b.type!=='Reference')continue
+                const p=b.params
+                const match=/^([A-Za-z]\w*)_lib\/(?:[A-Za-z]\w*\/)*([A-Za-z]\w*)$/.exec(p.SourceBlock||'')
+                if(!match||!Object.prototype.hasOwnProperty.call(components,match[2]))continue
+                const c=components[match[2]]
+                if(p.SourceType!==c.name)continue
+                p.SourceType=c.kind
+                p[c.key]??=String(c.value)
+                p[c.key+'_unit']??=c.unit
+            }
+        }
+    }
+}
 export function unload(){
     active=empty()
     label=''
 }
-async function fromFolder(dir:string){
+async function fromFolder(dir:string,engine:RustSession){
     const pack=empty()
     let remaining=12*1024*1024
     for(const entry of await fs.readdir(dir,{withFileTypes:true})){
-        if(!entry.isFile()||!/^([A-Za-z]\w{0,62})\.(m|mdl|slx)$/.test(entry.name)){pack.skipped++;continue}
+        if(!entry.isFile()||!/^([A-Za-z]\w{0,62})\.(m|c|ssc|mlapp|mdl|slx|p|mexw64|mexa64|mexmaca64|mexmaci64)$/.test(entry.name)){pack.skipped++;continue}
         const path=join(dir,entry.name)
-        const script=entry.name.endsWith('.m')
+        const [stem,ext]=entry.name.split('.')
+        if(ext==='p'||ext.startsWith('mex')){
+            if(pack.opaque.length>=512)throw Error('Trop de fichiers compilés')
+            pack.opaque.push(entry.name)
+            continue
+        }
+        const script=ext==='m'||ext==='c'||ext==='ssc'
         const {size}=await fs.lstat(path)
         if(size>Math.min(remaining,(script?1:4)*1024*1024)){pack.skipped++;continue}
         const data=await fs.readFile(path)
         remaining-=data.length
         if(remaining<0)throw Error('Bibliothèque trop grande')
         if(script){
-            const name=entry.name.slice(0,-2)
+            const name=stem
             const text=data.toString('utf8')
+            if(ext==='ssc'){
+                try{
+                    const c:Component=await engine.call('component',text)
+                    if(c.name!==stem)throw Error('Nom incorrect')
+                    pack.components[stem]=c
+                }catch{pack.skipped++}
+                if(Object.keys(pack.components).length>128)throw Error('128 composants SSC maximum')
+                continue
+            }
+            if(ext==='c'){
+                try{await engine.call('validateMex',text)}catch{pack.skipped++;continue}
+            }
             const first=text.split(/\r?\n/).map(line=>line.trim()).find(s=>s&&!s.startsWith('%'))
-            if(!/^(function|classdef)\s/.test(first||'')||['startup','finish','slblocks','sl_customization','pathdef','Contents'].includes(name)){pack.skipped++;continue}
-            pack.files[name]=text
-        }else pack.models[entry.name]=data.toString('hex')
-        if(Object.keys(pack.files).length>512||Object.keys(pack.models).length>128)throw Error('Limite de 512 fonctions et 128 modèles')
+            if(ext==='m'&&!/^(function|classdef)\s/.test(first||'')||['startup','finish','slblocks','sl_customization','pathdef','Contents'].includes(name)){pack.skipped++;continue}
+            if(pack.duplicates.includes(name))continue
+            if(pack.files[name]!==undefined){
+                pack.duplicates.push(name)
+                delete pack.files[name]
+            }else pack.files[name]=ext==='c'?'#mfv-mex-c\n'+text:text
+        }else if(ext==='mlapp')pack.apps[entry.name]=data.toString('hex')
+        else pack.models[entry.name]=data.toString('hex')
+        if(Object.keys(pack.files).length>512||Object.keys(pack.models).length>128||Object.keys(pack.apps).length>128)throw Error('Limite de 512 fonctions et 128 modèles')
     }
     return pack
 }
@@ -55,34 +104,45 @@ export async function activatePackage(folder=false){
     if(!vscode.workspace.isTrusted)throw Error('Ouvrez un dossier de confiance pour charger une bibliothèque.')
     const uri=(await vscode.window.showOpenDialog({canSelectFiles:!folder,canSelectFolders:folder,canSelectMany:false,
         title:folder?'Choisir le dossier des fonctions et blocs':'Choisir une toolbox source',
-        filters:folder?undefined:{'Toolbox MATLAB':['mltbx','zip']}}))?.[0]
+        filters:folder?undefined:{'Toolbox MATLAB':['mltbx','zip','mlappinstall']}}))?.[0]
     if(!uri)return
     if(uri.scheme!=='file'||uri.authority)throw Error('Fichier local attendu')
     const engine=new RustSession()
     try{
         const stat=await fs.lstat(uri.fsPath)
         if(folder?!stat.isDirectory():!stat.isFile()||stat.size>128*1024*1024)throw Error('Dossier local ou archive de 128 Mio maximum attendu.')
-        const pack:Package=folder?await fromFolder(uri.fsPath):await engine.call('toolbox',await fs.readFile(uri.fsPath))
+        const pack:Package=folder?await fromFolder(uri.fsPath,engine):await engine.call('toolbox',await fs.readFile(uri.fsPath))
         const names=Object.keys(pack.files), models=Object.keys(pack.models)
-        if(!names.length&&!models.length)throw Error('Aucune fonction ou modèle accessible. Vérifiez le format et les doublons.')
-        const message=basename(uri.fsPath)+' · '+names.length+' fonctions ou classes candidates · '+models.length+' modèles'
+        const apps=Object.keys(pack.apps),components=Object.keys(pack.components)
+        if(!names.length&&!models.length&&!apps.length&&!components.length&&!pack.opaque.length)throw Error('Aucune fonction ou modèle accessible. Vérifiez le format et les doublons.')
+        const message=basename(uri.fsPath)+' · '+names.length+' sources · '+models.length+' modèles · '+apps.length+' applications · '+components.length+' composants SSC'
         const detail=['Remplace la bibliothèque active de cette fenêtre. Les fonctions locales restent prioritaires. La compatibilité est vérifiée à l’usage.',
+            pack.opaque.length+' fichiers P-code ou MEX natifs non exécutés. Une source homonyme compatible peut être utilisée à leur place.',
             names.slice(0,20).join(', ')+(names.length>20?'…':''),pack.skipped+' éléments ignorés · '+pack.duplicates.length+' noms ambigus exclus'].join('\n')
         if(await vscode.window.showInformationMessage(message,{modal:true,detail},'Activer')!=='Activer')return
         active=pack
         label=basename(uri.fsPath)
-        return {names,models}
+        return {names,models,apps,components,opaque:pack.opaque}
     }finally{engine.dispose()}
 }
 export async function browse(){
     if(!label){await activatePackage();if(!label)return}
     const choice=await vscode.window.showQuickPick([
+        ...Object.keys(active.apps).map(path=>({label:basename(path),description:'Application · '+path,path,model:true})),
+        ...active.opaque.map(path=>({label:basename(path),description:'Fichier compilé · diagnostic uniquement',path,model:true})),
+        ...Object.keys(active.components).map(path=>({label:path+'.ssc',description:'Composant · '+active.components[path].kind,path:path+'.ssc',model:false})),
         ...Object.keys(active.models).map(path=>({label:basename(path),description:'Modèle · '+path,path,model:true})),
-        ...toolboxNames().map(path=>({label:path,description:'Source MATLAB',path,model:false}))
+        ...toolboxNames().map(path=>({label:path,description:active.files[path].startsWith('#mfv-mex-c')?'MEX C portable':'Source MATLAB',path,model:false}))
     ],{title:label,matchOnDescription:true,placeHolder:'Ouvrir un modèle ou consulter une fonction'})
     if(!choice)return
-    if(choice.model)return {name:choice.path,data:Buffer.from(active.models[choice.path],'hex')}
-    const doc=await vscode.workspace.openTextDocument({language:'matlab',content:active.files[choice.path]})
+    if(choice.model)return {name:choice.path,data:Buffer.from(active.models[choice.path]??active.apps[choice.path]??'','hex')}
+    if(choice.path.endsWith('.ssc')){
+        const c=active.components[choice.path.slice(0,-4)]
+        await vscode.window.showInformationMessage(c.name+' · '+c.kind+' · '+c.key+' = '+c.value+' '+c.unit)
+        return
+    }
+    const source=active.files[choice.path]
+    const doc=await vscode.workspace.openTextDocument({language:source.startsWith('#mfv-mex-c')?'c':'matlab',content:source.replace(/^#mfv-mex-c\n/,'')})
     await vscode.window.showTextDocument(doc)
 }
 
@@ -137,6 +197,9 @@ export function extensionApi(){
         apiVersion:1,
         evaluate:(code:string,files:Record<string,string>={})=>isolated(s=>s.project(code,async name=>
             Object.prototype.hasOwnProperty.call(files,name)?files[name]:undefined)),
+        inspectComponent:(text:string)=>isolated(s=>s.call('component',text)),
+        extractApp:(bytes:Uint8Array)=>isolated(s=>s.call('extract',bytes)),
+        evaluateMex:(source:string,code:string)=>isolated(s=>s.project(code,async name=>name==='gateway'?'#mfv-mex-c\n'+source:undefined)),
         inspectMat:(bytes:Uint8Array)=>isolated(s=>s.call('inspect',bytes)),
         readDiagram:(bytes:Uint8Array)=>isolated(s=>s.call('diagram',bytes)),
         simulate:(bytes:Uint8Array,duration:number,step:number,input=1)=>isolated(async s=>{

@@ -1,0 +1,20 @@
+component Ohmic
+    nodes
+        p = foundation.electrical.electrical;
+        n = foundation.electrical.electrical;
+    end
+    parameters
+        R = {5, 'Ohm'};
+    end
+    variables
+        v = {0, 'V'};
+        i = {0, 'A'};
+    end
+    branches
+        i : p.i -> n.i;
+    end
+    equations
+        v == p.v - n.v;
+        v == R * i;
+    end
+end

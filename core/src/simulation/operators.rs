@@ -74,6 +74,7 @@ impl Cmp {
     }
 }
 pub(super) enum Formula {
+    Expr(crate::kernel::Expr),
     Compare(Cmp, Option<f64>),
     Switch(Cmp, f64),
     Abs,
@@ -96,6 +97,12 @@ impl Formula {
                 .ok_or("2 à 32 entrées attendues")
         };
         Ok(match kind {
+            "Fcn" => (
+                Self::Expr(crate::kernel::Expr::fcn(
+                    prop("Expr").ok_or("Expression Fcn absente")?,
+                )?),
+                1,
+            ),
             "Switch" => {
                 let (op, limit) = match prop("Criteria").unwrap_or("u2 > Threshold") {
                     "u2 > Threshold" => (Cmp::Gt, num("Threshold")?),
@@ -156,6 +163,7 @@ impl Formula {
         let a = v[inputs[0]];
         let mut values = inputs.iter().map(|i| v[*i]);
         match self {
+            Self::Expr(e) => e.eval([a, 0.]),
             Self::Compare(op, b) => u8::from(op.test(a, b.unwrap_or_else(|| v[inputs[1]]))) as f64,
             Self::Switch(op, threshold) => {
                 if op.test(v[inputs[1]], *threshold) {

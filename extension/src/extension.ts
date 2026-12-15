@@ -2,7 +2,7 @@ import { BlockEditor,createDiagram,importDiagram,editorType } from './BlockEdito
 import * as vscode from 'vscode'
 import { activatePackage, browse, unload, extensionApi } from './Addons'
 import { registerLanguageTools } from './LanguageTools'
-import { RustTools } from './RustTools'
+import { RustTools,file } from './RustTools'
 
 const { window, commands } = vscode
 
@@ -51,6 +51,14 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     context.subscriptions.push(window.registerCustomEditorProvider(editorType,new BlockEditor(),{webviewOptions:{retainContextWhenHidden:true}}))
+    register('inspectBinary',async uri=>{
+        uri??=(await window.showOpenDialog({canSelectMany:false,filters:{MATLAB:['p','mexw64','mexa64','mexmaci64','mexmaca64']}}))?.[0]
+        if(uri)await rust.showLibraryModel(vscode.workspace.asRelativePath(uri,false),new Uint8Array())
+    })
+    register('previewApp',async uri=>{
+        uri??=(await window.showOpenDialog({canSelectMany:false,filters:{Application:['m','mlapp']}}))?.[0]
+        if(uri)await rust.showLibraryModel(vscode.workspace.asRelativePath(uri,false),await file(uri))
+    })
     register('loadToolbox',()=>activatePackage())
     register('loadLibrary',()=>activatePackage(true))
     register('browseToolbox',async()=>{

@@ -1,4 +1,21 @@
-// Only model panels request solver runs from the extension.
+declare function acquireVsCodeApi():{postMessage(message:unknown):void}
+const form=document.querySelector<HTMLFormElement>('#app-form')
+if(form){
+    const api=acquireVsCodeApi()
+    for(const slider of Array.from(form.querySelectorAll<HTMLInputElement>('input[type=range]'))){
+        slider.oninput=()=>{slider.nextElementSibling!.textContent=slider.value}
+    }
+    form.onsubmit=e=>{
+        e.preventDefault()
+        const id=(e.submitter as HTMLElement|null)?.dataset.actionApp
+        if(!id)return
+        const values:Record<string,number>=Object.create(null)
+        for(const el of Array.from(form.querySelectorAll<HTMLInputElement>('[data-control]'))){
+            values[el.dataset.control!]=el.type==='checkbox'?Number(el.checked):el.valueAsNumber
+        }
+        api.postMessage({type:'appAction',id,values})
+    }
+}
 import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { type Chart, ramp, swatches, lineColor } from './Charts'

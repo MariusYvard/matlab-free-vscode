@@ -542,7 +542,7 @@ fn parse(
                 pins,
             )
         }
-        "Product" | "Abs" | "Signum" | "MinMax" | "Switch" | "RelationalOperator"
+        "Fcn" | "Product" | "Abs" | "Signum" | "MinMax" | "Switch" | "RelationalOperator"
         | "CompareToConstant" | "Logic" | "Bias" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)

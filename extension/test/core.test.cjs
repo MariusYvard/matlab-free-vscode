@@ -47,6 +47,37 @@ test('toolbox activation, explicit consent, dependencies and independent API ses
     assert.equal(lib.lookup('triple'),undefined)
 })
 
+test('portable MEX, active Simscape component and App Designer calculation', async t=>{
+    const host={workspace:{isTrusted:true},window:{
+        showOpenDialog:async()=>[{scheme:'file',fsPath:path.resolve('../examples/extensions')}],
+        showInformationMessage:async()=>'Activer'
+    }}
+    const lib=bundle('Addons',host)
+    const report=await lib.activatePackage(true)
+    assert.equal(report.components.length,5)
+    assert.deepEqual(report.names.sort(),['hypot2','quadratic'])
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    assert.equal((await s.project('disp(hypot2(3,4))',lib.lookup)).text,'5\n')
+    assert.equal((await lib.extensionApi().evaluateMex(readFileSync('../examples/extensions/quadratic.c','utf8'),'disp(gateway(3))')).text,'16\n')
+    const {systems}=await s.call('diagram',readFileSync('../examples/extensions/isolant.mdl'))
+    const simulate=()=>s.call('simulate',JSON.stringify([systems[0],4,.01,1]))
+    await assert.rejects(simulate())
+    lib.bindComponents(systems)
+    const {traces}=await simulate()
+    assert.ok(Math.abs(traces[0].values[400]-(290+20/Math.E))<.02)
+    const {readApp,runAction,appPage}=bundle('AppDesigner')
+    const app=readApp(readFileSync('../examples/Amplifier.m','utf8'))
+    assert.match(appPage(app),/Calculer/)
+    const values={Input:4,Gain:3,Result:0}
+    assert.match(await runAction(app,'Calculate',values,s),/data-spectrum/)
+    assert.equal(app.fields.get('Result').value,12)
+    await assert.rejects(runAction(app,'Calculate',{...values,Gain:11},s),/limites/)
+    app.handlers.set('CalculatePushed',["system('bad')"])
+    await assert.rejects(runAction(app,'Calculate',values,s),/non prise/)
+    assert.equal(app.fields.get('Result').value,12)
+})
+
 test('worker: selection, plot, MAT import/export, error recovery', async t => {
     const { RustSession } = bundle('RustSession')
     const s = new RustSession()
@@ -311,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,38)
+    assert.equal(Object.keys(catalog).length,39)
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])

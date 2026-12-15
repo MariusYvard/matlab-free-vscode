@@ -7,6 +7,7 @@ mod electrical;
 mod figures;
 mod fourier;
 mod hierarchy;
+mod kernel;
 mod linalg;
 mod linear;
 mod mat;
@@ -16,6 +17,7 @@ mod script;
 mod signal;
 mod simulation;
 mod simulink;
+pub mod ssc;
 mod stiff;
 pub use simulation::simulate;
 mod tables;
@@ -167,6 +169,11 @@ mod wasm {
             15 => simulink::bundle(bytes)?,
             16 => return save_slx(bytes),
             17 => toolbox::read(bytes)?,
+            18 => ssc::compile(text()?)?,
+            19 => {
+                crate::kernel::Mex::parse(text()?)?;
+                json!(true)
+            }
             13 => figure(bytes)?,
             14 => {
                 let (system, duration, step, input): (Value, f64, f64, f64) =

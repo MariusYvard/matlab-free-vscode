@@ -37,6 +37,29 @@ plot(v)
 - Les comparaisons, `true`, `false`, `logical`, `islogical`, `isfinite`, `isnan`, `isinf`, `~`, `&`, `|`, `xor`, `any` et `all` renvoient des logiques. Les opérateurs scalaires `&&` et `||` évitent l'évaluation du second opérande lorsque le premier suffit. Utilisez `double` pour convertir un masque en valeurs numériques.
 - `A(A<0)=0`, `A(mask,:)` et `A(:,mask)` fonctionnent dans les dimensions existantes. Une sélection linéaire de matrice suit l'ordre des colonnes. Les sélections numériques vides sont ramenées à `[]` sans conserver leur orientation. `find` accepte jusqu'à trois sorties, une limite et la direction `first` ou `last`. `nnz` compte les valeurs non nulles. La suppression de lignes avec `A(mask,:)=[]` reste hors périmètre.
 
+## Extensions portables 0.18.0
+
+### MEX et P-code
+
+Le [lecteur Rust](../core/src/kernel.rs) reconnaît deux signatures de calcul dans une passerelle C à paramètres `nlhs, plhs, nrhs, prhs`. Les [exemples](../examples/extensions) définissent la syntaxe exacte. Ces fichiers de démonstration ciblent le lecteur intégré. Ils ne contiennent pas les contrôles d’arguments nécessaires pour une compilation native.
+
+- [hypot2.c](../examples/extensions/hypot2.c) affecte un ou deux `double` avec `mxGetScalar` et renvoie un `mxCreateDoubleScalar`.
+- [quadratic.c](../examples/extensions/quadratic.c) lit `mxGetDoubles` ou `mxGetPr`, crée une sortie de même taille et parcourt les éléments avec un indice `mwIndex`. Seuls les réels double 2D sont visés.
+- Les opérateurs `+ - * /` utilisent l’arithmétique réelle double, même pour les constantes entières. Certaines fonctions mathématiques sont admises, notamment `sin`, `sqrt` et `fabs`. Aucun préprocesseur, compilateur, pointeur arbitraire ou appel externe. Une passerelle doit tenir dans 16 Kio ASCII et respecter la grammaire complète. Les résultats non finis sont refusés.
+
+Les fichiers `.p` et MEX natifs sont inventoriés par extension. Leur contenu ne devient jamais une fonction Rust. Si une source compatible de même nom est disponible, elle est utilisée. Cela diffère de la priorité native et ne prouve aucune équivalence des résultats. Les sources `.m` et `.c` homonymes d’une même bibliothèque sont exclues en cas de conflit. Le [relais externe](../interop/README.md) utilise des fichiers MAT entre deux environnements. La vérification SciPy de cette interface ne démontre pas l’exécution du relais avec MATLAB.
+
+### Applications
+
+Le lecteur décompresse seulement le document `matlab/document.xml` de l’application et en extrait les paragraphes de code. La [vue App Designer](../extension/src/AppDesigner.ts) interprète des créations simples, valeurs et limites littérales, champs numériques, curseurs, cases à cocher, boutons, libellés et axes. Le code de démarrage et le modèle interne `appModel.mat` sont ignorés. Les actions `ButtonPushedFcn` et `ValueChangedFcn` explicites doivent utiliser `createCallbackFcn`. Un bouton déclenche le calcul. Le moteur accepte une suite bornée de calculs locaux, des sorties scalaires, `num2str` et `plot`. Les sorties sont mises à jour ensemble après succès. La mise en page, les états privés, les scripts externes et les autres callbacks ne sont pas reproduits. Dans les archives, le budget supplémentaire est de 12 Mio pour 128 fichiers `.mlapp` de 4 Mio maximum chacun.
+
+### Blocs
+
+- `Fcn` utilise `u` ou `u(1)`, `pi`, les opérations arithmétiques, la puissance et des fonctions mathématiques usuelles. L’expression est analysée une fois au début de la simulation. Les paramètres de modèle ne peuvent pas lancer du code.
+- Le [lecteur SSC](../core/src/ssc.rs) reconnaît les déclarations, branches, unités et équations des cinq exemples. Gardez les noms de variables, la structure des sections et les unités. Adaptez le nom du composant, le nom du fichier et le coefficient positif. Dans le modèle, utilisez un bloc `Reference` avec `SourceBlock` de la forme `custom_lib/Insulation` et `SourceType` égal au nom du composant. Un paramètre de bloc explicite remplace la valeur par défaut. Réouvrez le modèle après activation de la bibliothèque. Le solveur utilise les lois physiques déjà implémentées. Les composants SSC arbitraires et les S-Functions ne sont pas émulés.
+
+L’API v1 ajoute `evaluateMex(source, code)` avec une fonction de session nommée `gateway`, `extractApp(bytes)` et `inspectComponent(source)`. Les [tests du moteur](../core/tests/portable.rs) et [tests du worker](../extension/test/core.test.cjs) couvrent les calculs, l’activation et des cas de refus.
+
 ## Bibliothèques et extensions
 
 La version 0.17.0 ajoute les commandes `matlab-free.loadToolbox`, `loadLibrary`, `browseToolbox` et `unloadToolbox` sous le même préfixe. Le [lecteur Rust](../core/src/toolbox.rs) parcourt les archives ZIP ou MLTBX de 128 Mio maximum sans les déployer. Limites de 8 192 entrées, 12 Mio de contenu retenu, 512 fonctions ou classes de 1 Mio et 128 modèles de 4 Mio. Seul le premier niveau est lu dans un dossier. Les noms de fonctions ambigus, les répertoires `private`, `+package` et `@classe` sont écartés dans une archive. La résolution charge au plus 16 sources externes par exécution. Le code doit rester dans le sous-ensemble interprété et provenir d’une source de confiance.

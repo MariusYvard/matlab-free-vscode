@@ -27,6 +27,7 @@ export const catalog:Record<string,Spec>={
     Step:{label:'Échelon',symbol:'↱',inputs:0,params:{Time:'0.5',Before:'0',After:'1'}},
     Constant:{label:'Constante',symbol:'1',inputs:0,params:{Value:'1'}},
     Sin:{label:'Sinusoïde',symbol:'∿',inputs:0,params:{Amplitude:'1',Frequency:'2',Phase:'0',Bias:'0'}},
+    Fcn:{label:'Fonction',symbol:'f(u)',inputs:1,params:{Expr:'u^2'}},
     Gain:{label:'Gain',symbol:'×',inputs:1,params:{Gain:'2'}},
     Sum:{label:'Somme',symbol:'Σ',inputs:2,params:{Inputs:'+-'}},
     Integrator:{label:'Intégrateur',symbol:'∫',inputs:1,params:{InitialCondition:'0'}},
@@ -164,6 +165,7 @@ export function encode(model:Model){
             const value=b.params[key]
             const choices=options(b.kind,key)
             if(typeof value!=='string'||value.length>120||!value.trim()||!(choices?choices.includes(value):
+                key==='Expr'?/^[A-Za-z0-9+*/().^ -]+$/.test(value):
                 key==='InputSignalNames'?/^[A-Za-z]\w*,[A-Za-z]\w*$/.test(value)&&new Set(value.split(',')).size===2:
                 key==='OutputSignals'?value.split(',').length<=4&&value.split(',').every(path=>path.split('.').every(part=>/^[A-Za-z]\w*$/.test(part))):
                 key==='DelayLength'?/^\d+$/.test(value)&&Number(value)<=1024:

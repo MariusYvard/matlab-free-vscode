@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.17.0",
+  "version": "0.18.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -59,7 +59,9 @@
       }
     ],
     "commands": [
-      {"command":"matlab-free.loadToolbox","title":"MATLAB: Activer une toolbox (.mltbx ou .zip)"},
+      {"command":"matlab-free.inspectBinary","title":"MATLAB: Identifier un fichier P-code ou MEX"},
+      {"command":"matlab-free.previewApp","title":"MATLAB: Prévisualiser une application (.mlapp ou classe .m)"},
+      {"command":"matlab-free.loadToolbox","title":"MATLAB: Activer une toolbox (.mltbx, .mlappinstall ou .zip)"},
       {"command":"matlab-free.loadLibrary","title":"MATLAB: Activer un dossier de fonctions et de blocs"},
       {"command":"matlab-free.browseToolbox","title":"MATLAB: Parcourir la toolbox active"},
       {"command":"matlab-free.unloadToolbox","title":"MATLAB: Désactiver la toolbox"},
@@ -171,6 +173,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"matlab-free.inspectBinary","when":"resourceExtname =~ /^(\\.p|\\.mexw64|\\.mexa64|\\.mexmaci64|\\.mexmaca64)$/","group":"navigation"},
         {
           "command": "matlab-free.importDiagram",
           "when": "resourceExtname == .mdl || resourceExtname == .slx",
@@ -224,6 +227,11 @@
           {
             "filenamePattern": "*.mat"
           },
+          {"filenamePattern":"*.mlapp"},
+          {"filenamePattern":"*.mexw64"},
+          {"filenamePattern":"*.mexa64"},
+          {"filenamePattern":"*.mexmaci64"},
+          {"filenamePattern":"*.mexmaca64"},
           {
             "filenamePattern": "*.mlx"
           },

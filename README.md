@@ -9,13 +9,33 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.17.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.18.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
 
-## Version 0.17.0
+## Version 0.18.0
+
+### Ce que vous pouvez réutiliser
+
+| Fichier ou bloc | Dans VS Code | Limites |
+|---|---|---|
+| Source MEX `.c` | Activez le dossier ou la toolbox puis appelez le nom du fichier depuis un script. Le moteur Rust interprète une passerelle scalaire ou une boucle élément par élément. | Une ou deux entrées scalaires ou une matrice réelle, une sortie. Les sources doivent respecter les formes documentées. |
+| MEX natif et P-code `.p` | Utilisez **MATLAB: Identifier un fichier P-code ou MEX**. Une source compatible de même nom peut fournir le calcul. | Le VSIX n’exécute aucun binaire natif et ne décode pas le P-code. Le relais facultatif `interop/mfv_call.m` du dépôt exige MATLAB et reste à valider dans ce logiciel. |
+| App Designer | Ouvrez un `.mlapp` ou choisissez **MATLAB: Prévisualiser une application (.mlapp ou classe .m)**. Modifiez une valeur puis cliquez sur une action reconnue. | Vue simplifiée, calculs numériques et tracés 2D. Le démarrage automatique, les interfaces complexes et les autres actions restent désactivés. |
+| Blocs personnalisés | Dans la bibliothèque, cherchez **Fonction** et saisissez par exemple `sin(u) + u^2`. Enregistrez le diagramme puis simulez-le. | Une entrée et une sortie scalaires. Les S-Functions natives restent exclues. |
+| Simscape `.ssc` | Activez une bibliothèque de composants avant d’ouvrir un modèle qui les référence. | Cinq formes d’équations reconnues pour la résistance, le condensateur, l’inductance, la résistance thermique et l’amortisseur en translation. |
+
+Les archives `.mlappinstall` compatibles se consultent comme des bibliothèques. Aucune installation automatique. Les résultats d’une application restent dans son panneau. Une action inconnue ne donne jamais au fichier le droit d’exécuter du code natif.
+
+### Essai avec les fichiers du dépôt
+
+1. Activez le [dossier de démonstration](examples/extensions) dans VS Code, puis exécutez [portable.m](examples/portable.m). Vous devez obtenir `[0 1 4 9]` et `5`. Ouvrez ensuite [isolant.mdl](examples/extensions/isolant.mdl) et simulez quatre secondes avec un pas de 0,01 s. La température approche 297,36 K.
+2. Prévisualisez [Amplifier.m](examples/Amplifier.m), réglez **Input** sur 4 et **Gain** sur 3 puis cliquez sur **Calculer**. Le résultat vaut 12 et la courbe apparaît dans le panneau.
+3. Ouvrez [formule.mdl](examples/formule.mdl) dans l’éditeur de blocs pour modifier la loi `u^2+2*u`.
+
+Consultez les [formes acceptées et leurs tests](docs/rust.md#extensions-portables-0180) et la [procédure pour les fichiers natifs avec MATLAB](interop/README.md).
 
 ### Réutiliser des fonctions et des blocs
 
-1. Dans un espace de travail de confiance, ouvrez la palette de commandes et choisissez **MATLAB: Activer une toolbox (.mltbx ou .zip)** ou **MATLAB: Activer un dossier de fonctions et de blocs**. Sélectionnez une source locale de confiance et vérifiez le bilan avant de confirmer.
+1. Dans un espace de travail de confiance, ouvrez la palette de commandes et choisissez **MATLAB: Activer une toolbox (.mltbx, .mlappinstall ou .zip)** ou **MATLAB: Activer un dossier de fonctions et de blocs**. Sélectionnez une source locale de confiance et vérifiez le bilan avant de confirmer.
 2. **MATLAB: Parcourir la toolbox active** ouvre une source ou un modèle. Dans un script, appelez une fonction par son nom. Par exemple, placez le code ci-dessous dans `triple.m` dans un dossier séparé, activez ce dossier et lancez `a = triple(7)` dans un autre fichier. Le résultat attendu est 21.
 3. Dans l’éditeur de diagrammes, **+ Bloc externe** propose les blocs et sous-systèmes modifiables d’un fichier `.mdl` ou `.slx`. Choisissez le modèle dans la bibliothèque active ou sur disque, puis branchez la copie. Le modèle d’origine reste intact. La copie ne suit pas les changements de la bibliothèque.
 4. **MATLAB: Désactiver la toolbox** retire les sources disponibles. Une seule bibliothèque reste active en mémoire par fenêtre. Les fonctions du dossier du script ont priorité.
@@ -26,7 +46,7 @@ function y = triple(x)
 end
 ```
 
-Le bilan compte des **candidats**. Ouvrir un modèle ne garantit ni son import dans l’éditeur ni sa simulation. Les applications, installateurs, MEX, P-code, scripts de démarrage et callbacks de masque ne sont pas exécutés. Les blocs physiques pris en charge se simulent dans la visionneuse.
+Le bilan compte des **candidats**. Ouvrir un modèle ne garantit ni son import dans l’éditeur ni sa simulation. Les installateurs, MEX natifs, fichiers P-code, scripts de démarrage et callbacks de masque ne sont pas exécutés. Les blocs physiques pris en charge se simulent dans la visionneuse.
 
 ### Connecter une autre extension VS Code
 
@@ -84,7 +104,7 @@ Dans la palette de commandes, choisissez **MATLAB: Nouveau diagramme de blocs**.
 
 ![Éditeur de blocs et simulation intégrée](docs/editor.png)
 
-La bibliothèque réunit **36 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
+La bibliothèque réunit **37 blocs en sept familles**. Essayez le modèle **Boucle PID** ou recherchez `commutateur`, `abs`, `produit` ou `horloge`. Avec un bloc sélectionné, **Dupliquer** (`Ctrl+D`) reprend ses réglages sans ses fils. **Disposer** réorganise le schéma. Les boutons **Annuler** et **Rétablir** conservent jusqu’à 80 modifications dans la vue.
 
 Pour partir d’un fichier existant, faites un clic droit sur un `.mdl` ou un `.slx` puis choisissez **MATLAB: Créer une copie modifiable du diagramme**. Choisissez le système à reprendre et un nouveau fichier `.mdl`. La copie conserve les sous-systèmes compatibles ayant chacun 1 à 4 entrées et 1 à 4 sorties. Si la hiérarchie ne peut pas être reprise, l’éditeur peut proposer une copie aplatie des calculs reconnus. Elle laisse les styles, annotations, scripts et réglages du solveur dans le fichier original. Les paramètres externes et les blocs hors catalogue peuvent empêcher la conversion. Essayez avec [une boucle de régulation](examples/feedback.mdl) ou [deux sous-systèmes imbriqués](examples/hierarchie.mdl).
 

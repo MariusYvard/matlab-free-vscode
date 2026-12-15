@@ -399,3 +399,17 @@ v=sinc([-1 0 0.5]); p=pow2db([1 100]); q=db2pow(p); g=db2mag([-20 0 20]);
             for k,expected in [('P',p),('f',f),('Q',q),('g',g)]:
                 close(d[k].ravel(),expected)
     print('Parallel regions, implicit constraints, Welch PSD and quiver FIG verified')
+
+    # The optional native relay runs elsewhere. Verify its MAT boundary here.
+    script.write_text("args = {3,4};")
+    request=folder/'request.mat'
+    cli(script,'--save',request)
+    args=io.loadmat(request)['args']
+    assert args.shape==(1,2) and args[0,0].item()==3 and args[0,1].item()==4
+    response=folder/'response.mat'
+    io.savemat(response,{'out1':5.0},do_compression=True)
+    script.write_text("doubleResult = 2*out1;")
+    check=folder/'response-check.mat'
+    cli(script,'--load',response,'--save',check)
+    assert io.loadmat(check)['doubleResult'].item()==10
+    print('MAT relay boundary verified with SciPy, without invoking MATLAB')

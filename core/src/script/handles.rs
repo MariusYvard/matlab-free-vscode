@@ -88,6 +88,7 @@ impl Parser<'_> {
         }
         let mut child = Parser {
             functions: self.functions.clone(),
+            mex: self.mex.clone(),
             classes: self.classes.clone(),
             t,
             at,

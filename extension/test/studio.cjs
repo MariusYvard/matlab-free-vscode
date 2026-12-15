@@ -99,7 +99,7 @@ async function main(){
         await run()
         assert.match(await page.locator('#samples').innerText(),/1.977/)
         await snap('studio')
-        assert.equal(await page.locator('.tile').count(),36)
+        assert.equal(await page.locator('.tile').count(),37)
         await page.click('#copy-block')
         assert.equal(await page.locator('[data-kind=Gain]').count(),2)
         assert.equal(await page.locator('[data-wire]').count(),3)
@@ -252,7 +252,7 @@ async function main(){
         await page.selectOption('[data-ports=Outport]','2')
         await run()
         assert.equal(await page.locator('#signals button').count(),2)
-        assert.equal(await page.locator('#matches').innerText(),'36')
+        assert.equal(await page.locator('#matches').innerText(),'37')
         await snap('multiports')
         host.window.showOpenDialog=async()=>[{path:'../examples/melangeur.mdl'}]
         for(const kind of ['SubSystem','Sum']){

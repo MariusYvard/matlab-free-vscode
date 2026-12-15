@@ -1,0 +1,20 @@
+component Insulation
+    nodes
+        p = foundation.thermal.thermal;
+        n = foundation.thermal.thermal;
+    end
+    parameters
+        R = {2, 'K/W'};
+    end
+    variables
+        T = {0, 'K'};
+        Q = {0, 'W'};
+    end
+    branches
+        Q : p.Q -> n.Q;
+    end
+    equations
+        T == p.T - n.T;
+        T == R * Q;
+    end
+end

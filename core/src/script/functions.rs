@@ -194,6 +194,13 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if let Some(mex) = self
+            .mex
+            .get(name)
+            .filter(|_| !self.functions.contains_key(name))
+        {
+            return mex.call(args, nout);
+        }
         if nout == 1
             && matches!(name, "feval" | "arrayfun" | "cellfun")
             && !self.functions.contains_key(name)

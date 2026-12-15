@@ -1,0 +1,20 @@
+component Storage
+    nodes
+        p = foundation.electrical.electrical;
+        n = foundation.electrical.electrical;
+    end
+    parameters
+        c = {0.001, 'F'};
+    end
+    variables
+        v = {0, 'V'};
+        i = {0, 'A'};
+    end
+    branches
+        i : p.i -> n.i;
+    end
+    equations
+        v == p.v - n.v;
+        i == c * v.der;
+    end
+end
