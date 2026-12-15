@@ -413,3 +413,24 @@ v=sinc([-1 0 0.5]); p=pow2db([1 100]); q=db2pow(p); g=db2mag([-20 0 20]);
     cli(script,'--load',response,'--save',check)
     assert io.loadmat(check)['doubleResult'].item()==10
     print('MAT relay boundary verified with SciPy, without invoking MATLAB')
+
+    # Retain row orientation, even kernel centering and Hermitian reconstruction.
+    for case, n in enumerate((255, 256, 257, 512, 2048, 8192, 65536)):
+        x = rng.normal(size=(1, n))
+        a = rng.normal(size=(9, 7)) + 1j*rng.normal(size=(9, 7))
+        k = rng.normal(size=(2+case%2, 3+case%3))
+        io.savemat(src, {'x':x, 'a':a, 'k':k})
+        script.write_text("""f=fft(x); restored=ifft(f,'symmetric'); h=hilbert(x);
+whole=conv2(a,k); center=conv2(a,k,'same'); inside=conv2(a,k,'valid');""")
+        dst = folder / f'spectral-{case}.mat'
+        cli(script,'--load',src,'--save',dst)
+        d = io.loadmat(dst)
+        whole = signal.convolve2d(a,k)
+        row,col = k.shape[0]//2,k.shape[1]//2
+        expected = dict(f=np.fft.fft(x), restored=x, h=signal.hilbert(x),
+                        whole=whole, center=whole[row:row+9,col:col+7],
+                        inside=signal.convolve2d(a,k,mode='valid'))
+        for key,value in expected.items():
+            assert d[key].shape == value.shape
+            close(d[key],value)
+    print("42 FFT, analytic signal and convolution comparisons passed")

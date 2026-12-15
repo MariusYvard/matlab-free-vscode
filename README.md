@@ -39,6 +39,22 @@ Les convertisseurs Simulink-PS et PS-Simulink des circuits électriques pris en 
 
 La couverture reste partielle pour les scripts, les bibliothèques de blocs, les réseaux physiques et les formats propriétaires. Ces ajouts ne permettent pas d’exécuter arbitrairement un MEX, du P-code ou une application App Designer.
 
+### Résultats de la 0.22.0
+
+Sur Windows, par rapport à la 0.21.0, le script complet de FFT passe de **1,603 à 1,215 ms** en médiane et un lot de 256 produits 2 × 2 de **0,705 à 0,487 ms**. Pour un seul produit 2 × 2, le temps passe de 0,221 à 0,201 ms. Les échanges avec le Worker et la charge du poste pèsent sur ces petites durées.
+
+Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49531278814) vérifie **65 sorties sur 65 et 20 648 valeurs** dans le moteur natif et le VSIX. Il couvre notamment la FFT, la SVD, les produits complexes, une rampe intégrée sous Simulink et une tension mesurée en millivolts sous Simscape. Les six scénarios chronométrés contrôlent séparément 43 202 valeurs.
+
+| Script complet sur le même serveur Linux | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,344 ms | 0,459 ms | 1,093 ms |
+| FFT de 8 192 points | 0,182 ms | 0,219 ms | 0,639 ms |
+| Filtre sur 16 384 points | 0,370 ms | 0,531 ms | 0,767 ms |
+| Valeurs singulières 40 × 40 | 0,110 ms | 0,105 ms | 0,460 ms |
+| Réponse à un échelon de 2 001 points | 1,543 ms | 0,164 ms | 0,297 ms |
+
+Les temps sont des médianes de 31 exécutions après cinq passages de chauffe. Sur ces mesures, le VSIX exécute la réponse à un échelon environ 5,2 fois plus vite que MATLAB. Le moteur Rust natif a aussi une médiane légèrement inférieure sur la SVD. MATLAB garde l’avantage sur le produit matriciel, la FFT et le filtre, ainsi que sur la SVD face au VSIX. Ces résultats ne démontrent pas une supériorité générale. Le [rapport détaillé](docs/performances.md) donne les résultats par version, les ralentissements et les limites de la comparaison. Pour explorer les mesures hors ligne, téléchargez le [rapport interactif](docs/performances-0.22.0.html) et ouvrez-le dans un navigateur.
+
 ## Version 0.21.0
 
 ### Calcul spectral et exécution parallèle
