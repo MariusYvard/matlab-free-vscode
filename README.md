@@ -31,6 +31,23 @@ disp(etat)
 
 Essayez [l’ajustement exponentiel](examples/ajustement.m), [le routage entre sous-systèmes](examples/routage.mdl) et [le MOSFET avec charge capacitive](examples/mosfet_rc.mdl). Consultez les [signatures et limites](docs/rust.md) avant de transposer un modèle.
 
+### Mesures de la 0.29.0
+
+Sous Windows, les quatre appels à l’API de la 0.29 prennent les durées médianes suivantes en millisecondes, démarrage inclus. Les scripts sont identiques dans les deux cas.
+
+| Édition Windows | Quatre démarrages | Une session | Facteur |
+|---|---:|---:|---:|
+| Native | 731,600 | 166,475 | 4,39 × |
+| Portable | 807,801 | 193,774 | 4,17 × |
+
+Sur un signal modifié, la FFT portable passe de 0,363 à 0,365 ms sur la première campagne et de 0,445 à 0,609 ms sur la seconde. Les écarts de temps changent de sens entre les mesures directes WebAssembly. Aucun gain stable n’est établi sur ce scénario.
+
+Sur le serveur Linux, Rust seul obtient une médiane inférieure à MATLAB sur 6 des sept scripts. Avec les échanges du VSIX natif, 3 scripts sur 7 restent plus rapides, à savoir le produit 256 × 256, le filtrage et la réponse à un échelon. La SVD répétée bénéficie de la réutilisation des valeurs singulières. Les conditions du serveur diffèrent d’une exécution à l’autre. Ce classement ne prouve ni une accélération générale ni une progression par rapport au classement de la 0.28.
+
+Sur les références MATLAB R2025b, Simulink et Simscape, 120 sorties totalisant 82 944 valeurs respectent les tolérances. Les huit scénarios de performance contrôlent séparément 112 834 valeurs. Les tests complémentaires portent sur [12 ajustements comparés à SciPy](docs/check-fit.py), une charge RC, la diode interne et le routage des signaux. Ces derniers cas ne constituent pas une validation complète des modèles Simscape et Simulink.
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49599752205) · [Mesures et régressions](docs/performances.md) · [Rapport hors ligne](docs/performances-0.29.0.html) · [Données](docs/benchmark-0.29.0.json)
+
 ## Version 0.28.0
 
 Résolvez un système non linéaire et concevez un filtre numérique à deux fréquences de coupure directement dans un fichier `.m`.

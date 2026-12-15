@@ -1,5 +1,104 @@
 # Performances de MATLAB Free
 
+## Version 0.29.0 du 15 décembre 2026
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49599752205) · [Rapport interactif](performances-0.29.0.html) · [Données](benchmark-0.29.0.json)
+
+### MATLAB R2025b et moteurs Rust sur le même serveur Linux
+
+Sur le serveur Linux, Rust seul obtient une médiane inférieure à MATLAB sur 6 des sept scripts. Avec les échanges du VSIX natif, 3 scripts sur 7 restent plus rapides, à savoir le produit 256 × 256, le filtrage et la réponse à un échelon. La SVD répétée bénéficie de la réutilisation des valeurs singulières. Les conditions du serveur diffèrent d’une exécution à l’autre. Ce classement ne prouve ni une accélération générale ni une progression par rapport au classement de la 0.28. La simulation utilise des préparations différentes et reste hors classement. Les temps sont en millisecondes après cinq passages de chauffe et 31 mesures, hors rendu graphique. Processeur du serveur Linux — AMD EPYC 7763 64-Core Processor.
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif |
+|---|---:|---:|---:|---:|
+| Produit 128 × 128 | 0,673 | 0,446 | 1,223 | 0,772 |
+| Produit 256 × 256 | 3,055 | 1,971 | 6,409 | 2,854 |
+| Puissance 32 | 0,178 | 0,189 | 0,690 | 0,524 |
+| FFT | 0,321 | 0,180 | 0,804 | 0,392 |
+| Filtrage | 0,684 | 0,324 | 0,610 | 0,531 |
+| SVD | 0,165 | 0,035 | 0,291 | 0,244 |
+| Échelon | 1,929 | 0,242 | 0,521 | 0,419 |
+| Simulation | 69,188 | 0,050 | 0,374 | 0,316 |
+
+### Windows, mêmes scripts et deux éditions de la 0.29
+
+| Scénario | Portable | Natif | Séries gagnées par le natif |
+|---|---:|---:|---:|
+| Démarrage | 90,255 | 183,630 | 0/6 |
+| Calcul scalaire à chaud | 0,247 | 0,489 | 2/6 |
+| Produit 128 × 128 | 1,954 | 2,684 | 3/6 |
+| Produit 256 × 256 | 10,043 | 6,748 | 5/6 |
+| Puissance 32 | 2,322 | 2,780 | 2/6 |
+| FFT | 1,427 | 1,220 | 3/6 |
+| Filtrage | 1,801 | 2,094 | 2/6 |
+| SVD | 0,495 | 0,621 | 0/6 |
+| Échelon | 1,071 | 1,293 | 2/6 |
+| Simulation | 0,696 | 0,714 | 4/6 |
+
+### Windows, durée de quatre appels à l’API de la 0.29
+
+| Édition Windows | Quatre démarrages | Une session | Facteur |
+|---|---:|---:|---:|
+| Native | 731,600 | 166,475 | 4,39 × |
+| Portable | 807,801 | 193,774 | 4,17 × |
+
+Onze séries alternées après un essai de chauffe, en millisecondes. Chaque mesure inclut le démarrage et quatre scripts scalaires, avec quatre espaces indépendants ou un espace partagé. Les résultats des quatre appels sont vérifiés après chaque série. Cette mesure compare deux méthodes de la même version. Une session partagée conserve les variables et doit être fermée après usage. Le script de mesure utilise les dépendances de développement de l’extension et les workers extraits des VSIX.
+
+### Windows, comparaison avec la 0.28
+
+Les colonnes indiquent les médianes en millisecondes des workers déjà lancés, puis le rapport ancien temps / nouveau temps. Au-dessus de 1 la 0.29 est plus rapide. L’ordre alterne entre les deux éditions sur cinq séries de 31 mesures après cinq passages de chauffe chacune. Les petites différences dépendent des conditions de mesure.
+
+| Scénario | Natif 0.28 → 0.29 | Facteur | Portable 0.28 → 0.29 | Facteur |
+|---|---:|---:|---:|---:|
+| FFT avec signal modifié | 0,503 → 0,521 | 0,97 × | 0,363 → 0,365 | 0,99 × |
+| SVD avec matrice modifiée | 0,439 → 0,441 | 1,00 × | 0,285 → 0,312 | 0,91 × |
+| FFT avec signal identique | 0,593 → 0,619 | 0,96 × | 5,681 → 12,672 | 0,45 × |
+| 64 FFT de 1 000 points | 3,880 → 3,673 | 1,06 × | 7,059 → 6,258 | 1,13 × |
+| Welch | 0,956 → 0,979 | 0,98 × | 1,443 → 1,460 | 0,99 × |
+| Lecture de source | 1,737 → 2,050 | 0,85 × | 0,290 → 0,293 | 0,99 × |
+| Produit 128 × 128 | 1,340 → 1,326 | 1,01 × | 1,440 → 1,552 | 0,93 × |
+| Produit 256 × 256 | 3,717 → 3,699 | 1,00 × | 8,126 → 7,910 | 1,03 × |
+| Puissance 32 | 1,584 → 1,623 | 0,98 × | 1,586 → 1,325 | 1,20 × |
+| FFT | 1,104 → 1,065 | 1,04 × | 1,159 → 1,136 | 1,02 × |
+| Filtrage | 1,561 → 1,561 | 1,00 × | 1,170 → 1,238 | 0,95 × |
+| SVD | 0,605 → 0,586 | 1,03 × | 0,417 → 0,392 | 1,06 × |
+| Échelon | 0,999 → 1,032 | 0,97 × | 8,735 → 7,817 | 1,12 × |
+| Export MAT | 3,784 → 3,793 | 1,00 × | 4,773 → 5,162 | 0,92 × |
+| Import MAT | 4,210 → 4,062 | 1,04 × | 4,630 → 4,706 | 0,98 × |
+
+### Seconde campagne sous Windows
+
+Une seconde exécution des cas isolés et des entrées modifiées utilise les mêmes fichiers VSIX. Sur un signal modifié, la FFT portable passe de 0,363 à 0,365 ms sur la première campagne et de 0,445 à 0,609 ms sur la seconde. Les écarts de temps changent de sens entre les mesures directes WebAssembly. Aucun gain stable n’est établi sur ce scénario.
+
+| Scénario | Natif 0.28 → 0.29 | Facteur | Portable 0.28 → 0.29 | Facteur |
+|---|---:|---:|---:|---:|
+| FFT isolée | 0,458 → 0,461 | 0,99 × | 0,439 → 0,438 | 1,00 × |
+| FFT avec signal modifié | 0,638 → 0,630 | 1,01 × | 0,445 → 0,609 | 0,73 × |
+| SVD avec matrice modifiée | 0,598 → 0,610 | 0,98 × | 0,462 → 0,484 | 0,95 × |
+
+### FFT sans worker
+
+Le test charge directement les deux modules WebAssembly dans Node. Chaque série comporte 21 paires de 64 calculs après échauffement. On change le premier échantillon avant chaque FFT de 8 192 points. L’interpréteur, la transaction et la création de la réponse JSON restent compris. On compare les fichiers MAT finaux hors chronométrage. Les chiffres ci-dessous sont les médianes des temps moyens par calcul en millisecondes.
+
+| Ordre de chargement | 0.28 | 0.29 |
+|---|---:|---:|
+| 0.28 puis 0.29 | 0,350 | 0,476 |
+| 0.29 puis 0.28 | 0,457 | 0,384 |
+| 0.28 puis 0.29 à nouveau | 0,364 | 0,354 |
+
+### Protocole
+
+Les comparaisons entre versions excluent le démarrage du worker et la lecture des fichiers. Les résultats MAT finaux sont comparés en dehors du chronométrage. Les lignes avec données modifiées changent un coefficient avant chaque appel et incluent cette écriture. Les scénarios historiques FFT et SVD incluent la génération des données. Dans le cas SVD, le même tableau est recréé à chaque passage. Le test modifié force une nouvelle décomposition.
+
+Pour reproduire la comparaison, extraire les deux VSIX de même plateforme dans deux répertoires et exécuter ces commandes à la racine du dépôt. Remplacer `native` par `wasm` pour les éditions portables. Python avec NumPy et SciPy permet de comparer les fichiers MAT lorsque leurs octets diffèrent.
+
+```sh
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native isolated
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native changing
+node docs/bench-session.cjs nouveau/extension/out native
+node docs/bench-wasm-fft.cjs ancien/extension/out/mfv_core.wasm nouveau/extension/out/mfv_core.wasm
+```
+
 ## Version 0.28.0 du 15 décembre 2026
 
 [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49589843247) · [Rapport interactif](performances-0.28.0.html) · [Données](benchmark-0.28.0.json)
