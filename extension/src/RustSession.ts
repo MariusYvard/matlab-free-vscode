@@ -4,6 +4,13 @@ import type { Operation } from './Core'
 
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
+    static preferWasm = () => false
+    runtime(): Promise<{engine: 'native' | 'wasm', reason: string}> {
+        const task = this.queue.then(() => this.execute('runtime', ''))
+        this.queue = task.then(() => {}, () => {})
+        return task
+    }
+
     private worker?: Worker
     private queue = Promise.resolve()
     private disposed = false
@@ -60,9 +67,9 @@ export class RustSession {
         }
     }
 
-    private execute(operation: Operation, data: Uint8Array | string): Promise<any> {
+    private execute(operation: Operation | "runtime", data: Uint8Array | string): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
-        const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'))
+        const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm()}})
         return new Promise((resolve, reject) => {
             const cleanup = () => {
                 clearTimeout(timer)

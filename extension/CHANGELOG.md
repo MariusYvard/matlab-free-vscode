@@ -1,5 +1,12 @@
 # Historique
 
+## 0.24.0
+
+- Deux éditions autonomes, portable WebAssembly et native avec WebAssembly en secours.
+- Session Rust persistante pour les scripts, les données, les diagrammes et les simulations.
+- Commande « MATLAB: Afficher le moteur actif » et paramètre `matlabFree.engine`.
+- Reprise des entrées validées en mémoire après une interruption du processus natif.
+
 ## 0.23.0
 
 - Sérialisation directe des métadonnées des variables vers le Worker de VS Code.

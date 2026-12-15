@@ -2,6 +2,7 @@ import { BlockEditor,createDiagram,importDiagram,editorType } from './BlockEdito
 import * as vscode from 'vscode'
 import { activatePackage, browse, unload, extensionApi } from './Addons'
 import { registerLanguageTools } from './LanguageTools'
+import { RustSession } from './RustSession'
 import { RustTools,file } from './RustTools'
 
 const { window, commands } = vscode
@@ -17,6 +18,8 @@ function currentSection(editor: vscode.TextEditor) {
 }
 
 export async function activate(context: vscode.ExtensionContext) {
+    RustSession.preferWasm = () => !vscode.workspace.isTrusted ||
+        vscode.workspace.getConfiguration('matlabFree').get('engine') === 'wasm'
     registerLanguageTools(context)
     const rust = new RustTools()
     context.subscriptions.push(rust, window.registerCustomEditorProvider('matlab-free.files',rust))
@@ -36,6 +39,13 @@ export async function activate(context: vscode.ExtensionContext) {
             catch (e) { void window.showErrorMessage('MATLAB Free · '+(e as Error).message) }
         }))
     }
+
+    register('runtime', async () => {
+        const info = await rust.runtime()
+        const label = info.engine === 'native' ? 'Rust natif' : 'Rust WebAssembly'
+        void window.showInformationMessage('MATLAB Free · ' + label + (info.reason ? ' · ' + info.reason : ''))
+        return info
+    })
 
     register('parallelSections',()=>{
         const doc=window.activeTextEditor?.document

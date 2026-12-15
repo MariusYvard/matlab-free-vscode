@@ -9,6 +9,8 @@ from scipy.io import loadmat
 
 root = Path(sys.argv[1])
 engines = ['matlab','rust','vsix'] if (root/'matlab.json').exists() else ['rust','vsix']
+if len(sys.argv)>3:
+    engines.append('native')
 reports = {key: json.loads((root/(key+'.json')).read_text()) for key in engines}
 
 def read(key,name):
@@ -29,6 +31,11 @@ result = dict(platform=platform.system(),machine=platform.machine(),cpu=cpu,unit
               warm=stats(reports['vsix']['warm']))
 if len(sys.argv)>2:
     result['vsix_sha256']=hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
+if 'native' in engines:
+    result['native_sha256']=hashlib.sha256(Path(sys.argv[3]).read_bytes()).hexdigest()
+    result['nativeCold']=stats(reports['native']['cold'],11)
+    result['nativeWarm']=stats(reports['native']['warm'])
+    print('native startup + request / warm request',result['nativeCold']['p50'],result['nativeWarm']['p50'])
 print(result['platform'],cpu,'| median / p95, milliseconds')
 for case in ['matrix','fourier','filtering','singular','response','simulation']:
     ref=read(engines[0],case)

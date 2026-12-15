@@ -585,7 +585,6 @@ pub fn diagram(bytes: &[u8]) -> Result<Value> {
     diagram_project(bytes, |_| None)
 }
 
-#[cfg(target_arch = "wasm32")]
 pub(crate) fn bundle(mut buf: &[u8]) -> Result<Value> {
     // name, NUL, little-endian byte count, unmodified model bytes.
     let mut files = BTreeMap::new();

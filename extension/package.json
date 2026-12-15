@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.23.0",
+  "version": "0.24.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -58,7 +58,20 @@
         "path": "./syntaxes/matlab.tmLanguage.json"
       }
     ],
+    "configuration": {
+      "title": "MATLAB Free",
+      "properties": {
+        "matlabFree.engine": {
+          "type": "string",
+          "enum": ["auto", "wasm"],
+          "default": "auto",
+          "scope": "machine",
+          "description": "Moteur des nouvelles sessions. Auto utilise le moteur natif embarqué si disponible. Choisissez wasm pour imposer WebAssembly."
+        }
+      }
+    },
     "commands": [
+      {"command":"matlab-free.runtime","title":"MATLAB: Afficher le moteur actif"},
       {"command":"matlab-free.inspectBinary","title":"MATLAB: Identifier un fichier P-code ou MEX"},
       {"command":"matlab-free.previewApp","title":"MATLAB: Prévisualiser une application (.mlapp ou classe .m)"},
       {"command":"matlab-free.loadToolbox","title":"MATLAB: Activer une toolbox (.mltbx, .mlappinstall ou .zip)"},
@@ -259,6 +272,7 @@
     "compile": "node build-core.js && node esbuild.js",
     "watch": "node build-core.js && node esbuild.js --watch",
     "package-ext": "node build-core.js && node esbuild.js --production",
+    "package:native": "node package-native.js",
     "package": "vsce package --no-dependencies",
     "lint": "eslint src --ext .ts",
     "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs"

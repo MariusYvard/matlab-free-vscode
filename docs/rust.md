@@ -2,6 +2,14 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Exécution dans VS Code à partir de la 0.24.0
+
+Le [processus de calcul](../core/src/bin/mfv-worker.rs) échange sur ses tubes standard avec le [worker](../extension/src/worker.ts). Il envoie la signature `MFV1` au lancement. Chaque demande commence par deux entiers u32 petit-boutistes donnant le numéro d’opération et le nombre d’octets. La réponse est précédée d’une longueur i32 signée, négative pour une erreur de calcul. Les résultats binaires restent des octets. Les autres réponses sont en JSON UTF-8. Les requêtes sont limitées à 32 Mio, ou 128 Mio pour la lecture d’une toolbox. Le client natif limite les réponses à 256 Mio.
+
+Seul le binaire embarqué de la plateforme ciblée peut démarrer. Les sources et les fichiers sont transmis en mémoire. La version portable ne lance aucun processus de calcul externe. Dans un espace sans confiance, l’extension privilégie WebAssembly si VS Code autorise son activation. Les deux éditions partagent le répartiteur Rust `handle`. L’interface de commande `mfv-core` reste distincte.
+
+Le journal en mémoire conserve les exécutions réussies, leurs fonctions résolues, les imports de données et de traces. Les essais de résolution incomplets et les calculs en erreur en sont exclus. Un chargement MAT réussi remplace les variables et leur historique. La reprise recalcule les résultats et peut donc introduire des écarts d’arrondi. Elle suppose des entrées déterministes et ne garantit aucune restauration après un arrêt du worker ou de VS Code.
+
 ## Comparer les résultats à MATLAB
 
 Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi quatre modèles Simulink et quatre circuits Simscape. Les huit modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.

@@ -494,3 +494,81 @@ test('0.23 examples, workspace metadata and transactional errors',async t=>{
     assert.deepEqual(after.vars,before.vars)
     assert.match(after.text,/1\+2i/)
 })
+
+test('runtime choice is real, including forced WebAssembly', async t => {
+    const { RustSession } = bundle('RustSession')
+    const expected = process.env.MFV_EXPECT || 'wasm'
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    assert.equal((await s.runtime()).engine, expected)
+    await s.call('run','a = 3;')
+    await assert.rejects(s.call('run','a = 99; a(0)'), /Ligne 1/)
+    assert.equal((await s.call('run','disp(a)')).text,'3\n')
+    assert.equal((await s.runtime()).engine, expected)
+    RustSession.preferWasm = () => true
+    const portable = new RustSession()
+    t.after(() => portable.dispose())
+    assert.equal((await portable.runtime()).engine, 'wasm')
+})
+
+test('native crash recovers committed inputs, binary data and resolved source', {
+    skip: process.env.MFV_EXPECT !== 'native', timeout: 15000
+}, async t => {
+    const { Worker } = require('node:worker_threads')
+    const { once } = require('node:events')
+    // Keep the child handle private to the fixture. Kill only its own process.
+    const worker = new Worker(`
+        const {parentPort,workerData} = require('node:worker_threads')
+        const cp = require('node:child_process')
+        const spawn = cp.spawn
+        let child
+        cp.spawn = (...args) => child = spawn(...args)
+        parentPort.on('message',request => {
+            if (request.crash) {
+                child.once('exit', () => parentPort.postMessage({stopped:true}))
+                child.kill()
+            }
+        })
+        require(workerData.file)
+    `, {eval:true, workerData:{file:path.resolve('out/worker.js')}})
+    t.after(() => worker.terminate())
+    async function call(operation,data,crash=false) {
+        const response = once(worker,'message')
+        worker.postMessage({operation,data,crash})
+        const [{error,result}] = await response
+        if(error) throw Error(error)
+        return result
+    }
+    assert.equal((await call('runtime')).engine, 'native')
+    await call('run','a = 4;')
+    const mat = await call('save')
+    await call('run','clear')
+    await call('load',mat)
+    await call('loadCsv',Buffer.from('x\0' + '1,2\n3,4\n'))
+    const code = 'z = triple(a);'
+    assert.equal((await call('project',JSON.stringify([code,{}]))).missing,'triple')
+    await call('project',JSON.stringify([code,{triple:'function y=triple(a)\ny=a*3;\nend'}]))
+    await assert.rejects(call('run','a=90; a(0)'),/Ligne 1/)
+    const stopped = new Promise(resolve => {
+        worker.on('message',msg => { if (msg.stopped) resolve() })
+    })
+    await call('runtime','',true)
+    await stopped
+    assert.equal((await call('run','disp(a+x(2,2)+z)')).text,'20\n')
+    assert.equal((await call('runtime')).engine, 'wasm')
+})
+
+test('a missing packaged executable falls back before the first assignment', {
+    skip: process.env.MFV_EXPECT !== 'native'
+}, async t => {
+    const fs = require('node:fs')
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-portable-'))
+    t.after(() => fs.rmSync(dir,{recursive:true}))
+    for (const file of ['mfv_core.wasm','worker.js']) fs.copyFileSync(path.resolve('out',file),path.join(dir,file))
+    const { session } = require('../../test/perf/worker.cjs')
+    await session(path.join(dir,'worker.js'),async call => {
+        await call('run','v = 19;')
+        assert.equal((await call('runtime')).engine,'wasm')
+        assert.equal((await call('run','disp(v+1)')).text,'20\n')
+    })
+})

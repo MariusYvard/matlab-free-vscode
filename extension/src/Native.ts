@@ -1,0 +1,93 @@
+import { join } from 'node:path'
+import { operations, Operation } from './Core'
+import type { ChildProcessByStdio } from 'node:child_process'
+import type { Readable, Writable } from 'node:stream'
+
+declare const MFV_TARGET: string
+type Pipe = ChildProcessByStdio<Writable, Readable, null>
+type Pending = { resolve: (value: Buffer) => void, reject: (error: Error) => void }
+
+// One request in flight. Pipe reads can split either the header or the payload.
+export class Native {
+    private pending?: Pending
+    private header = Buffer.alloc(4)
+    private body?: Buffer
+    private offset = 0
+    private timer?: NodeJS.Timeout
+    private closed = false
+
+    static async open() {
+        if (!MFV_TARGET || MFV_TARGET !== process.platform + '-' + process.arch) return
+        const { spawn } = require('node:child_process') as typeof import('node:child_process')
+        const exe = join(__dirname, process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker')
+        const pipe = spawn(exe, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
+        const native = new Native(pipe)
+        await native.wait(2500)
+        return native
+    }
+
+    private constructor(private pipe: Pipe) {
+        const stop = () => this.close()
+        pipe.on('error', stop).on('exit', stop)
+        pipe.stdin.on('error', stop)
+        pipe.stdout.on('error', stop).on('end', stop).on('data', chunk => this.read(chunk))
+    }
+
+    get stopped() { return this.closed }
+
+    close() {
+        if (this.closed) return
+        this.closed = true
+        clearTimeout(this.timer)
+        this.pending?.reject(Error('Moteur natif indisponible'))
+        this.pending = undefined
+        this.pipe.kill()
+    }
+
+    private wait(ms: number) {
+        return new Promise<Buffer>((resolve, reject) => {
+            if (this.closed) return reject(Error('Moteur arrêté'))
+            this.pending = { resolve, reject }
+            this.timer = setTimeout(() => this.close(), ms)
+        })
+    }
+
+    private ready = false
+    private read(chunk: Buffer) {
+        let start = 0
+        while (start < chunk.length) {
+            if (!this.pending) return this.close()
+            const dst = this.body ?? this.header
+            const n = chunk.copy(dst, this.offset, start)
+            start += n
+            this.offset += n
+            if (this.offset < dst.length) return
+            this.offset = 0
+            if (!this.ready) {
+                if (dst.toString() !== 'MFV1') return this.close()
+                this.ready = true
+            } else if (!this.body) {
+                const size = Math.abs(dst.readInt32LE())
+                if (!size || size > 256 * 1024 * 1024) return this.close()
+                this.body = Buffer.allocUnsafe(size)
+                continue
+            }
+            clearTimeout(this.timer)
+            this.pending.resolve(dst)
+            this.pending = this.body = undefined
+        }
+    }
+
+    async request(operation: Operation, input: Uint8Array) {
+        if (this.closed) throw Error('Moteur arrêté')
+        const frame = Buffer.allocUnsafe(8 + input.length)
+        frame.writeUInt32LE(operations.indexOf(operation))
+        frame.writeUInt32LE(input.length, 4)
+        frame.set(input, 8)
+        const reply = this.wait(8500)
+        this.pipe.stdin.write(frame)
+        const bytes = await reply
+        if (this.header.readInt32LE() < 0) return { error: bytes.toString() }
+        return { result: operation.startsWith('save') ? Uint8Array.from(bytes) : JSON.parse(bytes.toString()) }
+    }
+}

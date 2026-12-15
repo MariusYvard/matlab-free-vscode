@@ -3,7 +3,7 @@ const {Worker}=require('node:worker_threads')
 const {performance}=require('node:perf_hooks')
 const fs=require('node:fs')
 const path=require('node:path')
-const [file,out,model]=process.argv.slice(2)
+const [file,out,model,backend='vsix']=process.argv.slice(2)
 
 async function session(file,run){
     const worker=new Worker(path.resolve(file))
@@ -20,7 +20,14 @@ async function session(file,run){
             worker.postMessage({operation,data})
         })
     }
-    try{return await run(call)}finally{await worker.terminate()}
+    try {
+        const result = await run(call)
+        if (require.main === module) {
+            const info = await call('runtime')
+            if (info.engine !== (backend === 'native' ? 'native' : 'wasm')) throw Error(JSON.stringify(info))
+        }
+        return result
+    } finally { await worker.terminate() }
 }
 
 async function main(){
@@ -52,11 +59,11 @@ async function main(){
                 if(i>=5)times.push(performance.now()-start)
             }
             samples[key]=times
-            if(sim)fs.writeFileSync(path.join(out,'vsix-simulation.json'),JSON.stringify(result.traces[0].values))
-            else fs.writeFileSync(path.join(out,'vsix-'+key+'.mat'),await call('save',''))
+            if(sim)fs.writeFileSync(path.join(out,backend+'-simulation.json'),JSON.stringify(result.traces[0].values))
+            else fs.writeFileSync(path.join(out,backend+'-'+key+'.mat'),await call('save',''))
         })
     }
-    fs.writeFileSync(path.join(out,'vsix.json'),JSON.stringify(samples))
+    fs.writeFileSync(path.join(out,backend+'.json'),JSON.stringify(samples))
 }
 module.exports = {session}
 if (require.main === module) main().catch(e=>{console.error(e);process.exitCode=1})

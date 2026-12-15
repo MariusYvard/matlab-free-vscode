@@ -4,6 +4,19 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.24.0
+
+### Choisir le moteur dans VS Code
+
+| Édition | Quand la choisir |
+|---|---|
+| `win32-x64` ou `linux-x64` | Sur un hôte d’extension Windows ou Linux x64, pour lancer le moteur Rust natif fourni avec le VSIX. |
+| Portable | Sur les autres plateformes ou pour utiliser uniquement WebAssembly. |
+
+Installez une seule édition. Ouvrez un fichier `.m`, exécutez une section puis lancez **MATLAB: Afficher le moteur actif** dans la palette de commandes. Le réglage `matlabFree.engine` vaut `auto` par défaut. Pour imposer WebAssembly aux nouvelles sessions, choisissez `wasm`. Enregistrez vos variables avant de redémarrer la session, car un redémarrage volontaire les efface.
+
+Le moteur natif partage les 23 opérations du moteur WebAssembly, y compris les imports MAT et les simulations de diagrammes. Si le binaire manque ou ne démarre pas, WebAssembly prend le relais. En cas d’interruption du processus natif, le worker tente de reconstituer la session en mémoire à partir des entrées validées, fichiers résolus compris. Il passe aussi à WebAssembly avant de dépasser 1 024 requêtes mémorisées ou 32 Mio. Le journal disparaît à la fermeture. Un calcul qui dépasse le délai global de 10 secondes peut réinitialiser la session. Pensez à sauvegarder les résultats importants au format MAT.
+
 ## Version 0.23.0
 
 ### Fenêtres glissantes et filtrage

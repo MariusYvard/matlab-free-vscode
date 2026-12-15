@@ -14,8 +14,41 @@ jobs:
       contents: read
     uses: ./.github/workflows/checks.yml
 
+  windows:
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: extension
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Package Windows x64 with the embedded fallback
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npm ci
+          npm run package:native
+          $version = node -p "require('./package.json').version"
+          python ../test/check_vsix.py $version win32-x64
+          if ($LASTEXITCODE) { exit 1 }
+          $env:MFV_EXPECT = 'native'
+          node --test test/core.test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matlab-free-vscode-win32-x64-${{ github.sha }}
+          path: extension/*win32-x64*.vsix
+          retention-days: 14
+
   release:
-    needs: checks
+    needs: [checks, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -25,7 +58,8 @@ jobs:
       - name: Download artifact
         uses: actions/download-artifact@v4
         with:
-          name: matlab-free-vscode-${{ github.sha }}
+          pattern: matlab-free-vscode-*${{ github.sha }}
+          merge-multiple: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

@@ -11,15 +11,34 @@ const targetDir = path.resolve(root, 'core', process.env.CARGO_TARGET_DIR || 'ta
 fs.copyFileSync(path.join(targetDir, target, 'release', 'mfv_core.wasm'), 'out/mfv_core.wasm')
 fs.copyFileSync(path.join(root, 'LICENSE'), 'LICENSE')
 
-// Include notices from the exact versions linked into the portable runtime.
+const targets = [target]
+for (const name of ['mfv-worker', 'mfv-worker.exe']) fs.rmSync(path.join('out',name),{force:true})
+if (process.env.MFV_BUILD_NATIVE) {
+    const host = execFileSync('rustc', ['-vV'], {encoding:'utf8'}).match(/^host: (\S+)/m)[1]
+    if (!host.startsWith('x86_64-') || !host.includes(process.platform === 'win32' ? 'windows' : 'linux'))
+        throw Error('Rust host mismatch')
+    targets.push(host)
+    execFileSync('cargo', ['build','--locked','--release','--target',host,'--bin','mfv-worker'], {
+        cwd: path.join(root,'core'), stdio:'inherit'
+    })
+    const exe = process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker'
+    fs.copyFileSync(path.join(targetDir,host,'release',exe), path.join('out',exe))
+}
+
+// Include notices for the union of linked platforms.
+const seen = new Set()
+const notices = []
+for (const target of targets) {
 const metadata = JSON.parse(execFileSync('cargo', [
     'metadata', '--locked', '--format-version', '1', '--filter-platform', target
 ], {cwd: path.join(root,'core'), encoding:'utf8', maxBuffer:8*1024*1024}))
-const notices = []
 for (const pkg of metadata.packages.filter(p => p.source)) {
+    if (seen.has(pkg.id)) continue
+    seen.add(pkg.id)
     const dir = path.dirname(pkg.manifest_path)
     const licenses = fs.readdirSync(dir).filter(name => /^LICENSE/.test(name))
     notices.push(pkg.name + ' ' + pkg.version + ' · ' + pkg.license)
     for (const name of licenses) notices.push(fs.readFileSync(path.join(dir,name),'utf8'))
+}
 }
 fs.writeFileSync('out/THIRD_PARTY.txt', notices.join('\n\n'))

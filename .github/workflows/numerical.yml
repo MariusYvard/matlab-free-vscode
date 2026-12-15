@@ -46,13 +46,22 @@ jobs:
           rustup default stable
           (cd extension && npm ci && npm run package)
           MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
+      - name: Verify the native VSIX against the same MATLAB outputs
+        run: |
+          (cd extension && npm run package:native)
+          python test/check_vsix.py "$(node -p "require('./extension/package.json').version")" linux-x64
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=native-worker.json python test/parity/compare.py
       - name: Time the native release build and the packaged VSIX on this runner
         run: |
           cargo build --release --example timings --locked --manifest-path core/Cargo.toml
           core/target/release/examples/timings test/perf test/parity/mfv_decay.slx
-          unzip -q extension/*.vsix extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
+          portable=$(ls extension/matlab-free-vscode-[0-9]*.vsix)
+          native=$(ls extension/*linux-x64*.vsix)
+          unzip -q "$native" 'extension/out/*' -d "$RUNNER_TEMP/native"
+          unzip -q "$portable" extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
           node test/perf/worker.cjs "$RUNNER_TEMP/bench/extension/out/worker.js" test/perf test/parity/mfv_decay.slx
-          python test/perf/report.py test/perf extension/*.vsix
+          node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx native
+          python test/perf/report.py test/perf "$portable" "$native"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -64,6 +73,7 @@ jobs:
             test/perf/matlab-*.mat
             test/perf/matlab.json
             worker.json
+            native-worker.json
             comparison.json
           if-no-files-found: warn
           retention-days: 30

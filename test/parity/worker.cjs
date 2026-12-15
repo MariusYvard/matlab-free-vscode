@@ -19,5 +19,7 @@ async function main(){
         const result=await call('simulate',JSON.stringify([systems[0],Number(args[0]),Number(args[1]),1]))
         process.stdout.write(JSON.stringify(result))
     }else throw Error('Unsupported parity command')
+    const info = await call('runtime')
+    if (info.engine !== (process.env.MFV_EXPECT || 'wasm')) throw Error(JSON.stringify(info))
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>worker.terminate())

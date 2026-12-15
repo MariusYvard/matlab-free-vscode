@@ -9,7 +9,20 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.23.0 embarque un moteur numérique écrit en Rust et compilé en WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.24.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.24.0
+
+### Choisir le moteur dans VS Code
+
+| Édition | Quand la choisir |
+|---|---|
+| `win32-x64` ou `linux-x64` | Sur un hôte d’extension Windows ou Linux x64, pour lancer le moteur Rust natif fourni avec le VSIX. |
+| Portable | Sur les autres plateformes ou pour utiliser uniquement WebAssembly. |
+
+Installez une seule édition. Ouvrez un fichier `.m`, exécutez une section puis lancez **MATLAB: Afficher le moteur actif** dans la palette de commandes. Le réglage `matlabFree.engine` vaut `auto` par défaut. Pour imposer WebAssembly aux nouvelles sessions, choisissez `wasm`. Enregistrez vos variables avant de redémarrer la session, car un redémarrage volontaire les efface.
+
+Le moteur natif partage les 23 opérations du moteur WebAssembly, y compris les imports MAT et les simulations de diagrammes. Si le binaire manque ou ne démarre pas, WebAssembly prend le relais. En cas d’interruption du processus natif, le worker tente de reconstituer la session en mémoire à partir des entrées validées, fichiers résolus compris. Il passe aussi à WebAssembly avant de dépasser 1 024 requêtes mémorisées ou 32 Mio. Le journal disparaît à la fermeture. Un calcul qui dépasse le délai global de 10 secondes peut réinitialiser la session. Pensez à sauvegarder les résultats importants au format MAT.
 
 ## Version 0.23.0
 
@@ -415,7 +428,7 @@ Le [guide Marketplace](docs/marketplace.md) décrit le compte éditeur et la pub
 ### Option A — VSIX pré-compilé (recommandé)
 
 1. Ouvrez [GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain) avec votre compte GitHub et sélectionnez une exécution réussie de `main`.
-2. Dans **Artifacts**, téléchargez l’archive et extrayez le fichier `.vsix`. La durée de conservation des artefacts est de 14 jours. Les versions publiées séparément apparaissent dans [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases).
+2. Dans **Artifacts**, téléchargez l’archive et choisissez le fichier `.vsix` portable ou celui pour Linux x64. Pour Windows x64, téléchargez l’archive portant la mention `win32-x64`. La durée de conservation des artefacts est de 14 jours. Les versions publiées séparément apparaissent dans [Releases](https://github.com/MariusYvard/matlab-free-vscode/releases).
 3. Dans VS Code ou Antigravity : `Ctrl+Shift+P` → **Extensions: Install from VSIX** → sélectionnez le fichier
 4. Redémarrez l'éditeur si demandé
 
@@ -427,7 +440,8 @@ rustup target add wasm32-unknown-unknown
 cd extension
 npm ci
 npm run compile
-npm run package          # → génère matlab-free-vscode-x.x.x.vsix
+npm run package          # édition portable
+npm run package:native   # édition native pour le système de compilation x64
 ```
 
 Installez ensuite le `.vsix` généré comme décrit ci-dessus.

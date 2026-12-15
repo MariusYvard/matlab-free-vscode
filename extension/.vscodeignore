@@ -11,3 +11,5 @@
 !out/mfv_core.wasm
 !out/THIRD_PARTY.txt
 !out/viewer.js
+!out/mfv-worker
+!out/mfv-worker.exe

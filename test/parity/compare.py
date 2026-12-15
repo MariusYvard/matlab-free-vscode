@@ -1,4 +1,4 @@
-"""Compare a native Rust CLI against fixed MATLAB/Simulink outputs. Never execute archive inputs."""
+"""Compare a trusted local CLI or VSIX build against fixed MATLAB/Simulink outputs."""
 from pathlib import Path
 import json
 import os
@@ -36,8 +36,13 @@ def main():
         command = [cli]
         if 'MFV_VSIX' in os.environ:
             with zipfile.ZipFile(os.environ['MFV_VSIX']) as package:
-                for name in ['worker.js','mfv_core.wasm']:
+                names = ['worker.js', 'mfv_core.wasm']
+                if os.environ.get('MFV_EXPECT') == 'native':
+                    names.append('mfv-worker.exe' if os.name == 'nt' else 'mfv-worker')
+                for name in names:
                     (Path(tmp)/name).write_bytes(package.read('extension/out/'+name))
+                    if name.startswith('mfv-worker'):
+                        (Path(tmp)/name).chmod(0o700)
             command = ['node',here/'worker.cjs',Path(tmp)/'worker.js']
         def run(*args):
             return subprocess.check_output([*command,*args], timeout=30)

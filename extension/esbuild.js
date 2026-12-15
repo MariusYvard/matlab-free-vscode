@@ -38,6 +38,7 @@ async function main() {
     sourcesContent: false,
     platform: 'node',
     outdir: 'out',
+    define: { MFV_TARGET: JSON.stringify(process.env.MFV_BUILD_NATIVE || '') },
     external: ['vscode'],
     logLevel: 'silent',
     plugins: [esbuildProblemMatcherPlugin],

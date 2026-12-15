@@ -171,6 +171,60 @@ pub fn frames(input: &str) -> Value {
     json!({"text":text,"messages":messages,"tail":&rest[rest.len()-keep..]})
 }
 
+/// Path-free operations shared by the standalone worker and WebAssembly.
+pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
+    let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
+    let reply = match op {
+        0 => {
+            return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), false)?)
+                .map_err(|e| e.to_string())
+        }
+        1 | 2 => session.open(bytes, op == 2)?,
+        3 => return session.save(),
+        4 => json!({"code":extract(bytes)?}),
+        5 => frames(text()?),
+        6 => {
+            let (code, files): (String, BTreeMap<String, String>) =
+                serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            return serde_json::to_vec(&session.execute(&code, &files, true)?)
+                .map_err(|e| e.to_string());
+        }
+        7 | 8 => {
+            let split = bytes.iter().position(|&b| b == 0).ok_or("Nom absent")?;
+            let name = std::str::from_utf8(&bytes[..split]).map_err(|e| e.to_string())?;
+            session.import_table(name, &bytes[split + 1..], op == 8)?
+        }
+        9 | 10 => return session.export_table(text()?, op == 10),
+        12 => diagram(bytes)?,
+        15 => simulink::bundle(bytes)?,
+        16 => return save_slx(bytes),
+        17 => toolbox::read(bytes)?,
+        18 => ssc::compile(text()?)?,
+        20 => session.model_bindings(
+            &serde_json::from_slice::<Vec<String>>(bytes).map_err(|e| e.to_string())?,
+        )?,
+        21 => session.import_traces(&serde_json::from_slice(bytes).map_err(|e| e.to_string())?)?,
+        22 => {
+            let (src, keys): (String, Vec<String>) =
+                serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            session.action(&src, &keys)?
+        }
+        19 => {
+            crate::kernel::Mex::parse(text()?)?;
+            json!(true)
+        }
+        13 => figure(bytes)?,
+        14 => {
+            let (system, duration, step, input): (Value, f64, f64, f64) =
+                serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            simulate(&system, duration, step, input)?
+        }
+        11 => script::analysis::analyze(text()?),
+        _ => return Err("Opération inconnue".into()),
+    };
+    Ok(reply.to_string().into_bytes())
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use super::*;
@@ -190,60 +244,6 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn output() -> *const u8 {
         BUFFER.with_borrow(|b| b.as_ptr())
-    }
-    fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
-        let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
-        let reply = match op {
-            0 => {
-                return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), false)?)
-                    .map_err(|e| e.to_string())
-            }
-            1 | 2 => session.open(bytes, op == 2)?,
-            3 => return session.save(),
-            4 => json!({"code":extract(bytes)?}),
-            5 => frames(text()?),
-            6 => {
-                let (code, files): (String, BTreeMap<String, String>) =
-                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-                return serde_json::to_vec(&session.execute(&code, &files, true)?)
-                    .map_err(|e| e.to_string());
-            }
-            7 | 8 => {
-                let split = bytes.iter().position(|&b| b == 0).ok_or("Nom absent")?;
-                let name = std::str::from_utf8(&bytes[..split]).map_err(|e| e.to_string())?;
-                session.import_table(name, &bytes[split + 1..], op == 8)?
-            }
-            9 | 10 => return session.export_table(text()?, op == 10),
-            12 => diagram(bytes)?,
-            15 => simulink::bundle(bytes)?,
-            16 => return save_slx(bytes),
-            17 => toolbox::read(bytes)?,
-            18 => ssc::compile(text()?)?,
-            20 => session.model_bindings(
-                &serde_json::from_slice::<Vec<String>>(bytes).map_err(|e| e.to_string())?,
-            )?,
-            21 => {
-                session.import_traces(&serde_json::from_slice(bytes).map_err(|e| e.to_string())?)?
-            }
-            22 => {
-                let (src, keys): (String, Vec<String>) =
-                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-                session.action(&src, &keys)?
-            }
-            19 => {
-                crate::kernel::Mex::parse(text()?)?;
-                json!(true)
-            }
-            13 => figure(bytes)?,
-            14 => {
-                let (system, duration, step, input): (Value, f64, f64, f64) =
-                    serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-                simulate(&system, duration, step, input)?
-            }
-            11 => script::analysis::analyze(text()?),
-            _ => return Err("Opération inconnue".into()),
-        };
-        Ok(reply.to_string().into_bytes())
     }
     #[no_mangle]
     pub extern "C" fn process(op: u32) -> i32 {
