@@ -355,6 +355,8 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "Phase",
             "InitialCondition",
             "LowerLimit",
+            "LowerValue",
+            "UpperValue",
             "UpperLimit",
             "P",
             "I",

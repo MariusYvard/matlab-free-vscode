@@ -161,6 +161,8 @@ const PARAMETERS: &[&str] = &[
     "InitialConditionForFilter",
     "UpperLimit",
     "LowerLimit",
+    "LowerValue",
+    "UpperValue",
     "Port",
     "SourceBlock",
     "SourceType",

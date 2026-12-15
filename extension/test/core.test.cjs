@@ -622,6 +622,8 @@ test('fixed dead zone in editor, SLX and simulator', async t=>{
     }
     const simulate=async()=>s.call('simulate',JSON.stringify([await sys(),1,0.1,0]))
     blocks[1].params={LowerValue:'-1',UpperValue:'2'}
+    const params=(await sys()).blocks.find(b=>b.type==='DeadZone').params
+    assert.deepEqual([params.LowerValue,params.UpperValue],['-1','2'])
     for(const [x,y] of [[-2,-1],[-1,0],[0,0],[2,0],[5,3]]) {
         blocks[0].params.Value=String(x)
         assert.ok((await simulate()).traces[0].values.every(v=>v===y))

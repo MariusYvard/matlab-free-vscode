@@ -10,7 +10,7 @@ on:
       - 'core/examples/timings.rs'
       - 'extension/src/worker.ts'
       - 'extension/src/Native.ts'
-      - 'core/src/bin/mfv-worker.rs'
+      - 'core/src/**/*.rs'
 
 permissions:
   contents: read
