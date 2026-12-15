@@ -1,5 +1,88 @@
 # Performances de MATLAB Free
 
+## Version 0.28.0 du 15 décembre 2026
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49589843247) · [Rapport interactif](performances-0.28.0.html) · [Données](benchmark-0.28.0.json)
+
+### MATLAB R2025b et moteurs Rust sur le même serveur Linux
+
+Sur le serveur Linux, Rust seul devance MATLAB sur quatre des sept scripts en temps médian. En incluant les échanges du VSIX natif, seule la réponse à un échelon reste plus rapide que dans MATLAB. Ces mesures ne permettent pas de conclure à une supériorité générale. La simulation utilise des préparations différentes et reste hors classement. Les temps sont en millisecondes après cinq passages de chauffe et 31 mesures, hors rendu graphique. Processeur du serveur Linux — Intel(R) Xeon(R) 6973P-C.
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif |
+|---|---:|---:|---:|---:|
+| Produit 128 × 128 | 0,367 | 0,384 | 1,018 | 0,582 |
+| Produit 256 × 256 | 1,492 | 1,676 | 5,614 | 2,093 |
+| Puissance 32 | 0,083 | 0,177 | 0,595 | 0,326 |
+| FFT | 0,173 | 0,159 | 0,456 | 0,267 |
+| Filtrage | 0,350 | 0,293 | 0,552 | 0,417 |
+| SVD | 0,109 | 0,024 | 0,193 | 0,126 |
+| Échelon | 1,511 | 0,171 | 0,310 | 0,271 |
+| Simulation | 55,027 | 0,036 | 0,268 | 0,192 |
+
+### Windows, mêmes scripts et deux éditions de la 0.28
+
+| Scénario | Portable | Natif | Séries gagnées par le natif |
+|---|---:|---:|---:|
+| Démarrage | 66,846 | 132,483 | 0/6 |
+| Calcul scalaire à chaud | 0,131 | 0,309 | 1/6 |
+| Produit 128 × 128 | 1,524 | 1,702 | 2/6 |
+| Produit 256 × 256 | 7,029 | 5,003 | 4/6 |
+| Puissance 32 | 0,979 | 1,737 | 1/6 |
+| FFT | 0,829 | 1,131 | 1/6 |
+| Filtrage | 1,156 | 1,542 | 2/6 |
+| SVD | 0,558 | 0,520 | 4/6 |
+| Échelon | 0,785 | 0,951 | 2/6 |
+| Simulation | 0,573 | 0,534 | 5/6 |
+
+### Windows, comparaison avec la 0.27
+
+Les colonnes indiquent les médianes en millisecondes des workers déjà lancés, puis le rapport ancien temps / nouveau temps. Au-dessus de 1 la 0.28 est plus rapide. L’ordre alterne entre les deux éditions sur cinq séries de 31 mesures après cinq passages de chauffe chacune. Les petites différences dépendent des conditions de mesure.
+
+| Scénario | Natif 0.27 → 0.28 | Facteur | Portable 0.27 → 0.28 | Facteur |
+|---|---:|---:|---:|---:|
+| 16 scripts indépendants | 11,287 → 0,473 | 23,87 × | 1,941 → 0,240 | 8,10 × |
+| Projet avec import des traces | 4,600 → 1,202 | 3,83 × | 3,100 → 1,401 | 2,21 × |
+| FFT avec signal modifié | 0,713 → 0,676 | 1,05 × | 0,796 → 0,887 | 0,90 × |
+| SVD avec matrice modifiée | 0,521 → 0,516 | 1,01 × | 0,579 → 0,617 | 0,94 × |
+| FFT avec signal identique | 0,366 → 0,472 | 0,78 × | 0,847 → 0,795 | 1,07 × |
+| 64 FFT de 1 000 points | 0,779 → 0,737 | 1,06 × | 3,841 → 3,690 | 1,04 × |
+| Welch | 0,928 → 0,938 | 0,99 × | 1,521 → 1,457 | 1,04 × |
+| Lecture de source | 0,622 → 0,621 | 1,00 × | 0,342 → 0,346 | 0,99 × |
+| Produit 128 × 128 | 1,755 → 1,780 | 0,99 × | 4,453 → 4,431 | 1,01 × |
+| Produit 256 × 256 | 4,337 → 4,318 | 1,00 × | 7,520 → 7,577 | 0,99 × |
+| Puissance 32 | 1,431 → 1,377 | 1,04 × | 0,846 → 0,830 | 1,02 × |
+| FFT | 0,906 → 0,893 | 1,01 × | 0,808 → 0,852 | 0,95 × |
+| Filtrage | 1,323 → 1,355 | 0,98 × | 0,875 → 0,841 | 1,04 × |
+| SVD | 0,590 → 0,418 | 1,41 × | 0,541 → 0,363 | 1,49 × |
+| Échelon | 0,885 → 0,952 | 0,93 × | 0,587 → 0,554 | 1,06 × |
+| Export MAT | 4,035 → 4,086 | 0,99 × | 1,167 → 1,153 | 1,01 × |
+| Import MAT | 6,842 → 6,546 | 1,05 × | 3,610 → 3,593 | 1,00 × |
+
+### Seconde campagne sous Windows
+
+Une seconde exécution des cas isolés et des entrées modifiées utilise les mêmes fichiers VSIX. Le sens de l’écart change pour la FFT isolée et la SVD portable à données modifiées. La FFT portable avec changement de signal est plus lente sur les deux campagnes. La dispersion ne permet pas de promettre un gain général pour la FFT.
+
+| Scénario | Natif 0.27 → 0.28 | Facteur | Portable 0.27 → 0.28 | Facteur |
+|---|---:|---:|---:|---:|
+| FFT isolée | 0,707 → 0,649 | 1,09 × | 1,830 → 2,445 | 0,75 × |
+| FFT avec signal modifié | 0,638 → 0,652 | 0,98 × | 0,519 → 0,723 | 0,72 × |
+| SVD avec matrice modifiée | 0,580 → 0,564 | 1,03 × | 1,185 → 0,995 | 1,19 × |
+
+Le test [check-nonlinear.py](check-nonlinear.py) vérifie séparément 12 systèmes à racine connue, avec des vecteurs ligne et colonne. La plus grande erreur absolue sur les racines est de 2,37 × 10⁻¹¹. Pour le relancer, passer le chemin de l’exécutable `mfv-core` en premier argument.
+
+### Protocole
+
+La simulation de projet regroupe cinq requêtes en une. Le lot remplace 16 appels séquentiels par un appel. Les tests comparent les réponses complètes à chaque tour et excluent la remise à zéro, le démarrage du worker et la lecture des fichiers. Les lignes avec données modifiées changent un coefficient avant chaque appel et incluent cette écriture. Les scénarios historiques FFT et SVD incluent la génération des données. Dans le cas SVD, le même tableau est recréé à chaque passage. Le test modifié force une nouvelle décomposition.
+
+Pour reproduire la comparaison, extraire les deux VSIX de même plateforme dans deux répertoires et exécuter ces commandes à la racine du dépôt. Remplacer `native` par `wasm` pour les éditions portables. Python avec NumPy et SciPy permet de comparer les fichiers MAT lorsque leurs octets diffèrent.
+
+```sh
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native isolated
+node docs/bench-versions.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native changing
+node docs/bench-ipc.cjs ancien/extension/out/worker.js nouveau/extension/out/worker.js native
+```
+
 ## Version 0.27.0 du 15 décembre 2026
 
 [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49580833005) · [Rapport interactif](performances-0.27.0.html) · [Données](benchmark-0.27.0.json)

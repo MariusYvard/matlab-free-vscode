@@ -31,6 +31,27 @@ plot(filter(b,a,[1 zeros(1,63)]))
 
 Essayez [le solveur et les filtres](examples/non_lineaire.m) ou ouvrez le [circuit à grille sinusoïdale](examples/mosfet.mdl). Les [limites du moteur](docs/rust.md) précisent les hypothèses du modèle.
 
+### Mesures de la 0.28.0
+
+Sous Windows, chaque ligne compare la médiane de la 0.27 puis celle de la 0.28, en millisecondes après démarrage du moteur.
+
+| Scénario | 0.27 → 0.28 | Facteur |
+|---|---:|---:|
+| 16 scripts indépendants, natif | 11,287 → 0,473 | 23,87 × |
+| Simulation avec import des traces, natif | 4,600 → 1,202 | 3,83 × |
+| FFT isolée, natif | 0,366 → 0,472 | 0,78 × |
+| FFT avec signal modifié, natif | 0,713 → 0,676 | 1,05 × |
+| SVD portable, matrice identique | 0,541 → 0,363 | 1,49 × |
+| SVD portable, matrice modifiée | 0,579 → 0,617 | 0,94 × |
+
+La FFT isolée donne des résultats variables lors d’une deuxième campagne. La FFT portable avec modification du signal ralentit sur les deux campagnes. La SVD accélère surtout lorsque les coefficients sont identiques.
+
+Sur le serveur Linux, Rust seul devance MATLAB sur quatre des sept scripts en temps médian. En incluant les échanges du VSIX natif, seule la réponse à un échelon reste plus rapide que dans MATLAB. Ces mesures ne permettent pas de conclure à une supériorité générale.
+
+Sur les références MATLAB R2025b, Simulink et Simscape, 117 sorties totalisant 82 938 valeurs respectent les tolérances. Les huit scénarios de performance contrôlent séparément 112 834 valeurs. Le MOSFET est vérifié sur un circuit analytique local. Un [test complémentaire](docs/check-nonlinear.py) contrôle le solveur sur 12 systèmes réels jusqu’à 32 inconnues.
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49589843247) · [Mesures et régressions](docs/performances.md) · [Rapport hors ligne](docs/performances-0.28.0.html) · [Données](docs/benchmark-0.28.0.json)
+
 ## Version 0.27.0
 
 Résolvez un système creux sans créer de matrice dense. Le solveur direct accepte des coefficients réels ou complexes, un ou plusieurs seconds membres denses et un pivotage partiel. Pour une matrice hermitienne définie positive, `pcg` fournit aussi le résidu et le nombre d’itérations.
