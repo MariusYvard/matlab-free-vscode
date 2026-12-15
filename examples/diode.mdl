@@ -1,0 +1,101 @@
+Model {
+  Name "Diode à seuil"
+  System {
+    Block {
+      BlockType Reference
+      Name "Alimentation"
+      SID "1"
+      Position [30, 120, 165, 184]
+      SourceType "DC Voltage Source"
+      v0 "12"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance"
+      SID "2"
+      Position [230, 120, 365, 184]
+      SourceType "Resistor"
+      R "1000"
+    }
+    Block {
+      BlockType Reference
+      Name "Diode"
+      SID "3"
+      Position [450, 120, 585, 184]
+      SourceType "Diode"
+      Vf "650"
+      Vf_unit "mV"
+      Ron "0.25"
+      Ron_unit "Ohm"
+      Goff "1e-7"
+      Goff_unit "1/Ohm"
+    }
+    Block {
+      BlockType Reference
+      Name "Masse"
+      SID "4"
+      Position [230, 310, 365, 374]
+      SourceType "Electrical Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Tension"
+      SID "5"
+      Position [450, 260, 585, 324]
+      SourceType "Voltage Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Conversion"
+      SID "6"
+      Position [650, 260, 785, 324]
+      SourceType "PS-Simulink Converter"
+      Unit "V"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [850, 260, 985, 324]
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#lconn:1"
+      Dst "1#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#lconn:1"
+      Dst "3#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#lconn:1"
+      Dst "5#rconn:2"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+  }
+}

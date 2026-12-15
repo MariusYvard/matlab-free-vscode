@@ -4,11 +4,13 @@ Le moteur est une implémentation indépendante de calcul matriciel. Le même co
 
 ## Ajouts de la 0.27.0
 
+Le démarrage du worker et la sélection du moteur disposent de 30 secondes. Chaque requête de calcul conserve son délai de 10 secondes à partir de l’envoi au moteur prêt.
+
 - `sparse/solve.rs` effectue une élimination avec pivotage partiel par colonne. Les lignes actives et les colonnes de chaque ligne sont indexées sans tableau dense de taille n². Les arguments de droite de `mldivide` sont denses. Le solveur borne la dimension à 100 000, le nombre de coefficients stockés à 500 000 pendant l’élimination et les opérations principales à 50 millions. Un système singulier ou hors budget renvoie une erreur sans modifier la session.
 - `pcg(A,b,tol,maxit,M)` accepte une matrice dense ou creuse et une colonne dense. La tolérance par défaut vaut 10⁻⁶ et la limite vaut min(n,20). Le point initial est nul. Le préconditionneur facultatif est diagonal réel strictement positif. Les indicateurs 0, 1 et 4 correspondent à la convergence, la limite d’itérations et une rupture numérique. Les opérateurs fonctionnels, la factorisation du préconditionneur et le point initial personnalisé restent à implémenter.
 - `butter` produit une ou deux sorties en coefficients directs par transformation bilinéaire des pôles. Pour les ordres élevés et les coupures proches de 0 ou 1, cette représentation peut perdre en précision. Les formes analogiques, les sections du second ordre et la conception multibande restent à implémenter.
 - La diode Foundation utilise la loi `i=Goff·v` jusqu’au seuil et `v=Ron·i+Vf·(1−Ron·Goff)` au-dessus. À chaque résolution, y compris les étapes de TR-BDF2, le moteur recalcule les états de conduction et réutilise jusqu’à huit matrices inverses par pas. Une oscillation entre régimes ou plus de 32 essais provoque une erreur. La commutation est évaluée aux instants de résolution, sans localisation continue du franchissement. Un pas plus petit peut être nécessaire.
-- Les exemples `examples/solveurs.m` et `examples/butterworth.m` illustrent les nouveaux calculs. Le modèle `mfv_diode.slx` est produit par `test/parity/divider.m` dans le banc de référence.
+- Les exemples `examples/solveurs.m` et `examples/butterworth.m` illustrent les nouveaux calculs. L’exemple `examples/diode.mdl` vérifie aussi la lecture d’un seuil en millivolts. Le modèle `mfv_diode.slx` est produit par `test/parity/divider.m` dans le banc de référence.
 
 ## Ajouts de la 0.26.0
 

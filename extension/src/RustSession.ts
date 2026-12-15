@@ -71,6 +71,11 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
+        // Wait for the worker and native handshake (or WASM fallback) before
+        // starting a script's timeout. The queue keeps this first request exclusive.
+        if (!this.worker && operation !== 'runtime') {
+            return this.execute('runtime', '').then(() => this.execute(operation, data))
+        }
         const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm()}})
         return new Promise((resolve, reject) => {
             const cleanup = () => {
@@ -91,7 +96,9 @@ export class RustSession {
                 if (error) reject(Error(error))
                 else resolve(result)
             }
-            const timer = setTimeout(() => fail(Error('Délai de calcul dépassé (10 s)')), 10000)
+            const timer = operation === 'runtime'
+                ? setTimeout(() => fail(Error('Délai de démarrage dépassé (30 s)')), 30000)
+                : setTimeout(() => fail(Error('Délai de calcul dépassé (10 s)')), 10000)
             worker.once('message', message)
             worker.once('error', fail)
             worker.once('exit', exit)

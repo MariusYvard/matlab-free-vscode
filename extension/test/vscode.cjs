@@ -78,6 +78,7 @@ exports.run = async function () {
         '%% A\nv=30;disp(v)\n%% B\ndisp(v)\n%% C\nv=7;disp(v)\n%% D\ndisp(1+1)'})
     await window.showTextDocument(parallel)
     const batch = await commands.executeCommand('matlab-free.parallelSections')
+    for (const i of [0,2,3]) assert.ok(!batch[i].error,batch[i].error)
     assert.deepEqual(batch.map(x=>x.text.trim()),['30','','7','2'])
     assert.ok(batch[1].error)
     console.log('VS Code extension host: parallel isolated sections OK')

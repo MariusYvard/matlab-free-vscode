@@ -526,3 +526,22 @@ fn diode_clamps_a_charging_capacitor_after_crossing_the_knee() {
         }
     }
 }
+
+#[test]
+fn diode_import_preserves_nondefault_coefficients_and_units() {
+    let doc = diagram(include_bytes!("../../examples/diode.mdl")).unwrap();
+    let sys = &doc["systems"][0];
+    let d = sys["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "Diode")
+        .unwrap();
+    assert_eq!(d["params"]["Vf_unit"], "mV");
+    assert_eq!(d["params"]["Goff"], "1e-7");
+    let expected = (12. * 0.25 + 1000. * 0.65 * (1. - 0.25e-7)) / 1000.25;
+    let r = simulate(sys, 0.2, 0.01, 0.).unwrap();
+    for y in r["traces"][0]["values"].as_array().unwrap() {
+        assert!((y.as_f64().unwrap() - expected).abs() < 1e-10);
+    }
+}
