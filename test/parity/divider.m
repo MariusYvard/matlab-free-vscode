@@ -7,7 +7,7 @@ end
 
 function generate(ac,milli)
 % Produce a native physical network with two resistors and a voltage probe.
-if ac && milli, mdl = 'mfv_micro'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
+if ac && milli, mdl = 'mfv_kilovolts'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
@@ -16,7 +16,7 @@ elements = 'fl_lib/Electrical/Electrical Elements/';
 if ac
     s = add_block('fl_lib/Electrical/Electrical Sources/AC Voltage Source',[mdl '/Supply'],'amp','12','frequency','5','shift','30');
     if milli
-        set_param(s,'amp_unit','uV','amp','12000','frequency_unit','kHz','frequency','0.005');
+        set_param(s,'amp_unit','kV','amp','0.012','frequency_unit','kHz','frequency','0.005');
     end
 else
     s = add_block('fl_lib/Electrical/Electrical Sources/DC Voltage Source',[mdl '/Supply'],'v0','12');
@@ -51,8 +51,8 @@ save_system(mdl,fullfile(pwd,[mdl '.slx']));
 out = sim(mdl,'ReturnWorkspaceOutputs','on');
 voltage = out.get('yout');
 if ac && milli
-    assert(numel(voltage)==21 && abs(voltage(1)-4)<1e-8);
-    save('micro_output.mat','voltage','-v7');
+    assert(numel(voltage)==21 && abs(voltage(1)-4000)<1e-6);
+    save('kilovolts_output.mat','voltage','-v7');
     return
 end
 if ac

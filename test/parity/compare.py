@@ -57,7 +57,7 @@ def main():
         for name, key, case, duration in [
             ('limits','limited','simulink.dynamic','2'),
             ('pulse','pulses','simulink.pulse','2'),
-            ('micro','voltage','simscape.micro','0.2'),
+            ('kilovolts','voltage','simscape.kilovolts','0.2'),
             ('ramp','rampArea','simulink.ramp','2'),
             ('ac','voltage','simscape.ac','0.2'),
             ('millivolts','voltage','simscape.millivolts','0.2'),
