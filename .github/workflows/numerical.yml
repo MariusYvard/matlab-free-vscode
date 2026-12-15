@@ -22,10 +22,10 @@ jobs:
       - uses: matlab-actions/setup-matlab@v3
         with:
           release: R2025b
-          products: Simulink Control_System_Toolbox Signal_Processing_Toolbox
+          products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox
       - uses: matlab-actions/run-command@v3
         with:
-          command: cd('test/parity'); reference
+          command: cd('test/parity'); reference; divider
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -35,13 +35,23 @@ jobs:
           rustup update stable --no-self-update
           cargo +stable build --locked --manifest-path core/Cargo.toml --bin mfv-core
           MFV_CLI=core/target/debug/mfv-core python test/parity/compare.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Replay the same cases using the packaged WebAssembly worker
+        run: |
+          rustup target add wasm32-unknown-unknown --toolchain stable
+          rustup default stable
+          (cd extension && npm ci && npm run package)
+          MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reference-${{ github.sha }}
           path: |
             test/parity/*.mat
-            test/parity/mfv_decay.slx
+            test/parity/*.slx
+            worker.json
             comparison.json
           if-no-files-found: warn
           retention-days: 30

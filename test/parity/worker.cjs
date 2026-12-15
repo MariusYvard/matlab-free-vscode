@@ -1,0 +1,23 @@
+// Exercise the worker shipped in a local, trusted build.
+const fs=require('node:fs')
+const {Worker}=require('node:worker_threads')
+const [workerFile,operation,source,...args]=process.argv.slice(2)
+const worker=new Worker(workerFile)
+function call(operation,data){
+    return new Promise((resolve,reject)=>{
+        worker.once('message',({error,result})=>error?reject(Error(error)):resolve(result))
+        worker.postMessage({operation,data})
+    })
+}
+async function main(){
+    const bytes=fs.readFileSync(source)
+    if(operation==='run'&&args[0]==='--save'){
+        await call('run',bytes)
+        fs.writeFileSync(args[1],await call('save',''),{flag:'wx'})
+    }else if(operation==='simulate'){
+        const {systems}=await call('diagram',bytes)
+        const result=await call('simulate',JSON.stringify([systems[0],Number(args[0]),Number(args[1]),1]))
+        process.stdout.write(JSON.stringify(result))
+    }else throw Error('Unsupported parity command')
+}
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>worker.terminate())

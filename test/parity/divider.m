@@ -1,0 +1,40 @@
+function divider
+% Produce a native physical network with two resistors and a voltage probe.
+mdl = 'mfv_divider';
+new_system(mdl);
+cleanup = onCleanup(@() close_system(mdl,0));
+set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
+    'StopTime','0.2','SaveOutput','on','SaveFormat','Array','OutputSaveName','yout');
+elements = 'fl_lib/Electrical/Electrical Elements/';
+s = add_block('fl_lib/Electrical/Electrical Sources/DC Voltage Source',[mdl '/Supply'],'v0','12');
+a = add_block([elements 'Resistor'],[mdl '/First'],'R','1000');
+b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
+g = add_block([elements 'Electrical Reference'],[mdl '/Ground']);
+v = add_block('fl_lib/Electrical/Electrical Sensors/Voltage Sensor',[mdl '/Probe']);
+c = add_block('nesl_utility/PS-Simulink Converter',[mdl '/Readout'],'Unit','V');
+h = add_block('nesl_utility/Solver Configuration',[mdl '/Configuration']);
+y = add_block('simulink/Sinks/Out1',[mdl '/Voltage']);
+handles = [s a b g v c h y];
+for i=1:numel(handles)
+    x = 70 + 175*mod(i-1,4);
+    t = 90 + 190*floor((i-1)/4);
+    set_param(handles(i),'Position',[x t x+70 t+50]);
+end
+P = @(block) get_param(block,'PortHandles');
+ps=P(s); pa=P(a); pb=P(b); pg=P(g); pv=P(v); pc=P(c); ph=P(h); py=P(y);
+wire = @(first,last) add_line(mdl,first,last,'autorouting','on');
+wire(ps.LConn(1),pa.LConn(1));
+wire(pa.RConn(1),pb.LConn(1));
+wire(pa.RConn(1),pv.LConn(1));
+wire(ps.RConn(1),pb.RConn(1));
+wire(ps.RConn(1),pg.LConn(1));
+wire(ps.RConn(1),pv.RConn(2));
+wire(ps.RConn(1),ph.RConn(1));
+wire(pv.RConn(1),pc.LConn(1));
+wire(pc.Outport(1),py.Inport(1));
+save_system(mdl,fullfile(pwd,'mfv_divider.slx'));
+out = sim(mdl,'ReturnWorkspaceOutputs','on');
+voltage = out.get('yout');
+assert(all(abs(voltage-8)<1e-8,'all') && numel(voltage)==21);
+save('divider_output.mat','voltage','-v7');
+end

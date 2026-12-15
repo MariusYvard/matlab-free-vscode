@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 import numpy as np
 from scipy.io import loadmat
@@ -28,11 +29,17 @@ def compare(name, expected, actual):
                          passed=bool(np.all(diff <= 2e-9 + 2e-7*np.abs(x))))
     print(f"{name:24s} {x.size:6d} values   max abs error {diff.max():.6g}   {results[name]['passed']}")
 
-def run(*args):
-    return subprocess.check_output([cli, *args], timeout=30)
-
 def main():
     with tempfile.TemporaryDirectory() as tmp:
+        command = [cli]
+        if 'MFV_VSIX' in os.environ:
+            with zipfile.ZipFile(os.environ['MFV_VSIX']) as package:
+                for name in ['worker.js','mfv_core.wasm']:
+                    (Path(tmp)/name).write_bytes(package.read('extension/out/'+name))
+            command = ['node',here/'worker.cjs',Path(tmp)/'worker.js']
+        def run(*args):
+            return subprocess.check_output([*command,*args], timeout=30)
+
         for group, names in groups.items():
             dest = Path(tmp) / (group+'.mat')
             run('run', here/(group+'.m'), '--save', dest)
@@ -45,6 +52,11 @@ def main():
         assert len(sim['traces']) == 1
         compare('simulink.time',reference['gridTime'],np.array(sim['time'])[:,None])
         compare('simulink.signal',reference['recorded'],np.array(sim['traces'][0]['values'])[:,None])
+        if (refs/'divider_output.mat').is_file():
+            voltages = loadmat(refs/'divider_output.mat')['voltage']
+            network = json.loads(run('simulate', refs/'mfv_divider.slx', '0.2', '0.01'))
+            assert len(network['traces']) == 1
+            compare('simscape.voltage',voltages,np.array(network['traces'][0]['values'])[:,None])
     print(f"{sum(v['passed'] for v in results.values())}/{len(results)} outputs, {sum(v['count'] for v in results.values())} elements")
     if not all(v['passed'] for v in results.values()):
         raise SystemExit('Numerical differences outside tolerance')
@@ -53,4 +65,4 @@ if __name__ == '__main__':
     try:
         main()
     finally:
-        Path('comparison.json').write_text(json.dumps(results,indent=2)+'\n', encoding='utf8')
+        Path(os.environ.get('MFV_REPORT','comparison.json')).write_text(json.dumps(results,indent=2)+'\n', encoding='utf8')
