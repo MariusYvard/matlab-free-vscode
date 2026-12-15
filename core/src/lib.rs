@@ -25,6 +25,7 @@ mod tables;
 pub mod toolbox;
 pub use figures::figure;
 pub use simulink::{diagram, diagram_project, save_slx};
+mod sparse;
 mod value;
 pub use script::analysis::analyze;
 
@@ -175,8 +176,8 @@ pub fn frames(input: &str) -> Value {
 pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
     let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
     let reply = match op {
-        0 => {
-            return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), false)?)
+        0 | 23 => {
+            return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
                 .map_err(|e| e.to_string())
         }
         1 | 2 => session.open(bytes, op == 2)?,

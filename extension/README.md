@@ -4,6 +4,23 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.26.0
+
+Construisez une matrice creuse avec `sparse` ou `speye`. Les doublons numériques s’additionnent. Les coefficients nuls ne prennent aucune place dans la liste des valeurs. Le moteur conserve cette représentation pour les produits entre matrices creuses et les échanges MAT niveau 5.
+
+```matlab
+S = sparse([3 2 1 2 3],[2 1 1 1 2],[1+2i 7 4 -7 2],3,3);
+K = S'*S + speye(3);
+y = K*[1;2;3]
+[i,j,v] = find(K);
+disp(full(K))
+```
+
+- Utilisez `issparse`, `nnz`, `find`, l’indexation en lecture, les transposées et les produits mixtes. `full` reste limité à un million d’éléments. La résolution creuse par division matricielle et les affectations indexées restent à implémenter.
+- Dans l’oscilloscope, choisissez **Raide · implicite** pour intégrer un réseau RLC linéaire compatible avec TR-BDF2. Le pas fixe conserve Euler implicite. Les autres domaines physiques gardent leurs propres méthodes.
+- Les FFT réelles traitent davantage de longueurs paires et de colonnes. `pwelch` et `periodogram` réutilisent les plans et calculent directement les fréquences utiles.
+- Le premier envoi d’un script au moteur évite l’encodage JSON. Si une fonction manque, VS Code résout ses fichiers à la demande.
+
 ## Version 0.25.0
 
 - `movmin` et `movmax` calculent les extrema glissants des vecteurs et matrices réels. Les fenêtres centrées ou asymétriques acceptent les axes 1 et 2, `omitnan` et `includenan`, ainsi que les bords `shrink` et `discard`.

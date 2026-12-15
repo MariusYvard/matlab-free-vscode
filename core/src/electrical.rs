@@ -73,6 +73,13 @@ impl Branch {
     fn voltage(&self, v: &DVector<f64>) -> f64 {
         self.p.map_or(0., |i| v[i]) - self.n.map_or(0., |i| v[i])
     }
+    fn next_state(&self, dt: f64, current: f64) -> f64 {
+        match self.kind {
+            Element::Capacitor { c, g, .. } => (c * self.state + dt * current) / (c + dt * g),
+            Element::Inductor { .. } => current,
+            _ => self.state,
+        }
+    }
     fn equation(&self, h: f64, event_time: f64, t: f64) -> (f64, f64, f64) {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
@@ -556,7 +563,12 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         return Err("Réseau limité à 64 inconnues".into());
     }
     let initial = factor(&branches, n, 0.)?;
-    let regular = factor(&branches, n, h)?;
+    // TR-BDF2 with gamma=2-sqrt(2). Both stages have the same diagonal,
+    // so even a split interval only needs one factorization.
+    let stiff = sys["solver"] == "stiff";
+    let gamma = 2. - std::f64::consts::SQRT_2;
+    let scale = if stiff { gamma / 2. } else { 1. };
+    let regular = factor(&branches, n, h * scale)?;
     let mut start = 0.;
     for &t in time {
         // Split every branch at the union of input edges. Continuous
@@ -571,20 +583,33 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 continue;
             }
             let evolve = |branches: &mut [Branch], a: f64, b: f64| -> Result<()> {
-                let dt = b - a;
-                let inv = if (dt / h - 1.).abs() < 1e-9 {
+                let dt = (b - a) * scale;
+                let inv = if ((b - a) / h - 1.).abs() < 1e-9 {
                     &regular
                 } else {
                     &factor(branches, n, dt)?
                 };
-                let v = solve(branches, n, dt, a + dt * 0.5, b, inv)?;
-                for (j, b) in branches.iter_mut().enumerate() {
-                    match b.kind {
-                        Element::Capacitor { c, g, .. } => {
-                            b.state = (c * b.state + dt * v[n + j]) / (c + dt * g)
-                        }
-                        Element::Inductor { .. } => b.state = v[n + j],
-                        _ => {}
+                let interior = a + (b - a) * 0.5;
+                // For linear branches the trapezoidal stage is an Euler solve
+                // for the mean state, with endpoint-averaged forcing.
+                if stiff {
+                    let mut rhs = DVector::zeros(n + branches.len());
+                    for (j, branch) in branches.iter().enumerate() {
+                        let left = branch.equation(dt, interior, a).2;
+                        let right = branch.equation(dt, interior, a + gamma * (b - a)).2;
+                        rhs[n + j] = 0.5 * left + 0.5 * right;
+                    }
+                    let mid = inv * rhs;
+                    for (j, branch) in branches.iter_mut().enumerate() {
+                        let x = branch.next_state(dt, mid[n + j]);
+                        branch.state += 2. * (x - branch.state) / (gamma * (2. - gamma));
+                    }
+                }
+                let v = solve(branches, n, dt, interior, b, inv)?;
+                for (j, branch) in branches.iter_mut().enumerate() {
+                    branch.state = branch.next_state(dt, v[n + j]);
+                    if !branch.state.is_finite() {
+                        return Err("État électrique non fini".into());
                     }
                 }
                 Ok(())
@@ -612,6 +637,6 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     }
     let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
     Ok(
-        json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),
+        json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if stiff{"Électrique · TR-BDF2"}else if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),
     )
 }

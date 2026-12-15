@@ -419,3 +419,42 @@ fn moving_windows_expire_outliers_and_preserve_dimensions() {
         assert!(s.run(code).is_err());
     }
 }
+
+#[test]
+fn electrical_tr_bdf2_converges_and_damps_fast_modes() {
+    for kind in ["Capacitor", "Inductor"] {
+        let mut model = electrical(kind);
+        model["solver"] = json!("stiff");
+        let exact = if kind == "Capacitor" {
+            1. - (-2f64).exp()
+        } else {
+            (-2f64).exp()
+        };
+        let error = |h| {
+            let r = simulate(&model, 1., h, 0.).unwrap();
+            assert!(r["method"].as_str().unwrap().contains("TR-BDF2"));
+            (r["traces"][0]["values"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()
+                .as_f64()
+                .unwrap()
+                - exact)
+                .abs()
+        };
+        assert!(error(0.1) > 3.8 * error(0.05));
+        assert!(error(0.07) < 0.0003);
+    }
+    let mut m = electrical("Capacitor");
+    m["solver"] = json!("stiff");
+    let load = m["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|b| b["id"] == "load")
+        .unwrap();
+    load["params"]["c"] = json!("1e-6");
+    let y = simulate(&m, 1., 0.25, 0.).unwrap();
+    assert!((y["traces"][0]["values"][1].as_f64().unwrap() - 1.).abs() < 0.001);
+}

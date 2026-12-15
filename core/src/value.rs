@@ -18,6 +18,7 @@ pub enum Handle {
 pub enum Data {
     Handle(std::sync::Arc<Handle>),
     Num(Matrix),
+    Sparse(std::sync::Arc<crate::sparse::Sparse>),
     Tensor(Vec<usize>, Matrix),
     Records(usize, usize, Vec<Workspace>),
     Text(String),
@@ -51,6 +52,7 @@ impl Data {
     }
     pub fn shape(&self) -> (usize, usize) {
         match self {
+            Self::Sparse(s) => (s.rows, s.cols),
             Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
             Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
@@ -60,6 +62,9 @@ impl Data {
     }
     pub fn kind(&self) -> &str {
         match self {
+            Self::Sparse(s) if s.logical => "logical",
+            Self::Sparse(s) if s.val.iter().any(|v| v.im != 0.) => "complex double",
+            Self::Sparse(_) => "double",
             Self::Tensor(_, m) | Self::Num(m) if m.logical => "logical",
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
             Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
@@ -72,6 +77,7 @@ impl Data {
     }
     pub fn bytes(&self) -> usize {
         match self {
+            Self::Sparse(s) => 8 * s.ptr.len() + 24 * s.val.len(),
             Self::Tensor(_, m) | Self::Num(m) if m.logical => m.data.len(),
             Self::Records(_, _, rows) => {
                 rows.iter().flat_map(|m| m.values()).map(Self::bytes).sum()
@@ -94,6 +100,7 @@ impl Data {
             Self::Records(_, _, rows) => rows.iter().try_fold(1, |n, rec| {
                 rec.values().try_fold(n + 1 + 8 * rec.len(), add)
             }),
+            Self::Sparse(s) => Ok(s.ptr.len() + 2 * s.val.len()),
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
             Self::Object(_, v) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
@@ -131,6 +138,18 @@ impl Data {
                 rows[0].keys().cloned().collect::<Vec<_>>().join(", ")
             ),
             Self::Tensor(d, m) => format!("{d:?} {}\n{}", self.kind(), m.display()),
+            Self::Sparse(s) => {
+                let mut text = format!(
+                    "{}×{} sparse · {} coefficients non nuls\n",
+                    s.rows,
+                    s.cols,
+                    s.val.len()
+                );
+                for (i, j, x) in s.entries().take(24) {
+                    text.push_str(&format!("  ({},{})  {}\n", i + 1, j + 1, x))
+                }
+                text
+            }
             Self::Num(m) => m.display(),
             Self::Object(_, map) | Self::Record(map) => map
                 .iter()
@@ -163,6 +182,9 @@ impl Data {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if matches!(self, Self::Sparse(_)) || matches!(b, Self::Sparse(_)) {
+            return crate::sparse::binary(&self, op, &b);
+        }
         Ok(Self::Num(self.matrix()?.binary(op, b.matrix()?)?))
     }
 }
@@ -172,6 +194,25 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("sparse", 1..=3 | 5) | ("speye", 1 | 2) => crate::sparse::make(name, args),
+        ("issparse", 1) => bool_value(matches!(args[0], Sparse(_))),
+        ("full", 1) => match args.remove(0) {
+            Sparse(s) => s.dense(),
+            v @ (Num(_) | Tensor(..) | Empty) => Ok(v),
+            _ => Err("Tableau numérique attendu".into()),
+        },
+        ("nnz" | "isreal" | "islogical" | "isnumeric" | "transpose" | "ctranspose", 1)
+            if matches!(args[0], Sparse(_)) =>
+        {
+            let Sparse(s) = &args[0] else { unreachable!() };
+            match name {
+                "nnz" => Ok(Data::scalar(s.val.len() as f64)),
+                "isreal" => bool_value(s.val.iter().all(|v| v.im == 0.)),
+                "islogical" => bool_value(s.logical),
+                "isnumeric" => bool_value(!s.logical),
+                _ => s.transpose(name == "ctranspose"),
+            }
+        }
         ("round", 2 | 3) => {
             let significant = match args
                 .get(2)

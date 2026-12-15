@@ -1,5 +1,12 @@
 # Historique
 
+## 0.26.0
+
+- Matrices creuses réelles, complexes et logiques en colonnes compressées, calcul et fichiers MAT niveau 5.
+- Réutilisation des plans FFT pour Welch et les périodogrammes. Transformées réelles par colonnes de longueur paire.
+- Intégration TR-BDF2 pour les circuits électriques RLC linéaires en mode raide.
+- Envoi direct du code des projets et seuil de parallélisation relevé pour les produits réels.
+
 ## 0.25.0
 
 - Extrema glissants `movmin` et `movmax`, bloc Zone morte à seuils fixes.

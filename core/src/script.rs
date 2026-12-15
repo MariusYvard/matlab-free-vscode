@@ -207,6 +207,9 @@ impl<'a> Parser<'a> {
     }
     fn indices(&mut self, n: usize) -> Result<(Vec<usize>, usize, usize)> {
         if self.take(":") {
+            if n > MAX {
+                return Err("Trop d’indices".into());
+            }
             return Ok(((0..n).collect(), n, 1));
         }
         let old = self.end.replace(n);
@@ -231,7 +234,10 @@ impl<'a> Parser<'a> {
                 if v.im != 0. {
                     return Err("Indice complexe interdit".into());
                 }
-                let k = matrix::count(v.re)?;
+                if v.re.fract() != 0. || v.re < 1. {
+                    return Err("Indice entier positif attendu".into());
+                }
+                let k = v.re as usize;
                 if k > n {
                     Err(format!("Indice {k} hors limites (1 à {n})"))
                 } else {
@@ -322,7 +328,13 @@ impl<'a> Parser<'a> {
                 }
                 Ok(V::Records(rows, cols, items))
             }
-            V::Num(_) if !brace && ids.is_empty() => Ok(V::Empty),
+            V::Sparse(s) if !brace && !ids.is_empty() => crate::sparse::make(
+                "sparse",
+                vec![V::Num(
+                    M::new(rows, cols, |i, j| s.get(ids[i + j * rows]))?.typed(s.logical),
+                )],
+            ),
+            V::Num(_) | V::Sparse(_) if !brace && ids.is_empty() => Ok(V::Empty),
             V::Num(m) if !brace => Ok(V::Num(
                 M::new(rows, cols, |r, c| m.data[ids[c * rows + r]])?.typed(m.logical),
             )),
@@ -538,11 +550,16 @@ impl<'a> Parser<'a> {
             "@" => self.handle()?,
             "~" => value::call("not", vec![self.expr(10, block)?])?,
             "-" => {
-                let mut m = self.expr(10, block)?.matrix()?;
-                for v in &mut m.data {
-                    *v = -*v;
+                let arg = self.expr(10, block)?;
+                if matches!(arg, V::Sparse(_)) {
+                    arg.binary("*", V::scalar(-1.))?
+                } else {
+                    let mut m = arg.matrix()?;
+                    for v in &mut m.data {
+                        *v = -*v;
+                    }
+                    V::Num(m.typed(false))
                 }
-                V::Num(m.typed(false))
             }
             "+" => self.expr(10, block)?,
             "end" if self.end.is_some() => V::scalar(self.end.unwrap() as f64),
@@ -1209,13 +1226,19 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     if matches!(args[0], V::Empty) {
         return Ok(vec![V::Empty; nout]);
     }
-    let m = args.remove(0).matrix()?;
-    let mut ids: Vec<_> = m
-        .data
-        .iter()
-        .enumerate()
-        .filter_map(|(i, v)| (*v != Z::default()).then_some(i))
-        .collect();
+    let m = args.remove(0);
+    let rows = m.shape().0;
+    let mut ids: Vec<_> = match &m {
+        V::Sparse(s) => s.entries().map(|(i, j, _)| i + j * rows).collect(),
+        V::Num(m) => m
+            .data
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| (*v != Z::default()).then_some(i))
+            .collect(),
+        _ => return Err("Matrice numérique attendue".into()),
+    };
+    let logical = m.kind() == "logical";
     if last {
         ids.drain(..ids.len().saturating_sub(limit));
     } else {
@@ -1224,7 +1247,7 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     if ids.is_empty() {
         return Ok(vec![V::Empty; nout]);
     }
-    let (r, c) = if m.rows == 1 {
+    let (r, c) = if rows == 1 {
         (1, ids.len())
     } else {
         (ids.len(), 1)
@@ -1235,12 +1258,16 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                 let idx = ids[i + j * r];
                 match k {
                     0 if nout == 1 => Z::from((idx + 1) as f64),
-                    0 => Z::from((idx % m.rows + 1) as f64),
-                    1 => Z::from((idx / m.rows + 1) as f64),
-                    _ => m.data[idx],
+                    0 => Z::from((idx % rows + 1) as f64),
+                    1 => Z::from((idx / rows + 1) as f64),
+                    _ => match &m {
+                        V::Sparse(s) => s.get(idx),
+                        V::Num(m) => m.data[idx],
+                        _ => unreachable!(),
+                    },
                 }
             })?;
-            Ok(V::Num(result.typed(k == 2 && m.logical)))
+            Ok(V::Num(result.typed(k == 2 && logical)))
         })
         .collect()
 }

@@ -93,7 +93,7 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
 
 // Pack even/odd samples into one half-length transform. Recombine the
 // conjugate bins in place, writing the redundant negative frequencies last.
-fn real_fft(data: &mut [Z]) {
+fn real_fft(data: &mut [Z], mirror: bool) {
     let n = data.len();
     let half = n / 2;
     with_plan(half, false, |plan| {
@@ -121,11 +121,37 @@ fn real_fft(data: &mut [Z]) {
             data[k] = even + odd;
             data[half - k] = (even - odd).conj();
         }
+        if !mirror {
+            return;
+        }
         let (positive, negative) = data.split_at_mut(half + 1);
         for (dst, src) in negative.iter_mut().zip(positive[1..half].iter().rev()) {
             *dst = src.conj();
         }
     });
+}
+
+// Welch needs only the independent bins. Reuse plans and scratch across
+// frames, including odd lengths where a packed transform is not applicable.
+pub(crate) fn power_spectrum(x: &[f64], w: &[f64], stride: usize, n: usize) -> Vec<f64> {
+    let mut buffer = vec![Z::default(); n];
+    let mut power = vec![0.; n / 2 + 1];
+    let packed = n >= 64 && n.is_multiple_of(2);
+    for frame in x.windows(w.len()).step_by(stride) {
+        for ((z, &v), &weight) in buffer.iter_mut().zip(frame).zip(w) {
+            *z = Z::from(v * weight)
+        }
+        buffer[w.len()..].fill(Z::default());
+        if packed {
+            real_fft(&mut buffer, false)
+        } else {
+            with_plan(n, false, |p| p.run(&mut buffer))
+        }
+        for (sum, z) in power.iter_mut().zip(&buffer) {
+            *sum += z.norm_sqr()
+        }
+    }
+    power
 }
 
 fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
@@ -323,12 +349,15 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         let n = dims[d];
         if !inverse
-            && n == m.data.len()
-            && (256..=65536).contains(&n)
-            && n.is_power_of_two()
+            && dims[..d].iter().product::<usize>() == 1
+            && (128..=65536).contains(&n)
+            && n.is_multiple_of(2)
+            && (m.data.len() < 131072 || m.data.len() / n < 4)
             && m.data.iter().all(|v| v.im == 0. && v.re.is_finite())
         {
-            real_fft(&mut m.data);
+            for lane in m.data.chunks_exact_mut(n) {
+                real_fft(lane, true);
+            }
         } else {
             axis(&mut m.data, dims[..d].iter().product(), n, inverse);
         }
@@ -402,13 +431,13 @@ mod packed_tests {
     use super::*;
     #[test]
     fn packed_fft_matches_complex_plan_including_quarter_bins() {
-        for n in [256, 512, 8192, 65536] {
+        for n in [128, 130, 254, 256, 512, 1000, 8192, 65536] {
             let mut x: Vec<_> = (0..n)
                 .map(|k| Z::from(((k * 37) % 109) as f64 / 109. - 0.5))
                 .collect();
             let mut reference = x.clone();
             axis(&mut reference, 1, n, false);
-            real_fft(&mut x);
+            real_fft(&mut x, true);
             for (i, (a, b)) in x.iter().zip(reference).enumerate() {
                 assert!((*a - b).norm() < 1e-10, "n={n} bin={i}");
             }
@@ -416,6 +445,32 @@ mod packed_tests {
             assert_eq!(x[n / 2].im, 0.);
             for k in 1..n / 2 {
                 assert_eq!(x[n - k], x[k].conj());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod spectrum_tests {
+    use super::*;
+    #[test]
+    fn welch_matches_full_transform_with_overlap_and_padding() {
+        let x: Vec<_> = (0..400).map(|k| (k as f64 * 0.17).cos()).collect();
+        let w: Vec<_> = (0..63).map(|k| k as f64 / 63.).collect();
+        for n in [63, 64, 100, 126, 129, 256] {
+            let mut reference = vec![0.; n / 2 + 1];
+            for frame in x.windows(w.len()).step_by(21) {
+                let mut input = vec![Z::default(); n];
+                for i in 0..w.len() {
+                    input[i] = Z::from(w[i] * frame[i])
+                }
+                axis(&mut input, 1, n, false);
+                for (p, z) in reference.iter_mut().zip(input) {
+                    *p += z.norm_sqr()
+                }
+            }
+            for (p, q) in power_spectrum(&x, &w, 21, n).into_iter().zip(reference) {
+                assert!((p - q).abs() < 1e-10, "{n}: {p} != {q}")
             }
         }
     }

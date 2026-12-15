@@ -58,19 +58,7 @@ pub fn spectrum(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     if segments > 4_000_000 / n {
         return Err("Budget spectral dépassé".into());
     }
-    let fft = rustfft::FftPlanner::<f64>::new().plan_fft_forward(n);
-    let mut buffer = vec![Z::default(); n];
-    let mut power = vec![0.; n / 2 + 1];
-    for frame in x.windows(len).step_by(stride) {
-        buffer.fill(Z::default());
-        for i in 0..len {
-            buffer[i].re = frame[i] * w[i]
-        }
-        fft.process(&mut buffer);
-        for (sum, z) in power.iter_mut().zip(&buffer) {
-            *sum += z.norm_sqr()
-        }
-    }
+    let power = crate::fourier::power_spectrum(&x, &w, stride, n);
     if power.iter().any(|a| !a.is_finite()) {
         return Err("Puissance non finie".into());
     }

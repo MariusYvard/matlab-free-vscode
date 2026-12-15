@@ -641,3 +641,39 @@ test('fixed dead zone in editor, SLX and simulator', async t=>{
     blocks[1].params.LowerValue='3'
     await assert.rejects(simulate(),/inversés/)
 })
+
+test('CSC coefficients, MAT round trip and bounded expansion', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=code=>s.call('run',code)
+    await run(readFileSync('../examples/creuses.m','utf8'))
+    assert.equal((await run('disp(full(K(2,2)))')).text.trim(),'14')
+    await run('T=speye(20000); L=sparse(logical([0 1;1 0]));')
+    const bytes=await s.call('save')
+    assert.ok(bytes.length<400000)
+    await run('clear')
+    await s.call('load',bytes)
+    assert.equal((await run('disp(nnz(T))')).text.trim(),'20000')
+    assert.equal((await run('disp(full(T(end,end)))')).text.trim(),'1')
+    assert.equal((await run('disp(full(K(2,2)))')).text.trim(),'14')
+    assert.equal((await run('disp(nnz(L))')).text.trim(),'2')
+    await assert.rejects(run('bad=full(T);'))
+    await assert.rejects(run('bad=T(:);'))
+    assert.equal((await s.runtime()).engine,process.env.MFV_EXPECT||'wasm')
+})
+
+test('raw project handles missing files transactionally and sees edits', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const unexpected=()=>assert.fail('unnecessary resolution')
+    await s.project('counted=0;',unexpected)
+    for (const n of [4,9]){
+        const report=await s.project('counted=counted+1; disp(extra(counted))',async name=>{
+            assert.equal(name,'extra')
+            return 'function y=extra(x)\ny=x+'+n+';\nend'
+        })
+        assert.equal(report.text.trim(),n===4?'5':'11')
+    }
+    await assert.rejects(s.project('counted=100; missingfunc(1);',async()=>undefined))
+    assert.equal((await s.project('disp(counted)',unexpected)).text.trim(),'2')
+})

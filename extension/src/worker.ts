@@ -6,7 +6,7 @@ type Request = { operation: Operation, data: Uint8Array | string }
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','project','load','loadCsv','loadXlsx','importTraces'])
+const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces'])
 const journal: Request[] = []
 let size = 0
 
@@ -41,7 +41,7 @@ async function execute({ operation, data = '' }: Request | {operation:'runtime',
             try {
                 const reply = await native.request(operation, input)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
-                    const clear = operation === 'run' && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
+                    const clear = (operation === 'run' || operation === 'projectSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
                     if (clear || operation === 'load') journal.length = size = 0
                     if (!clear) {
                         // The message port already cloned incoming byte arrays.

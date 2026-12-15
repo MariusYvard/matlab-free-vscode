@@ -2,6 +2,14 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.26.0
+
+- `sparse.rs` stocke des colonnes compressées partagées. Les indices en mémoire commencent à zéro. Les triplets MATLAB commencent à un, restent stables au tri et les doublons numériques sont additionnés avant suppression des zéros. Les doublons logiques utilisent le OU. Le budget de session compte les pointeurs et les couples indice/valeur. Les deux dimensions sont limitées chacune à un million et leur produit doit tenir dans `usize`. Le lecteur MAT niveau 5 exige des lignes strictement croissantes dans chaque colonne.
+- `speye(n)`, `speye(m,n)`, `sparse(A)`, `sparse(m,n)` et `sparse(i,j,v[,m,n])` alimentent `find`, `nnz`, `full`, `issparse`, les transposées, les produits mixtes et les opérations entre deux matrices creuses compatibles (`+`, `-`, `.*`, `*`). Pas d’expansion dense implicite. Utilisez `full(S(i,j))` pour extraire un scalaire dense.
+- Le mode raide des réseaux électriques linéaires applique TR-BDF2 avec γ = 2 − √2. Les étapes trapézoïdale et BDF2 partagent la matrice du système. Les fronts des sources découpent les intervalles avant intégration. Les tests RC et RL vérifient la convergence d’ordre deux et l’amortissement d’un régime rapide.
+- L’opération 23 transmet le texte UTF-8 d’un projet sans fichiers résolus. Une dépendance manquante relance la résolution via l’opération 6. Seules les exécutions réussies sont rejouées en cas de repli sur WebAssembly.
+- `pwelch` et `periodogram` utilisent les plans FFT du moteur et évitent de reconstruire les fréquences négatives des transformées réelles compactées. Le banc `node docs/bench-versions.cjs ancien/worker.js nouveau/worker.js native isolated` mesure séparément FFT, colonnes, Welch et envoi de source avec les workers extraits des deux VSIX. Remplacez `native` par `wasm` pour les versions portables.
+
 ## Ajouts de la 0.25.0
 
 - Sur des vecteurs et matrices réels, [movmin](https://www.mathworks.com/help/matlab/ref/movmin.html) et [movmax](https://www.mathworks.com/help/matlab/ref/movmax.html) utilisent une file monotone par ligne ou colonne. La fenêtre avance en temps linéaire. Les valeurs manquantes sont ignorées par défaut. Une fenêtre entièrement manquante produit NaN. Les grilles temporelles irrégulières et le remplissage des bords restent à implémenter.

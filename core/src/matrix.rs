@@ -47,7 +47,7 @@ pub fn count(n: f64) -> Result<usize> {
 // disjoint output view, with the original inner dimension and no reduction.
 fn real_product(a: nalgebra::DMatrix<f64>, b: nalgebra::DMatrix<f64>) -> nalgebra::DMatrix<f64> {
     #[cfg(not(target_arch = "wasm32"))]
-    if a.len() * b.ncols() >= 12_000_000 && b.ncols() >= 64 {
+    if a.len() * b.ncols() >= 24_000_000 && b.ncols() >= 64 {
         let workers = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(4);

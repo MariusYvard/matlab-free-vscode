@@ -121,6 +121,92 @@ fn child(parent: &mut Reader, depth: usize, budget: &mut usize, graphics: bool) 
     decode(body, bits, &shape, depth + 1, budget, graphics)
 }
 
+// Read compressed columns without allocating rows * columns. Validate every
+// pointer before using it as a slice bound, including in nested MAT values.
+fn read_sparse(
+    mut d: Reader,
+    rows: usize,
+    cols: usize,
+    bits: u32,
+    budget: &mut usize,
+) -> Result<Data> {
+    if rows > MAX || cols > MAX || rows.checked_mul(cols).is_none() {
+        return Err("Dimensions creuses hors limites".into());
+    }
+    let (rt, mut ir) = d.element()?;
+    let (ct, mut jc) = d.element()?;
+    if rt != 5
+        || ct != 5
+        || jc.bytes.len() != 4 * (cols + 1)
+        || !ir.bytes.len().is_multiple_of(4)
+        || ir.bytes.len() / 4 > MAX
+    {
+        return Err("Indices MAT creux invalides".into());
+    }
+    let ptr = (0..=cols)
+        .map(|_| jc.word().map(|x| x as usize))
+        .collect::<Result<Vec<_>>>()?;
+    let n = ptr[cols];
+    if ptr[0] != 0 || n > ir.bytes.len() / 4 || ptr.windows(2).any(|p| p[0] > p[1]) {
+        return Err("Colonnes MAT creuses invalides".into());
+    }
+    *budget = budget
+        .checked_sub(cols + 1 + 2 * n)
+        .ok_or("Budget MAT dépassé")?;
+    let row = (0..n)
+        .map(|_| ir.word().map(|x| x as usize))
+        .collect::<Result<Vec<_>>>()?;
+    if row.iter().any(|&i| i >= rows)
+        || ptr
+            .windows(2)
+            .any(|p| row[p[0]..p[1]].windows(2).any(|r| r[0] >= r[1]))
+    {
+        return Err("Lignes MAT creuses invalides".into());
+    }
+    let logical = bits & 0x200 != 0;
+    let complex = bits & 0x800 != 0;
+    if logical && complex {
+        return Err("Logique complexe invalide".into());
+    }
+    let mut read = || -> Result<Vec<f64>> {
+        let (ty, values) = d.element()?;
+        values.numbers(ty, n)
+    };
+    let re = read()?;
+    let im = if complex { Some(read()?) } else { None };
+    let mut val = combine(re, im);
+    if logical {
+        for z in &mut val {
+            *z = Z::from((*z != Z::default()) as u8 as f64)
+        }
+    }
+    let mut sparse = crate::sparse::Sparse {
+        rows,
+        cols,
+        ptr,
+        row,
+        val,
+        logical,
+    };
+    // MAT writers may retain explicit zeros. Compact in place for find and nnz.
+    let mut write = 0;
+    for j in 0..cols {
+        let range = sparse.ptr[j]..sparse.ptr[j + 1];
+        sparse.ptr[j] = write;
+        for k in range {
+            if sparse.val[k] != Z::default() {
+                sparse.val[write] = sparse.val[k];
+                sparse.row[write] = sparse.row[k];
+                write += 1;
+            }
+        }
+    }
+    sparse.ptr[cols] = write;
+    sparse.val.truncate(write);
+    sparse.row.truncate(write);
+    Ok(Data::Sparse(std::sync::Arc::new(sparse)))
+}
+
 fn decode(
     mut d: Reader,
     bits: u32,
@@ -141,6 +227,9 @@ fn decode(
     let class = (bits & 255) as usize;
     let complex = bits & 0x800 != 0;
     let n = rows.saturating_mul(cols);
+    if class == 5 && depth <= 16 {
+        return read_sparse(d, rows, cols, bits, budget);
+    }
     if depth > 16 || n > MAX {
         return Err("Valeur MAT trop grande ou trop imbriquée".into());
     }
@@ -354,7 +443,11 @@ impl File {
             json!({"name":name,"shape":shape,"class":kind,"complex":complex,"loaded":false});
         let (rows, cols) = (shape[0], shape[1]);
         let n = rows.saturating_mul(cols);
-        if shape.len() <= 16 && n <= MAX && self.vars.len() < 256 && script::valid_name(&name) {
+        if shape.len() <= 16
+            && (n <= MAX || class == 5)
+            && self.vars.len() < 256
+            && script::valid_name(&name)
+        {
             let mut budget = 2 * MAX - self.values;
             match decode(d, bits, &shape, 0, &mut budget, self.graphics) {
                 Ok(v) => {
@@ -666,6 +759,16 @@ pub fn write(vars: &Workspace) -> Result<Vec<u8>> {
 fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
     let dims = v.dims();
     let class: u64 = match v {
+        Data::Sparse(s) => {
+            5 | ((s.val.len().max(1) as u64) << 32)
+                | if s.logical {
+                    0x200
+                } else if s.val.iter().any(|v| v.im != 0.) {
+                    0x800
+                } else {
+                    0
+                }
+        }
         Data::Cells(..) => 1,
         Data::Records(..) | Data::Record(_) => 2,
         Data::Text(_) => 4,
@@ -685,6 +788,40 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
     );
     emit(&mut body, 1, name.as_bytes());
     match v {
+        Data::Sparse(s) => {
+            for indices in [&s.row, &s.ptr] {
+                emit(
+                    &mut body,
+                    5,
+                    &indices
+                        .iter()
+                        .flat_map(|&i| (i as u32).to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )
+            }
+            if s.logical {
+                emit(&mut body, 2, &vec![1; s.val.len()]);
+            } else {
+                emit(
+                    &mut body,
+                    9,
+                    &s.val
+                        .iter()
+                        .flat_map(|z| z.re.to_le_bytes())
+                        .collect::<Vec<_>>(),
+                );
+                if class & 0x800 != 0 {
+                    emit(
+                        &mut body,
+                        9,
+                        &s.val
+                            .iter()
+                            .flat_map(|z| z.im.to_le_bytes())
+                            .collect::<Vec<_>>(),
+                    )
+                }
+            }
+        }
         Data::Tensor(_, m) | Data::Num(m) if m.logical => emit(
             &mut body,
             2,

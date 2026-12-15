@@ -24,8 +24,9 @@ export class RustSession {
     project(code: string, resolve: (name:string) => Promise<string | undefined>) {
         const task = this.queue.then(async () => {
             const files: Record<string,string> = Object.create(null)
+            // Send raw source until a dependency actually needs resolving.
+            let report = await this.execute('projectSource', code)
             for (;;) {
-                const report = await this.execute('project', JSON.stringify([code,files]))
                 if (!report.missing) return report
                 const name: string = report.missing
                 if (!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) || name in files || Object.keys(files).length >= 16)
@@ -33,6 +34,7 @@ export class RustSession {
                 const body = await resolve(name)
                 if (!body) throw Error(report.error)
                 files[name] = body
+                report = await this.execute('project', JSON.stringify([code,files]))
             }
         })
         this.queue = task.then(() => {}, () => {})
@@ -49,7 +51,7 @@ export class RustSession {
             header.writeUInt32LE(bytes.length,name.length+1)
             size+=header.length+bytes.length
             if(size>32*1024*1024)throw Error('Projet supérieur à 32 Mio')
-            parts.push(header,Buffer.from(bytes))
+            parts.push(header,Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength))
         }
         let report=await this.call('diagram',root)
         if(!report.missingModels.length)return report

@@ -12,10 +12,19 @@ const work = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-check-'))
 const hash = data => createHash('sha256').update(data).digest('hex')
 const median = data => [...data].sort((a,b)=>a-b)[Math.floor(data.length/2)]
 
+// Optional isolated workloads. Keep the historical suite unchanged by default.
+const isolated = {
+    fftOnly: ['t=0:8191; x=cos(2*pi*37*t/8192)+0.4*sin(2*pi*133*t/8192);', 'answer=fft(x);'],
+    columns: ['x=reshape(sin(1:64000),1000,64);', 'answer=fft(x);'],
+    welch: ['x=sin(1:32768); w=hamming(512);', '[answer,f]=pwelch(x,w,256,512,8192);'],
+    source: ['', '% '.padEnd(64000,'a')+'\nanswer=42;']
+}
+
 async function compare(calls,key) {
     const binary = key==='save' || key==='load'
-    const script = binary ? 'x=1:131072;' : fs.readFileSync(path.join(root,key+'.m'),'utf8')
+    const script = isolated[key]?.[1] ?? (binary ? 'x=1:131072;' : fs.readFileSync(path.join(root,key+'.m'),'utf8'))
     for (const call of calls) await call('run','clear')
+    if(isolated[key]?.[0]) for (const call of calls) await call('run',isolated[key][0])
     let input = script
     if (binary) {
         for (const call of calls) await call('run',script)
@@ -27,7 +36,10 @@ async function compare(calls,key) {
         for(let i=0;i<36;i++) {
             for(const k of (trial+i)%2 ? [0,1] : [1,0]) {
                 const start = performance.now()
-                await calls[k](binary?key:'run',input)
+                if (key==='source') {
+                    if (k===0) await calls[k]('project',JSON.stringify([input,{}]))
+                    else await calls[k]('projectSource',input)
+                } else await calls[k](binary?key:'run',input)
                 if(i>=5) times[k].push(performance.now()-start)
             }
         }
@@ -56,7 +68,7 @@ async function compare(calls,key) {
 
 async function main(){
     const report={unit:'ms',backend,node:process.version,workers:[before,after].map(file=>hash(fs.readFileSync(file))),cases:{}}
-    for(const key of ['matrix','large','power','fourier','filtering','singular','response','save','load']){
+    for(const key of process.argv[5]==='isolated'?Object.keys(isolated):['matrix','large','power','fourier','filtering','singular','response','save','load']){
         report.cases[key]=await session(before,a=>session(after,b=>compare([a,b],key)))
     }
     console.log(JSON.stringify(report))

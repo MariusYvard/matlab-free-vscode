@@ -6,7 +6,7 @@ import tempfile
 import zipfile
 import numpy as np
 import h5py
-from scipy import io
+from scipy import io, sparse
 
 root = Path(__file__).resolve().parents[1]
 exe = root / 'core/target/release/mfv-core'
@@ -192,3 +192,23 @@ for path in files:
                     key = entry['name']
                     compare_mat(got[key], expected[key])
 print(f'{opened}/{len(files)} MAT inspected, {imported} round-tripped, modern v7.3 import checked separately')
+
+# Independent CSC writers and readers, including complex and empty columns.
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    script = folder / 'sparse.m'
+    script.write_text("G=S'*S; X=full(S); N=nnz(S);", encoding='utf-8')
+    mat = sparse.csc_matrix([[1+2j, 0, 3], [0, 0, -4j], [7, 0, 0], [0, 0, 0]])
+    for compress in (False, True):
+        src, dst = folder / 'in.mat', folder / f'out{compress}.mat'
+        io.savemat(src, {'S': mat, 'L': mat.astype(bool), 'E': sparse.csc_matrix((4, 3))},
+                   do_compression=compress)
+        cli('run', script, '--load', src, '--save', dst)
+        got = io.loadmat(dst)
+        for key, value in {'S': mat, 'L': mat.astype(bool), 'G': mat.conj().T @ mat,
+                           'E': sparse.csc_matrix((4, 3))}.items():
+            assert sparse.issparse(got[key])
+            np.testing.assert_array_equal(got[key].toarray(), value.toarray())
+        np.testing.assert_array_equal(got['X'], mat.toarray())
+        assert got['N'].item() == mat.nnz
+print('CSC interop passed')
