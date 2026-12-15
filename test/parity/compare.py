@@ -16,7 +16,7 @@ refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
 groups = {
     'dsp': 'wide back packed analytic analyticPad analyticTrim mirror whole center inside separated complexConv tiny rectangularSvd complexProduct wideS wideRebuilt box trailing validBox complexBox d2 d3 tone biquad ending low high trail lead cleanMin cleanMax forward backwards unitPower rotated largeProduct',
     'tensor': 'volumeFFT restored sized slices lanes centered reordered singleton',
-    'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area sparseGram sparseRight sparseLeft sparseI sparseJ sparseV sparseSlice sparseFlags',
+    'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area sparseGram sparseRight sparseLeft sparseI sparseJ sparseV sparseSlice sparseFlags directSparse cgSolution cgFlag cgRelative cgIterations cgHistory pivotSolution rightSolution lowB lowA highB highA butterOutput',
     'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
     'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
 }
@@ -61,6 +61,7 @@ def main():
         compare('simulink.signal',reference['recorded'],np.array(sim['traces'][0]['values'])[:,None])
         for name, key, case, duration in [
             ('deadzone','band','simulink.deadzone','2'),
+            ('diode','voltage','simscape.diode','0.2'),
             ('reverse','voltage','simscape.reverse','0.2'),
             ('limits','limited','simulink.dynamic','2'),
             ('pulse','pulses','simulink.pulse','2'),

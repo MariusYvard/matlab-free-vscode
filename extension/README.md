@@ -4,6 +4,22 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.27.0
+
+Résolvez un système creux sans créer de matrice dense. Le solveur direct accepte des coefficients réels ou complexes, un ou plusieurs seconds membres denses et un pivotage partiel. Pour une matrice hermitienne définie positive, `pcg` fournit aussi le résidu et le nombre d’itérations.
+
+```matlab
+A = sparse([4 -1 0; -1 4 -1; 0 -1 3]);
+b = [1; 2; 3];
+x = A\b
+[y,flag,relres,iter,resvec] = pcg(A,b,1e-10,15)
+```
+
+- Utilisez `A\B`, `B/A`, `mldivide` ou `mrdivide` pour un système carré inversible. Le préconditionneur optionnel de `pcg` doit être diagonal et positif. Les systèmes rectangulaires creux et les affectations indexées restent hors du périmètre.
+- Concevez un filtre numérique Butterworth passe-bas ou passe-haut avec `[b,a] = butter(4,0.3,'low')`. Appliquez-le avec `filter` ou vérifiez sa réponse avec `freqz`. Les ordres 1 à 12 sont acceptés avec une fréquence de coupure normalisée entre 0 et 1, bornes exclues.
+- La diode de la bibliothèque Foundation de Simscape utilise deux régimes linéaires. Les paramètres `Vf`, `Ron` et `Goff` définissent le seuil, la résistance en conduction et la fuite en blocage. Cette prise en charge concerne les réseaux électriques compatibles, sans effets thermiques ni capacité de jonction.
+- Le moteur natif traite les FFT par colonnes en lot. Sous Windows, les produits réels de taille intermédiaire peuvent à nouveau utiliser plusieurs threads. L’édition portable conserve les FFT réelles compactées.
+
 ## Version 0.26.0
 
 Construisez une matrice creuse avec `sparse` ou `speye`. Les doublons numériques s’additionnent. Les coefficients nuls ne prennent aucune place dans la liste des valeurs. Le moteur conserve cette représentation pour les produits entre matrices creuses et les échanges MAT niveau 5.
@@ -16,7 +32,7 @@ y = K*[1;2;3]
 disp(full(K))
 ```
 
-- Utilisez `issparse`, `nnz`, `find`, l’indexation en lecture, les transposées et les produits mixtes. `full` reste limité à un million d’éléments. La résolution creuse par division matricielle et les affectations indexées restent à implémenter.
+- Utilisez `issparse`, `nnz`, `find`, l’indexation en lecture, les transposées et les produits mixtes. `full` reste limité à un million d’éléments. La division matricielle creuse arrive en 0.27.0.
 - Dans l’oscilloscope, choisissez **Raide · implicite** pour intégrer un réseau RLC linéaire compatible avec TR-BDF2. Le pas fixe conserve Euler implicite. Les autres domaines physiques gardent leurs propres méthodes.
 - Les FFT réelles traitent davantage de longueurs paires et de colonnes. `pwelch` et `periodogram` réutilisent les plans et calculent directement les fréquences utiles.
 - Le premier envoi d’un script au moteur évite l’encodage JSON. Si une fonction manque, VS Code résout ses fichiers à la demande.

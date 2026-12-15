@@ -37,6 +37,11 @@ impl Drive {
 #[derive(Clone, Copy)]
 enum Element {
     Resistor(f64),
+    Diode {
+        vf: f64,
+        ron: f64,
+        goff: f64,
+    },
     Capacitor {
         c: f64,
         r: f64,
@@ -84,6 +89,7 @@ impl Branch {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
+            Element::Diode { goff, .. } => (goff, -1., 0.),
             Element::Capacitor { c, r, g } => {
                 (1., -r - h / (c + h * g), self.state * c / (c + h * g))
             }
@@ -120,11 +126,25 @@ impl Branch {
         }
     }
 }
-fn factor(branches: &[Branch], nodes: usize, h: f64) -> Result<DMatrix<f64>> {
+// One cache per time step size. Trial solves never mutate the accepted state.
+struct Factors {
+    off: DMatrix<f64>,
+    modes: std::cell::RefCell<BTreeMap<u64, DMatrix<f64>>>,
+}
+fn factor(branches: &[Branch], nodes: usize, h: f64) -> Result<Factors> {
+    Ok(Factors {
+        off: inverse(branches, nodes, h, 0)?,
+        modes: Default::default(),
+    })
+}
+fn inverse(branches: &[Branch], nodes: usize, h: f64, mask: u64) -> Result<DMatrix<f64>> {
     let mut m = DMatrix::zeros(nodes + branches.len(), nodes + branches.len());
     for (i, b) in branches.iter().enumerate() {
         let row = nodes + i;
-        let (a, k, _) = b.equation(h, 0., 0.);
+        let (a, k, _) = match b.kind {
+            Element::Diode { ron, .. } if mask & (1u64 << i) != 0 => (1., -ron, 0.),
+            _ => b.equation(h, 0., 0.),
+        };
         for (pin, sign) in [(b.p, 1.), (b.n, -1.)] {
             if let Some(j) = pin {
                 m[(j, row)] += sign;
@@ -142,17 +162,51 @@ fn solve(
     h: f64,
     event_time: f64,
     t: f64,
-    inv: &DMatrix<f64>,
+    inv: &Factors,
 ) -> Result<DVector<f64>> {
-    let mut rhs = DVector::zeros(inv.nrows());
+    let mut rhs = DVector::zeros(inv.off.nrows());
     for (i, b) in branches.iter().enumerate() {
         rhs[nodes + i] = b.equation(h, event_time, t).2;
     }
-    let v = inv * rhs;
-    if !v.iter().all(|v| v.is_finite()) {
-        return Err("Solution électrique non finie".into());
+    let mut mask = 0u64;
+    let mut seen = Vec::new();
+    for _ in 0..32 {
+        let v = if mask == 0 {
+            &inv.off * &rhs
+        } else {
+            let mut modes = inv.modes.borrow_mut();
+            if modes.len() >= 8 && !modes.contains_key(&mask) {
+                modes.clear()
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) = modes.entry(mask) {
+                slot.insert(inverse(branches, nodes, h, mask)?);
+            }
+            &modes[&mask] * &rhs
+        };
+        if !v.iter().all(|v| v.is_finite()) {
+            return Err("Solution électrique non finie".into());
+        }
+        let mut next = 0u64;
+        for (i, b) in branches.iter().enumerate() {
+            if let Element::Diode { vf, ron, goff } = b.kind {
+                // Continuous at the knee, including the off-state leakage.
+                let on = b.voltage(&v) > vf + 1e-12 * vf.max(1.);
+                if on {
+                    next |= 1u64 << i
+                }
+                rhs[nodes + i] = if on { vf * (1. - ron * goff) } else { 0. };
+            }
+        }
+        if next == mask {
+            return Ok(v);
+        }
+        if seen.contains(&next) {
+            break;
+        }
+        seen.push(mask);
+        mask = next;
     }
-    Ok(v)
+    Err("Commutation des diodes non convergente".into())
 }
 // The network equations use SI. A converter scales each boundary only once.
 fn converter_unit(p: &Value, current: bool) -> Result<(&str, f64)> {
@@ -333,6 +387,15 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             | "Constant"
             | "Terminator" => continue,
             "Simulink-PS Converter" | "PS-Simulink Converter" => continue,
+            "Diode" => {
+                let (vf, ron, goff) = (get("Vf", 0.6)?, get("Ron", 0.3)?, get("Goff", 1e-8)?);
+                if ![vf, ron, goff].iter().all(|x| x.is_finite() && *x > 0.) || ron * goff >= 1. {
+                    return Err(
+                        "Diode : Vf, Ron et Goff positifs et Ron × Goff < 1 attendus".into(),
+                    );
+                }
+                (Element::Diode { vf, ron, goff }, 0.)
+            }
             "Resistor" => {
                 let r = get("R", 1.)?;
                 if r <= 0. {
@@ -562,6 +625,9 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     if n + branches.len() > 64 {
         return Err("Réseau limité à 64 inconnues".into());
     }
+    let nonlinear = branches
+        .iter()
+        .any(|b| matches!(b.kind, Element::Diode { .. }));
     let initial = factor(&branches, n, 0.)?;
     // TR-BDF2 with gamma=2-sqrt(2). Both stages have the same diagonal,
     // so even a split interval only needs one factorization.
@@ -592,14 +658,35 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                 let interior = a + (b - a) * 0.5;
                 // For linear branches the trapezoidal stage is an Euler solve
                 // for the mean state, with endpoint-averaged forcing.
-                if stiff {
+                if stiff && nonlinear {
+                    // A diode can switch across the trapezoidal stage. Evaluate
+                    // each endpoint separately instead of averaging the modes.
+                    let left = solve(branches, n, 0., interior, a, &initial)?;
+                    let mut original = Vec::with_capacity(branches.len());
+                    for (j, branch) in branches.iter_mut().enumerate() {
+                        original.push(branch.state);
+                        let rate = match branch.kind {
+                            Element::Capacitor { c, g, .. } => (left[n + j] - g * branch.state) / c,
+                            Element::Inductor { l, r } => {
+                                (branch.voltage(&left) - r * branch.state) / l
+                            }
+                            _ => 0.,
+                        };
+                        branch.state += dt * rate;
+                    }
+                    let right = solve(branches, n, dt, interior, a + gamma * (b - a), inv)?;
+                    for (j, branch) in branches.iter_mut().enumerate() {
+                        let x = branch.next_state(dt, right[n + j]);
+                        branch.state = original[j] + (x - original[j]) / (gamma * (2. - gamma));
+                    }
+                } else if stiff {
                     let mut rhs = DVector::zeros(n + branches.len());
                     for (j, branch) in branches.iter().enumerate() {
                         let left = branch.equation(dt, interior, a).2;
                         let right = branch.equation(dt, interior, a + gamma * (b - a)).2;
                         rhs[n + j] = 0.5 * left + 0.5 * right;
                     }
-                    let mid = inv * rhs;
+                    let mid = &inv.off * rhs;
                     for (j, branch) in branches.iter_mut().enumerate() {
                         let x = branch.next_state(dt, mid[n + j]);
                         branch.state += 2. * (x - branch.state) / (gamma * (2. - gamma));

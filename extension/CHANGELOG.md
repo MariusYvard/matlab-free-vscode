@@ -1,5 +1,12 @@
 # Historique
 
+## 0.27.0
+
+- Résolution directe de systèmes creux carrés et gradient conjugué avec préconditionnement diagonal optionnel.
+- Conception de filtres numériques Butterworth passe-bas et passe-haut.
+- Diodes à seuil dans les réseaux électriques Foundation pris en charge.
+- FFT natives par lots et retour du parallélisme pour les produits réels intermédiaires sous Windows.
+
 ## 0.26.0
 
 - Matrices creuses réelles, complexes et logiques en colonnes compressées, calcul et fichiers MAT niveau 5.

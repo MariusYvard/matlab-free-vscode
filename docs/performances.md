@@ -71,7 +71,7 @@ Pour reproduire la comparaison de versions, extraire les VSIX de confiance sous 
 
 ```sh
 node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native
-node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native isolated
+node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native isolated legacy-project
 python docs/bench-workers.py portable/extension/out/worker.js natif/extension/out/worker.js reference mesures.json
 ```
 

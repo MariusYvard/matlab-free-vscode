@@ -20,3 +20,16 @@ sparseLeft=A*S;
 sparseSlice=full(S([3 1],[2 1]));
 sparseFlags=[issparse(S) nnz(S) issparse(full(S))];
 clear S
+
+H=sparse([4 -1 0;-1 4 -1;0 -1 3]);
+rhs=[1;2;3];
+directSparse=H\rhs;
+[cgSolution,cgFlag,cgRelative,cgIterations,cgHistory]=pcg(H,rhs,1e-10,15,sparse(diag([4 4 3])));
+pivotMatrix=sparse([0 1+2i 2;2 -1 0;1 1 4]);
+pivotSolution=mldivide(pivotMatrix,B);
+rightSolution=B'/pivotMatrix;
+[lowB,lowA]=butter(4,0.3);
+[highB,highA]=butter(3,0.65,'high');
+butterOutput=filter(lowB,lowA,[1 zeros(1,31)]);
+clear H
+clear pivotMatrix

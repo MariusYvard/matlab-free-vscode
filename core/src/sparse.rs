@@ -5,6 +5,8 @@ use crate::{
     Result,
 };
 use std::sync::Arc;
+mod solve;
+pub(crate) use solve::pcg;
 
 #[derive(Clone, Debug)]
 pub struct Sparse {
@@ -251,6 +253,19 @@ pub fn make(name: &str, mut args: Vec<V>) -> Result<V> {
 }
 
 pub fn binary(a: &V, op: &str, b: &V) -> Result<V> {
+    if let (V::Sparse(s), "\\", V::Num(rhs)) = (a, op, b) {
+        return solve::direct(s, rhs);
+    }
+    if let (V::Num(lhs), "/", V::Sparse(s)) = (a, op, b) {
+        let V::Sparse(t) = s.transpose(false)? else {
+            unreachable!()
+        };
+        return Ok(V::Num(
+            solve::direct(&t, &lhs.transpose()?)?
+                .matrix()?
+                .transpose()?,
+        ));
+    }
     if let (V::Sparse(x), V::Sparse(y)) = (a, b) {
         if matches!(op, "+" | "-" | ".*") {
             return x.combine(y, op);

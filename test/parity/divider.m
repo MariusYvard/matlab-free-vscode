@@ -4,12 +4,14 @@ generate(true,false);
 generate(false,true);
 generate(true,true);
 generate(false,false,true);
+generate(false,false,false,true);
 end
 
-function generate(ac,milli,reverse)
+function generate(ac,milli,reverse,diode)
+if nargin<4, diode=false; end
 if nargin<3, reverse=false; end
 % Produce a native physical network with two resistors and a voltage probe.
-if reverse, mdl='mfv_reverse'; elseif ac && milli, mdl = 'mfv_kilovolts'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
+if diode, mdl='mfv_diode'; elseif reverse, mdl='mfv_reverse'; elseif ac && milli, mdl = 'mfv_kilovolts'; elseif ac, mdl = 'mfv_ac'; elseif milli, mdl = 'mfv_millivolts'; else, mdl = 'mfv_divider'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','0.01', ...
@@ -24,7 +26,11 @@ else
     s = add_block('fl_lib/Electrical/Electrical Sources/DC Voltage Source',[mdl '/Supply'],'v0','12');
 end
 a = add_block([elements 'Resistor'],[mdl '/First'],'R','1000');
-b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
+if diode
+    b = add_block([elements 'Diode'],[mdl '/Second'],'Vf','0.65','Ron','0.25','Goff','1e-7');
+else
+    b = add_block([elements 'Resistor'],[mdl '/Second'],'R','2000');
+end
 if reverse
     set_param(s,'v0','-5');
     set_param(a,'R_unit','kOhm','R','3');
@@ -57,6 +63,12 @@ wire(pc.Outport(1),py.Inport(1));
 save_system(mdl,fullfile(pwd,[mdl '.slx']));
 out = sim(mdl,'ReturnWorkspaceOutputs','on');
 voltage = out.get('yout');
+if diode
+    expected = (12*0.25+1000*0.65*(1-0.25e-7))/(1000+0.25);
+    assert(numel(voltage)==21 && all(abs(voltage-expected)<1e-7,'all'));
+    save('diode_output.mat','voltage','-v7');
+    return
+end
 if reverse
     assert(numel(voltage)==21 && all(abs(voltage+1.25)<1e-7,'all'));
     save('reverse_output.mat','voltage','-v7');

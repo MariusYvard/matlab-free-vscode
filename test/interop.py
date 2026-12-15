@@ -225,3 +225,42 @@ with tempfile.TemporaryDirectory() as tmp:
         np.testing.assert_array_equal(got['X'], mat.toarray())
         assert got['N'].item() == mat.nnz
 print('CSC interop passed')
+
+# Independent coefficient and impulse-response checks for both pass types.
+from scipy.signal import butter, lfilter
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    script = folder / 'design.m'
+    for n in (1, 2, 3, 5, 8, 12):
+        for kind in ('low', 'high'):
+            script.write_text(f"[b,a]=butter({n},0.38,'{kind}'); y=filter(b,a,[1 zeros(1,63)]);",encoding='utf-8')
+            dst = folder / f'{kind}{n}.mat'
+            cli('run',script,'--save',dst)
+            got = io.loadmat(dst)
+            b,a = butter(n,0.38,btype=kind)
+            for key, expected in [('b',b),('a',a),('y',lfilter(b,a,np.eye(1,64)[0]))]:
+                np.testing.assert_allclose(got[key],expected[None,:],atol=2e-10,rtol=1e-9)
+print('12 Butterworth designs and impulse responses verified')
+
+# Compare permuted, well-conditioned complex systems against independent dense solves.
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    script = folder / 'solve.m'
+    script.write_text(r"""X=A\B; Y=B'/A;
+[x,flag,relres]=pcg(H,B(:,1),1e-10,100);
+""",encoding='utf-8')
+    rng = np.random.default_rng(27)
+    for n in (3, 10, 32, 75):
+        v = rng.normal(size=n-1) + 1j*rng.normal(size=n-1)
+        h = np.diag(np.full(n,10.)) + np.diag(v,1) + np.diag(v.conj(),-1)
+        a = h[rng.permutation(n)]
+        b = rng.normal(size=(n,3)) + 1j*rng.normal(size=(n,3))
+        src, dst = folder / 'in.mat', folder / f'solve{n}.mat'
+        io.savemat(src,dict(A=sparse.csc_matrix(a),B=b,H=sparse.csc_matrix(h)))
+        cli('run',script,'--load',src,'--save',dst)
+        got = io.loadmat(dst)
+        np.testing.assert_allclose(got['X'],np.linalg.solve(a,b),rtol=1e-11,atol=1e-12)
+        np.testing.assert_allclose(got['Y'],np.linalg.solve(a.T,b.conj()).T,rtol=1e-11,atol=1e-12)
+        np.testing.assert_allclose(got['x'],np.linalg.solve(h,b[:,0:1]),rtol=1e-8,atol=1e-10)
+        assert got['flag'].item()==0 and got['relres'].item()<=1e-10
+print('4 complex sparse systems checked in both directions and with PCG')

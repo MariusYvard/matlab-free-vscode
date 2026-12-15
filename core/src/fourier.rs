@@ -352,7 +352,9 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             && dims[..d].iter().product::<usize>() == 1
             && (128..=65536).contains(&n)
             && n.is_multiple_of(2)
-            && (m.data.len() < 131072 || m.data.len() / n < 4)
+            // Native RustFFT can vectorize across contiguous lanes. The
+            // packed half-length path remains faster for real WebAssembly batches.
+            && (n==m.data.len() || cfg!(target_arch="wasm32"))
             && m.data.iter().all(|v| v.im == 0. && v.re.is_finite())
         {
             for lane in m.data.chunks_exact_mut(n) {

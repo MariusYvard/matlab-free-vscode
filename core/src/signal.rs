@@ -559,6 +559,66 @@ fn moving(a: M, mut args: Vec<V>, name: &str) -> Result<V> {
     }))
 }
 
+/// Bilinear transform of the left half-plane Butterworth poles. Represent
+/// each conjugate pair by one real quadratic before expanding the coefficients.
+pub(crate) fn butter(args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    if !(2..=3).contains(&args.len()) || !(1..=2).contains(&nout) {
+        return Err("[b,a] = butter(n,Wn,'low' ou 'high')".into());
+    }
+    let order = count(args[0].clone().number()?)?;
+    let w = args[1].clone().number()?;
+    if order > 12 || !(w > 0. && w < 1.) {
+        return Err("Ordre de 1 à 12 et fréquence normalisée entre 0 et 1 attendus".into());
+    }
+    let high = match args
+        .get(2)
+        .map(V::text)
+        .transpose()?
+        .unwrap_or("low")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "high" => true,
+        "low" => false,
+        _ => return Err("Filtre passe-bas ou passe-haut attendu".into()),
+    };
+    let (sn, cs) = (std::f64::consts::FRAC_PI_2 * w).sin_cos();
+    let mut den = vec![1.];
+    let mut num = vec![1.];
+    let expand = |poly: &mut Vec<f64>, term: &[f64]| {
+        let mut out = vec![0.; poly.len() + term.len() - 1];
+        for (i, &v) in poly.iter().enumerate() {
+            for (j, &z) in term.iter().enumerate() {
+                out[i + j] += v * z
+            }
+        }
+        *poly = out;
+    };
+    let sign = if high { -1. } else { 1. };
+    let pass = if high { cs } else { sn };
+    for k in 0..order / 2 {
+        let damp = (std::f64::consts::PI * (2 * k + 1) as f64 / (2 * order) as f64).sin();
+        let cross = 2. * damp * sn * cs;
+        let a0 = 1. + cross;
+        expand(
+            &mut den,
+            &[1., 2. * (sn * sn - cs * cs) / a0, (1. - cross) / a0],
+        );
+        let gain = pass * pass / a0;
+        expand(&mut num, &[gain, 2. * sign * gain, gain]);
+    }
+    if order % 2 == 1 {
+        expand(&mut den, &[1., (sn - cs) / (sn + cs)]);
+        let gain = pass / (sn + cs);
+        expand(&mut num, &[gain, sign * gain]);
+    }
+    [num, den]
+        .iter()
+        .take(nout)
+        .map(|p| M::new(1, p.len(), |_, j| p[j]).map(V::Num))
+        .collect()
+}
+
 #[cfg(test)]
 mod rolling_tests {
     use super::*;

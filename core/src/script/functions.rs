@@ -285,6 +285,12 @@ impl<'a> Parser<'a> {
                 }
                 return Ok(out);
             }
+            if name == "pcg" {
+                return crate::sparse::pcg(args, nout);
+            }
+            if name == "butter" {
+                return crate::signal::butter(args, nout);
+            }
             if name == "find" {
                 return super::find(args, nout);
             }

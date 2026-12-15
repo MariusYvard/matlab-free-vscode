@@ -677,3 +677,16 @@ test('raw project handles missing files transactionally and sees edits', async t
     await assert.rejects(s.project('counted=100; missingfunc(1);',async()=>undefined))
     assert.equal((await s.project('disp(counted)',unexpected)).text.trim(),'2')
 })
+
+test('sparse direct and iterative solves, Butterworth filters and rollback',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=code=>s.call('run',code)
+    await run(readFileSync('../test/parity/arrays.m','utf8'))
+    assert.equal((await run('disp(cgFlag)')).text.trim(),'0')
+    assert.equal((await run('disp(cgIterations)')).text.trim(),'3')
+    assert.equal((await run('disp(length(butterOutput))')).text.trim(),'32')
+    await assert.rejects(run('cgFlag=2; x=mldivide(sparse(2,2),[1;2]);'))
+    assert.equal((await run('disp(cgFlag)')).text.trim(),'0')
+    assert.equal((await s.runtime()).engine,process.env.MFV_EXPECT||'wasm')
+})

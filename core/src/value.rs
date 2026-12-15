@@ -194,6 +194,10 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("mldivide" | "mrdivide", 2) => {
+            let left = args.remove(0);
+            left.binary(if name == "mldivide" { "\\" } else { "/" }, args.remove(0))
+        }
         ("sparse", 1..=3 | 5) | ("speye", 1 | 2) => crate::sparse::make(name, args),
         ("issparse", 1) => bool_value(matches!(args[0], Sparse(_))),
         ("full", 1) => match args.remove(0) {

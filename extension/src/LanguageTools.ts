@@ -19,6 +19,8 @@ const signatures: Record<string,string> = {
     ode23tb:'[t,y] = ode23tb(fun,tspan,y0)',ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
     subplot:'subplot(rows,cols,index)',scatter:'scatter(x,y)',surf:'surf(X,Y,Z)',mesh:'mesh(X,Y,Z)',
     meshgrid:'[X,Y] = meshgrid(x,y)',plot:'plot(x,y)',reshape:'reshape(A,m,n,...)',
+    pcg:'[x,flag,relres,iter,resvec] = pcg(A,b,tol,maxit,M)',mldivide:'mldivide(A,B)',mrdivide:'mrdivide(B,A)',
+    butter:"[b,a] = butter(n,Wn,'low')",
     sparse:'sparse(i,j,v,m,n)',speye:'speye(m,n)',full:'full(S)',issparse:'issparse(A)',
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
     cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'

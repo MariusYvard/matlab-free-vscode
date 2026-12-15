@@ -37,7 +37,7 @@ async function compare(calls,key) {
             for(const k of (trial+i)%2 ? [0,1] : [1,0]) {
                 const start = performance.now()
                 if (key==='source') {
-                    if (k===0) await calls[k]('project',JSON.stringify([input,{}]))
+                    if (k===0 && process.argv[6]==='legacy-project') await calls[k]('project',JSON.stringify([input,{}]))
                     else await calls[k]('projectSource',input)
                 } else await calls[k](binary?key:'run',input)
                 if(i>=5) times[k].push(performance.now()-start)

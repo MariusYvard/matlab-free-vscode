@@ -458,3 +458,71 @@ fn electrical_tr_bdf2_converges_and_damps_fast_modes() {
     let y = simulate(&m, 1., 0.25, 0.).unwrap();
     assert!((y["traces"][0]["values"][1].as_f64().unwrap() - 1.).abs() < 0.001);
 }
+
+#[test]
+fn diode_switches_at_forward_threshold_with_leakage() {
+    let mut model = electrical("Diode");
+    let index = model["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|b| b["id"] == "load")
+        .unwrap();
+    model["blocks"][index]["params"] =
+        json!({"SourceType":"Diode","Vf":"600","Vf_unit":"mV","Ron":"0.25","Goff":"0.01"});
+    model["blocks"][0]["params"] = json!({"Time":"0.35","Before":"-1","After":"2"});
+    for mode in ["fixed", "stiff", "adaptive"] {
+        model["solver"] = json!(mode);
+        let y = simulate(&model, 1., 0.1, 0.).unwrap();
+        for (i, v) in y["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let expected = if i < 4 {
+                -1. / 1.02
+            } else {
+                (2. * 0.25 + 2. * 0.6 * (1. - 0.25 * 0.01)) / 2.25
+            };
+            assert!(
+                (v.as_f64().unwrap() - expected).abs() < 1e-10,
+                "{mode} {i} {v}"
+            )
+        }
+    }
+    model["blocks"][index]["params"]["Ron"] = json!("0");
+    assert!(simulate(&model, 1., 0.1, 0.).is_err());
+}
+
+#[test]
+fn diode_clamps_a_charging_capacitor_after_crossing_the_knee() {
+    let mut m = electrical("Capacitor");
+    m["blocks"].as_array_mut().unwrap().push(json!({"id":"d","name":"d","type":"Reference","params":{"SourceType":"Diode","Vf":"0.6","Ron":"0.25","Goff":"0.01"}}));
+    let links = m["links"].as_array_mut().unwrap();
+    links.push(json!({"physical":true,"from":"d#lconn:1","to":"load#lconn:1"}));
+    links.push(json!({"physical":true,"from":"d#rconn:1","to":"load#rconn:1"}));
+    let knee = -0.25 / 0.51 * (1f64 - 0.6 * 1.02).ln();
+    let clamped = (0.5 + 0.6 * (4. - 0.01)) / 4.5;
+    for (mode, tol) in [("fixed", 0.001), ("adaptive", 0.001), ("stiff", 0.00005)] {
+        m["solver"] = json!(mode);
+        let y = simulate(&m, 0.8, 0.002, 0.).unwrap();
+        for (i, v) in y["traces"][0]["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let t = 0.002 * i as f64;
+            let expected = if t < knee {
+                (1. - (-t * 0.51 / 0.25).exp()) / 1.02
+            } else {
+                clamped + (0.6 - clamped) * (-18. * (t - knee)).exp()
+            };
+            assert!(
+                (v.as_f64().unwrap() - expected).abs() < tol,
+                "{mode} {t} {v} {expected}"
+            );
+        }
+    }
+}
