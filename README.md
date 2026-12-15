@@ -15,7 +15,7 @@ Par **Marius Yvard**.
 
 ### Analyse de signaux et d’images
 
-Le moteur accélère la FFT directe des vecteurs réels finis de 256 à 65 536 points dont la longueur est une puissance de deux. Les autres tailles et les entrées complexes conservent le chemin général. Le calcul des petits produits 2 × 2 et la lecture des matrices littérales ont également été revus.
+Le moteur accélère la FFT directe des vecteurs réels finis de 256 à 65 536 points dont la longueur est une puissance de deux. Les autres tailles et les entrées complexes conservent le chemin général. Pour obtenir uniquement les valeurs singulières avec `svd(A)`, les matrices réelles sont traitées en arithmétique réelle. Le calcul des petits produits 2 × 2 et la lecture des matrices littérales ont également été revus.
 
 ```matlab
 t = 0:8191;

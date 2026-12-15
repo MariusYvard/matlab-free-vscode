@@ -16,3 +16,12 @@ inside=conv2(field,kernel,'valid');
 separated=conv2([1; -1],[2 1],field,'same');
 complexConv=conv2(field+1i*field,[1i 3 2]);
 tiny=[1 2; 3 4]*[3 2; 1 4];
+
+rectangularSvd=svd(reshape(sin(1:63),9,7));
+lhs=reshape(1:221,17,13)+1i;
+rhs=reshape(1:117,13,9)-2i;
+complexProduct=lhs*rhs;
+
+wideMatrix=sin([0;1;2;3] + 7*(0:6));
+[wideU,wideS,wideV]=svd(wideMatrix);
+wideRebuilt=wideU*wideS*wideV';

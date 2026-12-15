@@ -3,6 +3,7 @@
 ## 0.22.0
 
 - Accélération de la FFT réelle, de la lecture de matrices littérales et du produit 2 × 2.
+- Décomposition réelle pour `svd(A)`, parcours des produits complexes par colonnes et optimisation du calcul matriciel dense.
 - Ajout de `hilbert`, `conv2` et des options `symmetric` et `nonsymmetric` de `ifft`.
 - Bloc Rampe dans la bibliothèque, l’import et la simulation.
 - Conversion des tensions et courants avec préfixes SI aux frontières des réseaux électriques.

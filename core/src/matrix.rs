@@ -229,6 +229,27 @@ impl Matrix {
                         logical: false,
                     });
                 }
+                // Accumulate in column order for contiguous reads, including
+                // complex matrices. Preserve the dot-product summation order.
+                if a.rows >= 8 && a.cols >= 8 {
+                    let mut data = vec![Z::default(); a.rows * b.cols];
+                    for (dst, right) in data
+                        .chunks_exact_mut(a.rows)
+                        .zip(b.data.chunks_exact(b.rows))
+                    {
+                        for (left, &y) in a.data.chunks_exact(a.rows).zip(right) {
+                            for (v, &x) in dst.iter_mut().zip(left) {
+                                *v += x * y;
+                            }
+                        }
+                    }
+                    return Ok(Self {
+                        rows: a.rows,
+                        cols: b.cols,
+                        data: data.into(),
+                        logical: false,
+                    });
+                }
                 return Self::new(a.rows, b.cols, |i, j| {
                     (0..a.cols).map(|k| a.get(i, k) * b.get(k, j)).sum::<Z>()
                 });
@@ -621,6 +642,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn complex_rectangular_product_preserves_dot_product_order() {
+        let a = Matrix::new(31, 13, |i, j| Z::new((i as f64).sin(), j as f64)).unwrap();
+        let b = Matrix::new(13, 11, |i, j| Z::new(i as f64, (j as f64).cos())).unwrap();
+        let result = a.clone().binary("*", b.clone()).unwrap();
+        for j in 0..b.cols {
+            for i in 0..a.rows {
+                let v: Z = (0..a.cols).map(|k| a.get(i, k) * b.get(k, j)).sum();
+                assert_eq!(result.get(i, j), v);
+            }
+        }
+    }
     #[test]
     fn product_handles_complex_nonfinite_and_limits() {
         let mut a = Matrix::new(17, 17, |_, _| 1.).unwrap();
