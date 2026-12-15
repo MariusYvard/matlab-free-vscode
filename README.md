@@ -27,6 +27,14 @@ x = A\b
 - La diode de la bibliothèque Foundation de Simscape utilise deux régimes linéaires. Les paramètres `Vf`, `Ron` et `Goff` définissent le seuil, la résistance en conduction et la fuite en blocage. Cette prise en charge concerne les réseaux électriques compatibles, sans effets thermiques ni capacité de jonction.
 - Le moteur natif traite les FFT par colonnes en lot. Sous Windows, les produits réels de taille intermédiaire peuvent à nouveau utiliser plusieurs threads. L’édition portable conserve les FFT réelles compactées.
 
+### Mesures de la 0.27.0
+
+Essayez [solveurs.m](examples/solveurs.m) et [butterworth.m](examples/butterworth.m) dans VS Code ou ouvrez le [circuit à diode](examples/diode.mdl). Le [banc MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49580833005) vérifie **111 sorties et 82 880 valeurs** pour la CLI et chacune des deux éditions. Il couvre onze modèles Simulink et Simscape. L’écart maximal de tension sur le modèle de diode Foundation est de 1,45 × 10⁻¹⁵ V au plus. Les huit scénarios chronométrés vérifient séparément 112 834 valeurs.
+
+Sur le même serveur Linux, Rust seul obtient un temps médian inférieur à celui de MATLAB pour **6 scripts sur 7**. Avec le coût des échanges du worker, le VSIX natif obtient ce résultat pour **1 seul script sur 7**, la réponse à un échelon. La simulation est mesurée séparément. Ces résultats ne démontrent aucune supériorité générale.
+
+Sous Windows, entre les versions 0.26 et 0.27, le produit 256 × 256 passe de 5,107 à 5,057 ms en natif et les 64 FFT de 1 000 points passent de 0,810 à 0,738 ms. L’écart sur le produit est trop faible pour conclure à un gain durable. Sur cette série, la FFT native isolée recule de 0,305 à 0,407 ms et la SVD portable de 1,545 à 2,186 ms. Consultez les [gains et régressions par scénario](docs/performances.md), le [rapport interactif hors ligne](docs/performances-0.27.0.html) et les [mesures](docs/benchmark-0.27.0.json).
+
 ## Version 0.26.0
 
 Construisez une matrice creuse avec `sparse` ou `speye`. Les doublons numériques s’additionnent. Les coefficients nuls ne prennent aucune place dans la liste des valeurs. Le moteur conserve cette représentation pour les produits entre matrices creuses et les échanges MAT niveau 5.
