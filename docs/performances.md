@@ -1,4 +1,50 @@
-# Performances de MATLAB Free 0.20.0
+# Performances de MATLAB Free
+
+## Version 0.20.1 du 15 décembre 2026
+
+Deux versions du Worker ont exécuté les mêmes scripts sous Windows sur Intel Core Ultra 7 258V avec Node 24.22.2. Pour chaque cas, le [banc comparatif](../test/perf/compare.cjs) lance les deux versions, alterne leur ordre de passage et contrôle l’empreinte SHA-256 de chaque fichier MAT final. Les dix cas donnent des fichiers identiques. Les médianes regroupent cinq séries de 31 mesures par version après cinq passages de chauffe par série. Le démarrage et le rendu de VS Code sont exclus.
+
+| Scénario | 0.20.0 en ms | 0.20.1 en ms | Rapport des médianes |
+|---|---:|---:|---:|
+| Produit seul, matrices réelles 128 × 128 | 6,746 | 1,528 | 4,42 × |
+| Script complet, préparation des matrices comprise | 10,348 | 3,182 | 3,25 × |
+| Script FFT, 8 192 points | 3,132 | 2,041 | 1,53 × |
+| Script de filtrage, 16 384 points | 4,297 | 2,371 | 1,81 × |
+
+Sur les cinq séries, le rapport des médianes du produit seul va de 1,94 à 4,68. La charge du poste a varié. Les scripts FFT et filtre profitent des optimisations de la génération du signal et des opérations sur vecteurs. Leurs mesures ne permettent pas d’attribuer un gain aux algorithmes FFT ou de filtrage pris isolément. L’essai complexe et la réponse à un échelon ne donnent pas de gain régulier.
+
+### Vérification indépendante de la commande complète
+
+Fast Anything 3.0.0 a validé une commande complète en 21 répétitions. Démarrage, script initial et 80 multiplications supplémentaires passent de 874,0 à 415,3 ms, soit 2,10 × (intervalle à 95 % de 1,84 à 2,38 ×). L’empreinte SHA-256 du fichier MAT est identique. Le pic mémoire varie de +0,12 %. La première série était trop bruitée pour conclure.
+
+Le sélecteur de test charge soit le Worker 0.20.0, soit le Worker 0.20.1 de chaque VSIX décompressé. Le seul changement dans la copie d’essai est ce choix. Le contrôle porte sur l’empreinte imprimée du MAT final. Les tests de précision, les mesures par opération et la recette dans VS Code sont séparés. Le rapport mémoire est celui du processus mesuré, pas une mesure de la mémoire nécessaire aux matrices seules. L’outil de mesure reste extérieur au VSIX.
+
+Pour reproduire avec deux VSIX de confiance extraits dans `old` et `new`, depuis la racine du dépôt, exécuter les commandes suivantes. La première écrit les mesures pour une série. Les deux autres produisent l’empreinte du scénario complet.
+
+```sh
+node test/perf/compare.cjs old/extension/out/worker.js new/extension/out/worker.js > paired.json
+node test/perf/compare.cjs old/extension/out/worker.js
+node test/perf/compare.cjs new/extension/out/worker.js
+```
+
+Pour reproduire le contrôle de bruit, préparer un dossier isolé contenant `compare.cjs`, `worker.cjs`, `matrix.m` depuis `test/perf` et deux dossiers `old` et `new` contenant chacun les fichiers `worker.js` et `mfv_core.wasm` du VSIX correspondant. Dans ce dossier, créer `entry.js` contenant `require("./old/worker.js")`. Avec Fast Anything 3.0.0 disponible, lancer `fast-anything scan --whole -- node compare.cjs entry.js` puis `fast-anything prepare --native --focus entry.js`. Remplacer `old` par `new` uniquement dans le sélecteur de la copie d’essai. Lancer `fast-anything verify --attempt a1 --runs 21` sur cette session. Les [mesures brutes](benchmark-0.20.1.json) incluent les échantillons, les empreintes des modules et les deux verdicts.
+
+### Version 0.20.1 face à MATLAB R2025b
+
+Le [serveur de référence Linux](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49516091388) a exécuté les trois moteurs sur Intel(R) Xeon(R) 6975P-C. Chaque cellule donne la médiane et le 95ᵉ percentile en millisecondes sur 31 passages après cinq passages de chauffe. Les six sorties finales respectent les tolérances sur 43 202 valeurs.
+
+| Scénario | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,344 / 0,361 | 0,529 / 0,553 | 1,226 / 1,678 |
+| FFT de 8 192 points | 0,183 / 0,204 | 0,499 / 0,566 | 1,041 / 1,332 |
+| Filtre sur 16 384 points | 0,375 / 0,391 | 0,678 / 0,720 | 1,126 / 1,768 |
+| Valeurs singulières 40 × 40 | 0,108 / 0,146 | 0,245 / 0,255 | 0,470 / 0,995 |
+| Réponse à un échelon de 2 001 points | 1,548 / 1,648 | 0,173 / 0,186 | 0,371 / 0,611 |
+| Simulation de 201 points | 47,449 / 52,918 | 0,036 / 0,042 | 0,267 / 0,647 |
+
+Les scripts incluent la génération des entrées. Le test Simulink inclut la préparation et la journalisation du modèle. MATLAB Free mesure la simulation du système déjà extrait. Cette ligne ne permet pas de déduire une accélération du solveur. Les différences entre deux serveurs ou campagnes Linux ne servent pas à calculer les rapports de vitesse entre versions.
+
+## Archive · Performances de MATLAB Free 0.20.0
 
 Essais du 15 décembre 2026 sur le [code du banc](https://github.com/MariusYvard/matlab-free-vscode/tree/027607d86e8255fb5ceea9a5ad81c77a31a8df70/test/perf). Les durées sont exprimées en millisecondes, sous la forme **médiane / 95ᵉ percentile**. Une valeur plus basse indique un délai plus court.
 

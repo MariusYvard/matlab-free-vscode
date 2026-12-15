@@ -15,6 +15,21 @@ Par **Marius Yvard**.
 
 Le moteur accélère le produit de matrices réelles denses et les fonctions `sin` et `cos` sur les réels. Les opérations entre tableaux de même taille ou avec un scalaire réutilisent la mémoire d’une entrée. Les matrices complexes et les produits contenant des valeurs non finies conservent le calcul général.
 
+### Performances de la 0.20.1
+
+Sur Windows, le produit seul de matrices réelles 128 × 128 passe de **6,746 à 1,528 ms** en médiane par rapport à la 0.20.0. Le script complet, génération des matrices comprise, passe de **10,348 à 3,182 ms**. Ces résultats portent sur 155 mesures par version et par scénario. Les dix fichiers MAT comparés sont identiques entre versions.
+
+Le [banc de référence Linux](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49516091388) compare MATLAB R2025b, Rust natif et le moteur livré dans le VSIX sur la même machine. Les six scénarios respectent les tolérances sur **43 202 valeurs**. Voici les médianes de 31 exécutions après cinq passages de chauffe, génération des données comprise.
+
+| Scénario | MATLAB | VSIX |
+|---|---:|---:|
+| Produit de matrices 128 × 128 | 0,344 ms | 1,226 ms |
+| FFT de 8 192 points | 0,183 ms | 1,041 ms |
+| Filtre sur 16 384 points | 0,375 ms | 1,126 ms |
+| Réponse à un échelon de 2 001 points | 1,548 ms | 0,371 ms |
+
+Le [rapport complet](docs/performances.md) détaille les mesures brutes, les écarts entre exécutions et les limites de comparaison des simulations.
+
 ## Version 0.20.0
 
 ### Comparaison avec MATLAB, Simulink et Simscape
@@ -28,18 +43,6 @@ Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-fre
 | Diviseur de tension Simscape | 8 V sur les 21 échantillons, sans écart observé |
 
 Ces mesures portent sur les [cas et tolérances documentés](docs/rust.md#comparer-les-résultats-à-matlab). Elles ne garantissent pas la compatibilité des autres fichiers ou des autres solveurs.
-
-### Performances
-
-Le [benchmark reproductible](docs/performances.md) compare MATLAB, Rust natif et le moteur livré dans le VSIX. Chaque scénario a été mesuré 31 fois après cinq passages de chauffe sur la même machine Linux. Les dernières sorties des deux moteurs respectent les tolérances sur **43 202 valeurs**.
-
-| Scénario | MATLAB | VSIX |
-|---|---:|---:|
-| Produit de matrices 128 × 128 | 0,345 ms | 4,473 ms |
-| FFT de 8 192 points | 0,186 ms | 1,210 ms |
-| Réponse à un échelon de 2 001 points | 1,516 ms | 0,513 ms |
-
-Ces médianes incluent la génération des données. Le produit matriciel présente le plus grand écart en faveur de MATLAB sur ces essais. Le [rapport complet](docs/performances.md) détaille les six scénarios, les mesures sous Windows, les percentiles et les limites de comparaison des simulations.
 
 ### Filtrage par segments
 
