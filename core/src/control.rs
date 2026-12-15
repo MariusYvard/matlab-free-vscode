@@ -257,33 +257,86 @@ fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
     }
     out
 }
-fn filter(mut args: Vec<V>) -> Result<V> {
-    let x = args.pop().unwrap();
-    let (r, c) = x.shape();
-    let x = vector(x)?;
-    let a = vector(args.pop().unwrap())?;
-    let b = vector(args.pop().unwrap())?;
-    if a[0] == 0. || (a.len() + b.len()) * x.len() > 5000000 {
-        return Err("Filtre trop grand ou a(1) nul".into());
+// Transposed direct form II. Each independent lane owns an order-by-one
+// delay vector, even when the signal itself runs along the rows.
+fn filter(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    let dim = if args.len() == 5 {
+        Some(args.pop().unwrap().number()?)
+    } else {
+        None
+    };
+    let initial = if args.len() == 4 {
+        args.pop().unwrap()
+    } else {
+        V::Empty
+    };
+    let mut x = args.pop().unwrap().matrix()?;
+    let mut a = args.pop().unwrap().matrix()?;
+    let mut b = args.pop().unwrap().matrix()?;
+    if [&a, &b].iter().any(|m| {
+        m.rows.min(m.cols) != 1 || m.data.len() > 20001 || !m.data.iter().all(|v| v.is_finite())
+    }) || a.data[0] == Z::default()
+        || (a.data.len() + b.data.len()) * x.data.len() > 5_000_000
+    {
+        return Err("Coefficients invalides, filtre trop grand ou a(1) nul".into());
     }
-    let mut y = vec![0.; x.len()];
-    for i in 0..x.len() {
-        let feed: f64 = b
-            .iter()
-            .take(i + 1)
-            .enumerate()
-            .map(|(j, n)| n * x[i - j])
-            .sum();
-        let back: f64 = a
-            .iter()
-            .take(i + 1)
-            .enumerate()
-            .skip(1)
-            .map(|(j, n)| n * y[i - j])
-            .sum();
-        y[i] = (feed - back) / a[0];
+    let along_rows = match dim {
+        Some(1.) => false,
+        Some(2.) => true,
+        None => x.rows == 1,
+        _ => return Err("Dimension 1 ou 2 attendue".into()),
+    };
+    let (length, lanes) = if along_rows {
+        (x.cols, x.rows)
+    } else {
+        (x.rows, x.cols)
+    };
+    let order = a.data.len().max(b.data.len()) - 1;
+    let scale = a.data[0];
+    for m in [&mut a, &mut b] {
+        m.data.resize(order + 1, Z::default());
+        for v in &mut m.data {
+            *v = if scale.im == 0. {
+                *v / scale.re
+            } else {
+                *v / scale
+            }
+        }
     }
-    Ok(V::Num(Matrix::new(r, c, |i, j| y[i + j * r])?))
+    let mut delays = match initial {
+        V::Empty if order == 0 => None,
+        V::Empty => Some(Matrix::new(order, lanes, |_, _| 0.)?),
+        V::Num(m) if m.rows == order && m.cols == lanes => Some(m),
+        V::Num(m) if lanes == 1 && m.data.len() == order && m.rows.min(m.cols) == 1 => {
+            Some(Matrix::new(order, 1, |i, _| m.data[i])?)
+        }
+        _ => return Err(format!("État initial attendu de taille {order} × {lanes}")),
+    };
+    x.logical = false;
+    for lane in 0..lanes {
+        let state = delays.as_mut().map_or(&mut [][..], |m| {
+            &mut m.data[lane * order..(lane + 1) * order]
+        });
+        for sample in 0..length {
+            let k = if along_rows {
+                lane + sample * x.rows
+            } else {
+                sample + lane * x.rows
+            };
+            let u = x.data[k];
+            let y = b.data[0] * u + state.first().copied().unwrap_or_default();
+            for j in 0..order {
+                state[j] = state.get(j + 1).copied().unwrap_or_default() + b.data[j + 1] * u
+                    - a.data[j + 1] * y;
+            }
+            x.data[k] = y;
+        }
+    }
+    let mut result = vec![V::Num(x)];
+    if nout == 2 {
+        result.push(delays.map_or(V::Empty, |m| V::Num(m.typed(false))))
+    }
+    Ok(result)
 }
 // Evaluate at z^-1, keeping leading zeros (pure delays) in the numerator.
 fn digital(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
@@ -305,7 +358,7 @@ fn digital(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let (v, t) = if name == "impz" {
         let delta = V::Num(Matrix::new(n, 1, |i, _| f64::from(i == 0))?);
         (
-            filter(vec![column(&b)?, column(&a)?, delta])?,
+            filter(vec![column(&b)?, column(&a)?, delta], 1)?.remove(0),
             Matrix::new(n, 1, |i, _| i as f64 / fs.unwrap_or(1.))?,
         )
     } else {
@@ -329,7 +382,7 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     }
     match (name, args.len(), nout) {
         ("freqz", 2..=4, 1 | 2) | ("impz", 3 | 4, 1 | 2) => return digital(name, args, nout),
-        ("filter", 3, 1) => return Ok(vec![filter(args)?]),
+        ("filter", 3..=5, 1 | 2) => return filter(args, nout),
         ("logspace", 2 | 3, 1) => {
             let n = if args.len() == 3 {
                 crate::matrix::count(args.pop().unwrap().number()?)?

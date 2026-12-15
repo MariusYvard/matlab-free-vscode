@@ -14,7 +14,7 @@ cli = Path(os.environ.get('MFV_CLI', here.parents[1] / 'core/target/release/mfv-
 refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
 groups = {
     'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area',
-    'spectrum': 'spectrum reconstruction response transfer frequencies impulses seconds',
+    'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
     'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
 }
 results = {}
