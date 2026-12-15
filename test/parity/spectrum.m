@@ -1,0 +1,9 @@
+t=0:63;
+v=cos(2*pi*7*t/64)+0.4*sin(2*pi*11*t/64);
+spectrum=fft(v);
+reconstruction=ifft(spectrum);
+b=[0.1 0.2 0.1];
+a=[1 -0.5 0.25];
+response=filter(b,a,v);
+[transfer,frequencies]=freqz(b,a,128,1000);
+[impulses,seconds]=impz(b,a,32,1000);

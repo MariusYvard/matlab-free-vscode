@@ -1,0 +1,27 @@
+function reference
+% Fixed inputs only. No project hooks, user paths or external model files.
+fprintf('MATLAB %s on %s\n', version, computer);
+for group = ["arrays","spectrum","control"]
+    generate(group);
+end
+mdl = 'mfv_decay';
+new_system(mdl);
+cleanup = onCleanup(@() close_system(mdl,0));
+set_param(mdl,'SolverType','Fixed-step','Solver','ode4','FixedStep','0.01','StopTime','2');
+add_block('simulink/Sources/Constant',[mdl '/Input'],'Value','3');
+add_block('simulink/Continuous/Transfer Fcn',[mdl '/Plant'],'Numerator','[1]','Denominator','[1 2]');
+add_block('simulink/Sinks/To Workspace',[mdl '/Data'],'VariableName','recorded','SaveFormat','Array','MaxDataPoints','inf');
+add_line(mdl,'Input/1','Plant/1');
+add_line(mdl,'Plant/1','Data/1');
+save_system(mdl,fullfile(pwd,'mfv_decay.slx'));
+out = sim(mdl,'ReturnWorkspaceOutputs','on');
+recorded = out.get('recorded');
+gridTime = out.get('tout');
+assert(numel(recorded)==201);
+save('simulation.mat','gridTime','recorded','-v7');
+end
+
+function generate(group)
+run(char(group + ".m"));
+save(char(group + ".mat"),'-v7');
+end

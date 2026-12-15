@@ -1,0 +1,13 @@
+A=[4 1 -2;1 5 0;-2 0 6];
+B=[2 -3;1 2;7 0];
+solution=A\B;
+singular=svd(B);
+inverseB=pinv(B);
+determinant=det(A);
+productAB=A*B;
+complexA=[1+2i -3i;2-1i 3+4i];
+complexInverse=pinv(complexA);
+gram=complexA'*complexA;
+rounded=round([-2.75 1.25 0.0625],1);
+rootscalar=fzero(@cos,[1 2]);
+area=integral(@(x) exp(-x),0,1);

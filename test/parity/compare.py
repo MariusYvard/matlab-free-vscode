@@ -1,0 +1,56 @@
+"""Compare a native Rust CLI against fixed MATLAB/Simulink outputs. Never execute archive inputs."""
+from pathlib import Path
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+from scipy.io import loadmat
+
+here = Path(__file__).resolve().parent
+cli = Path(os.environ.get('MFV_CLI', here.parents[1] / 'core/target/release/mfv-core'))
+refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
+groups = {
+    'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area',
+    'spectrum': 'spectrum reconstruction response transfer frequencies impulses seconds',
+    'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
+}
+results = {}
+
+def compare(name, expected, actual):
+    x, y = np.asarray(expected), np.asarray(actual)
+    assert x.shape == y.shape, (name, x.shape, y.shape)
+    assert x.size and np.isfinite(x).all() and np.isfinite(y).all(), name
+    diff = np.abs(x - y)
+    results[name] = dict(shape=list(x.shape), count=int(x.size), maxAbs=float(diff.max()),
+                         passed=bool(np.all(diff <= 2e-9 + 2e-7*np.abs(x))))
+    print(f"{name:24s} {x.size:6d} values   max abs error {diff.max():.6g}   {results[name]['passed']}")
+
+def run(*args):
+    return subprocess.check_output([cli, *args], timeout=30)
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        for group, names in groups.items():
+            dest = Path(tmp) / (group+'.mat')
+            run('run', here/(group+'.m'), '--save', dest)
+            actual = loadmat(dest)
+            expected = loadmat(refs/dest.name, variable_names=names.split())
+            for key in names.split():
+                compare(group+'.'+key,expected[key],actual[key])
+        reference = loadmat(refs/'simulation.mat')
+        sim = json.loads(run('simulate', refs/'mfv_decay.slx', '2', '0.01'))
+        assert len(sim['traces']) == 1
+        compare('simulink.time',reference['gridTime'],np.array(sim['time'])[:,None])
+        compare('simulink.signal',reference['recorded'],np.array(sim['traces'][0]['values'])[:,None])
+    print(f"{sum(v['passed'] for v in results.values())}/{len(results)} outputs, {sum(v['count'] for v in results.values())} elements")
+    if not all(v['passed'] for v in results.values()):
+        raise SystemExit('Numerical differences outside tolerance')
+
+if __name__ == '__main__':
+    try:
+        main()
+    finally:
+        Path('comparison.json').write_text(json.dumps(results,indent=2)+'\n', encoding='utf8')
