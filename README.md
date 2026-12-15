@@ -25,6 +25,20 @@ Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-fre
 
 Ces mesures portent sur les [cas et tolérances documentés](docs/rust.md#comparer-les-résultats-à-matlab). Elles ne garantissent pas la compatibilité des autres fichiers ou des autres solveurs.
 
+### Performances
+
+Le [benchmark reproductible](docs/performances.md) compare MATLAB, Rust natif et le moteur livré dans le VSIX. Chaque scénario a été mesuré 31 fois après cinq passages de chauffe sur la même machine Linux. Les dernières sorties des deux moteurs respectent les tolérances sur **43 202 valeurs**.
+
+| Scénario | MATLAB | VSIX |
+|---|---:|---:|
+| Produit de matrices 128 × 128 | 0,345 ms | 4,473 ms |
+| FFT de 8 192 points | 0,186 ms | 1,210 ms |
+| Réponse à un échelon de 2 001 points | 1,516 ms | 0,513 ms |
+
+Ces médianes incluent la génération des données. Le produit matriciel présente le plus grand écart en faveur de MATLAB sur ces essais. Le [rapport complet](docs/performances.md) détaille les six scénarios, les mesures sous Windows, les percentiles et les limites de comparaison des simulations.
+
+### Filtrage par segments
+
 Pour filtrer deux signaux en conservant l’état de chaque voie, exécutez ce script dans VS Code.
 
 ```matlab
