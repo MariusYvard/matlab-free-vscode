@@ -28,6 +28,14 @@ disp(full(K))
 - Les FFT réelles traitent davantage de longueurs paires et de colonnes. `pwelch` et `periodogram` réutilisent les plans et calculent directement les fréquences utiles.
 - Le premier envoi d’un script au moteur évite l’encodage JSON. Si une fonction manque, VS Code résout ses fichiers à la demande.
 
+### Mesures de la 0.26.0
+
+Essayez [creuses.m](examples/creuses.m) pour assembler une matrice complexe et en extraire les coefficients. Le [banc MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49572494130) vérifie **97 sorties et 82 784 valeurs** par moteur, dont huit sorties sur les matrices creuses et les traces de dix modèles Simulink et Simscape. Les scénarios chronométrés vérifient séparément 112 834 valeurs.
+
+Sur le serveur Linux, Rust seul obtient un temps médian inférieur à celui de MATLAB pour **5 scripts sur 7**. Avec les échanges du worker, le VSIX natif obtient ce résultat pour **3 sur 7** avec le produit 256 × 256, le filtrage et la réponse à un échelon. La simulation est mesurée séparément. Ces résultats ne démontrent aucune supériorité générale.
+
+Sous Windows, entre les versions 0.25 et 0.26, le temps médian natif du calcul de Welch passe de 0,828 à 0,776 ms. Celui du script FFT complet passe de 1,058 à 1,015 ms. En portable, Welch est 2,02× plus rapide. Deux reculs en natif concernent le produit 256 × 256, de 4,283 à 4,729 ms, et les FFT par colonnes, de 0,645 à 0,722 ms. Consultez les [gains et régressions par scénario](docs/performances.md), le [rapport interactif hors ligne](docs/performances-0.26.0.html) et les [mesures](docs/benchmark-0.26.0.json).
+
 ## Version 0.25.0
 
 - `movmin` et `movmax` calculent les extrema glissants des vecteurs et matrices réels. Les fenêtres centrées ou asymétriques acceptent les axes 1 et 2, `omitnan` et `includenan`, ainsi que les bords `shrink` et `discard`.

@@ -1,5 +1,80 @@
 # Performances de MATLAB Free
 
+## Version 0.26.0 du 15 décembre 2026
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49572494130) · [Rapport interactif](performances-0.26.0.html) · [Données](benchmark-0.26.0.json)
+
+### MATLAB R2025b et moteurs Rust sur le même serveur Linux
+
+Serveur AMD EPYC 9V45 96-Core Processor. Les temps médians sont en millisecondes. Les colonnes VSIX incluent la communication avec le worker et excluent le rendu de VS Code. Sur les sept scripts, Rust seul devance MATLAB dans 5 cas et le worker natif dans 3 cas. La simulation utilise des chemins de préparation différents et reste hors classement.
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif |
+|---|---:|---:|---:|---:|
+| Produit 128 × 128 | 0,377 | 0,295 | 0,875 | 0,440 |
+| Produit 256 × 256 | 1,792 | 1,100 | 4,017 | 1,527 |
+| Puissance 32 | 0,105 | 0,114 | 0,438 | 0,240 |
+| FFT | 0,180 | 0,121 | 0,354 | 0,190 |
+| Filtrage | 0,571 | 0,224 | 0,489 | 0,292 |
+| SVD | 0,100 | 0,101 | 0,338 | 0,167 |
+| Échelon | 1,091 | 0,149 | 0,272 | 0,206 |
+| Simulation | 61,288 | 0,028 | 0,226 | 0,131 |
+
+### Comparaison directe des versions sous Windows
+
+Chaque rapport divise le temps de la 0.25 par celui de la 0.26. Au-dessus de 1, la 0.26 est plus rapide. Les cinq séries alternent l’ordre des deux versions et conservent 31 mesures chacune après cinq appels de chauffe. Les médianes incluent les échanges. Les résultats MAT sont comparés en dehors du chronométrage. Les écarts proches de 1 sont sensibles à la charge de la machine.
+
+| Scénario | Natif 0.25 | Natif 0.26 | Rapport | Portable 0.25 | Portable 0.26 | Rapport |
+|---|---:|---:|---:|---:|---:|---:|
+| Produit 128 × 128 | 1,482 | 1,471 | 1,01× | 1,420 | 1,311 | 1,08× |
+| Produit 256 × 256 | 4,283 | 4,729 | 0,91× | 6,833 | 6,751 | 1,01× |
+| Puissance 32 | 1,322 | 1,306 | 1,01× | 1,064 | 0,982 | 1,08× |
+| FFT | 1,058 | 1,015 | 1,04× | 0,778 | 0,750 | 1,04× |
+| Filtrage | 1,316 | 1,303 | 1,01× | 0,895 | 0,896 | 1,00× |
+| SVD | 0,488 | 0,498 | 0,98× | 0,592 | 0,646 | 0,92× |
+| Échelon | 0,723 | 0,714 | 1,01× | 0,552 | 0,590 | 0,94× |
+| Export MAT | 3,256 | 3,182 | 1,02× | 1,019 | 1,013 | 1,01× |
+| Import MAT | 3,370 | 3,225 | 1,04× | 10,892 | 10,062 | 1,08× |
+
+La 0.26 relève le seuil de parallélisation des produits réels. Pour le produit 256 × 256 mesuré ici, la 0.25 peut utiliser plusieurs threads et la 0.26 travaille sur un seul thread. Le temps médian de ce produit augmente en natif sur cette série Windows. Les données ne permettent pas d’attribuer tous les écarts à ce changement.
+
+### FFT et transmission de source sous Windows
+
+Les données sont déjà en mémoire pour ces trois calculs spectraux. La FFT seule reprend le signal de 8 192 points du script complet. Welch traite 32 768 échantillons avec une fenêtre de Hamming de longueur 512 et un recouvrement de 256. Le dernier scénario envoie un commentaire ASCII de 64 000 caractères suivi d’une affectation. Il comprend le codage, le transport, l’analyse et la réponse du moteur. Il ne mesure pas la résolution de fichiers externes.
+
+| Scénario | Natif 0.25 | Natif 0.26 | Rapport | Portable 0.25 | Portable 0.26 | Rapport |
+|---|---:|---:|---:|---:|---:|---:|
+| FFT seule | 0,305 | 0,279 | 1,10× | 0,431 | 0,424 | 1,02× |
+| 64 FFT de 1 000 points | 0,645 | 0,722 | 0,89× | 4,626 | 2,566 | 1,80× |
+| Welch | 0,828 | 0,776 | 1,07× | 3,379 | 1,672 | 2,02× |
+| Envoi du script | 0,653 | 0,506 | 1,29× | 0,374 | 0,299 | 1,25× |
+
+### Deux éditions de la 0.26.0 sur le poste Windows
+
+Les [six séries alternées](bench-workers.py) utilisent les sorties MATLAB comme référence et inversent l’ordre des éditions à chaque série. Chaque cellule donne la médiane de 186 mesures en ms, sauf le démarrage (66 créations avec une première requête). La dernière colonne compare les médianes de chaque paire de séries. Ce banc est indépendant de la comparaison avec la version antérieure.
+
+| Scénario | Portable | Natif | Séries gagnées par le natif |
+|---|---:|---:|---:|
+| Démarrage | 64,277 | 114,883 | 0/6 |
+| Calcul scalaire à chaud | 0,152 | 0,356 | 1/6 |
+| Produit 128 × 128 | 1,377 | 1,594 | 2/6 |
+| Produit 256 × 256 | 6,749 | 4,709 | 5/6 |
+| Puissance 32 | 0,870 | 1,474 | 1/6 |
+| FFT | 0,804 | 0,887 | 2/6 |
+| Filtrage | 0,951 | 1,363 | 2/6 |
+| SVD | 0,651 | 0,587 | 5/6 |
+| Échelon | 0,648 | 0,863 | 3/6 |
+| Simulation | 0,781 | 0,531 | 4/6 |
+
+Les 97 sorties de parité et les huit résultats chronométrés sont comparés sans réinterpolation, avec une tolérance absolue de 2 × 10⁻⁹ et relative de 2 × 10⁻⁷. Les dimensions doivent coïncider et les valeurs être finies.
+
+Pour reproduire la comparaison de versions, extraire les VSIX de confiance sous `avant` et `apres`. Installer Python, NumPy et SciPy pour les contrôles numériques puis utiliser Node 24. Remplacer `native` par `wasm` pour les paquets portables. Pour la comparaison des éditions, extraire les dossiers `test/parity` et `test/perf` de l’artefact GitHub sous `reference`.
+
+```sh
+node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native
+node docs/bench-versions.cjs avant/extension/out/worker.js apres/extension/out/worker.js native isolated
+python docs/bench-workers.py portable/extension/out/worker.js natif/extension/out/worker.js reference mesures.json
+```
+
 ## Version 0.25.0 du 15 décembre 2026
 
 [Rapport interactif](performances-0.25.0.html) · [Données](benchmark-0.25.0.json) · [Code testé](https://github.com/MariusYvard/matlab-free-vscode/commit/5a0ce9e845b9e9f38fb1057cced7fb7259ed0980)
