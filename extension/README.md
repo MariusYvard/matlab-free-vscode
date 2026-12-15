@@ -4,6 +4,10 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.20.1
+
+Le moteur accélère le produit de matrices réelles denses et les fonctions `sin` et `cos` sur les réels. Les opérations entre tableaux de même taille ou avec un scalaire réutilisent la mémoire d’une entrée. Les matrices complexes et les produits contenant des valeurs non finies conservent le calcul général.
+
 ## Version 0.20.0
 
 ### Comparaison avec MATLAB et Simulink

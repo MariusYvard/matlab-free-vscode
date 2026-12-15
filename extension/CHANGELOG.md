@@ -1,5 +1,10 @@
 # Historique
 
+## 0.20.1
+
+- Multiplication optimisée des matrices réelles denses de taille suffisante.
+- Réduction des allocations pour les calculs élément par élément et calcul direct de `sin` et `cos` sur les réels finis.
+
 ## 0.20.0
 
 - Comparaison directe des sorties Rust avec MATLAB R2025b et un modèle SLX produit par Simulink, hors de l’extension.

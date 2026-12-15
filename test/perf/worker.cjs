@@ -5,7 +5,7 @@ const fs=require('node:fs')
 const path=require('node:path')
 const [file,out,model]=process.argv.slice(2)
 
-async function session(run){
+async function session(file,run){
     const worker=new Worker(path.resolve(file))
     function call(operation,data){
         return new Promise((resolve,reject)=>{
@@ -27,12 +27,12 @@ async function main(){
     const samples={cold:[],warm:[]}
     for(let i=0;i<11;i++){
         const start=performance.now()
-        await session(async call=>{
+        await session(file,async call=>{
             await call('run','a=1+1;')
             samples.cold.push(performance.now()-start)
         })
     }
-    await session(async call=>{
+    await session(file,async call=>{
         for(let i=0;i<36;i++){
             const start=performance.now()
             await call('run','a=1+1;')
@@ -40,7 +40,7 @@ async function main(){
         }
     })
     for(const key of ['matrix','fourier','filtering','singular','response','simulation']){
-        await session(async call=>{
+        await session(file,async call=>{
             const sim=key==='simulation'
             const data=sim?JSON.stringify([(await call('diagram',fs.readFileSync(model))).systems[0],2,0.01,1]):
                 fs.readFileSync(path.join(__dirname,key+'.m'),'utf8')
@@ -58,4 +58,5 @@ async function main(){
     }
     fs.writeFileSync(path.join(out,'vsix.json'),JSON.stringify(samples))
 }
-main().catch(e=>{console.error(e);process.exitCode=1})
+module.exports = {session}
+if (require.main === module) main().catch(e=>{console.error(e);process.exitCode=1})

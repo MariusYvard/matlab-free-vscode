@@ -188,6 +188,33 @@ impl Matrix {
                 if a.cols != b.rows || a.rows.saturating_mul(b.cols) > 50_000_000 / a.cols {
                     return Err("Produit matriciel incompatible ou trop grand".into());
                 }
+                // Pack real operands only when a dense product amortizes both copies.
+                // Keep complex arithmetic for non-finite inputs, including Inf * 0i.
+                if a.rows > MAX / b.cols {
+                    return Err("Dimensions vides ou trop grandes".into());
+                }
+                if a.rows.min(a.cols).min(b.cols) >= 8
+                    && a.rows * b.cols * a.cols >= 4096
+                    && a.data
+                        .iter()
+                        .chain(&b.data)
+                        .all(|z| z.im == 0. && z.re.is_finite())
+                {
+                    let real = |m: &Self| {
+                        nalgebra::DMatrix::from_iterator(
+                            m.rows,
+                            m.cols,
+                            m.data.iter().map(|z| z.re),
+                        )
+                    };
+                    let product = real(&a) * real(&b);
+                    return Ok(Self {
+                        rows: a.rows,
+                        cols: b.cols,
+                        data: product.iter().copied().map(Z::from).collect(),
+                        logical: false,
+                    });
+                }
                 return Self::new(a.rows, b.cols, |i, j| {
                     (0..a.cols).map(|k| a.get(i, k) * b.get(k, j)).sum::<Z>()
                 });
@@ -218,41 +245,58 @@ impl Matrix {
         {
             return Err(format!("Arguments réels attendus pour {op}"));
         }
-        Self::new(a.rows.max(b.rows), a.cols.max(b.cols), |i, j| {
-            let x = a.get(i % a.rows, j % a.cols);
-            let y = b.get(i % b.rows, j % b.cols);
-            match op {
-                "+" => x + y,
-                "-" => x - y,
-                "*" | ".*" => x * y,
-                "/" | "./" => divide(x, y),
-                "\\" | ".\\" => divide(y, x),
-                "^" | ".^" => power(x, y),
-                "complex" => Z::new(x.re, y.re),
-                "min" => Z::from(x.re.min(y.re)),
-                "max" => Z::from(x.re.max(y.re)),
-                _ => Z::from(
-                    (match op {
-                        "&" => x != Z::default() && y != Z::default(),
-                        "|" => x != Z::default() || y != Z::default(),
-                        "xor" => (x != Z::default()) != (y != Z::default()),
-                        "==" => x == y,
-                        "~=" => x != y,
-                        ">" => x.re > y.re,
-                        "<" => x.re < y.re,
-                        ">=" => x.re >= y.re,
-                        "<=" => x.re <= y.re,
-                        _ => unreachable!(),
-                    }) as u8 as f64,
-                ),
+        let logical = matches!(
+            op,
+            "==" | "~=" | "<" | ">" | "<=" | ">=" | "&" | "|" | "xor"
+        );
+        let apply: fn(Z, Z) -> Z = match op {
+            "+" => |x, y| x + y,
+            "-" => |x, y| x - y,
+            "*" | ".*" => |x, y| x * y,
+            "/" | "./" => divide,
+            "\\" | ".\\" => |x, y| divide(y, x),
+            "^" | ".^" => power,
+            "complex" => |x, y| Z::new(x.re, y.re),
+            "min" => |x, y| Z::from(x.re.min(y.re)),
+            "max" => |x, y| Z::from(x.re.max(y.re)),
+            "&" => |x, y| Z::from((x != Z::default() && y != Z::default()) as u8 as f64),
+            "|" => |x, y| Z::from((x != Z::default() || y != Z::default()) as u8 as f64),
+            "xor" => |x, y| Z::from(((x != Z::default()) != (y != Z::default())) as u8 as f64),
+            "==" => |x, y| Z::from((x == y) as u8 as f64),
+            "~=" => |x, y| Z::from((x != y) as u8 as f64),
+            ">" => |x, y| Z::from((x.re > y.re) as u8 as f64),
+            "<" => |x, y| Z::from((x.re < y.re) as u8 as f64),
+            ">=" => |x, y| Z::from((x.re >= y.re) as u8 as f64),
+            "<=" => |x, y| Z::from((x.re <= y.re) as u8 as f64),
+            _ => unreachable!(),
+        };
+        // Scalar expansion and equal shapes can reuse one owned buffer.
+        let mut a = a;
+        let mut b = b;
+        if a.data.len() == 1 {
+            let x = a.data[0];
+            for y in &mut b.data {
+                *y = apply(x, *y);
             }
+            return Ok(b.typed(logical));
+        }
+        if b.data.len() == 1 {
+            let y = b.data[0];
+            for x in &mut a.data {
+                *x = apply(*x, y);
+            }
+            return Ok(a.typed(logical));
+        }
+        if a.rows == b.rows && a.cols == b.cols {
+            for (x, y) in a.data.iter_mut().zip(b.data) {
+                *x = apply(*x, y);
+            }
+            return Ok(a.typed(logical));
+        }
+        Self::new(a.rows.max(b.rows), a.cols.max(b.cols), |i, j| {
+            apply(a.get(i % a.rows, j % a.cols), b.get(i % b.rows, j % b.cols))
         })
-        .map(|m| {
-            m.typed(matches!(
-                op,
-                "==" | "~=" | "<" | ">" | "<=" | ">=" | "&" | "|" | "xor"
-            ))
-        })
+        .map(|m| m.typed(logical))
     }
 }
 
@@ -485,8 +529,20 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                     })
                 },
                 "exp" => Z::exp,
-                "sin" => Z::sin,
-                "cos" => Z::cos,
+                "sin" => |x| {
+                    if x.im == 0. && x.re.is_finite() {
+                        Z::from(x.re.sin())
+                    } else {
+                        x.sin()
+                    }
+                },
+                "cos" => |x| {
+                    if x.im == 0. && x.re.is_finite() {
+                        Z::from(x.re.cos())
+                    } else {
+                        x.cos()
+                    }
+                },
                 "tan" => Z::tan,
                 "abs" => |x| Z::from(x.norm()),
                 "angle" => |x| Z::from(x.arg()),
@@ -510,5 +566,68 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             Ok(a)
         }
         _ => Err(format!("Fonction ou signature inconnue : {name}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rectangular_products_match_column_major_dot_products() {
+        for (m, k, n) in [(7, 64, 15), (16, 16, 16), (19, 31, 23), (65, 17, 9)] {
+            let a = Matrix::new(m, k, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
+            let b = Matrix::new(k, n, |i, j| ((i + j * 7) as f64).cos()).unwrap();
+            let c = a.clone().binary("*", b.clone()).unwrap();
+            assert_eq!((c.rows, c.cols, c.logical), (m, n, false));
+            for j in 0..n {
+                for i in 0..m {
+                    let expected: Z = (0..k).map(|p| a.get(i, p) * b.get(p, j)).sum();
+                    assert!((c.get(i, j) - expected).norm() < 1e-12);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn product_handles_complex_nonfinite_and_limits() {
+        let mut a = Matrix::new(17, 17, |_, _| 1.).unwrap();
+        let ones = a.clone();
+        a.data[288] = Z::new(2., -3.);
+        let c = ones.clone().binary("*", a.clone()).unwrap();
+        assert_eq!(c.get(0, 16), Z::new(18., -3.));
+        a.data[288] = Z::from(f64::INFINITY);
+        let c = a.binary("*", ones).unwrap();
+        assert!(c.get(16, 0).re.is_infinite() && c.get(16, 0).im.is_nan());
+        assert_eq!(c.get(0, 0), Z::from(17.));
+        let tall = Matrix::new(1001, 8, |_, _| 0.).unwrap();
+        assert!(tall.clone().binary("*", tall.transpose().unwrap()).is_err());
+    }
+
+    #[test]
+    fn elementwise_reuse_preserves_order_shape_and_type() {
+        let a = Matrix::new(2, 2, |i, j| (1 + i + 2 * j) as f64).unwrap();
+        let left = Matrix::scalar(12.).binary("./", a.clone()).unwrap();
+        assert_eq!(left.data, [12., 6., 4., 3.].map(Z::from));
+        let right = a.clone().binary("-", Matrix::scalar(1.)).unwrap();
+        assert_eq!(right.data, [0., 1., 2., 3.].map(Z::from));
+        let lt = right.binary("<", a).unwrap();
+        assert!(lt.logical && lt.data == vec![Z::from(1.); 4]);
+        let col = Matrix::new(2, 1, |i, _| i as f64).unwrap();
+        let row = Matrix::new(1, 3, |_, j| j as f64).unwrap();
+        let outer = col.binary("-", row).unwrap();
+        assert_eq!(outer.data, [0., 1., -1., 0., -2., -1.].map(Z::from));
+    }
+
+    #[test]
+    fn trigonometry_accepts_mixed_real_and_complex_entries() {
+        let a = Matrix::new(1, 3, |_, j| Z::new(2., if j == 2 { -1. } else { 0. })).unwrap();
+        for (name, f) in [("sin", Z::sin as fn(Z) -> Z), ("cos", Z::cos)] {
+            let result = call(name, vec![a.clone()]).unwrap();
+            assert_eq!(
+                result.data,
+                a.data.iter().copied().map(f).collect::<Vec<_>>()
+            );
+        }
     }
 }

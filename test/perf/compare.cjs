@@ -1,0 +1,60 @@
+// Compare trusted, unpacked VSIX workers in one Node process. Output is JSON.
+const {session} = require('./worker.cjs')
+const {performance} = require('node:perf_hooks')
+const {createHash} = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const [before, after] = process.argv.slice(2)
+const hash = data => createHash('sha256').update(data).digest('hex')
+const script = key => fs.readFileSync(path.join(__dirname, key + '.m'), 'utf8')
+const matrix = script('matrix')
+const prep = matrix.split('answer=')[0]
+
+function summary(raw) {
+    const ordered = [...raw].sort((a,b) => a-b)
+    return {p50:ordered[15], p95:(ordered[28]+ordered[29])/2, raw}
+}
+
+async function compare(key, source, setup) {
+    return session(before, a => session(after, async b => {
+        const times = [[], []]
+        const calls = [a, b]
+        if (setup) for (const call of calls) await call('run', setup)
+        for (let i=0; i<36; i++) {
+            for (const index of i%2 ? [1,0] : [0,1]) {
+                const start = performance.now()
+                await calls[index]('run', source)
+                if (i>=5) times[index].push(performance.now()-start)
+            }
+        }
+        const digest = hash(await a('save', ''))
+        if (hash(await b('save', '')) !== digest) throw Error(key + ': MAT files differ')
+        const [old, current] = times.map(summary)
+        console.error(key, old.p50.toFixed(3), current.p50.toFixed(3), (old.p50/current.p50).toFixed(2)+'x')
+        return {old, current, speedup:old.p50/current.p50, digest}
+    }))
+}
+
+async function main() {
+    // One worker argument gives a deterministic whole-command workload.
+    if (!after) return session(before, async call => {
+        await call('run', matrix)
+        for (let i=0; i<80; i++) await call('run','answer=A*B;')
+        console.log(hash(await call('save','')))
+    })
+    const builds = [before,after].map(file => ({
+        worker:hash(fs.readFileSync(file)),
+        wasm:hash(fs.readFileSync(path.join(path.dirname(file),'mfv_core.wasm')))
+    }))
+    const cases = {}
+    for (const [key,source,setup] of [
+        ['inputs',prep], ['multiply','answer=A*B;',prep], ['matrix',matrix],
+        ['small','answer=[1 2; 3 4]*[3 2; 1 4];'],
+        ['rectangular','answer=A*B;', 'A=reshape(1:3840,80,48); B=reshape(1:2928,48,61);'],
+        ['complex','answer=C*D;', 'C=reshape(1:1536,48,32)+1i; D=reshape(1:1024,32,32)-2i;'],
+        ...['fourier','filtering','singular','response'].map(key => [key,script(key)])
+    ]) cases[key] = await compare(key,source,setup)
+    console.log(JSON.stringify({node:process.version,platform:process.platform,unit:'ms',builds,cases},null,2))
+}
+
+main().catch(e=>{console.error(e);process.exitCode=1})
