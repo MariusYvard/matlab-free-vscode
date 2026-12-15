@@ -175,8 +175,8 @@ impl Parser<'_> {
                 if final_step {
                     h = goal - t
                 }
-                let mut k = Vec::<Vec<Z>>::new();
-                let mut candidate = vec![];
+                let mut k = Vec::<crate::matrix::Buffer>::new();
+                let mut candidate = crate::matrix::Buffer::default();
                 for &(c, coeff) in STAGES {
                     candidate = y.clone();
                     for (&b, d) in coeff.iter().zip(&k) {

@@ -8,6 +8,8 @@ Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récup�
 
 ### Calcul spectral et exécution parallèle
 
+Les affectations comme `b = a` partagent désormais les données du tableau jusqu’à la première modification. Une erreur laisse les valeurs de la session intactes.
+
 Le moteur WebAssembly utilise les instructions SIMD pour la FFT. Il conserve jusqu’à quatre plans de transformation par thread pour les longueurs jusqu’à 32 768. Les vecteurs lignes et les colonnes contiguës sont transformés en place. Le moteur natif peut répartir de grands lots de colonnes indépendantes sur quatre threads au maximum.
 
 Dans un fichier MATLAB actif, lancez **MATLAB: Exécuter les sections indépendantes en parallèle** pour traiter 2 à 32 sections délimitées par `%%`. Chaque section dispose de sa propre session, avec quatre calculs simultanés au maximum. La sortie textuelle et les erreurs apparaissent dans l’ordre du fichier. Incluez les entrées dans chaque section. Les variables de la session interactive, les fichiers de fonctions voisins et les figures ne sont pas partagés. Pour les sections dépendantes ou graphiques, utilisez l’exécution habituelle.

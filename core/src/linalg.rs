@@ -13,7 +13,7 @@ fn value(a: Dense) -> V {
     V::Num(M {
         rows: a.nrows(),
         cols: a.ncols(),
-        data: a.as_slice().to_vec(),
+        data: a.as_slice().to_vec().into(),
         logical: false,
     })
 }

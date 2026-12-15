@@ -158,7 +158,7 @@ impl Parser<'_> {
             Some(logical) => V::Num(M {
                 rows,
                 cols,
-                data,
+                data: data.into(),
                 logical,
             }),
         })

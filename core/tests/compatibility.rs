@@ -107,3 +107,12 @@ fn sibling_resolution_is_transactional() {
     assert_eq!(s.project(code, &files).unwrap()["text"], "4\n");
     assert_eq!(s.run("disp(counter)").unwrap()["text"], "2\n");
 }
+
+#[test]
+fn shared_buffers_preserve_aliases_and_rollback() {
+    let mut session = Session::default();
+    session.run("a=1:4096;b=a;c={a};a(1)=7;").unwrap();
+    assert!(session.run("b(1)=99;a(2)=88; bad=fft(a,-1);").is_err());
+    let report = session.run("d=c{1};disp([a(1) a(2) b(1) d(1)])").unwrap();
+    assert_eq!(report["text"], "7\t2\t1\t1\n");
+}

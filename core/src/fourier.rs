@@ -134,7 +134,7 @@ fn resize(m: &mut Matrix, dims: &mut [usize], axis: usize, n: usize) -> Result<(
     {
         dst[..len].copy_from_slice(&src[..len]);
     }
-    m.data = out;
+    m.data = out.into();
     Ok(())
 }
 

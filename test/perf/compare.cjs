@@ -63,6 +63,8 @@ async function main() {
     }))
     const cases = {}
     for (const [key,source,setup] of [
+        ['workspace','z=1+1;', 'a=ones(1,262144);'],
+        ['alias','b=a;', 'a=ones(1,131072);'],
         ['inputs',prep], ['multiply','answer=A*B;',prep], ['matrix',matrix],
         ['small','answer=[1 2; 3 4]*[3 2; 1 4];'],
         ['rectangular','answer=A*B;', 'A=reshape(1:3840,80,48); B=reshape(1:2928,48,61);'],

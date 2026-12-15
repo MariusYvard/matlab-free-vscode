@@ -298,7 +298,7 @@ fn decode(
                     logical: bits & 0x200 != 0,
                     rows,
                     cols,
-                    data: combine(re, im),
+                    data: combine(re, im).into(),
                 },
             )
         }
@@ -473,7 +473,8 @@ fn level4(bytes: &[u8]) -> Result<File> {
                 data: combine(
                     body.numbers(kind, n)?,
                     imaginary.map(|part| part.numbers(kind, n)).transpose()?,
-                ),
+                )
+                .into(),
             };
             item["preview"] = json!(m.display());
             item["loaded"] = json!(true);
@@ -603,7 +604,7 @@ fn level73(bytes: &[u8]) -> Result<File> {
                     logical: kind == "logical",
                     rows: r as usize,
                     cols: c as usize,
-                    data,
+                    data: data.into(),
                 };
                 item["preview"] = json!(m.display());
                 item["loaded"] = json!(true);

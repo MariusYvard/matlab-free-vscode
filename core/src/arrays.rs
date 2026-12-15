@@ -108,7 +108,7 @@ pub fn stack(mut args: Vec<V>) -> Result<V> {
         M {
             rows: r,
             cols: c,
-            data,
+            data: data.into(),
             logical,
         },
     )

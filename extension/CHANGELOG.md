@@ -2,6 +2,7 @@
 
 ## 0.21.0
 
+- Copie à l’écriture des tableaux numériques et mise en cache du type réel ou complexe.
 - FFT SIMD, plans réutilisés, calcul en place et transformées sur tableaux multidimensionnels.
 - Commande d’exécution parallèle de sections indépendantes dans des sessions isolées.
 - Blocs de saturation et de zone morte à bornes variables. Sources électriques alternatives.

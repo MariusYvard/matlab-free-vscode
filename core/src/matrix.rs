@@ -1,4 +1,6 @@
+mod buffer;
 use crate::Result;
+pub(crate) use buffer::Buffer;
 pub use rustfft::num_complex::Complex64 as Z;
 
 fn divide(x: Z, y: Z) -> Z {
@@ -31,7 +33,7 @@ pub struct Matrix {
     pub logical: bool,
     pub rows: usize,
     pub cols: usize,
-    pub data: Vec<Z>, // MATLAB column order
+    pub data: Buffer, // MATLAB column order
 }
 
 pub fn count(n: f64) -> Result<usize> {
@@ -65,7 +67,7 @@ impl Matrix {
             logical: false,
             rows: 1,
             cols: 1,
-            data: vec![x.into()],
+            data: vec![x.into()].into(),
         }
     }
     pub fn typed(mut self, logical: bool) -> Self {
@@ -79,7 +81,7 @@ impl Matrix {
         Ok(self.data[0].re)
     }
     pub fn complex(&self) -> bool {
-        self.data.iter().any(|z| z.im != 0.)
+        self.data.complex()
     }
     pub fn real_data(&self) -> Result<Vec<f64>> {
         if self.complex() {
@@ -605,15 +607,15 @@ mod tests {
     fn elementwise_reuse_preserves_order_shape_and_type() {
         let a = Matrix::new(2, 2, |i, j| (1 + i + 2 * j) as f64).unwrap();
         let left = Matrix::scalar(12.).binary("./", a.clone()).unwrap();
-        assert_eq!(left.data, [12., 6., 4., 3.].map(Z::from));
+        assert_eq!(left.data[..], [12., 6., 4., 3.].map(Z::from));
         let right = a.clone().binary("-", Matrix::scalar(1.)).unwrap();
-        assert_eq!(right.data, [0., 1., 2., 3.].map(Z::from));
+        assert_eq!(right.data[..], [0., 1., 2., 3.].map(Z::from));
         let lt = right.binary("<", a).unwrap();
-        assert!(lt.logical && lt.data == vec![Z::from(1.); 4]);
+        assert!(lt.logical && lt.data[..] == vec![Z::from(1.); 4]);
         let col = Matrix::new(2, 1, |i, _| i as f64).unwrap();
         let row = Matrix::new(1, 3, |_, j| j as f64).unwrap();
         let outer = col.binary("-", row).unwrap();
-        assert_eq!(outer.data, [0., 1., -1., 0., -2., -1.].map(Z::from));
+        assert_eq!(outer.data[..], [0., 1., -1., 0., -2., -1.].map(Z::from));
     }
 
     #[test]
@@ -622,7 +624,7 @@ mod tests {
         for (name, f) in [("sin", Z::sin as fn(Z) -> Z), ("cos", Z::cos)] {
             let result = call(name, vec![a.clone()]).unwrap();
             assert_eq!(
-                result.data,
+                result.data[..],
                 a.data.iter().copied().map(f).collect::<Vec<_>>()
             );
         }
