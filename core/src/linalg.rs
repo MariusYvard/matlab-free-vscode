@@ -8,6 +8,33 @@ use nalgebra::{
     DMatrix,
 };
 
+// Retain one finite dense spectrum per workspace. Both the input and result
+// are copy-on-write. A reshape or indexed write cannot give a stale hit.
+#[derive(Default)]
+pub(crate) struct LastSpectrum(Option<(M, V)>);
+impl LastSpectrum {
+    pub fn compute(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if name == "svd" && nout == 1 {
+            if let [V::Num(m)] = args.as_slice() {
+                if m.rows.min(m.cols) >= 8 && m.rows.max(m.cols) <= 256 {
+                    if let Some((old, result)) = &self.0 {
+                        if (old.rows, old.cols) == (m.rows, m.cols)
+                            && old.data.as_slice() == m.data.as_slice()
+                        {
+                            return Ok(vec![result.clone()]);
+                        }
+                    }
+                    let snapshot = m.clone();
+                    let out = call(name, args, nout)?;
+                    self.0 = Some((snapshot, out[0].clone()));
+                    return Ok(out);
+                }
+            }
+        }
+        call(name, args, nout)
+    }
+}
+
 type Dense = DMatrix<Z>;
 fn value(a: Dense) -> V {
     V::Num(M {
@@ -78,6 +105,21 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                     SVD::try_new(dense(), vectors, vectors, eps, 10_000)
                 } else {
                     let real = DMatrix::from_iterator(r, c, m.data.iter().map(|z| z.re));
+                    if !vectors {
+                        // Only the values need sorting, no permutation of U or V.
+                        return SVD::try_new_unordered(real, false, false, eps, 10_000).map(
+                            |mut d| {
+                                d.singular_values
+                                    .as_mut_slice()
+                                    .sort_unstable_by(|a, b| b.total_cmp(a));
+                                SVD {
+                                    singular_values: d.singular_values,
+                                    u: None,
+                                    v_t: None,
+                                }
+                            },
+                        );
+                    }
                     SVD::try_new(real, vectors, vectors, eps, 10_000).map(|d| SVD {
                         singular_values: d.singular_values,
                         u: d.u.map(|u| u.map(Z::from)),

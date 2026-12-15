@@ -545,3 +545,44 @@ fn diode_import_preserves_nondefault_coefficients_and_units() {
         assert!((y.as_f64().unwrap() - expected).abs() < 1e-10);
     }
 }
+
+#[test]
+fn electrical_gate_controls_ideal_mosfet_polarity_and_off_leakage() {
+    let doc = diagram(include_bytes!("../../examples/mosfet.mdl")).unwrap();
+    let mut sys = doc["systems"][0].clone();
+    let k = sys["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|b| b["name"] == "Transistor N")
+        .unwrap();
+    for (name, sign) in [
+        ("N-Channel MOSFET (Ideal)", 1.),
+        ("P-Channel MOSFET (Ideal)", -1.),
+    ] {
+        sys["blocks"][k]["params"]["SourceType"] = json!(name);
+        for solver in ["fixed", "adaptive", "stiff"] {
+            sys["solver"] = json!(solver);
+            let r = simulate(&sys, 1., 0.01, 0.).unwrap();
+            for (i, y) in r["traces"][0]["values"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .enumerate()
+            {
+                let gate = 5. * (std::f64::consts::TAU * i as f64 / 100.).sin();
+                let expected = if sign * gate > 2.5 {
+                    24. / 1002.
+                } else {
+                    12. / 1.0001
+                };
+                assert!(
+                    (y.as_f64().unwrap() - expected).abs() < 1e-9,
+                    "{name} {solver} {i} {y}"
+                );
+            }
+        }
+    }
+    sys["blocks"][k]["params"]["Rds_on"] = json!("0");
+    assert!(simulate(&sys, 1., 0.1, 0.).is_err());
+}

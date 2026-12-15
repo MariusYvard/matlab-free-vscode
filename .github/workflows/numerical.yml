@@ -27,7 +27,7 @@ jobs:
       - uses: matlab-actions/setup-matlab@v3
         with:
           release: R2025b
-          products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox
+          products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox Optimization_Toolbox
       - uses: matlab-actions/run-command@v3
         with:
           command: cd('test/parity'); reference; divider; cd('../perf'); measure

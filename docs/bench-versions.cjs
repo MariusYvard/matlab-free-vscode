@@ -20,11 +20,16 @@ const isolated = {
     source: ['', '% '.padEnd(64000,'a')+'\nanswer=42;']
 }
 
+const changing = {
+    fftChanged: [isolated.fftOnly[0], i=>'x(1)='+i+';answer=fft(x);'],
+    svdChanged: ['k=1:1600; M=reshape(sin(k.*k),40,40);',i=>'M(1,1)='+i+'/200;answer=svd(M);']
+}
 async function compare(calls,key) {
     const binary = key==='save' || key==='load'
-    const script = isolated[key]?.[1] ?? (binary ? 'x=1:131072;' : fs.readFileSync(path.join(root,key+'.m'),'utf8'))
+    const script = changing[key]?.[1] ?? isolated[key]?.[1] ?? (binary ? 'x=1:131072;' : fs.readFileSync(path.join(root,key+'.m'),'utf8'))
     for (const call of calls) await call('run','clear')
-    if(isolated[key]?.[0]) for (const call of calls) await call('run',isolated[key][0])
+    const setup = (isolated[key] ?? changing[key])?.[0]
+    if(setup) for (const call of calls) await call('run',setup)
     let input = script
     if (binary) {
         for (const call of calls) await call('run',script)
@@ -34,6 +39,7 @@ async function compare(calls,key) {
     for(let trial=0;trial<5;trial++) {
         const times = [[],[]]
         for(let i=0;i<36;i++) {
+            if(changing[key]) input=script(trial*36+i+1)
             for(const k of (trial+i)%2 ? [0,1] : [1,0]) {
                 const start = performance.now()
                 if (key==='source') {
@@ -68,7 +74,7 @@ async function compare(calls,key) {
 
 async function main(){
     const report={unit:'ms',backend,node:process.version,workers:[before,after].map(file=>hash(fs.readFileSync(file))),cases:{}}
-    for(const key of process.argv[5]==='isolated'?Object.keys(isolated):['matrix','large','power','fourier','filtering','singular','response','save','load']){
+    for(const key of process.argv[5]==='changing'?Object.keys(changing):process.argv[5]==='isolated'?Object.keys(isolated):['matrix','large','power','fourier','filtering','singular','response','save','load']){
         report.cases[key]=await session(before,a=>session(after,b=>compare([a,b],key)))
     }
     console.log(JSON.stringify(report))

@@ -9,6 +9,9 @@ use std::{
 #[derive(Clone, Debug, Default)]
 pub struct Buffer(Arc<Vec<Z>>, std::sync::OnceLock<bool>);
 impl Buffer {
+    pub(crate) fn shared(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
     pub fn complex(&self) -> bool {
         *self.1.get_or_init(|| self.0.iter().any(|z| z.im != 0.))
     }

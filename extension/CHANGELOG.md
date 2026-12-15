@@ -1,5 +1,12 @@
 # Historique
 
+## 0.28.0
+
+- Résolution de systèmes non linéaires réels avec `fsolve`.
+- Filtres Butterworth passe-bande et coupe-bande et simulation de MOSFET idéaux N et P.
+- Requête groupée pour une simulation de projet et nouvelle API `evaluateBatch`.
+- Réduction des copies en FFT réelle et réutilisation des valeurs singulières à données identiques.
+
 ## 0.27.0
 
 - Résolution directe de systèmes creux carrés et gradient conjugué avec préconditionnement diagonal optionnel.

@@ -92,8 +92,8 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
 }
 
 // Pack even/odd samples into one half-length transform. Recombine the
-// conjugate bins in place, writing the redundant negative frequencies last.
-fn real_fft(data: &mut [Z], mirror: bool) {
+// conjugate bins in place. A shared input can be packed directly into the output.
+fn real_fft(data: &mut [Z], mirror: bool, source: Option<&[Z]>) {
     let n = data.len();
     let half = n / 2;
     with_plan(half, false, |plan| {
@@ -105,8 +105,14 @@ fn real_fft(data: &mut [Z], mirror: bool) {
                 })
                 .collect();
         }
-        for j in 0..half {
-            data[j] = Z::new(data[2 * j].re, data[2 * j + 1].re);
+        if let Some(src) = source {
+            for (dst, pair) in data[..half].iter_mut().zip(src.as_chunks::<2>().0) {
+                *dst = Z::new(pair[0].re, pair[1].re);
+            }
+        } else {
+            for j in 0..half {
+                data[j] = Z::new(data[2 * j].re, data[2 * j + 1].re);
+            }
         }
         plan.run(&mut data[..half]);
         let dc = data[0];
@@ -118,15 +124,14 @@ fn real_fft(data: &mut [Z], mirror: bool) {
             let b = data[half - k].conj() * 0.5;
             let even = a + b;
             let odd = w * (a - b);
-            data[k] = even + odd;
-            data[half - k] = (even - odd).conj();
-        }
-        if !mirror {
-            return;
-        }
-        let (positive, negative) = data.split_at_mut(half + 1);
-        for (dst, src) in negative.iter_mut().zip(positive[1..half].iter().rev()) {
-            *dst = src.conj();
+            let left = even + odd;
+            let right = (even - odd).conj();
+            data[k] = left;
+            data[half - k] = right;
+            if mirror {
+                data[n - k] = left.conj();
+                data[half + k] = right.conj();
+            }
         }
     });
 }
@@ -143,7 +148,7 @@ pub(crate) fn power_spectrum(x: &[f64], w: &[f64], stride: usize, n: usize) -> V
         }
         buffer[w.len()..].fill(Z::default());
         if packed {
-            real_fft(&mut buffer, false)
+            real_fft(&mut buffer, false, None)
         } else {
             with_plan(n, false, |p| p.run(&mut buffer))
         }
@@ -357,8 +362,16 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             && (n==m.data.len() || cfg!(target_arch="wasm32"))
             && m.data.iter().all(|v| v.im == 0. && v.re.is_finite())
         {
-            for lane in m.data.chunks_exact_mut(n) {
-                real_fft(lane, true);
+            if m.data.shared() {
+                let mut out = vec![Z::default(); m.data.len()];
+                for (dst, src) in out.chunks_exact_mut(n).zip(m.data.chunks_exact(n)) {
+                    real_fft(dst, true, Some(src));
+                }
+                m.data = out.into();
+            } else {
+                for lane in m.data.chunks_exact_mut(n) {
+                    real_fft(lane, true, None);
+                }
             }
         } else {
             axis(&mut m.data, dims[..d].iter().product(), n, inverse);
@@ -439,7 +452,7 @@ mod packed_tests {
                 .collect();
             let mut reference = x.clone();
             axis(&mut reference, 1, n, false);
-            real_fft(&mut x, true);
+            real_fft(&mut x, true, None);
             for (i, (a, b)) in x.iter().zip(reference).enumerate() {
                 assert!((*a - b).norm() < 1e-10, "n={n} bin={i}");
             }

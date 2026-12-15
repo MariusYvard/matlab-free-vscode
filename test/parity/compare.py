@@ -16,7 +16,7 @@ refs = Path(sys.argv[1]) if len(sys.argv)>1 else here
 groups = {
     'dsp': 'wide back packed analytic analyticPad analyticTrim mirror whole center inside separated complexConv tiny rectangularSvd complexProduct wideS wideRebuilt box trailing validBox complexBox d2 d3 tone biquad ending low high trail lead cleanMin cleanMax forward backwards unitPower rotated largeProduct',
     'tensor': 'volumeFFT restored sized slices lanes centered reordered singleton',
-    'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area sparseGram sparseRight sparseLeft sparseI sparseJ sparseV sparseSlice sparseFlags directSparse cgSolution cgFlag cgRelative cgIterations cgHistory pivotSolution rightSolution lowB lowA highB highA butterOutput',
+    'arrays': 'solution singular inverseB determinant productAB complexInverse gram rounded rootscalar area sparseGram sparseRight sparseLeft sparseI sparseJ sparseV sparseSlice sparseFlags directSparse cgSolution cgFlag cgRelative cgIterations cgHistory pivotSolution rightSolution lowB lowA highB highA butterOutput bpB bpA bsB bsA bpOut fsRoot',
     'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
     'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
 }

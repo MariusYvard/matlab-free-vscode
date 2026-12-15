@@ -266,7 +266,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         'Simulink-PS Converter':'→','PS-Simulink Converter':'→','Solver Configuration':'ƒ',
         'Mechanical Translational Reference':'⊥','Thermal Reference':'⊥','Thermal Mass':'m · c','Thermal Resistance':'R th',
         'Temperature Sensor':'T','Temperature Source':'T₀','Ideal Translational Motion Sensor':'v','Translational Spring':'k','Translational Damper':'D','Mass':'m',
-        'Resistor':'R','Diode':'D','Capacitor':'C','Inductor':'L','PID 1dof':'PID'
+        'Resistor':'R','Diode':'D','N-Channel MOSFET (Ideal)':'NMOS','P-Channel MOSFET (Ideal)':'PMOS','MOSFET (Ideal, Switching)':'NMOS','Capacitor':'C','Inductor':'L','PID 1dof':'PID'
     }
     const minX=Math.min(...nodes.map(b=>b.x))-100,minY=Math.min(...nodes.map(b=>b.y))-50
     const width=Math.max(...nodes.map(b=>b.x+b.w))+100-minX,height=Math.max(...nodes.map(b=>b.y+b.h))+70-minY

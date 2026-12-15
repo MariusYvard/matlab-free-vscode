@@ -374,6 +374,8 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "l",
             "vc",
             "i_L",
+            "Vth",
+            "Rds_on",
             "Vf",
             "Ron",
             "Goff",

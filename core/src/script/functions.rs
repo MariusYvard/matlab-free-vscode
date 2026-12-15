@@ -259,12 +259,15 @@ impl<'a> Parser<'a> {
                 return crate::control::call(name, args, nout);
             }
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
-                return crate::linalg::call(name, args, nout);
+                return self.singular.compute(name, args, nout);
             }
             if matches!(name, "pwelch" | "periodogram") {
                 return crate::signal::spectrum(name, args, nout);
             }
-            if matches!(name, "integral" | "ode45" | "ode23tb" | "ode15i" | "fzero") {
+            if matches!(
+                name,
+                "integral" | "ode45" | "ode23tb" | "ode15i" | "fzero" | "fsolve"
+            ) {
                 return self.scientific(name, args, nout);
             }
             if name == "meshgrid" && (1..=2).contains(&args.len()) && (1..=2).contains(&nout) {

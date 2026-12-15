@@ -559,6 +559,63 @@ fn moving(a: M, mut args: Vec<V>, name: &str) -> Result<V> {
     }))
 }
 
+/// Prewarp both edges. Substitute (s²+w0²)/(B*s) or its reciprocal
+/// into each normalized low-pass pole, then map the two roots to the unit disk.
+fn band_filter(order: usize, edges: &[f64], stop: bool, nout: usize) -> Result<Vec<V>> {
+    if order > 6 || !(0. < edges[0] && edges[0] < edges[1] && edges[1] < 1.) {
+        return Err("Deux coupures croissantes entre 0 et 1 et ordre de 1 à 6 attendus".into());
+    }
+    let warp = |f: f64| (std::f64::consts::FRAC_PI_2 * f).tan();
+    let (lo, hi) = (warp(edges[0]), warp(edges[1]));
+    let width = hi - lo;
+    let center = lo * hi;
+    let mut a = vec![Z::from(1.)];
+    let mut b = vec![Z::from(1.)];
+    let expand = |p: &mut Vec<Z>, root: Z| {
+        p.push(Z::default());
+        for i in (1..p.len()).rev() {
+            let prev = p[i - 1];
+            p[i] -= root * prev
+        }
+    };
+    let map = |s: Z| (1. + s) / (1. - s);
+    let mid = map(Z::new(0., center.sqrt()));
+    let anchor = if stop { Z::from(1.) } else { mid };
+    let mut gain = 1.;
+    for k in 0..order {
+        let angle = std::f64::consts::PI * (2 * k + 1) as f64 / (2 * order) as f64;
+        let pole = Z::new(-angle.sin(), angle.cos());
+        let half = if stop { pole.conj() } else { pole } * (width * 0.5);
+        let delta = (half * half - center).sqrt();
+        let first = if (half + delta).norm() > (half - delta).norm() {
+            half + delta
+        } else {
+            half - delta
+        };
+        let zeros = if stop {
+            [mid, mid.conj()]
+        } else {
+            [Z::from(1.), Z::from(-1.)]
+        };
+        for (root, zero) in [map(first), map(center / first)].into_iter().zip(zeros) {
+            gain *= (anchor - root).norm() / (anchor - zero).norm();
+            expand(&mut a, root);
+            expand(&mut b, zero);
+        }
+    }
+    if !gain.is_finite() || gain == 0. || a.iter().chain(&b).any(|z| !z.is_finite()) {
+        return Err("Coupures numériquement instables".into());
+    }
+    for z in &mut b {
+        *z *= gain
+    }
+    [b, a]
+        .iter()
+        .take(nout)
+        .map(|p| M::new(1, p.len(), |_, j| p[j].re).map(V::Num))
+        .collect()
+}
+
 /// Bilinear transform of the left half-plane Butterworth poles. Represent
 /// each conjugate pair by one real quadratic before expanding the coefficients.
 pub(crate) fn butter(args: Vec<V>, nout: usize) -> Result<Vec<V>> {
@@ -566,7 +623,22 @@ pub(crate) fn butter(args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         return Err("[b,a] = butter(n,Wn,'low' ou 'high')".into());
     }
     let order = count(args[0].clone().number()?)?;
-    let w = args[1].clone().number()?;
+    let cut = args[1].clone().matrix()?;
+    if cut.data.len() == 2 {
+        let mode = args
+            .get(2)
+            .map(V::text)
+            .transpose()?
+            .unwrap_or("bandpass")
+            .to_ascii_lowercase();
+        let stop = match mode.as_str() {
+            "stop" => true,
+            "bandpass" => false,
+            _ => return Err("Mode bandpass ou stop attendu".into()),
+        };
+        return band_filter(order, &cut.real_data()?, stop, nout);
+    }
+    let w = cut.number()?;
     if order > 12 || !(w > 0. && w < 1.) {
         return Err("Ordre de 1 à 12 et fréquence normalisée entre 0 et 1 attendus".into());
     }

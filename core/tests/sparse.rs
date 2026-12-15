@@ -96,7 +96,7 @@ fn butterworth_first_order_and_invalid_specs() {
     for bad in [
         "butter(0,0.2)",
         "butter(1,1)",
-        "butter(2,[0.1 0.3])",
+        "butter(2,[0.3 0.1])",
         "butter(3,0.25,'s')",
         "butter(13,0.5)",
     ] {

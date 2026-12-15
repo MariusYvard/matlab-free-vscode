@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource'] as const
+export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch'] as const
 export type Operation = typeof operations[number]
 export function encode(operation: Operation, data: Uint8Array | string) {
     if (!operations.includes(operation)) throw Error('Opération inconnue')

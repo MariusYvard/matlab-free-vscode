@@ -202,8 +202,16 @@ export function extensionApi(){
         const engine=new RustSession()
         try{return await run(engine)}finally{engine.dispose()}
     }
+    const simulateModel=(bytes:Uint8Array,code:string|null,duration:number,step:number,input:number)=>{
+        if (code!==null && typeof code!=='string') throw Error('Code MATLAB attendu')
+        const header=Buffer.from(JSON.stringify([code,duration,step,input])+'\0')
+        if(header.length+bytes.length>32*1024*1024)throw Error('Projet supérieur à 32 Mio')
+        const frame=Buffer.concat([header,bytes])
+        return isolated(s=>s.call('simulateProject',frame))
+    }
     return Object.freeze({
         apiVersion:1,
+        evaluateBatch:(scripts:string[])=>isolated(s=>s.call('evaluateBatch',JSON.stringify(scripts))),
         evaluate:(code:string,files:Record<string,string>={})=>isolated(s=>s.project(code,async name=>
             Object.prototype.hasOwnProperty.call(files,name)?files[name]:undefined)),
         inspectComponent:(text:string)=>isolated(s=>s.call('component',text)),
@@ -211,19 +219,9 @@ export function extensionApi(){
         evaluateMex:(source:string,code:string)=>isolated(s=>s.project(code,async name=>name==='gateway'?'#mfv-mex-c\n'+source:undefined)),
         inspectMat:(bytes:Uint8Array)=>isolated(s=>s.call('inspect',bytes)),
         readDiagram:(bytes:Uint8Array)=>isolated(s=>s.call('diagram',bytes)),
-        simulateProject:(bytes:Uint8Array,code:string,duration:number,step:number,input=1)=>isolated(async s=>{
-            const {systems}=await s.call('diagram',bytes)
-            const system=systems[0]
-            await s.call('run',code)
-            const bindings=await s.call('modelBindings',JSON.stringify(system.parameters))
-            const result=await s.call('simulate',JSON.stringify([{...system,bindings},duration,step,input]))
-            const workspace=result.traces.some((tr:{variable?:string})=>tr.variable)?
-                await s.call('importTraces',JSON.stringify(result)):undefined
-            return {bindings,result,variables:workspace?.vars}
-        }),
-        simulate:(bytes:Uint8Array,duration:number,step:number,input=1)=>isolated(async s=>{
-            const {systems}=await s.call('diagram',bytes)
-            return s.call('simulate',JSON.stringify([systems[0],duration,step,input]))
-        })
+        simulateProject:(bytes:Uint8Array,code:string,duration:number,step:number,input=1)=>
+            simulateModel(bytes,code,duration,step,input),
+        simulate:(bytes:Uint8Array,duration:number,step:number,input=1)=>
+            simulateModel(bytes,null,duration,step,input)
     })
 }

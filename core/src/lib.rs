@@ -14,6 +14,7 @@ mod linear;
 mod mat;
 mod matrix;
 mod mlx;
+mod nonlinear;
 mod script;
 mod signal;
 mod simulation;
@@ -37,6 +38,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 pub struct Session {
     vars: Workspace,
+    singular: linalg::LastSpectrum,
 }
 
 // Keep the workspace borrowed while serializing the response. The WASM
@@ -82,7 +84,7 @@ impl Session {
         }
         // A failed selection never commits its partial assignments.
         let mut next = self.vars.clone();
-        match script::run(code, &mut next, files)? {
+        match script::run(code, &mut next, files, &mut self.singular)? {
             script::Output::Missing { missing, error } if resolve => {
                 Ok(Reply::Missing { missing, error })
             }
@@ -172,10 +174,72 @@ pub fn frames(input: &str) -> Value {
     json!({"text":text,"messages":messages,"tail":&rest[rest.len()-keep..]})
 }
 
+// Only the request and its final results cross the worker boundary. Each
+// request owns its workspace, including when a native request falls back to WASM.
+fn project_simulation(bytes: &[u8]) -> Result<Value> {
+    let cut = bytes
+        .iter()
+        .position(|&b| b == 0)
+        .ok_or("En-tête de simulation absent")?;
+    let (code, duration, step, input): (Option<String>, f64, f64, f64) =
+        serde_json::from_slice(&bytes[..cut]).map_err(|e| e.to_string())?;
+    let mut doc = diagram(&bytes[cut + 1..])?;
+    let system = doc["systems"].get_mut(0).ok_or("Modèle absent")?;
+    let Some(code) = code else {
+        return simulate(system, duration, step, input);
+    };
+    let mut local = Session::default();
+    local.execute(&code, &BTreeMap::new(), false)?;
+    let names: Vec<String> = match system.get("parameters") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(params) => serde_json::from_value(params.clone()).map_err(|e| e.to_string())?,
+    };
+    system["bindings"] = local.model_bindings(&names)?;
+    let result = simulate(system, duration, step, input)?;
+    let mut reply = json!({"bindings":system["bindings"].take()});
+    if result["traces"]
+        .as_array()
+        .is_some_and(|traces| traces.iter().any(|t| t["variable"].is_string()))
+    {
+        reply["variables"] = local.import_traces(&result)?["vars"].take();
+    }
+    reply["result"] = result;
+    Ok(reply)
+}
+
+fn isolated_batch(bytes: &[u8]) -> Result<Vec<u8>> {
+    if bytes.len() > 1024 * 1024 {
+        return Err("Lot limité à 1 Mio".into());
+    }
+    let sources: Vec<String> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if !(1..=32).contains(&sources.len()) {
+        return Err("Lot de 1 à 32 scripts attendu".into());
+    }
+    let mut out = vec![b'['];
+    for (i, src) in sources.iter().enumerate() {
+        if i > 0 {
+            out.push(b',')
+        }
+        let mut local = Session::default();
+        match local.execute(src, &BTreeMap::new(), false) {
+            Ok(reply) => serde_json::to_writer(&mut out, &reply),
+            Err(error) => serde_json::to_writer(&mut out, &json!({"error":error})),
+        }
+        .map_err(|e| e.to_string())?;
+        if out.len() > 8 * 1024 * 1024 {
+            return Err("Résultats du lot supérieurs à 8 Mio".into());
+        }
+    }
+    out.push(b']');
+    Ok(out)
+}
+
 /// Path-free operations shared by the standalone worker and WebAssembly.
 pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
     let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
     let reply = match op {
+        24 => project_simulation(bytes)?,
+        25 => return isolated_batch(bytes),
         0 | 23 => {
             return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
                 .map_err(|e| e.to_string())

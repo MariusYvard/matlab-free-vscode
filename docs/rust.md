@@ -2,6 +2,24 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.28.0
+
+### Calcul scientifique
+
+- `[x,fval,exitflag,output]=fsolve(fun,x0)` accepte un vecteur ligne ou colonne réel, de 1 à 32 inconnues. Le résidu doit garder sa forme et avoir autant de composantes que le point initial. Le moteur approxime le jacobien par différences centrées, tente un pas de Newton puis une régularisation si nécessaire. Il réduit le pas jusqu’à diminution du résidu. Un résidu non fini interrompt le calcul. Le critère de succès (`1`) est un résidu maximal de 10⁻¹⁰. Un blocage donne `-2` et la limite de 64 itérations donne `0`. `output` contient `iterations`, `funcCount` et `algorithm`. Les options MATLAB, jacobiens fournis et systèmes rectangulaires ne sont pas gérés.
+- `butter(n,[lo hi])` transforme le prototype analogique en passe-bande et `'stop'` en coupe-bande avant transformation bilinéaire. Les deux sorties sont les coefficients directs `b,a`. Les bandes très étroites peuvent être mal conditionnées. Les sections du second ordre et la conception analogique restent à ajouter.
+- Une FFT réelle de longueur paire admissible regroupe les échantillons par paires puis écrit les fréquences conjuguées pendant la recombinaison. Le calcul à une sortie `svd(A)` retient au plus une matrice dense par session, dimensions de 8 à 256, et son spectre. L’égalité porte sur les dimensions et chaque coefficient. Les variantes à plusieurs sorties sont toujours recalculées.
+
+### Profil électrique local
+
+Dans [le modèle d’exemple](../examples/mosfet.mdl), `lconn:1` est la grille, `rconn:1` le drain et `rconn:2` la source. `N-Channel MOSFET (Ideal)` et `MOSFET (Ideal, Switching)` conduisent si Vg − Vs > Vth. `P-Channel MOSFET (Ideal)` conduit si Vs − Vg > Vth. Fournir `Vth` en V, `Rds_on` en Ω et `Goff` en S, tous strictement positifs. Le courant de grille est nul. Le test analytique couvre les deux polarités dans les trois modes de simulation. Ce profil explicite ne garantit pas la correspondance des ports d’un bloc SLX quelconque. Diode interne, capacités, thermique et commande par signal physique restent hors périmètre.
+
+### API d’extension v1
+
+`await api.evaluateBatch(['a=1;disp(a)','disp(a)','disp(3)'])` renvoie les résultats dans l’ordre, avec une propriété `error` pour le deuxième script. Chaque script dispose de son propre espace de travail. Aucune résolution de fichiers externes. Le lot entier est limité à 1–32 scripts, 1 Mio de JSON en entrée et 8 Mio en sortie. Le délai de calcul vaut pour le lot entier.
+
+`simulateProject` et `simulate` utilisent une seule requête après démarrage. L’opération 24 reçoit une liste JSON `[codeOuNull,duree,pas,entree]`, un octet nul puis le fichier binaire. L’opération 25 reçoit le tableau JSON de scripts. Ces opérations isolées ne modifient pas la session interactive.
+
 ## Ajouts de la 0.27.0
 
 Le démarrage du worker et la sélection du moteur disposent de 30 secondes. Chaque requête de calcul conserve son délai de 10 secondes à partir de l’envoi au moteur prêt.

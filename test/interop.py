@@ -240,7 +240,16 @@ with tempfile.TemporaryDirectory() as tmp:
             b,a = butter(n,0.38,btype=kind)
             for key, expected in [('b',b),('a',a),('y',lfilter(b,a,np.eye(1,64)[0]))]:
                 np.testing.assert_allclose(got[key],expected[None,:],atol=2e-10,rtol=1e-9)
-print('12 Butterworth designs and impulse responses verified')
+    for n in range(1,7):
+        for kind in ('bandpass','stop'):
+            script.write_text(f"[b,a]=butter({n},[0.2 0.6],'{kind}'); y=filter(b,a,[1 zeros(1,63)]);",encoding='utf-8')
+            dst = folder / f'{kind}{n}.mat'
+            cli('run',script,'--save',dst)
+            got = io.loadmat(dst)
+            b,a = butter(n,[0.2,0.6],btype=kind)
+            for key, expected in [('b',b),('a',a),('y',lfilter(b,a,np.eye(1,64)[0]))]:
+                np.testing.assert_allclose(got[key],expected[None,:],atol=2e-10,rtol=1e-9)
+print('24 Butterworth designs and impulse responses verified')
 
 # Compare permuted, well-conditioned complex systems against independent dense solves.
 with tempfile.TemporaryDirectory() as tmp:

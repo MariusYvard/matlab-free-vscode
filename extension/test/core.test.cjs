@@ -690,3 +690,14 @@ test('sparse direct and iterative solves, Butterworth filters and rollback',asyn
     assert.equal((await run('disp(cgFlag)')).text.trim(),'0')
     assert.equal((await s.runtime()).engine,process.env.MFV_EXPECT||'wasm')
 })
+
+test('batch separates workspaces and reports errors in input order',async()=>{
+    const api=bundle('Addons',{}).extensionApi()
+    const rows=await api.evaluateBatch(['secretVar=7;disp(secretVar)','disp(secretVar)','disp(2+3)'])
+    assert.equal(rows[0].text.trim(),'7')
+    assert.match(rows[1].error,/secretVar/i)
+    assert.equal(rows[2].text.trim(),'5')
+    await assert.rejects(api.evaluateBatch([]),/32/)
+    await assert.rejects(api.evaluateBatch(Array(33).fill('x=1;')),/32/)
+    await assert.rejects(api.evaluateBatch(['x'.repeat(1048576)]),/Mio/)
+})

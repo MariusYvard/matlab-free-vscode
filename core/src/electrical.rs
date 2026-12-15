@@ -37,6 +37,13 @@ impl Drive {
 #[derive(Clone, Copy)]
 enum Element {
     Resistor(f64),
+    Mosfet {
+        gate: Pin,
+        polarity: f64,
+        threshold: f64,
+        ron: f64,
+        goff: f64,
+    },
     Diode {
         vf: f64,
         ron: f64,
@@ -89,7 +96,7 @@ impl Branch {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
-            Element::Diode { goff, .. } => (goff, -1., 0.),
+            Element::Diode { goff, .. } | Element::Mosfet { goff, .. } => (goff, -1., 0.),
             Element::Capacitor { c, r, g } => {
                 (1., -r - h / (c + h * g), self.state * c / (c + h * g))
             }
@@ -142,7 +149,9 @@ fn inverse(branches: &[Branch], nodes: usize, h: f64, mask: u64) -> Result<DMatr
     for (i, b) in branches.iter().enumerate() {
         let row = nodes + i;
         let (a, k, _) = match b.kind {
-            Element::Diode { ron, .. } if mask & (1u64 << i) != 0 => (1., -ron, 0.),
+            Element::Diode { ron, .. } | Element::Mosfet { ron, .. } if mask & (1u64 << i) != 0 => {
+                (1., -ron, 0.)
+            }
             _ => b.equation(h, 0., 0.),
         };
         for (pin, sign) in [(b.p, 1.), (b.n, -1.)] {
@@ -188,6 +197,18 @@ fn solve(
         }
         let mut next = 0u64;
         for (i, b) in branches.iter().enumerate() {
+            if let Element::Mosfet {
+                gate,
+                polarity,
+                threshold,
+                ..
+            } = b.kind
+            {
+                let vgs = gate.map_or(0., |j| v[j]) - b.n.map_or(0., |j| v[j]);
+                if polarity * vgs > threshold {
+                    next |= 1u64 << i
+                }
+            }
             if let Element::Diode { vf, ron, goff } = b.kind {
                 // Continuous at the knee, including the off-state leakage.
                 let on = b.voltage(&v) > vf + 1e-12 * vf.max(1.);
@@ -206,7 +227,7 @@ fn solve(
         seen.push(mask);
         mask = next;
     }
-    Err("Commutation des diodes non convergente".into())
+    Err("Commutation des semi-conducteurs non convergente".into())
 }
 // The network equations use SI. A converter scales each boundary only once.
 fn converter_unit(p: &Value, current: bool) -> Result<(&str, f64)> {
@@ -371,6 +392,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     for (&id, b) in &blocks {
         let p = &b["params"];
         let get = |key, default| param(p, key, default, bindings);
+        let mut pos = "lconn:1";
         let mut neg = "rconn:1";
         let (element, state) = match kind(b).as_str() {
             "Electrical Reference"
@@ -387,6 +409,36 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             | "Constant"
             | "Terminator" => continue,
             "Simulink-PS Converter" | "PS-Simulink Converter" => continue,
+            "N-Channel MOSFET (Ideal)"
+            | "P-Channel MOSFET (Ideal)"
+            | "MOSFET (Ideal, Switching)" => {
+                // Electrical gate only. Require explicit coefficients instead of
+                // guessing the characteristics of an imported device.
+                let threshold = get("Vth", f64::NAN)?;
+                let ron = get("Rds_on", f64::NAN)?;
+                let goff = get("Goff", f64::NAN)?;
+                if ![threshold, ron, goff]
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.)
+                    || ron * goff >= 1.
+                {
+                    return Err("MOSFET idéal : Vth, Rds_on et Goff positifs requis".into());
+                }
+                let gate = pin(id, "lconn:1")?;
+                let polarity = if kind(b).starts_with("P-") { -1. } else { 1. };
+                pos = "rconn:1";
+                neg = "rconn:2";
+                (
+                    Element::Mosfet {
+                        gate,
+                        polarity,
+                        threshold,
+                        ron,
+                        goff,
+                    },
+                    0.,
+                )
+            }
             "Diode" => {
                 let (vf, ron, goff) = (get("Vf", 0.6)?, get("Ron", 0.3)?, get("Goff", 1e-8)?);
                 if ![vf, ron, goff].iter().all(|x| x.is_finite() && *x > 0.) || ron * goff >= 1. {
@@ -571,7 +623,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         branches.push(Branch {
             kind: element,
             state,
-            p: pin(id, "lconn:1")?,
+            p: pin(id, pos)?,
             n: pin(id, neg)?,
         });
     }
@@ -627,7 +679,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     }
     let nonlinear = branches
         .iter()
-        .any(|b| matches!(b.kind, Element::Diode { .. }));
+        .any(|b| matches!(b.kind, Element::Diode { .. } | Element::Mosfet { .. }));
     let initial = factor(&branches, n, 0.)?;
     // TR-BDF2 with gamma=2-sqrt(2). Both stages have the same diagonal,
     // so even a split interval only needs one factorization.

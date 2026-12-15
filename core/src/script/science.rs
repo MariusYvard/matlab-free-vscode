@@ -14,6 +14,14 @@ impl Parser<'_> {
         let V::Handle(f) = args.remove(0) else {
             return Err("Utilisez @ pour fournir une fonction".into());
         };
+        if name == "fsolve" {
+            if args.len() != 1 {
+                return Err("Signature attendue : fsolve(fun,x0)".into());
+            }
+            return crate::nonlinear::solve(args.remove(0).matrix()?, nout, |x| {
+                self.apply(&f, vec![V::Num(x)])?.matrix()
+            });
+        }
         if name == "ode15i" && args.len() == 3 && nout == 2 {
             let grid = args.remove(0).matrix()?;
             let y = args.remove(0).matrix()?;

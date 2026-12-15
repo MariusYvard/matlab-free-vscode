@@ -9,7 +9,27 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.27.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.28.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.28.0
+
+Résolvez un système non linéaire et concevez un filtre numérique à deux fréquences de coupure directement dans un fichier `.m`.
+
+```matlab
+[x,residu,etat,info] = fsolve(@(u) [u(1)^2+u(2)-5;u(1)+u(2)^2-3],[1;1]);
+disp(x)
+disp(etat)
+[b,a] = butter(3,[0.2 0.6],'stop');
+plot(filter(b,a,[1 zeros(1,63)]))
+```
+
+- La solution proche du point initial est `[2;1]`. Vérifiez le résidu et `etat` avant de l’utiliser. Cette version de `fsolve` traite les systèmes réels carrés de 1 à 32 inconnues avec un Newton amorti.
+- `butter` accepte deux fréquences normalisées croissantes entre 0 et 1. Choisissez `'bandpass'` par défaut ou `'stop'` pour rejeter cette bande. Un ordre de prototype de 1 à 6 donne un filtre d’ordre 2 à 12.
+- Les circuits électriques peuvent commander un MOSFET idéal N ou P par une tension de grille. Le profil local utilise deux états résistifs et ne modélise ni la diode interne ni les pertes de commutation.
+- Pour les extensions VS Code, `evaluateBatch` exécute jusqu’à 32 scripts indépendants en une requête. `simulateProject` regroupe la lecture du modèle, l’exécution du script, les paramètres, la simulation et l’import des traces.
+- La FFT réelle réduit les copies de données. `svd(A)` peut réutiliser les valeurs singulières du dernier tableau dense si tous les coefficients et les dimensions sont identiques.
+
+Essayez [le solveur et les filtres](examples/non_lineaire.m) ou ouvrez le [circuit à grille sinusoïdale](examples/mosfet.mdl). Les [limites du moteur](docs/rust.md) précisent les hypothèses du modèle.
 
 ## Version 0.27.0
 

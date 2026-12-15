@@ -33,3 +33,8 @@ rightSolution=B'/pivotMatrix;
 butterOutput=filter(lowB,lowA,[1 zeros(1,31)]);
 clear H
 clear pivotMatrix
+
+[bpB,bpA]=butter(3,[0.2 0.6]);
+[bsB,bsA]=butter(2,[0.25 0.65],'stop');
+bpOut=filter(bpB,bpA,[1 zeros(1,31)]);
+fsRoot=fsolve(@(x) [x(1)^2+x(2)-5;x(1)+x(2)^2-3],[1;1]);

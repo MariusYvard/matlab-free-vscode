@@ -143,6 +143,7 @@ struct Class<'a> {
 }
 
 struct Parser<'a> {
+    singular: &'a mut crate::linalg::LastSpectrum,
     classes: BTreeMap<&'a str, Class<'a>>,
     loops: usize,
     flow: Option<LoopFlow>,
@@ -1124,8 +1125,10 @@ pub(crate) fn run(
     src: &str,
     vars: &mut Workspace,
     files: &BTreeMap<String, String>,
+    singular: &mut crate::linalg::LastSpectrum,
 ) -> Result<Output> {
     let mut p = Parser {
+        singular,
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
         classes: BTreeMap::new(),
