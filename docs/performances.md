@@ -1,5 +1,82 @@
 # Performances de MATLAB Free
 
+## Version 0.23.0 du 15 décembre 2026
+
+Le [rapport interactif](performances-0.23.0.html) s’ouvre hors ligne après téléchargement. Le sélecteur permet de passer du Worker au WebAssembly direct ou de comparer MATLAB et Rust sur un même serveur. Les graphiques proposent la médiane et le 95ᵉ percentile.
+
+### Mesures alternées sur Windows
+
+[Deux Workers extraits des VSIX](../test/perf/compare.cjs) sur Intel Core Ultra 7 258V, Node v24.22.2. Les durées incluent les messages, l’analyse du script et le calcul. Elles excluent le lancement et l’affichage. Chaque médiane regroupe dix séries de 31 appels par version, après cinq passages de chauffe par série. L’ordre alterne à chaque tour. Chaque version évalue les mêmes scripts. Le rapport divise le temps de la 0.22.0 par celui de la 0.23.0. Au-dessus de 1, le scénario est plus rapide en 0.23.0.
+
+| Scénario | 0.22.0 en ms | 0.23.0 en ms | Rapport |
+|---|---:|---:|---:|
+| Calcul scalaire avec grand tableau en mémoire | 1,341 | 1,425 | 0,94 × |
+| Affectation de 131 072 valeurs | 0,578 | 0,750 | 0,77 × |
+| Création des entrées | 1,683 | 1,205 | 1,40 × |
+| Produit seul 128 × 128 | 1,973 | 1,821 | 1,08 × |
+| Produit de matrices 128 × 128 | 2,881 | 2,479 | 1,16 × |
+| 256 produits 2 × 2 | 0,846 | 0,992 | 0,85 × |
+| Produit 2 × 2 | 0,309 | 0,315 | 0,98 × |
+| Produit rectangulaire | 0,566 | 0,550 | 1,03 × |
+| Produit complexe | 0,379 | 0,363 | 1,04 × |
+| FFT seule | 1,104 | 0,950 | 1,16 × |
+| FFT de 8 192 points | 1,351 | 1,620 | 0,83 × |
+| Filtre sur 16 384 points | 2,620 | 1,763 | 1,49 × |
+| Valeurs singulières 40 × 40 | 1,745 | 1,738 | 1,00 × |
+| Réponse à un échelon de 2 001 points | 1,222 | 1,169 | 1,04 × |
+
+La préparation des matrices et le filtrage progressent dans neuf séries sur dix. Les quatre cas plus lents de la 0.22.0 ont des évolutions différentes. Le produit complet 128 × 128, la génération des entrées et le produit complexe progressent en médiane. Le calcul scalaire avec un grand tableau en mémoire reste plus lent via le Worker. La nouvelle sérialisation des métadonnées divise pourtant sa durée par deux dans le moteur seul.
+
+Les médianes de l’affectation, des petits produits et du script FFT augmentent également via le Worker. La charge du poste a beaucoup varié. Les dix séries ont toutes été conservées. Lors de la campagne Windows séparée, la requête scalaire à chaud a atteint 52,3 ms en médiane. Ces variations empêchent d’attribuer tous les écarts au moteur.
+
+Les fichiers MAT finaux sont identiques pour 8 scénarios sur 14. Les autres respectent les tolérances, avec un écart absolu maximal de 2.54e-13 sur les variables enregistrées. Les [temps individuels et empreintes des modules](benchmark-0.23.0.json) permettent d’examiner les variations entre séries.
+
+### WebAssembly sans Worker
+
+Le [test direct](../test/perf/direct.cjs) appelle les modules des deux mêmes paquets sans échange de messages. Il mesure le traitement de la requête et le calcul sur cinq séries de 31 lots alternés après cinq lots de chauffe par série. Chaque durée est ramenée à un appel. Le lot comporte 128 appels pour le petit produit, 8 pour la FFT seule et 4 pour les scripts FFT et filtre. Les six autres scénarios utilisent 64 appels pour le calcul scalaire, 32 pour le produit complexe, 8 pour la SVD et 4 pour les cas matriciels restants.
+
+| Scénario | 0.22.0 en ms | 0.23.0 en ms | Rapport |
+|---|---:|---:|---:|
+| Calcul scalaire avec grand tableau en mémoire | 0,00985 | 0,00492 | 2,00 × |
+| Création des entrées | 0,73743 | 0,33475 | 2,20 × |
+| Produit de matrices 128 × 128 | 1,51278 | 1,11745 | 1,35 × |
+| Produit seul 128 × 128 | 0,71630 | 0,72362 | 0,99 × |
+| Produit complexe | 0,06638 | 0,06137 | 1,08 × |
+| Valeurs singulières 40 × 40 | 0,30834 | 0,29278 | 1,05 × |
+| Produit 2 × 2 | 0,00414 | 0,00240 | 1,73 × |
+| FFT seule | 0,17219 | 0,17495 | 0,98 × |
+| FFT de 8 192 points | 0,62100 | 0,44378 | 1,40 × |
+| Filtre sur 16 384 points | 1,06733 | 0,52118 | 2,05 × |
+
+Le calcul scalaire passe de 9,85 à 4,92 µs et le produit 2 × 2 de 4,14 à 2,40 µs. Les deux gains se retrouvent dans chacune des cinq séries. La FFT seule et la multiplication seule restent légèrement plus lentes en médiane. Leurs scripts complets progressent grâce à la génération des entrées.
+
+### Comparaison avec MATLAB R2025b
+
+Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49549406966) vérifie **76 sorties sur 76 et 29 140 valeurs** dans le moteur natif et le VSIX. Les nouveaux cas couvrent les fenêtres glissantes, les différences successives, les états d’un filtre, un train d’impulsions et un circuit alimenté en kilovolts avec sortie en millivolts. Les six scénarios chronométrés contrôlent séparément 43 202 valeurs.
+
+Les trois moteurs tournent sur le même serveur Linux équipé d’un Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz. Les cellules indiquent la médiane et le 95ᵉ percentile en millisecondes après cinq passages de chauffe, sur 31 mesures. Les scripts incluent la génération des entrées.
+
+| Scénario | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,689 / 0,793 | 0,511 / 0,648 | 1,275 / 1,715 |
+| FFT de 8 192 points | 0,299 / 0,330 | 0,186 / 0,196 | 0,591 / 1,100 |
+| Filtre sur 16 384 points | 0,621 / 0,649 | 0,336 / 0,347 | 0,630 / 1,116 |
+| Valeurs singulières 40 × 40 | 0,170 / 0,205 | 0,135 / 0,140 | 0,479 / 1,070 |
+| Réponse à un échelon de 2 001 points | 2,052 / 2,301 | 0,230 / 0,238 | 0,444 / 0,630 |
+| Simulation de 201 points | 59,976 / 65,077 | 0,047 / 0,052 | 0,422 / 0,784 |
+
+Dans cette campagne, le moteur Rust natif obtient une médiane inférieure à celle de MATLAB sur les cinq scripts. Le VSIX est 4,62 fois plus rapide sur la réponse à un échelon et reste derrière MATLAB sur les quatre autres scripts. Le filtrage est proche, à 0,630 ms contre 0,621 ms. Ces résultats ne s’étendent pas à l’ensemble de MATLAB. Pour la simulation, Simulink inclut la préparation et la journalisation. MATLAB Free reçoit le modèle déjà extrait. La différence ne mesure donc pas la vitesse relative des solveurs.
+
+### Reproduire sur des paquets décompressés
+
+Depuis la racine du dépôt avec Node et un Python disposant de NumPy et SciPy, utiliser uniquement les modules de deux VSIX de confiance. Exécuter `compare.cjs` dix fois et `direct.cjs` cinq fois. Conserver les résultats séparément avant de regrouper les temps par scénario et par version. Les scripts écrivent le JSON sur la sortie standard.
+
+```powershell
+$env:MFV_COMPARE_PYTHON = (Get-Command python).Source
+node test/perf/compare.cjs old/extension/out/worker.js new/extension/out/worker.js
+node test/perf/direct.cjs old/extension/out/mfv_core.wasm new/extension/out/mfv_core.wasm
+```
+
 ## Version 0.22.0 du 15 décembre 2026
 
 Le [rapport interactif](performances-0.22.0.html) s’ouvre hors ligne après téléchargement. Le sélecteur permet de passer du Worker au WebAssembly direct ou de comparer MATLAB et Rust sur un même serveur. Les graphiques proposent la médiane et le 95ᵉ percentile.

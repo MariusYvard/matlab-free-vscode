@@ -35,9 +35,25 @@ Essayer le [script de filtrage](examples/fenetres.m) ou ouvrir le [diagramme d�
 
 Dans **Sources**, ajoutez **Impulsions périodiques**. En mode `Time based`, la période et le délai sont en secondes et la largeur en pourcentage. En mode `Sample based`, ces trois paramètres sont des nombres d’échantillons. Le simulateur découpe les pas d’intégration aux fronts du signal.
 
-Les réseaux électriques linéaires pris en charge acceptent plusieurs sources commandées en tension ou en courant. Chaque commande scalaire passe par son propre convertisseur Simulink-PS. Elle peut provenir d’une rampe, d’une sinusoïde temporelle, d’un générateur d’impulsions, d’un échelon, d’une constante ou d’une entrée. Les sources alternatives acceptent aussi les amplitudes en microvolts et microampères.
+Les réseaux électriques linéaires pris en charge acceptent plusieurs sources commandées en tension ou en courant. Chaque commande scalaire passe par son propre convertisseur Simulink-PS. Elle peut provenir d’une rampe, d’une sinusoïde temporelle, d’un générateur d’impulsions, d’un échelon, d’une constante ou d’une entrée. Le moteur Rust accepte aussi les amplitudes en microvolts et microampères. Pour échanger une source de tension alternative avec Simscape R2025b, préférez `V` ou `kV`, car cette version refuse `uV` sur ce bloc.
 
 Les scripts, fichiers FIG, blocs et composants physiques restent partiellement compatibles. Les MEX binaires, le P-code et les bibliothèques propriétaires arbitraires ne sont pas exécutables par le seul moteur Rust.
+
+### Résultats de la 0.23.0
+
+Sur Windows, le moteur WebAssembly seul exécute le script de filtrage **2,05 fois plus vite** et le script FFT **1,40 fois plus vite** que la 0.22.0. Pour une opération scalaire avec 262 144 valeurs en mémoire, la durée médiane passe de 9,85 à 4,92 µs. Ces mesures excluent les échanges avec le Worker. Avec les échanges du Worker, le filtrage passe de 2,620 à 1,763 ms, tandis que le script FFT ralentit de 1,351 à 1,620 ms. Ces mesures sur 310 passages par version sont sensibles à la charge du poste.
+
+Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49549406966) vérifie **76 sorties sur 76 et 29 140 valeurs** dans le moteur natif et le VSIX. Les nouveaux cas couvrent les fenêtres glissantes, les différences successives, les états d’un filtre, un train d’impulsions et un circuit alimenté en kilovolts avec sortie en millivolts. Les six scénarios chronométrés contrôlent séparément 43 202 valeurs.
+
+| Script complet sur le même serveur Linux | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,689 ms | 0,511 ms | 1,275 ms |
+| FFT de 8 192 points | 0,299 ms | 0,186 ms | 0,591 ms |
+| Filtre sur 16 384 points | 0,621 ms | 0,336 ms | 0,630 ms |
+| Valeurs singulières 40 × 40 | 0,170 ms | 0,135 ms | 0,479 ms |
+| Réponse à un échelon de 2 001 points | 2,052 ms | 0,230 ms | 0,444 ms |
+
+Les temps sont des médianes de 31 exécutions après cinq passages de chauffe. Dans cette campagne, le moteur Rust natif obtient une médiane inférieure à celle de MATLAB sur les cinq scripts. Le VSIX est 4,62 fois plus rapide sur la réponse à un échelon et reste derrière MATLAB sur les quatre autres scripts. Le filtrage est proche, à 0,630 ms contre 0,621 ms. Ces résultats ne s’étendent pas à l’ensemble de MATLAB. Le [rapport détaillé](docs/performances.md) donne les résultats par version, les ralentissements et les limites de la comparaison. Pour explorer les mesures hors ligne, téléchargez le [rapport interactif](docs/performances-0.23.0.html) et ouvrez-le dans un navigateur.
 
 ## Version 0.22.0
 

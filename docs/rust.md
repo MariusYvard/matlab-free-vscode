@@ -18,12 +18,22 @@ Le [workflow de référence](../.github/workflows/numerical.yml) exécute des sc
 
 Le [comparateur](../test/parity/compare.py) exige la même forme, des valeurs finies et `abs(rust - référence) <= 2e-9 + 2e-7 * abs(référence)` pour chaque élément. Chaque sortie garde son nombre d’éléments et son erreur absolue maximale. Une matrice transposée échoue même si elle contient les mêmes nombres. Le premier [essai MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49508944621) couvre 35 sorties et 2 975 valeurs sans le circuit électrique.
 
+### Campagne de la version 0.22.0
+
 Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49531278814) vérifie **65 sorties sur 65 et 20 648 valeurs** dans le moteur natif et le VSIX. Il couvre notamment la FFT, la SVD, les produits complexes, une rampe intégrée sous Simulink et une tension mesurée en millivolts sous Simscape. Les six scénarios chronométrés contrôlent séparément 43 202 valeurs.
 
 Sur la matrice réelle de rang déficient de taille 4 × 7, le calcul avec vecteurs renvoyait auparavant une première valeur singulière de 2,89427 au lieu de 2,87751. Le moteur vérifie désormais la somme des carrés des valeurs singulières par rapport au carré de la norme de Frobenius de la matrice. Si l’écart relatif dépasse `1e-12`, il relance la décomposition avec un seuil plus élevé, puis signale une erreur si le contrôle échoue. Le banc vérifie aussi la reconstruction `U*S*V'`.
 
 Utiliser les références correspondant à la version du comparateur. Les archives antérieures à la 0.22.0 ne contiennent pas les nouveaux fichiers MAT et SLX.
 
+
+### Campagne de la version 0.23.0
+
+Dans le [premier essai du circuit](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49547099091), Simscape R2025b a refusé `uV` sur la source alternative. Cette unité reste disponible en entrée du moteur Rust. Le banc de référence utilise désormais `kV` avec une sortie en `mV`.
+
+Le [banc de référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49549406966) vérifie **76 sorties sur 76 et 29 140 valeurs** dans le moteur natif et le VSIX. Les nouveaux cas couvrent les fenêtres glissantes, les différences successives, les états d’un filtre, un train d’impulsions et un circuit alimenté en kilovolts avec sortie en millivolts. Les six scénarios chronométrés contrôlent séparément 43 202 valeurs.
+
+Les archives des versions précédentes ne contiennent pas toutes les références demandées par ce comparateur.
 
 ### Rejouer sans MATLAB
 
