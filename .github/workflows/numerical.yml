@@ -8,6 +8,8 @@ on:
       - 'test/parity/**'
       - 'test/perf/**'
       - 'core/examples/timings.rs'
+      - 'extension/package-lock.json'
+      - 'extension/src/Core.ts'
       - 'extension/src/worker.ts'
       - 'extension/src/Native.ts'
       - 'core/src/**/*.rs'
