@@ -1,5 +1,59 @@
 # Performances de MATLAB Free
 
+## Version 0.21.0 du 15 décembre 2026
+
+### Effet des optimisations dans VS Code
+
+Le [banc comparatif](../test/perf/compare.cjs) charge deux Workers extraits des VSIX et alterne l’ordre de passage. Mesures sous Windows sur Intel Core Ultra 7 258V, Node v24.22.2. Les médianes regroupent cinq séries de 31 exécutions par version après cinq passages de chauffe par série. Le démarrage et le rendu graphique sont exclus. Un rapport supérieur à 1 indique un gain.
+
+| Scénario | 0.20.1 en ms | 0.21.0 en ms | Rapport |
+|---|---:|---:|---:|
+| Produit 2 × 2 | 0,202 | 0,233 | 0,87 × |
+| Calcul scalaire avec 262 144 valeurs en mémoire | 1,365 | 0,286 | 4,77 × |
+| Affectation de 131 072 valeurs | 1,758 | 0,276 | 6,36 × |
+| FFT seule, 8 192 points | 0,769 | 0,736 | 1,05 × |
+| Script FFT complet | 1,441 | 1,483 | 0,97 × |
+| Script de filtrage | 1,810 | 1,704 | 1,06 × |
+| Produit réel seul, 128 × 128 | 1,307 | 1,124 | 1,16 × |
+| Produit complexe, 48 × 32 × 32 | 0,378 | 0,320 | 1,18 × |
+| Script matriciel complet | 2,077 | 1,909 | 1,09 × |
+| Réponse à un échelon | 0,865 | 0,732 | 1,18 × |
+| Script SVD | 0,935 | 0,914 | 1,02 × |
+
+La copie à l’écriture évite de dupliquer toutes les valeurs d’un tableau à chaque affectation ou au début d’une transaction. Le type réel ou complexe est mémorisé jusqu’à la prochaine écriture. L’intérêt est particulièrement visible dans une session chargée. Les rapports proches de 1 peuvent varier avec la charge. Sur ces essais, le script FFT complet et la petite multiplication 2 × 2 ont des médianes plus élevées avec la 0.21.0. L’essai de FFT seule inclut les échanges avec le Worker et l’affectation du résultat.
+
+Chaque série vérifie les sorties après le chronométrage. Sur 13 cas, 11 ont des fichiers MAT identiques. Les deux essais FFT utilisent le contrôle numérique complémentaire, avec un écart absolu maximal de 2.64e-13 entre les versions. Ce contrôle compare les variables, dimensions, types et valeurs avec les mêmes tolérances que le banc de référence MATLAB. [Échantillons et empreintes des modules](benchmark-0.21.0.json).
+
+### Contrôle de la commande complète
+
+Fast Anything 3.0.0 a vérifié 21 répétitions par groupe sur le même PC. Démarrage de Node et du Worker, création du tableau, 250 affectations `b = a`, export MAT et calcul de l’empreinte prennent ensemble **404,8 ms contre 838,1 ms** en médiane. Le facteur est de 2,07 avec un intervalle à 95 % de 1,79 à 2,63. Le fichier final a la même empreinte SHA-256. Le pic mémoire du processus baisse de 11,3 % sur cette commande. La taille du VSIX augmente de 1,26 à 1,59 Mo.
+
+Pour reproduire, copier le [script de contrôle](bench-share.cjs) dans un dossier de test sous le nom `check.cjs`. Y placer `old/worker.js` et `old/mfv_core.wasm` du VSIX 0.20.1 et leurs homologues 0.21.0 dans `new`. Créer `entry.js` contenant `require("./old/worker.js")`. Depuis ce dossier, lancer `fast-anything scan --whole -- node check.cjs` puis `fast-anything prepare --native --focus entry.js`. Remplacer uniquement `old` par `new` dans le sélecteur de la copie d’essai, puis lancer `fast-anything verify --attempt a1 --runs 21` sur cette session.
+
+### Comparaison avec MATLAB R2025b
+
+Le [serveur de référence Linux](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49523287194) exécute les trois moteurs sur Intel(R) Xeon(R) 6975P-C. Chaque cellule donne la médiane et le 95ᵉ percentile en millisecondes sur 31 passages après cinq passages de chauffe. Les six sorties finales respectent les tolérances sur 43 202 valeurs.
+
+| Scénario | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,344 / 0,370 | 0,449 / 0,553 | 1,102 / 1,168 |
+| FFT de 8 192 points | 0,182 / 0,198 | 0,245 / 0,258 | 0,971 / 1,298 |
+| Filtre sur 16 384 points | 0,373 / 0,386 | 0,576 / 0,620 | 0,922 / 1,058 |
+| Valeurs singulières 40 × 40 | 0,112 / 0,130 | 0,183 / 0,193 | 0,358 / 0,580 |
+| Réponse à un échelon de 2 001 points | 1,520 / 1,592 | 0,159 / 0,178 | 0,334 / 0,603 |
+| Simulation de 201 points | 55,363 / 57,710 | 0,032 / 0,033 | 0,250 / 0,837 |
+
+Les scripts incluent la génération des entrées. Le test Simulink inclut la préparation et la journalisation du modèle. MATLAB Free mesure la simulation du système déjà extrait. Cette ligne ne permet pas de déduire une accélération du solveur. Les différences de machine et de charge interdisent d’utiliser les campagnes Linux successives pour chiffrer un gain entre versions.
+
+### Reproduire sur deux VSIX décompressés
+
+Avec Node et un Python disposant de NumPy et SciPy, exécuter depuis la racine du dépôt en PowerShell. Utiliser uniquement des modules de confiance. La variable indique quel interpréteur peut comparer les fichiers MAT lorsque les empreintes diffèrent. Si elle est absente, la comparaison exige des fichiers strictement identiques.
+
+```powershell
+$env:MFV_COMPARE_PYTHON = (Get-Command python).Source
+node test/perf/compare.cjs old/extension/out/worker.js new/extension/out/worker.js > paired.json
+```
+
 ## Version 0.20.1 du 15 décembre 2026
 
 Deux versions du Worker ont exécuté les mêmes scripts sous Windows sur Intel Core Ultra 7 258V avec Node 24.22.2. Pour chaque cas, le [banc comparatif](../test/perf/compare.cjs) lance les deux versions, alterne leur ordre de passage et contrôle l’empreinte SHA-256 de chaque fichier MAT final. Les dix cas donnent des fichiers identiques. Les médianes regroupent cinq séries de 31 mesures par version après cinq passages de chauffe par série. Le démarrage et le rendu de VS Code sont exclus.

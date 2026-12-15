@@ -38,6 +38,22 @@ disp(size(fft2(cube,3,4)))
 
 Dans la catégorie **Calcul**, les blocs **Saturation dynamique** et **Zone morte dynamique** reçoivent la borne haute, le signal et la borne basse sur leurs trois entrées. Le solveur électrique prend en charge les sources sinusoïdales de tension ou de courant dans les circuits linéaires compatibles, avec amplitude crête, fréquence et déphasage.
 
+### Résultats de la 0.21.0
+
+Sur Windows, l’affectation `b = a` d’un tableau de 131 072 valeurs passe de **1,758 à 0,276 ms** en médiane par rapport à la 0.20.1. Une instruction scalaire avec 262 144 valeurs en mémoire passe de 1,365 à 0,286 ms. Ces mesures portent sur 155 exécutions par version et par scénario. Le script FFT complet ralentit légèrement, de 1,441 à 1,483 ms. Le produit 2 × 2 passe de 0,202 à 0,233 ms.
+
+Le [banc MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49523287194) vérifie **46 sorties sur 46 et 3 422 valeurs** dans le moteur natif et le VSIX. Les références incluent les tableaux 3D, une saturation dynamique Simulink sur 201 instants et un diviseur de tension en alternatif Simscape. Les six scénarios de performance contrôlent séparément 43 202 valeurs.
+
+| Script complet sur le même serveur Linux | MATLAB | Rust natif | VSIX |
+|---|---:|---:|---:|
+| Produit de matrices 128 × 128 | 0,344 ms | 0,449 ms | 1,102 ms |
+| FFT de 8 192 points | 0,182 ms | 0,245 ms | 0,971 ms |
+| Filtre sur 16 384 points | 0,373 ms | 0,576 ms | 0,922 ms |
+| Valeurs singulières 40 × 40 | 0,112 ms | 0,183 ms | 0,358 ms |
+| Réponse à un échelon de 2 001 points | 1,520 ms | 0,159 ms | 0,334 ms |
+
+Les temps sont des médianes de 31 passages à chaud. Le [rapport détaillé](docs/performances.md) précise les scénarios, les tolérances et les limites. Ces tests ne garantissent pas la compatibilité des autres scripts, bibliothèques ou réseaux physiques.
+
 ## Version 0.20.1
 
 Le moteur accélère le produit de matrices réelles denses et les fonctions `sin` et `cos` sur les réels. Les opérations entre tableaux de même taille ou avec un scalaire réutilisent la mémoire d’une entrée. Les matrices complexes et les produits contenant des valeurs non finies conservent le calcul général.
