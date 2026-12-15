@@ -58,6 +58,7 @@ def main():
             ('limits','limited','simulink.dynamic','2'),
             ('pulse','pulses','simulink.pulse','2'),
             ('kilovolts','voltage','simscape.kilovolts','0.2'),
+            ('divider','voltage','simscape.voltage','0.2'),
             ('ramp','rampArea','simulink.ramp','2'),
             ('ac','voltage','simscape.ac','0.2'),
             ('millivolts','voltage','simscape.millivolts','0.2'),
@@ -66,11 +67,6 @@ def main():
             result = json.loads(run('simulate', refs/('mfv_'+name+'.slx'),duration,'0.01'))
             assert len(result['traces']) == 1
             compare(case, expected, np.array(result['traces'][0]['values'])[:,None])
-        if (refs/'divider_output.mat').is_file():
-            voltages = loadmat(refs/'divider_output.mat')['voltage']
-            network = json.loads(run('simulate', refs/'mfv_divider.slx', '0.2', '0.01'))
-            assert len(network['traces']) == 1
-            compare('simscape.voltage',voltages,np.array(network['traces'][0]['values'])[:,None])
     print(f"{sum(v['passed'] for v in results.values())}/{len(results)} outputs, {sum(v['count'] for v in results.values())} elements")
     if not all(v['passed'] for v in results.values()):
         raise SystemExit('Numerical differences outside tolerance')

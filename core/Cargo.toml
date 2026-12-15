@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 flate2 = "1"
 quick-xml = "0.38"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hdf5-pure = "0.48.0"
 rustfft = { version = "6.4.1", default-features = false, features = ["wasm_simd", "sse", "neon"] }

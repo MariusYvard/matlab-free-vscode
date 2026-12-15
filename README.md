@@ -29,6 +29,8 @@ plot(t,y)
 
 Sur les longues grilles régulières, `sin` et `cos` réutilisent les angles par groupes de 32 points. Le filtre réel du second ordre traite les colonnes contiguës avec deux variables d’état. Les autres filtres conservent le calcul général.
 
+Essayer le [script de filtrage](examples/fenetres.m) ou ouvrir le [diagramme d’impulsions et son intégrateur](examples/impulsions.mdl). Sur deux secondes, l’intégrale atteint 1,5 pour cinq impulsions de 0,1 seconde et d’amplitude 3.
+
 ### Impulsions et circuits commandés
 
 Dans **Sources**, ajoutez **Impulsions périodiques**. En mode `Time based`, la période et le délai sont en secondes et la largeur en pourcentage. En mode `Sample based`, ces trois paramètres sont des nombres d’échantillons. Le simulateur découpe les pas d’intégration aux fronts du signal.

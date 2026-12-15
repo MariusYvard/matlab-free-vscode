@@ -1,0 +1,46 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType DiscretePulseGenerator
+      Name "Impulsions"
+      Position [50, 100, 180, 164]
+      Amplitude "3"
+      Period "0.4"
+      PulseWidth "25"
+      PhaseDelay "0.05"
+      PulseType "Time based"
+      SampleTime "1"
+    }
+    Block {
+      BlockType Integrator
+      Name "Intégrale"
+      Position [275, 225, 405, 289]
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [515, 100, 645, 164]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Impulsions"
+      SrcPort 1
+      DstBlock "Intégrale"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Impulsions"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Intégrale"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

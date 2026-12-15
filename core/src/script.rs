@@ -1099,7 +1099,15 @@ pub fn valid_name(s: &str) -> bool {
         && s.starts_with(|c: char| c.is_ascii_alphabetic())
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
-pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) -> Result<Value> {
+pub(crate) enum Output {
+    Complete { text: String, plots: Vec<Value> },
+    Missing { missing: String, error: String },
+}
+pub(crate) fn run(
+    src: &str,
+    vars: &mut Workspace,
+    files: &BTreeMap<String, String>,
+) -> Result<Output> {
     let mut p = Parser {
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
@@ -1161,13 +1169,17 @@ pub fn run(src: &str, vars: &mut Workspace, files: &BTreeMap<String, String>) ->
     p.at = 0;
     if let Err(e) = p.block(0, stop) {
         if let Some(name) = p.missing {
-            return Ok(
-                json!({"missing":name,"error":format!("Ligne {} — {e}",p.t[p.at.saturating_sub(1)].line)}),
-            );
+            return Ok(Output::Missing {
+                missing: name,
+                error: format!("Ligne {} — {e}", p.t[p.at.saturating_sub(1)].line),
+            });
         }
         return Err(format!("Ligne {} — {e}", p.t[p.at.saturating_sub(1)].line));
     }
-    Ok(json!({"text":p.text,"plots":p.plots}))
+    Ok(Output::Complete {
+        text: p.text,
+        plots: p.plots,
+    })
 }
 
 // MATLAB find always enumerates nonzero elements in column order.

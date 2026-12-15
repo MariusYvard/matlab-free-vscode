@@ -38,28 +38,63 @@ pub struct Session {
     vars: Workspace,
 }
 
+// Keep the workspace borrowed while serializing the response. The WASM
+// worker needs bytes, not a second map of owned keys for each variable.
+#[derive(serde::Serialize)]
+struct Variable<'a> {
+    name: &'a str,
+    size: String,
+    class: &'a str,
+    bytes: usize,
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Reply<'a> {
+    Complete {
+        text: String,
+        plots: Vec<Value>,
+        vars: Vec<Variable<'a>>,
+    },
+    Missing {
+        missing: String,
+        error: String,
+    },
+}
+
 impl Session {
     pub fn run(&mut self, code: &str) -> Result<Value> {
-        let report = self.project(code, &BTreeMap::new())?;
-        if let Some(e) = report["error"].as_str() {
-            return Err(e.into());
-        }
-        Ok(report)
+        serde_json::to_value(self.execute(code, &BTreeMap::new(), false)?)
+            .map_err(|e| e.to_string())
     }
-
     pub fn project(&mut self, code: &str, files: &BTreeMap<String, String>) -> Result<Value> {
+        serde_json::to_value(self.execute(code, files, true)?).map_err(|e| e.to_string())
+    }
+    fn execute(
+        &mut self,
+        code: &str,
+        files: &BTreeMap<String, String>,
+        resolve: bool,
+    ) -> Result<Reply<'_>> {
         if files.len() > 16 {
             return Err("Limite de 16 fichiers de fonctions".into());
         }
         // A failed selection never commits its partial assignments.
         let mut next = self.vars.clone();
-        let mut report = script::run(code, &mut next, files)?;
-        if report.get("missing").is_some() {
-            return Ok(report);
+        match script::run(code, &mut next, files)? {
+            script::Output::Missing { missing, error } if resolve => {
+                Ok(Reply::Missing { missing, error })
+            }
+            script::Output::Missing { error, .. } => Err(error),
+            script::Output::Complete { text, plots } => {
+                self.vars = next;
+                Ok(Reply::Complete {
+                    text,
+                    plots,
+                    vars: variables(&self.vars),
+                })
+            }
         }
-        report["vars"] = summary(&next);
-        self.vars = next;
-        Ok(report)
     }
 
     pub fn open(&mut self, bytes: &[u8], import: bool) -> Result<Value> {
@@ -81,20 +116,29 @@ impl Session {
     }
 }
 
-fn summary(vars: &Workspace) -> Value {
-    Value::Array(
-        vars.iter()
-            .map(|(name, v)| {
-                let size = v
-                    .dims()
-                    .iter()
+fn variables(vars: &Workspace) -> Vec<Variable<'_>> {
+    vars.iter()
+        .map(|(name, v)| {
+            let size = if let value::Data::Tensor(dims, _) = v {
+                dims.iter()
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
-                    .join(" × ");
-                json!({"name":name,"size":size,"class":v.kind(),"bytes":v.bytes()})
-            })
-            .collect(),
-    )
+                    .join(" × ")
+            } else {
+                let (r, c) = v.shape();
+                format!("{r} × {c}")
+            };
+            Variable {
+                name,
+                size,
+                class: v.kind(),
+                bytes: v.bytes(),
+            }
+        })
+        .collect()
+}
+fn summary(vars: &Workspace) -> Value {
+    json!(variables(vars))
 }
 
 pub fn extract(bytes: &[u8]) -> Result<String> {
@@ -150,7 +194,10 @@ mod wasm {
     fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
         let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
         let reply = match op {
-            0 => session.run(text()?)?,
+            0 => {
+                return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), false)?)
+                    .map_err(|e| e.to_string())
+            }
             1 | 2 => session.open(bytes, op == 2)?,
             3 => return session.save(),
             4 => json!({"code":extract(bytes)?}),
@@ -158,7 +205,8 @@ mod wasm {
             6 => {
                 let (code, files): (String, BTreeMap<String, String>) =
                     serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-                session.project(&code, &files)?
+                return serde_json::to_vec(&session.execute(&code, &files, true)?)
+                    .map_err(|e| e.to_string());
             }
             7 | 8 => {
                 let split = bytes.iter().position(|&b| b == 0).ok_or("Nom absent")?;
