@@ -266,7 +266,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                         last=undefined
                         const system=systems[index]
                         const names:string[]=system.parameters
-                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!names.every((name,i)=>/^(Signal|Coeffs|LTI):/.test(name)?
+                        if(!Array.isArray(msg.values)||msg.values.length!==names.length||!names.every((name,i)=>/^(Signal|Coeffs|LTI|Matrix):/.test(name)?
                             typeof msg.values[i]==='string'&&msg.values[i].length<=16384:Number.isFinite(msg.values[i])))
                             throw Error('Paramètres numériques attendus')
                         const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))

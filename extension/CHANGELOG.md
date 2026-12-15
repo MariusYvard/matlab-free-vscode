@@ -1,5 +1,12 @@
 # Historique
 
+## 0.20.0
+
+- Comparaison directe des sorties Rust avec MATLAB R2025b et un modèle SLX produit par Simulink, hors de l’extension.
+- Filtrage réel et complexe par ligne ou colonne, états initiaux et finaux et traitement par segments.
+- Matrices d’état importées depuis un script, saturation et initialisation externe des intégrateurs, PI continu borné et maintien du premier ordre.
+- Générateurs carrés ou sinusoïdaux, expressions de deux transferts et échantillonnage des sorties vers la session.
+
 ## 0.19.0
 
 - MEX C élément par élément avec deux matrices de même taille ou une matrice et un coefficient scalaire.

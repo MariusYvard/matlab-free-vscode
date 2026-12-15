@@ -4,7 +4,25 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
-## Version 0.19.0
+## Version 0.20.0
+
+### Comparaison avec MATLAB et Simulink
+
+Le [premier essai direct avec MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49508944621) a vérifié **35 sorties et 2 975 valeurs**. Il couvre des calculs matriciels, la FFT, des filtres, des réponses temporelles et la simulation d’un fichier SLX créé par Simulink. Les 35 sorties respectent la tolérance testée. La validation porte sur ces cas précis. MATLAB s’exécute uniquement sur le serveur de test.
+
+Pour filtrer deux signaux en conservant l’état de chaque voie, exécutez ce script dans VS Code.
+
+```matlab
+x = [1 2; 3 4];
+[y, etat] = filter([2 1], [2 -1], x, [], 2);
+disp(y)
+suite = filter([2 1], [2 -1], [5 6; 7 8], etat, 2);
+disp(suite)
+```
+
+Le premier résultat vaut `[1 3; 3 7]`. La seconde opération reprend le calcul avec l’état final de chaque ligne. Les signaux et coefficients complexes sont également acceptés.
+
+Les blocs `State-Space` à une entrée et une sortie lisent les matrices et le vecteur initial depuis la session Rust. Les intégrateurs acceptent une saturation et une condition initiale externe. Le PI continu borné prend en charge le blocage de l’intégration et la rétroaction de l’écart de saturation.
 
 ### Simuler un modèle avec les variables d’un script
 
@@ -14,7 +32,7 @@ Les exemples se trouvent dans le [dossier examples](https://github.com/MariusYva
 2. Ouvrez `atelier.mdl` en lecture et cliquez sur **Lire les variables**. Vérifiez que les quatre paramètres sont renseignés. Réglez la durée sur 2 secondes et le pas sur 0,01 seconde.
 3. Cliquez sur **Simuler**, puis **Importer les sorties**. Exécutez `disp(mesures(101,:))` dans la même session. À une seconde, la consigne vaut 1 et le carré du signal amplifié vaut 4. La ligne obtenue est `[1 1 4]`.
 
-Chaque bloc `To Workspace` produit une matrice réelle qui contient le temps puis une colonne par voie. L’import préserve les variables existantes. Pour recommencer avec le même nom, exécutez `clear mesures`. Les formats MATLAB `timeseries` et `Structure With Time` ne sont pas reproduits.
+Chaque bloc `To Workspace` produit une matrice réelle qui contient le temps puis une colonne par voie. La période et la décimation déterminent les lignes conservées à l’import. L’import préserve les variables existantes. Pour recommencer avec le même nom, exécutez `clear mesures`. Les formats MATLAB `timeseries` et `Structure With Time` ne sont pas reproduits.
 
 La visionneuse accepte désormais des signaux `From Workspace`, certains transferts continus `tf`, les expressions de gain, les étiquettes locales `Goto/From` et des groupes `Mux` imbriqués. Le simulateur gère aussi des retards de transport, le jeu mécanique, les relais à hystérésis et les limitations de pente sur la grille de calcul.
 

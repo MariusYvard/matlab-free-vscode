@@ -2,6 +2,36 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Comparer les résultats à MATLAB
+
+Le [workflow de référence](../.github/workflows/numerical.yml) exécute des scripts déterministes avec MATLAB R2025b sous Linux et produit des fichiers MAT au format v7. Il crée aussi un modèle continu dans Simulink et un pont diviseur dans Simscape. Les deux modèles sont enregistrés en SLX puis simulés par le moteur Rust. Le rapport compare les données au même instant sans réinterpolation.
+
+- [Algèbre et calcul](../test/parity/arrays.m) couvre entre autres la résolution de systèmes, les valeurs singulières, les pseudo-inverses réelle et complexe, un zéro et une intégrale.
+- [Signal](../test/parity/spectrum.m) vérifie la FFT directe et inverse, les réponses fréquentielle et impulsionnelle et les états de filtres complexes et segmentés.
+- [Commande](../test/parity/control.m) vérifie des réponses temporelles et la discrétisation d’un système à plusieurs entrées et sorties.
+- [Simulink](../test/parity/reference.m) crée un transfert du premier ordre avec intégration `ode4` au pas de 10 ms sur 2 secondes.
+- [Simscape](../test/parity/divider.m) mesure la tension aux bornes d’une résistance de 2 kΩ en série avec une résistance de 1 kΩ sous 12 V. La cible analytique de 8 V est vérifiée dans Simscape avant la comparaison.
+
+Le [comparateur](../test/parity/compare.py) exige la même forme, des valeurs finies et `abs(rust - référence) <= 2e-9 + 2e-7 * abs(référence)` pour chaque élément. Chaque sortie garde son nombre d’éléments et son erreur absolue maximale. Une matrice transposée échoue même si elle contient les mêmes nombres. Le premier [essai MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49508944621) couvre 35 sorties et 2 975 valeurs sans le circuit électrique.
+
+### Rejouer sans MATLAB
+
+Dans les artefacts du workflow, décompressez l’archive `reference-…` dans un répertoire local. Depuis la racine du dépôt, avec Python, NumPy et SciPy, passez le dossier contenant les MAT et SLX.
+
+```sh
+cargo build --release --locked --manifest-path core/Cargo.toml
+python test/parity/compare.py /chemin/reference/test/parity
+```
+
+Pour le VSIX, définissez `MFV_VSIX` avec le chemin d’un paquet de confiance et utilisez la même commande Python avec Node disponible. Le test démarre le fichier `worker.js` livré et son module WebAssembly. `MFV_REPORT` permet de choisir le fichier JSON de destination. Les références de la première génération couvrent 35 sorties, les suivantes ajoutent le circuit physique. La génération n’installe rien dans le VSIX. Le [second essai](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49510193360) a contrôlé les 36 sorties, circuit inclus, avec le binaire et le moteur WebAssembly. Le workflow peut être relancé manuellement depuis Actions ou par un changement du banc sur main.
+
+### Nouveautés du simulateur 0.20.0
+
+- Matrices `A`, `B` et `C` et vecteur initial depuis la session ou le panneau pour les blocs d’état à entrée et sortie scalaires. Les lignes sont séparées par `;`. Les matrices sont limitées à 16 × 16 et `D` reste scalaire.
+- Les intégrateurs acceptent des bornes et un deuxième port de condition initiale, lu au démarrage. La projection est faite après chaque intervalle accepté. La recherche exacte des franchissements de seuil reste à faire.
+- PI continu parallèle avec blocage ou compensation de saturation. Le bloc PID limité n’accepte que la dérivée nulle dans ce mode. Maintien du premier ordre à partir d’une source discrète directe, signaux carrés et sinusoïdaux, produit ou quotient de deux transferts continus propres.
+- `filter(b,a,x,zi,dim)` prend en charge les matrices réelles ou complexes sur les dimensions 1 et 2. Un vecteur de délais par voie est renvoyé en colonne par `[y,zf]`. Utilisez `[]` pour démarrer à zéro. Les tableaux de rang supérieur restent exclus.
+
 ## Scripts
 
 ```matlab
@@ -54,14 +84,14 @@ Les signaux utilisent deux colonnes réelles et jusqu’à 1 024 points. Les vec
 
 L’API v1 expose `await api.simulateProject(bytes, code, duration, step, input)`. Elle exécute le script donné par l’appelant dans une session neuve puis simule le premier système. La réponse contient les paramètres `bindings`, les courbes `result.traces` et les métadonnées `variables` en cas d’import. Le modèle ne déclenche aucun script de démarrage.
 
-Le retard de transport utilise l’historique des points de grille validés et une interpolation linéaire. Un retard positif inférieur au pas provoque une erreur. Relais, jeu mécanique et limitation de pente mettent leur état à jour sur la grille. Les étiquettes `Goto/From` restent locales. Les groupes vectoriels ne se propagent pas à tous les opérateurs. L’import `To Workspace` restitue la grille complète en matrice `[temps voie1 …]` indépendamment des options de stockage ou de décimation du modèle.
+Le retard de transport utilise l’historique des points de grille validés et une interpolation linéaire. Un retard positif inférieur au pas provoque une erreur. Relais, jeu mécanique et limitation de pente mettent leur état à jour sur la grille. Les étiquettes `Goto/From` restent locales. Les groupes vectoriels ne se propagent pas à tous les opérateurs. À partir de la 0.20.0, l’import `To Workspace` restitue une matrice `[temps voie1 …]` selon la période et la décimation du bloc. L’oscilloscope conserve la grille complète. Les autres options de stockage, y compris la limite du nombre de points, ne sont pas appliquées.
 
 ### Mesurer les écarts
 
 Après `npm ci` et `npm test` dans `extension`, exécutez `node test/corpus.cjs chemin/vers/archive.mltbx`. Ce test local facultatif lit les modèles et les applications en mémoire sans installer le paquet ni lancer ses scripts. Le corpus ne fait pas partie du VSIX.
 
 - Empreinte SHA-256 du paquet mesuré le 15 décembre 2026, `246d9233b6b987d096802de03eac7b2ad049e311b5d548bfab60c97d731353ab`.
-- Chaque système racine est simulé pendant une seconde avec un pas de 0,01 s et une entrée constante de 1. Le premier essai utilise le modèle seul. Le second fournit des scalaires et signaux synthétiques définis dans [le test](../extension/test/corpus.cjs). Il vérifie le dernier instant et la présence de traces finies de même longueur. Résultats respectifs sur 63 modèles SLX, 1 et 27. Le second total inclut le premier. Un transfert d’essai peut changer la dynamique ou la nature discrète du système.
+- Chaque système racine est simulé pendant une seconde avec un pas de 0,01 s et une entrée constante de 1. Le premier essai utilise le modèle seul. Le second fournit des scalaires et signaux synthétiques définis dans [le test](../extension/test/corpus.cjs). Il vérifie le dernier instant et la présence de traces finies de même longueur. Résultats respectifs sur 63 modèles SLX, 1 et 27 en 0.19.0, puis 1 et 43 en 0.20.0. Les paramètres de matrices absents reçoivent le scalaire d’essai 1, ce qui peut réduire artificiellement l’ordre des systèmes. Le second total inclut le premier. Un transfert d’essai peut changer la dynamique ou la nature discrète du système.
 - Sur 51 applications MLAPP, le lecteur trouve 1 501 composants et 525 actions associées. La préparation statique en accepte 114. Aucun callback du paquet n’est exécuté. Les erreurs résiduelles incluent des paramètres symboliques, des modes PID et des blocs FMU.
 - La justesse des calculs est testée séparément sur des cas déterministes dans [workspace.rs](../core/tests/workspace.rs). La comparaison avec les sorties originales de MATLAB et Simulink reste à faire.
 

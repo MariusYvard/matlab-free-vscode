@@ -175,7 +175,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         const values=[]
         for(const field of Array.from(groups[select.selectedIndex].querySelectorAll('input'))){
-            if(/^(Signal|Coeffs|LTI):/.test(field.name)){values.push(field.value.trim());continue}
+            if(/^(Signal|Coeffs|LTI|Matrix):/.test(field.name)){values.push(field.value.trim());continue}
             if(!Number.isFinite(field.valueAsNumber)){
                 status.textContent='Valeur numérique requise pour '+field.name
                 field.focus()

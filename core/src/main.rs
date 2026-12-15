@@ -73,7 +73,7 @@ fn command() -> Result<(), String> {
                 {
                     return Err(format!("Paramètre inconnu {key}"));
                 }
-                if ["Signal:", "Coeffs:", "LTI:"]
+                if ["Signal:", "Coeffs:", "LTI:", "Matrix:"]
                     .iter()
                     .any(|prefix| key.starts_with(prefix))
                 {

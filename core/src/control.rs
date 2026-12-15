@@ -248,7 +248,7 @@ fn response(v: &[Z]) -> Result<V> {
         Ok(V::Tensor(vec![1, 1, v.len()], m))
     }
 }
-fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(crate) fn product(a: &[f64], b: &[f64]) -> Vec<f64> {
     let mut out = vec![0.; a.len() + b.len() - 1];
     for (i, u) in a.iter().enumerate() {
         for (j, v) in b.iter().enumerate() {

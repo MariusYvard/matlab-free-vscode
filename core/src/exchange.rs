@@ -55,6 +55,23 @@ impl Session {
                     }
                     bindings[key] = json!(signal)
                 }
+                ("Matrix", Data::Num(m)) if m.rows <= 16 && m.cols <= 16 => {
+                    let data = m.real_data()?;
+                    if data.iter().all(|v| v.is_finite()) {
+                        let text = (0..m.rows)
+                            .map(|i| {
+                                (0..m.cols)
+                                    .map(|j| data[i + j * m.rows].to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .collect::<Vec<_>>()
+                            .join(";");
+                        if text.len() <= 8192 {
+                            bindings[key] = json!(text)
+                        }
+                    }
+                }
                 ("Coeffs", v) => {
                     if let Some(row) = vector(v) {
                         bindings[key] = json!(row)
@@ -89,6 +106,7 @@ impl Session {
             return Err("Résultat hors limites".into());
         }
         let mut groups: BTreeMap<&str, Vec<&Vec<Value>>> = BTreeMap::new();
+        let mut rates = BTreeMap::new();
         for tr in traces {
             let Some(key) = tr["variable"].as_str() else {
                 continue;
@@ -102,6 +120,16 @@ impl Session {
                 ));
             }
             let data = tr["values"].as_array().ok_or("Valeurs absentes")?;
+            let stride = tr["stride"].as_u64().unwrap_or(1);
+            let step = tr["gridStep"].as_f64().unwrap_or(0.);
+            if !(1..=20001).contains(&stride)
+                || stride > 1 && step <= 0.
+                || rates
+                    .insert(key, (stride, step))
+                    .is_some_and(|s| s != (stride, step))
+            {
+                return Err("Période de sortie invalide".into());
+            }
             let cols = groups.entry(key).or_insert_with(|| vec![times]);
             if data.len() != times.len() || tr["port"].as_u64() != Some(cols.len() as u64) {
                 return Err("Destination dupliquée ou voie absente".into());
@@ -119,7 +147,16 @@ impl Session {
             {
                 return Err("Série non numérique".into());
             }
-            let m = Matrix::new(times.len(), cols.len(), |i, j| cols[j][i].as_f64().unwrap())?;
+            let (rate, step) = rates[name];
+            let rows = (0..times.len())
+                .step_by(rate as usize)
+                .filter(|i| {
+                    rate == 1 || (times[*i].as_f64().unwrap() / step - *i as f64).abs() < 1e-8
+                })
+                .collect::<Vec<_>>();
+            let m = Matrix::new(rows.len(), cols.len(), |i, j| {
+                cols[j][rows[i]].as_f64().unwrap()
+            })?;
             next.insert(name.to_owned(), Data::Num(m));
         }
         value::check(&next)?;

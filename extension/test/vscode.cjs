@@ -63,6 +63,9 @@ exports.run = async function () {
         assert.match((await companion.activate()).text,/answer =\n42/)
         console.log('VS Code extension host: companion OK')
     }
+    const bank=await api.evaluate('[v,d]=filter([2 1],[2 -1],[1 2; 3 4],[],2);disp(d);')
+    assert.equal(bank.text,'2.5\t5.5\n')
+    console.log('VS Code extension host: filter state OK')
     const wired=await api.simulateProject(await workspace.fs.readFile(vscode.Uri.file(root+'/atelier.mdl')),await source('atelier.m'),2,.01)
     assert.equal(wired.result.traces[1].values[100],4)
     assert.ok(wired.variables.some(v=>v.name==='mesures'))
