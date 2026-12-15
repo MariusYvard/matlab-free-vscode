@@ -145,6 +145,19 @@ power=arrayfun(@(x) x.^2,selected);
     print('10 mask, indexing and anonymous function comparisons, MAT logical flags OK')
 
 def compare_mat(a,b):
+    if sparse.issparse(a) or sparse.issparse(b):
+        assert sparse.issparse(a) and sparse.issparse(b)
+        assert a.shape == b.shape
+        # The corpus can store integer coefficients which MATLAB promotes
+        # to double. Check the positions and values without densifying.
+        left, right = a.tocsc(copy=True), b.tocsc(copy=True)
+        for matrix in (left, right):
+            matrix.sum_duplicates()
+            matrix.eliminate_zeros()
+            matrix.sort_indices()
+        for field in ('indptr', 'indices', 'data'):
+            np.testing.assert_array_equal(getattr(left, field), getattr(right, field))
+        return
     # A scalar struct without any fields is represented by SciPy as [[None]].
     if a is None or b is None:
         assert a is None and b is None
