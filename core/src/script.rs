@@ -574,6 +574,7 @@ impl<'a> Parser<'a> {
                 self.invoke(s, args, 1)?.remove(0)
             }
             "pi" => V::scalar(std::f64::consts::PI),
+            "eps" => V::scalar(f64::EPSILON),
             "true" => V::boolean(true),
             "false" => V::boolean(false),
             "NaN" | "nan" => V::scalar(f64::NAN),
@@ -858,11 +859,17 @@ impl<'a> Parser<'a> {
 
     // Only structural keywords outside expressions delimit control flow.
     fn bounds(&self) -> Result<(Option<usize>, usize)> {
+        self.block_bounds(false)
+    }
+
+    fn block_bounds(&self, file_function: bool) -> Result<(Option<usize>, usize)> {
         let mut nested = 0;
         let mut brackets = 0;
         let mut alternative: Option<usize> = None;
         for (i, token) in self.t.iter().enumerate().skip(self.at) {
             match token.s {
+                "" if file_function && nested == 0 && brackets == 0 => return Ok((alternative, i)),
+                "" => break,
                 "(" | "[" | "{" => brackets += 1,
                 ")" | "]" | "}" => brackets -= 1,
                 _ if brackets != 0 => continue,
@@ -1004,6 +1011,31 @@ impl<'a> Parser<'a> {
                         let name = self.next();
                         self.vars.remove(name);
                     }
+                }
+            } else if self.peek() == "assert"
+                && self.t[self.at + 1].s == "("
+                && !self.vars.contains_key("assert")
+                && !self.functions.contains_key("assert")
+            {
+                self.next();
+                self.next();
+                let args = self.args()?;
+                let (condition, message) = match args.as_slice() {
+                    [condition] => (condition, "Échec de l’assertion".to_string()),
+                    [condition, V::Text(message)] => (condition, message.clone()),
+                    [condition, V::Text(id), V::Text(message)] if id.contains(':') => {
+                        (condition, format!("{id} — {message}"))
+                    }
+                    _ => return Err("assert attend une condition et un message facultatif".into()),
+                };
+                let V::Num(m) = condition else {
+                    return Err("Condition logique scalaire attendue".into());
+                };
+                if !m.logical || m.data.len() != 1 {
+                    return Err("Condition logique scalaire attendue".into());
+                }
+                if m.data[0].re == 0. {
+                    return Err(message);
                 }
             } else if matches!(self.peek(), "bode" | "nyquist")
                 && !self.functions.contains_key(self.peek())
@@ -1185,7 +1217,7 @@ pub(crate) fn run(
             p.read_class(name).map_err(|e| format!("{name}.m — {e}"))?;
             continue;
         }
-        p.read_definitions(start + initial)
+        p.read_definitions(start + initial, true)
             .map_err(|e| format!("{name}.m — {e}"))?;
         if !p
             .functions

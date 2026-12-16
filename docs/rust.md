@@ -4,6 +4,12 @@ Le moteur est une implémentation indépendante de calcul matriciel. Le même co
 
 ## Version 0.38.0
 
+### Fichiers de fonctions
+
+L’interpréteur conserve les limites entre fichiers pendant la résolution des dépendances. Une [fonction](https://www.mathworks.com/help/matlab/ref/function.html) externe unique peut se terminer à la fin de son fichier après fermeture de ses boucles et conditions. Les méthodes, fonctions locales d’un script et définitions multiples exigent encore leurs délimiteurs explicites. La constante [eps](https://www.mathworks.com/help/matlab/ref/eps.html) correspond à l’écart entre 1 et le double immédiatement supérieur. Les variantes paramétrées sont hors périmètre. [assert](https://www.mathworks.com/help/matlab/ref/assert.html) accepte une condition logique scalaire et éventuellement un message, précédé ou non d’un identifiant. Une assertion fausse annule les affectations du script. Le formatage à arguments variables est absent.
+
+Le [contrôle externe](../test/coupled-project.cjs) vérifie les empreintes des fichiers amont de [Spatial Math](https://github.com/petercorke/spatialmath-matlab) avant d’essayer cinq fonctions. Le code tiers reste hors du paquet. Depuis la racine du dépôt, exécuter `node test/coupled-project.cjs chemin/extension/out/worker.js chemin/spatialmath-matlab coupled.json` avec une édition native de la plateforme. Le rapport sépare les erreurs de chaque fonction et les neuf traces électrothermiques. Exécuter ensuite `python test/coupled-heat.py coupled.json` pour comparer les deux moteurs à SciPy.
+
 ### Trajet des figures
 
 Les scripts stockent les coordonnées denses des courbes et des grilles dans des vecteurs de doubles rattachés à leur figure. Un remplacement de sous-figure supprime ses anciennes colonnes. Les légendes et le style restent dans les métadonnées. Les sorties JSON sérialisent les vecteurs en tableaux à la demande. Les commandes MFP1 déplacent les colonnes vers l’encodeur, avec le même ordre de champs et le même alignement. Les figures FIG, les intervalles et les diagrammes de contrôle passent par le convertisseur de tableaux existant.

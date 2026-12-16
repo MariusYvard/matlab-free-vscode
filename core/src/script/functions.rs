@@ -42,14 +42,15 @@ impl<'a> Parser<'a> {
             .iter()
             .position(|t| t.s == "function")
             .unwrap_or(self.t.len() - 1);
-        self.read_definitions(stop)?;
+        self.read_definitions(stop, false)?;
         Ok(stop)
     }
 
-    pub(super) fn read_definitions(&mut self, stop: usize) -> Result<()> {
+    pub(super) fn read_definitions(&mut self, stop: usize, file_function: bool) -> Result<()> {
         self.at = stop;
         while self.take("function") {
-            let (name, def) = self.function_header()?;
+            // Only a standalone function file can close at its own EOF.
+            let (name, def) = self.function_header(file_function && self.at == stop + 1)?;
             if self.functions.insert(name, def).is_some() {
                 return Err(format!("Fonction en double : {name}"));
             }
@@ -64,7 +65,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn function_header(&mut self) -> Result<(&'a str, Function<'a>)> {
+    fn function_header(&mut self, file_function: bool) -> Result<(&'a str, Function<'a>)> {
         let outputs = if self.take("[") {
             let ids = self.names("]")?;
             self.expect("=")?;
@@ -86,11 +87,11 @@ impl<'a> Parser<'a> {
             return Err(format!("Signature incorrecte : {name}"));
         }
         let start = self.at;
-        let (alt, end) = self.bounds()?;
+        let (alt, end) = self.block_bounds(file_function)?;
         if alt.is_some() {
             return Err("else hors condition".into());
         }
-        self.at = end + 1;
+        self.at = end + usize::from(self.t[end].s == "end");
         Ok((
             name,
             Function {
@@ -160,7 +161,7 @@ impl<'a> Parser<'a> {
                     }
                 } else {
                     self.expect("function")?;
-                    let (key, f) = self.function_header()?;
+                    let (key, f) = self.function_header(false)?;
                     if (key == name && f.outputs.len() != 1)
                         || (key != name && f.inputs.is_empty())
                         || class.methods.insert(key, f).is_some()

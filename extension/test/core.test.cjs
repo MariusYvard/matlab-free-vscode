@@ -31,6 +31,34 @@ test('0.36 figures cross the worker as doubles, isolated from the command respon
     assert.equal((await s.call('run','disp(q)')).text,'12\n')
 })
 
+test('0.38 function files with implicit end and scalar diagnostics survive worker replay',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const files={
+        sensor:"function y=sensor(v)\ny=vecnorm(v); assert(min(y)>eps,'sample:zero','Null reading');",
+        finalValue:"function y=finalValue(x)\nif numel(x)>1\ny=x(end);\nelse\ny=x;\nend"
+    }
+    const run=code=>s.project(code,async name=>files[name],true)
+    const r=await run('a=finalValue(sensor([3 5;4 12]));disp(a)')
+    assert.equal(r.text,'13\n')
+    await assert.rejects(run('a=0; sensor([0;0]);'),/sample:zero/)
+    assert.equal((await run('disp(a)')).text,'13\n')
+})
+
+test('0.38 function files with implicit end and scalar diagnostics survive worker replay',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const files={
+        sensor:"function y=sensor(v)\ny=vecnorm(v); assert(min(y)>eps,'sample:zero','Null reading');",
+        finalValue:"function y=finalValue(x)\nif numel(x)>1\ny=x(end);\nelse\ny=x;\nend"
+    }
+    const run=code=>s.project(code,async name=>files[name],true)
+    const r=await run('a=finalValue(sensor([3 5;4 12]));disp(a)')
+    assert.equal(r.text,'13\n')
+    await assert.rejects(run('a=0; sensor([0;0]);'),/sample:zero/)
+    assert.equal((await run('disp(a)')).text,'13\n')
+})
+
 test('0.38 split WASM figures retain doubles, mixed subplots and private session data',async t=>{
     const {RustSession}=bundle('RustSession')
     RustSession.preferWasm=()=>true

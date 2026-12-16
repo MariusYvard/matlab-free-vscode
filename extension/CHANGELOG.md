@@ -2,6 +2,7 @@
 
 ## 0.38.0
 
+- Fermeture implicite d’une fonction externe unique en fin de fichier, constante `eps` et assertions logiques scalaires.
 - Colonnes de coordonnées Rust pour les courbes et surfaces, avec transfert séparé des métadonnées en WebAssembly.
 - Cache SVD de 32 entrées maximum, limité par la mémoire, et calcul des normes par axe avec `vecnorm`.
 - Calcul RK4 spécialisé pour certaines boucles continues et bloc Zero-Pole à coefficients réels pour une entrée et une sortie.

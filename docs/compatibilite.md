@@ -4,6 +4,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Fonctions externes | Fin de fichier acceptée pour une seule fonction autonome. Les fonctions locales d’un script conservent leur délimiteur. Constante `eps` en double et assertions logiques scalaires sans formatage. | [Tests](../core/tests/function_files.rs), [syntaxe de référence](https://www.mathworks.com/help/matlab/ref/function.html) |
 | Courbes et surfaces de scripts | Coordonnées x, y et z en double dans Rust. Transfert séparé en WebAssembly pour la visionneuse. Les appels JSON et l’ancien protocole binaire restent disponibles. | [Sonde du worker](bench-figures-038.cjs), [intégration](../extension/test/core.test.cjs) |
 | Normes par axe | `vecnorm` sur tableaux denses réels et complexes. Cache des valeurs singulières limité en taille et en nombre. | [Contrat](svd-038.md), [parité](../test/parity/norm_lanes.m) |
 | Boucles continues et Zero-Pole | Ordonnancement spécialisé pour un sous-ensemble de boucles RK4. Bloc continu à entrée et sortie uniques, pôles et zéros réels. | [Cas analytique](asservissement.md), [tests](../core/tests/coupled.rs) |
