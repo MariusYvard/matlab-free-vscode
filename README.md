@@ -18,6 +18,14 @@ Par **Marius Yvard**.
 - **Diagrammes blocs** — ouvrez [quantification.mdl](examples/quantification.mdl) et superposez la rampe et les deux sorties dans l’oscilloscope. La [palette de 56 blocs](docs/quantification.md) comprend six ajouts.
 - **Mécanique** — simulez [torsion.mdl](examples/torsion.mdl) pour suivre la vitesse d’un arbre amorti. Les [réseaux en rotation](docs/rotation.md) sont expérimentaux.
 
+### Résultats de la 0.34.0
+
+Sur [Linux x64 avec MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49807893262), **166 sorties sur 87 511 valeurs** respectent les tolérances dans les quatre configurations. Douze scénarios chronométrés vérifient 140 530 autres valeurs. Sur les sept scripts historiques, la médiane de Rust seul est inférieure à celle de MATLAB dans sept cas et celle du worker automatique dans cinq. Les calculs répétés peuvent utiliser le cache. Ces essais excluent le rendu dans VS Code.
+
+Le balayage FFT portable précédemment ralenti devance la 0.32 dans les trois comparaisons directes Linux. Lorsque les deux fréquences changent, l’amélioration n’est pas systématique. Pour 20 001 points de simulation, les médianes de la 0.33 divisées par celles de la 0.34 donnent 1,68 à 1,83 avec les tableaux habituels et 1,96 à 2,24 avec les vues typées.
+
+[Installer depuis GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml) · [Rapport HTML à ouvrir localement](docs/performances-0.34.0.html) · [Échantillons JSON](docs/benchmark-0.34.0.json) · [Méthode](docs/performances.md) · [API](docs/rust.md) · [Compatibilité](docs/compatibilite.md)
+
 ## Version 0.33.0
 
 Ouvrez [sections_liees.m](examples/sections_liees.m) et choisissez **MATLAB: Enchaîner les sections dans la session**. Les trois sections construisent un signal, affichent 42 et tracent la courbe. Pour les sections indépendantes, la commande parallèle reste disponible.

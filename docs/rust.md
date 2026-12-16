@@ -2,6 +2,42 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.34.0
+
+### Échanger une matrice depuis une autre extension
+
+```js
+const api = await vscode.extensions.getExtension('MariusYvard.matlab-free-vscode').activate()
+const session = api.createSession()
+try {
+    await session.setMatrix('A', 2, 2, new Float64Array([1, 2, 3, 4]))
+    await session.evaluate('B = 2*A;')
+    const {rows, cols, real, imag} = await session.getMatrix('B')
+    // real contient [2, 4, 6, 8] dans l’ordre des colonnes. imag est absent ici.
+} finally {
+    session.dispose()
+}
+```
+
+`setMatrix(nom, lignes, colonnes, réel, imaginaire?)` accepte des plans Float64Array de même longueur. La copie immédiate laisse au client la propriété de ses tableaux. Un échec conserve l’espace précédent. Le moteur journalise les écritures natives validées pour la reprise en WebAssembly. `getMatrix` renvoie un instantané modifiable sans incidence sur la session. Si les parties imaginaires sont toutes nulles, seul le plan réel est renvoyé. Noms ASCII de 1 à 63 caractères, matrice dense double de 1 à 1 000 000 éléments et limites usuelles de la session.
+
+`session.simulateTraces(system, durée, pas, entrée = 1)` prend par exemple le premier élément de `(await api.readDiagram(octets)).systems`. Les vues `time` et `traces[i].values` partagent le même tampon de réponse. Le détachement de ce tampon invalide toutes ces vues. Les commandes historiques et `api.simulate` conservent leurs tableaux JavaScript. L’analyse d’un modèle et une simulation autonome ne changent aucune variable du client.
+
+### Transport
+
+Le [code Rust](../core/src/binary.rs) et le [décodeur](../extension/src/Binary.ts) utilisent l’ordre petit-boutiste. Les opérations existantes 14 et 24 restent disponibles en JSON. Le client et le moteur sont distribués ensemble.
+
+| Opération | Trame |
+|---|---|
+| 27 et 28 | Simulation et projet. En réponse, signature ASCII MFT1, trois u32 pour les octets de métadonnées JSON, le nombre de points et le nombre de colonnes incluant le temps. Métadonnées UTF-8, alignement sur huit octets, puis temps et signaux en f64. Maximum de 20 001 points et 16 signaux. |
+| 29 et 30 | Écriture et lecture. MFM1, trois u32 pour les lignes, colonnes et plans, puis 64 octets de nom complété par des zéros. À partir de l’octet 80, plan réel puis plan imaginaire éventuel. La lecture prend le nom seul comme requête. |
+
+Le simulateur de blocs déplace les vecteurs directement dans la trame. Les modèles physiques et projets avec import de variables construisent encore un résultat structuré en Rust. Le passage par les tubes natifs ou la mémoire WebAssembly implique des copies. Entre le worker et l’hôte, les tampons autonomes passent par transfert de propriété selon les [règles de Node](https://nodejs.org/api/worker_threads.html#considerations-when-transferring-typedarrays-and-buffers). Un fragment de tube ou de tampon mutualisé est recopié. Aucune mémoire partagée mutable entre extensions. Les webviews et l’import To Workspace ont encore des conversions.
+
+### Balayage de fréquences
+
+Le cache de session conserve au plus un couple entrée et résultat par fonction sinus ou cosinus pour les vecteurs de 256 à 65 536 éléments. Trois positions servent à différer l’admission afin de limiter les copies sur les grilles changeantes. Pour réutiliser un résultat, la forme, le type et les bits de chaque composante doivent correspondre, ou le tampon immuable doit être le même. Les écritures détachent les tableaux partagés. La réutilisation des plans FFT et le cache de résultats FFT restent distincts.
+
 ## Ajouts de la 0.33.0
 
 ### Transactions dans une session de l’API v1

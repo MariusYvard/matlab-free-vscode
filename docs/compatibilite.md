@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.33.0
+# Compatibilité de MATLAB Free 0.34.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Matrices binaires | API de session v1, doubles réels ou complexes non vides en colonnes, un million d’éléments au maximum. Pas de matrices creuses ni de tenseurs dans ce protocole. | [Contrat](rust.md), [hôte VS Code](../extension/test/vscode.cjs), [reprise](../extension/test/core.test.cjs) |
+| Temps et fréquence | `spectrogram` sur vecteurs avec cinq arguments explicites et choix de plage facultatif. Fenêtres Tukey, Gauss et Blackman-Harris. Pas de réassignation. | [Périmètre](signal-034.md), [SciPy](../test/parity/check_timefreq.py), [MATLAB](../test/parity/timefreq.m) |
+| Blocs scalaires | Quantification et arrondi. Édition de six blocs supplémentaires. Export SLX expérimental. | [Exemple et limites](quantification.md), [contrôles](../core/tests/quantization.rs) |
+| Mécanique en rotation | Profil expérimental linéaire avec référence, inertie, ressort, amortisseur, couple et capteurs. Pas de réseau multicorps général. | [Conventions](rotation.md), [solutions analytiques](../core/tests/rotation.rs) |
 | Scripts et projets .m | Partiel. Sélections, boucles, fonctions locales, anonymes et fichiers de fonctions. Classes valeur limitées. Résolution complète des packages, événements et débogage pas à pas absents. | [Projets](../core/tests/projects.rs), [hôte VS Code](../extension/test/vscode.cjs) |
 | Calcul scientifique | Partiel. Matrices denses et creuses, tenseurs, solveurs et DSP. Pas de parité générale des types ni des toolboxes. | [Références](../test/parity/compare.py), [matrices creuses](../core/tests/sparse.rs) |
 | Vecteurs et images | Produit vectoriel dense de même forme. Rotation, filtrage et corrélation sur tableaux. Pas de décodage PNG ou JPEG. | [Robotique](recherche-0.33.md), [images](imaging.md) |
@@ -18,7 +22,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Mesurer les transferts de grandes traces et comparer une sortie binaire à la sortie JSON, avec contrôle du coût mémoire et des copies.
+1. Réduire les copies vers la webview et le retour JSON des blocs To Workspace. Mesurer séparément le coût du dessin et la mémoire de l’hôte et du processus natif.
 2. Étendre le corpus sur données variables aux systèmes mal conditionnés, FFT de tailles premières, SVD et scripts multifichiers de robotique.
 3. Qualifier les conversions avec des inventaires de métadonnées et signaler toute perte avant export.
 4. Ajouter des références de bilans énergétiques et d’événements hybrides avant d’étendre les réseaux physiques.

@@ -1,5 +1,54 @@
 # Performances de MATLAB Free
 
+## Version 0.34.0 du 16 décembre 2026
+
+[Rapport interactif](performances-0.34.0.html) · [Données brutes](benchmark-0.34.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49807893262) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49807893311)
+
+Les quatre exécutions de parité Linux x64, CLI, portable, native et automatique, valident 166 sorties sur 87 511 valeurs. Les 19 nouvelles sorties couvrent 979 valeurs de fenêtres, spectres, densités et axes. Le banc distinct de douze scénarios contrôle 140 530 valeurs finales. Les tolérances sont `2e-9 + 2e-7 × abs(référence)` sur des tableaux finis de mêmes dimensions.
+
+### Comparaison avec MATLAB
+
+Médianes en millisecondes après cinq échauffements et 31 passages sur un AMD EPYC 9V74. Les scripts comprennent la création des données, l’interprétation et la gestion des variables. Le worker inclut les communications, sans lancement de l’éditeur ni rendu.
+
+| Calcul | MATLAB | Rust seul | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|
+| Produit 128² | 0,512 | 0,092 | 0,290 | 0,211 | 0,207 |
+| Produit 256² | 2,353 | 0,346 | 0,727 | 0,501 | 0,472 |
+| Puissance | 0,143 | 0,020 | 0,121 | 0,138 | 0,170 |
+| FFT répétée | 0,241 | 0,079 | 0,243 | 0,217 | 0,227 |
+| Filtrage | 0,526 | 0,170 | 0,330 | 0,304 | 0,340 |
+| SVD | 0,1240 | 0,0103 | 0,1106 | 0,1338 | 0,1245 |
+| Échelon | 1,351 | 0,189 | 0,425 | 0,321 | 0,320 |
+| Simulation | 56,615 | 0,044 | 0,255 | 0,204 | 0,206 |
+| Produit modifié | 0,917 | 0,222 | 0,540 | 0,361 | 0,367 |
+| Balayage FFT | 0,656 | 0,125 | 0,472 | 0,341 | 0,346 |
+| Système modifié | 0,453 | 0,224 | 0,648 | 0,365 | 0,365 |
+| Produit vectoriel | 0,062 | 0,021 | 0,177 | 0,131 | 0,170 |
+
+Les sept premières lignes donnent 7/7 pour Rust seul et 5/7 pour le worker automatique en médiane. La puissance et la SVD restent derrière MATLAB en automatique. Les scripts répétés réutilisent des résultats, y compris les fonctions trigonométriques. Simulink prépare le modèle et collecte les sorties alors que le worker reçoit le graphe déjà analysé. Aucun facteur général de supériorité ne peut être déduit de ces scores.
+
+Le premier appel avec création du worker prend en mode automatique 36,51 ms en médiane et 41,51 ms au p95 sur onze essais. À chaud, les chiffres correspondants sont 0,066 et 0,102 ms. Voir le rapport pour les autres modes.
+
+### Comparaisons des paquets extraits
+
+Les campagnes sur deux versions alternent l’ordre des appels sur le même runner Linux x64. Le [script](bench-034.cjs) contrôle les réponses et le MAT des calculs changeants à chaque passage. Pour les simulations, il compare toutes les colonnes et métadonnées à la réponse historique et la vitesse finale à la solution analytique. Le facteur est le quotient des médianes ancienne et nouvelle. Chaque intervalle ci-dessous donne les extrêmes de trois campagnes indépendantes, sans mélanger les échantillons de machines différentes.
+
+| Scénario face à la 0.33 | Portable | Natif |
+|---|---:|---:|
+| Balayage FFT, une fréquence fixe | 1,08 à 1,22 | 1,05 à 1,11 |
+| FFT, deux fréquences variables | 0,97 à 1,02 | 0,91 à 1,00 |
+| Simulation, 201 points | 1,30 à 1,37 | 0,95 à 1,22 |
+| Simulation, 20 001 points, tableaux JS | 1,68 à 1,77 | 1,71 à 1,83 |
+| Simulation, 20 001 points, vues typées | 1,96 à 2,11 | 2,02 à 2,24 |
+
+Dans la [première paire](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49808733939), le p95 natif de la grande trace passe de 8,978 à 5,420 ms à API constante. La ligne des vues compare le résultat historique à la restitution en Float64Array. Le modèle moteur et son solveur sont inclus dans chaque mesure. Le pic RSS sur une autre charge de 80 produits est compris entre 87 724 et 88 052 Kio en portable et entre 69 452 et 70 512 Kio en natif sur la 0.34. Cet indicateur de processus ne mesure pas la mémoire totale simultanée de VS Code, du moteur et de la webview.
+
+Face à la 0.32, le balayage portable obtient 1,08 à 1,09 et un p95 inférieur dans les trois essais. Le [diagnostic sans worker](fft-034.cjs) utilise deux ordres d’instanciation, dix lots de chauffe par ordre et quarante moyennes par version, par lots de 32 appels. Il vérifie le MAT à la fin de chaque lot. Le gain direct sur le balayage est d’environ 1,18 face à la 0.32. La grille de sinus constante explique une part importante de la différence. Les transformations avec un échantillon modifié restent proches de la parité. Il n’y a pas d’accélération générale du noyau FFT. L’échelon portable perd 3 à 4 % face à la 0.33 et les séquences environ 2 %. Les petits écarts doivent être réévalués sur plusieurs processeurs.
+
+### Reproduction
+
+Le workflow [Compare verified VSIX pairs](../.github/workflows/compare-vsix.yml) prend les identifiants des builds 49785816689 ou 49777616711 et 49807893311. Il archive les empreintes des VSIX, données brutes, CPU et RSS. À partir de ces répertoires extraits et de l’artefact de référence, lancer `python docs/report-034.py chemin/reference 49808733939=chemin/paire1 ...`. Les six identifiants figurent dans le rapport. Le [banc de matrices](matrices-034.cjs) prend deux chemins `extension/out` extraits et le mode `wasm` ou `native`. Il compare une session contenant une seule matrice aux opérations MAT antérieures. L’entrée MAT est déjà encodée et sa lecture côté client après export n’est pas chronométrée. Le format MAT conserve son rôle d’échange de fichiers.
+
 ## Version 0.33.0 du 16 décembre 2026
 
 [Rapport interactif hors ligne](performances-0.33.0.html) · [Mesures et écarts numériques](benchmark-0.33.0.json) · [Références MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49782924896)
