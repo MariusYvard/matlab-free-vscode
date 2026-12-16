@@ -18,6 +18,14 @@ Par **Marius Yvard**.
 - **Éditeur** — deux nouvelles [tables d’interpolation](docs/etalonnage.md) portent la palette à 58 blocs. Ouvrez [etalonnage.mdl](examples/etalonnage.mdl) pour comparer les sorties.
 - **Mécanique en rotation** — simulez [bilan_rotation.mdl](examples/bilan_rotation.mdl) pour examiner les composantes du [bilan d’énergie](docs/bilan-rotation.md) expérimental.
 
+### Résultats de la 0.35.0
+
+Dans VS Code sous Windows, le trajet aller-retour d’une courbe de 20 001 points prend environ 5 ms en binaire, contre 23 à 32 ms avec les tableaux, en médiane sur les deux profils testés. Le dessin est exclu. Sur cinq comparaisons Linux avec la 0.34, la FFT à deux fréquences variables progresse dans les cinq cas. La SVD suivie du rang est environ 1,38 fois plus rapide en natif. La SVD native isolée sur une matrice renouvelée prend environ 3,5 % de temps en plus.
+
+Les quatre configurations de calcul respectent les tolérances sur **181 sorties et 87 660 valeurs** de référence MATLAB R2025b et Simulink. Le banc de performances contrôle séparément 149 800 valeurs. Ces essais couvrent un sous-ensemble des fonctions.
+
+[Installer les VSIX depuis GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49825732764) · [Rapport interactif hors ligne](docs/performances-0.35.0.html) · [Données brutes](docs/benchmark-0.35.0.json) · [Méthode](docs/performances.md) · [Compatibilité](docs/compatibilite.md)
+
 ## Version 0.34.0
 
 - **Transferts binaires** — les traces de simulation passent par des colonnes de doubles. L’API de session propose aussi la lecture et l’écriture directe de matrices réelles et complexes.

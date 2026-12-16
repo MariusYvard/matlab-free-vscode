@@ -1,5 +1,75 @@
 # Performances de MATLAB Free
 
+## Version 0.35.0 du 16 décembre 2026
+
+[Rapport interactif](performances-0.35.0.html) · [Données brutes](benchmark-0.35.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49825732615) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49825732764)
+
+### Parité numérique et mesures avec MATLAB
+
+Les quatre modes Linux x64, CLI, portable, natif et automatique, valident 181 sorties sur 87 660 valeurs. La [nouvelle série SVD](../test/parity/svd_forms.m) ajoute 15 sorties et 149 valeurs. Le banc de performances contrôle séparément 149 800 valeurs finales sur 16 scénarios. Il exige des tableaux finis de mêmes dimensions et applique la tolérance `2e-9 + 2e-7 × abs(référence)`. Les comparaisons entre versions sont distinctes de cette exécution de référence.
+
+Sur un AMD EPYC 9V74, cinq passages de chauffe et 31 mesures donnent les médianes suivantes en millisecondes. Les colonnes Portable, Natif et Auto incluent le worker du VSIX et les échanges. Le lancement de VS Code et le dessin sont exclus. Les scripts comprennent la création des données, l’interprétation et la gestion des variables.
+
+| Scénario | MATLAB | Rust seul | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|
+| FFT à deux fréquences modifiées | 0,913 | 0,160 | 0,570 | 0,366 | 0,388 |
+| FFT complexe de 997 points | 0,605 | 0,042 | 0,303 | 0,188 | 0,184 |
+| SVD sur une nouvelle matrice | 0,615 | 0,155 | 0,531 | 0,363 | 0,326 |
+| SVD puis rang sur la même matrice renouvelée | 0,818 | 0,155 | 0,433 | 0,334 | 0,336 |
+
+Sur les sept scripts historiques, Rust seul obtient sept médianes inférieures à MATLAB et Auto en obtient six. La puissance matricielle prend 0,253 ms en Auto contre 0,186 ms dans MATLAB. La SVD répétée est proche en médiane (0,156 contre 0,160 ms) mais son p95 en Auto monte à 0,379 ms contre 0,194 ms dans MATLAB. Le produit vectoriel, hors série historique, reste plus lent en Auto. Les scripts réutilisant des matrices identiques peuvent bénéficier du cache.
+
+Le lancement du worker avec première affectation scalaire prend en médiane 46,890 ms en portable et 34,561 ms en natif sur onze essais. En session chaude, la même opération prend respectivement 0,076 et 0,161 ms. Le rapport donne aussi les mesures automatiques.
+
+### Trajet des traces dans VS Code
+
+Sur Windows x64, Intel Core Ultra 7 258V et VS Code 1.150.0, la sonde envoie une simulation déjà calculée de 20 001 points, soit 320 144 octets en binaire. Les deux messages sont préparés avant la mesure. L’ordre alterne, avec cinq échauffements et 31 mesures par format. La webview lit le temps et la trace, puis renvoie une somme dont l’hôte vérifie l’égalité. Les temps incluent l’aller-retour et excluent le solveur et le dessin.
+
+| Profil installé | Tableaux, p50 / p95 en ms | Binaire, p50 / p95 en ms |
+|---|---:|---:|
+| Portable | 22,97 / 147,12 | 4,95 / 33,79 |
+| Windows x64 | 32,35 / 59,10 | 5,17 / 10,33 |
+
+Le poste exécutait aussi des tests et compilations. Les latences hautes, surtout dans le profil portable, rendent les durées absolues sensibles à la charge. Comparer les formats au sein d’une ligne, sans en déduire une différence de vitesse des moteurs. Les profils de la première compilation ont donné 16,20 → 3,91 ms et 21,47 → 4,46 ms en médiane. Le transport des figures générales et la mémoire partagée restent à étudier.
+
+### Comparaison avec la 0.34
+
+Pour chaque version, le banc extrait les workers des VSIX. Il fait alterner l’ordre de passage, écarte cinq échauffements et conserve 31 durées par scénario, sans retirer les mesures extrêmes. Le [script de comparaison](bench-035.cjs) vérifie les réponses et le contenu MAT à chaque entrée variable, ainsi que l’égalité des colonnes et un point de la solution analytique du moteur. Les deux versions utilisent le même adaptateur TypeScript. Les rapports ci-dessous sont les médianes de cinq rapports de médianes, chaque paire étant exécutée sur la même machine Linux x64. Au-dessus de 1, la 0.35 prend moins de temps.
+
+| Calcul | Portable | Natif |
+|---|---:|---:|
+| FFT répétée de 8 192 points | 1,057 | 1,040 |
+| FFT, une fréquence modifiée | 1,089 | 1,042 |
+| FFT, deux fréquences modifiées | 1,122 | 1,031 |
+| FFT complexe de 997 points | 0,963 | 1,092 |
+| Valeurs singulières répétées | 1,064 | 1,015 |
+| SVD sur une nouvelle matrice | 1,047 | 0,966 |
+| SVD puis rang, matrice renouvelée | 1,368 | 1,381 |
+| Simulation et préparation de 201 points | 1,281 | 1,213 |
+| Simulation et préparation de 20 001 points | 1,695 | 1,932 |
+| Import de 60 003 valeurs | 6,096 | 5,700 |
+| Somme de carrés de 4 096 valeurs | 1,289 | 1,187 |
+
+La simulation longue inclut le solveur et la préparation par l’hôte. Le banc reproduit la conversion en tableaux et estime la sérialisation des messages de la 0.34 avec `JSON.stringify`. Le nouveau chemin envoie la trame brute. Le décodage de contrôle se fait après la mesure. L’import compare deux messages préparés en amont et vérifie les 60 003 valeurs dans la session. Ces durées sont distinctes du trajet dans VS Code.
+
+La [mesure directe du module portable](fft-034.cjs) couvre deux ordres de chargement, 40 lots de 32 appels et un contrôle MAT par lot. Sur le signal à deux fréquences variables, la médiane des rapports vaut 1,162. La préparation du signal seul atteint 1,168. La FFT après modification d’un seul élément reste proche de 1, à 1,009. Le gain concerne surtout la préparation des entrées.
+
+Des ralentissements subsistent. La SVD native sans réutilisation perd environ 3,5 % en temps médian, et la FFT de longueur première en portable environ 3,8 %. Le temps de la réponse à un échelon augmente en portable dans les cinq campagnes, de 2,6 % en médiane. Le rapport donne les 21 cas, le p95 et les résultats de chaque machine.
+
+Sur le test séparé de 80 produits, le pic RSS mesuré par `/usr/bin/time` en 0.35 va de 86 788 à 87 408 Kio pour le portable et de 69 252 à 69 584 Kio pour le natif. La mesure ne représente pas la somme des mémoires de tous les processus de VS Code. Aucun gain mémoire général n’est établi.
+
+### Contrôle de la régression sur les produits
+
+Le premier [candidat](https://github.com/MariusYvard/matlab-free-vscode/commit/ada5e4c4cba6b8bf91783959ca28137999f50378) a ralenti la somme de carrés native dans quatre essais sur cinq. Le rapport médian était de 0,901 sur les campagnes [1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49823702023), [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49823743602), [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49823765741), [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49824819104), [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49824838303). Le [correctif](https://github.com/MariusYvard/matlab-free-vscode/commit/b330fecc9881eba74fb33aed5652c72ec1743978) sélectionne la multiplication de matrices de même taille une fois avant la boucle de `.*`. Les valeurs complexes gardent la même formule.
+
+Après correction, la somme de carrés est plus rapide que dans la 0.34 dans chacune des cinq campagnes, en natif et en portable. Le [contrôle complémentaire](reduction-035.cjs) compare deux répertoires contenant chacun les VSIX extraits dans `native/` et `portable/`. Le script vérifie la somme exacte 22 914 881 536 et distingue un appel isolé d’une boucle de 64 calculs dans une seule requête.
+
+### Reproduction
+
+- Lancer [la parité](../.github/workflows/numerical.yml) et [le build](../.github/workflows/build-vsix.yml) sur le code mesuré. Lancer [la comparaison](../.github/workflows/compare-vsix.yml) pour les builds 49807893311 et 49825732764. Les [scénarios](../test/perf) incluent des entrées répétées et modifiées. La simulation MATLAB prépare le modèle Simulink et collecte les sorties, tandis que le worker reçoit le diagramme déjà analysé.
+- Extraire l’artefact de référence dans un dossier et les artefacts comparatifs dans des dossiers séparés. Relever les messages `MFV_WEBVIEW` de la [sonde](../extension/test/webview-roundtrip.cjs) en lançant [le test hôte](../extension/test/vscode.cjs) avec `MFV_COMPANION=1`, l’extension de test installée et `MFV_EXPECT` réglé sur `wasm` ou `native`. Dans le dossier des références, enregistrer les deux objets JSON sous les clés `portable` et `native` dans `webview.json`.
+- Exécuter `python docs/report-035.py DOSSIER_REFERENCE ID1=DOSSIER1 ID2=DOSSIER2 …`. Le rapport autonome contient les séries brutes, les écarts numériques et les identifiants des campagnes. Les artefacts GitHub sont temporaires. Les résultats d’une nouvelle exécution dépendent du processeur, du système et de la charge.
+
 ## Version 0.34.0 du 16 décembre 2026
 
 [Rapport interactif](performances-0.34.0.html) · [Données brutes](benchmark-0.34.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49807893262) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49807893311)
