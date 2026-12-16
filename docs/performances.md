@@ -1,5 +1,74 @@
 # Performances de MATLAB Free
 
+## Version 0.38.0 du 16 décembre 2026
+
+[Rapport interactif hors ligne](performances-0.38.0.html) · [Données et échantillons](benchmark-0.38.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49871723367) · [Six VSIX de 99f0b99](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49871723523)
+
+Cinq comparaisons Linux x64 ([1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873097285) · [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873116290) · [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873139169) · [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873158632) · [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873183773)) opposent chaque fois la [0.37.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49853697329) à la 0.38.0 sur le même processeur. Les machines diffèrent entre campagnes. Les temps en ms sont les médianes des cinq statistiques correspondantes. Les facteurs sont les médianes des cinq rapports de temps 0.37 / 0.38 calculés par paire. Ils peuvent donc différer du quotient des deux colonnes de temps. Au-dessus de 1, la 0.38 est plus rapide.
+
+### Du calcul à la figure portable
+
+La [sonde 3D](bench-figures-038.cjs) alterne les deux workers WebAssembly, chacun avec son propre adaptateur TypeScript. Après dix passages de chauffe, elle mesure 101 appels par scène et par version. Le chronomètre inclut le calcul et le décodage par l’hôte. Après chaque appel, la sonde compare les descriptions, les octets de toutes les coordonnées, le texte et les variables. Les quatre scènes progressent sur les cinq machines au p50 et au p95.
+
+| Scène | Médiane 0.37 → 0.38 | p95 0.37 → 0.38 | Facteur p50 | Facteur p95 |
+|---|---:|---:|---:|---:|
+| Hélice de 8 192 points | 0,873 → 0,331 | 1,077 → 0,496 | 2,556 | 2,251 |
+| Hélice déphasée à chaque appel | 0,850 → 0,388 | 0,974 → 0,459 | 2,142 | 2,182 |
+| Nuage de 16 000 points | 1,175 → 0,307 | 1,512 → 0,514 | 3,956 | 3,144 |
+| Surface de 81 × 81 | 0,744 → 0,399 | 1,017 → 0,611 | 1,903 | 1,695 |
+
+Sous Windows x64, la trajectoire dense passe de 2,579 à 1,443 ms en médiane et l’hélice variable de 3,754 à 3,619 ms. Dans VS Code 1.150.0, l’aller-retour de 192 Kio vers une webview de l’édition portable 0.38 prend 12,53 ms en tableaux contre 4,13 ms en binaire (p95 de 24,74 et 19,73 ms). Il s’agit d’une comparaison de formats au sein de la même version. La page lit les valeurs et renvoie une somme de contrôle.
+
+Le [dessin](../extension/test/render.cjs) reste le poste le plus long sur ces exemples. Dans Chromium 160 à 1 300 × 820, le traitement synchrone de l’hélice reste à 9,4 ms. Du message reçu au deuxième rappel d’affichage, la médiane passe de 81,5 à 72,9 ms pour l’hélice, de 37,9 à 53,5 ms pour les deux vues et de 83,7 à 89,0 ms pour une surface de 41 × 41. Le code de dessin est inchangé. La charge du poste et la synchronisation du navigateur influencent ces délais. Les trois sondes couvrent des étapes et des environnements différents. Leurs temps ne s’additionnent pas.
+
+### Cache SVD et solveurs couplés
+
+Le [banc SVD](bench-svd-cache.cjs) alterne les appels dans deux sessions persistantes. Il vérifie les empreintes des sauvegardes MAT en dehors des 200 mesures par cas. Les matrices sont réelles, de taille 64 × 64. La [limite de mémoire](svd-038.md) permet d’en conserver 31 à cette taille. Une seule entrée modifiée suffit à imposer une nouvelle décomposition.
+
+| Spectres | Facteur portable p50 | Portable p95 | Natif p50 | Natif p95 |
+|---|---:|---:|---:|---:|
+| Une matrice répétée | 0,972 | 0,664 | 1,004 | 1,043 |
+| Deux en alternance | 0,971 | 0,906 | 1,022 | 0,918 |
+| Quatre | 1,015 | 1,004 | 1,001 | 0,963 |
+| Cinq | 5,947 | 4,808 | 3,157 | 2,410 |
+| Huit | 5,760 | 4,430 | 3,112 | 2,434 |
+| Seize | 4,793 | 2,490 | 2,933 | 2,002 |
+| Trente-deux | 0,999 | 1,039 | 1,002 | 0,988 |
+| Modification de A(63,64) | 0,977 | 0,985 | 0,999 | 0,985 |
+
+Le [banc RK4](bench-rk4.cjs) appelle directement les modules WebAssembly extraits. Il inclut la compilation du système et la création de la trame binaire. Les 51 appels mesurés après 11 échauffements par version donnent des trames identiques octet par octet. L’écart absolu maximal à la solution analytique sur les six cas reste inférieur à 1,38 × 10⁻⁹.
+
+| Modèle | Médiane 0.37 → 0.38 | p95 0.37 → 0.38 | Facteur p50 | Facteur p95 |
+|---|---:|---:|---:|---:|
+| Moteur, fixe, 20 001 points | 2,237 → 2,097 | 3,916 → 3,544 | 1,065 | 1,105 |
+| Moteur, fixe, 201 points | 0,048 → 0,047 | 0,070 → 0,065 | 1,013 | 1,102 |
+| Moteur, adaptatif, 2 001 points | 0,660 → 0,617 | 0,691 → 0,643 | 1,069 | 1,028 |
+| Rétroaction, fixe, 2 001 points | 0,619 → 0,281 | 0,788 → 0,394 | 1,982 | 2,045 |
+| Position et vitesse, fixe, 20 001 points | 5,833 → 2,448 | 5,912 → 2,503 | 2,145 | 2,083 |
+| Position et vitesse, adaptatif, 2 001 points | 1,639 → 0,753 | 1,824 → 1,082 | 1,942 | 1,954 |
+
+La répétition sur Windows donne des facteurs de 2,19 et 1,64 sur la [boucle de position](asservissement.md). Sur le moteur à pas fixe, elle donne 0,72 et 0,89 pour les grilles longue et courte. Le profil [électrothermique](joule-mixte.md) utilise TR-BDF2 et fait l’objet d’un contrôle distinct. Sur les VSIX Windows et portable, [SciPy DOP853](../test/coupled-heat.py) fournit les neuf courbes de référence à 1 201 instants. L’écart maximal de température reste inférieur à 0,000162 °C et le résidu du bilan d’énergie à 0,050 J.
+
+### Régressions et démarrage
+
+Le [banc général](bench-037.cjs) conserve les 27 cas par moteur, avec 31 mesures par version. Le p95 du retour 3D portable historique baisse de 3,365 à 2,537 ms. Le premier appel portable passe de 22,59 à 22,66 ms et le natif de 30,66 à 30,60 ms. Les pics RSS médians sur 80 produits passent de 88 584 à 88 044 Kio en portable et de 70 424 à 70 488 Kio en natif. Ce test mémoire ne remplit pas le cache SVD.
+
+Les petits calculs restent sensibles à la charge. L’affectation scalaire native est plus lente sur les cinq machines (facteur médian de 0,930). En portable, le p95 des deux calculs suivis d’un affichage monte de 0,198 à 0,608 ms. La [FFT répétée sans worker](fft-036.cjs) affiche un facteur de 0,963 sur les médianes, contre 1,000 sur deux fréquences variables. La SVD portable avec modification indexée ralentit dans les cinq campagnes, alors que le scénario à matrice variable du banc général donne 1,016. Ces bancs incluent des coûts différents.
+
+Sur Windows, quatre répétitions du banc SVD portable alternant l’ordre de chargement des deux versions donnent un facteur médian de 3,11 sur cinq matrices, 1,00 sur trente-deux, 0,94 sur une seule et 1,02 avec modification indexée. Les deux contrôles avec une même version des deux côtés donnent des facteurs de 0,76 et 0,97 sur la matrice unique. Les faibles écarts de temps sur ces cas demandent donc une mesure du moteur isolé.
+
+Un contrôle supplémentaire sous Windows x64 appelle directement les modules WebAssembly extraits, dans les deux ordres de chargement. Après dix lots de chauffe par ordre, il mesure 40 moyennes de 40 appels pour chaque SVD et vérifie les sauvegardes MAT à chaque lot. Sur le cycle de cinq matrices, le temps médian par appel passe de 441,66 à 4,67 µs. La 0.37 recalcule chaque spectre alors que la 0.38 retrouve chaque entrée après échauffement. Sur une seule matrice répétée, il passe de 3,84 à 4,02 µs. Sur une matrice modifiée à chaque appel, il passe de 486,18 à 483,30 µs. Le coût d’une décomposition sur des données nouvelles reste donc proche. Les fichiers `mesures/svd-direct.cjs` et `mesures/svd-direct.json` de l’archive de livraison contiennent la sonde et les résultats.
+
+### Référence MATLAB et reproduction
+
+Chaque configuration Linux valide 215 sorties représentant 88 024 valeurs. Le [scénario de normes](../test/parity/norm_lanes.m) ajoute 12 sorties et 178 valeurs. Les 16 chronométrages contrôlent séparément 149 800 valeurs. Sur cet AMD EPYC 9V45, Rust seul et les trois modes du worker devancent MATLAB en médiane sur les sept scripts historiques. L’écart sur la puissance matricielle en automatique est faible (0,108 contre 0,111 ms). Sur les autres scripts, le système modifié et le produit vectoriel restent plus rapides sous MATLAB que dans le worker automatique. La simulation reçoit un modèle déjà analysé côté worker, tandis que MATLAB prépare le modèle Simulink. Le score historique exclut ces scénarios. Le worker automatique met 32,63 ms au démarrage et 0,031 ms à chaud pour l’affectation scalaire. Le test exclut l’ouverture de VS Code et son interface.
+
+Sur Windows x64, les VSIX installés dans des profils isolés de VS Code 1.150.0 ont passé les tests d’intégration de l’hôte et neuf fonctions de [Modern Robotics](https://github.com/NxRLab/ModernRobotics). Les workers des archives ont également exécuté cinq fonctions de [Spatial Math](https://github.com/petercorke/spatialmath-matlab) sur les [entrées indiquées](../test/coupled-project.cjs). Ces essais ne couvrent pas les bibliothèques complètes. Les modes portable, natif et automatique reproduisent les 203 sorties de la 0.37 sur 87 846 valeurs avec les mêmes dimensions et écarts absolus maximaux, puis valident les douze sorties supplémentaires en 0.38.
+
+La [vérification après retrait du test dupliqué](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49873343921) compte 209 tests Rust et 51 tests d’intégration sur Linux x64 avec le moteur natif. Le portable en réussit 48 et en ignore trois réservés au natif. Cette correction ne modifie aucun fichier du produit.
+
+Pour reconstruire le rapport, extraire l’artefact MATLAB dans `REFS` et placer son numéro d’exécution dans `reference.txt`. Depuis `extension`, exécuter `node test/render.cjs CHEMIN_EXTENSION_OUT DESTINATION` pour chaque version et copier les résultats sous `REFS/render-old.json` et `REFS/render-new.json`. Construire `REFS/webview.json` avec les objets `MFV_WEBVIEW` des profils `portable` et `native`, chacun enrichi d’une propriété `figures` issue de `MFV_FIGURES`. Ces données sont aussi dans les sections `render` et `webview` du JSON publié. Extraire les cinq artefacts de [comparaison](../.github/workflows/compare-vsix.yml) et exécuter depuis la racine `python docs/report-038.py REFS ID1=DIR1 ID2=DIR2 ID3=DIR3 ID4=DIR4 ID5=DIR5`.
+
 ## Version 0.37.0 du 16 décembre 2026
 
 [Rapport interactif](performances-0.37.0.html) · [Données et échantillons](benchmark-0.37.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49853697382) · [Build 396a132](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49853697329)

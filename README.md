@@ -18,6 +18,12 @@ Par **Marius Yvard**.
 - **Simulation** — comparez une [boucle position-vitesse](examples/asservissement.mdl) au [bloc Zero-Pole](examples/zero_pole.mdl). Les [courbes analytiques](docs/asservissement.md) permettent de vérifier les résultats.
 - **Thermique** — étudiez la température d’une [résistance en charge](examples/joule_mixte.mdl) et les flux de chaleur. Le [profil électrothermique](docs/joule-mixte.md) reste expérimental.
 
+### Résultats de la 0.38.0
+
+Sur cinq campagnes Linux x64 face à la 0.37, le calcul et la préparation des quatre figures 3D portables sont **1,90 à 3,96 fois plus rapides** en médiane. Le dessin dans le panneau reste le principal coût mesuré. Les cycles de cinq SVD de taille 64 × 64 gagnent un facteur de 5,95 en portable et de 3,16 en natif. La boucle de position à pas fixe gagne un facteur de 2,15 en WebAssembly direct.
+
+Les quatre configurations du [banc MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49871723367) respectent les tolérances sur **215 sorties et 88 024 valeurs**. Le [rapport interactif](docs/performances-0.38.0.html) s’ouvre localement après téléchargement. Le [protocole](docs/performances.md) détaille les ralentissements observés et la [matrice de compatibilité](docs/compatibilite.md) indique les limites de chaque fonction.
+
 ## Version 0.37.0
 
 - **Figures 3D** — ouvrez [les deux trajectoires](examples/spirales.m), faites pivoter les vues et inspectez les points. Les courbes denses à trait plein se dessinent par segments. Les coordonnées restent disponibles à leur résolution initiale.

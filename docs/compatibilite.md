@@ -38,7 +38,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Isoler le p95 du retour des figures 3D portables, puis mesurer la rotation en continu, la mémoire et les copies MFP1 dans le panneau VS Code.
-2. Réduire les recherches infructueuses sur cinq spectres et les coûts à froid. Tester les solveurs WebAssembly sur boucles couplées et systèmes mal conditionnés.
-3. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
-4. Tester les bilans d’énergie sur des réseaux couplés et les événements hybrides sur des références indépendantes.
+1. Mesurer la rotation directement dans une webview VS Code et réduire le coût du dessin des surfaces et des vues multiples.
+2. Réduire le coût des recherches SVD sur les entrées modifiées. Isoler le p95 des petits appels portables et le temps des affectations natives.
+3. Comparer les solveurs sur des boucles raides et des événements hybrides. Étendre le bilan électrothermique à plusieurs masses avec des références indépendantes.
+4. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
