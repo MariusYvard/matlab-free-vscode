@@ -20,6 +20,30 @@ Par **Marius Yvard**.
 
 La machine et les deux convertisseurs sont des blocs locaux à signaux scalaires. Les fonctions d’image traitent des tableaux en mémoire. La compatibilité avec les bibliothèques MATLAB, Simulink et Simscape reste partielle.
 
+### Mesures de la 0.31.0
+
+Sous Windows, les quatre appels à l’API de la 0.31 prennent les durées médianes suivantes en millisecondes, démarrage inclus. Les scripts sont identiques dans les deux cas.
+
+| Édition Windows | Quatre démarrages | Une session | Facteur |
+|---|---:|---:|---:|
+| Native | 628,476 | 158,272 | 3,97 × |
+| Portable | 276,786 | 68,601 | 4,03 × |
+
+Sous Windows, le rapport entre les temps médians de la 0.30 et de la 0.31 donne les facteurs suivants. Une valeur supérieure à 1 indique un calcul plus rapide sur cette campagne.
+
+| VSIX Windows | Produit 128 × 128 | Produit 256 × 256 | Puissance 32 |
+|---|---:|---:|---:|
+| Portable | 1,30 × | 1,43 × | 1,52 × |
+| Natif | 1,00 × | 0,97 × | 1,43 × |
+
+Chaque comparaison alterne cinq séries de 31 appels par version après échauffement. Le poste n’était pas réservé au benchmark. La vérification d’installation de VS Code se poursuivait en arrière-plan. En natif, le produit 256 × 256 prend 4,752 ms contre 4,626 ms. La SVD portable sur entrée modifiée passe de 0,373 à 0,461 ms lors d’une première campagne, puis de 0,499 à 0,503 ms lors de la seconde. La première baisse de performances ne se répète donc pas avec la même amplitude.
+
+Sur ce serveur Linux, Rust seul obtient une médiane inférieure à MATLAB sur les sept scripts. Avec les échanges du VSIX natif, les deux produits matriciels, le filtrage et la réponse à un échelon restent plus rapides (4 sur 7). MATLAB devance le VSIX natif sur la puissance, la FFT et la SVD. La SVD répétée peut réutiliser les valeurs singulières. Le serveur de la 0.31 utilise un AMD EPYC, celui de la 0.30 utilisait un Intel Xeon. Les durées Linux ne permettent donc pas d’isoler l’effet de la mise à jour entre les deux campagnes. Ce classement ne démontre aucune supériorité générale.
+
+Sur les références MATLAB R2025b, Simulink et Simscape, 133 sorties totalisant 86 237 valeurs respectent les tolérances. Les huit scénarios de performance contrôlent séparément 112 834 valeurs. Les contrôles locaux couvrent également 40 opérations d’image comparées à SciPy et NumPy, six sorties du moteur sur 1 001 instants face à un modèle indépendant, le découpage PWM et les séquences d’activation imbriquées. Ces essais ne couvrent qu’une partie des modèles et des toolboxes.
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49768220365) · [Mesures et régressions](docs/performances.md) · [Rapport hors ligne](docs/performances-0.31.0.html) · [Données](docs/benchmark-0.31.0.json)
+
 ## Version 0.30.0
 
 - **Filtrage.** Essayez `examples/filtrage_zero_phase.m` pour comparer le signal brut et le résultat de `fir1` puis `filtfilt`. La FFT portable utilise SIMD128 pour reconstituer le spectre des signaux réels.
