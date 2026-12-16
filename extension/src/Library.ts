@@ -12,6 +12,8 @@ const paths:Record<string,string>={
     Bias:'M3 12h12M9 6v12M19 4v15M19 14a3 3 0 1 0 0-.1',
     MinMax:'M3 18L9 6l6 12 6-12M3 3h22M3 21h22',
     Quantizer:'M2 21H8V15H14V9H20V3H26',
+    Lookup1D:'M3 3v18h22M4 17l7-9 5 5 8-10M9 8h4M14 13h4',
+    Lookup2D:'M3 5h22v15H3ZM3 10h22M3 15h22M10 5v15M18 5v15',
     Rounding:'M3 4v16h6M19 20h6V4M9 15h5V9h5',
     Relay:'M2 19h17V5h7M19 5H9v14M6 9l3 3 3-3M16 15l3-3 3 3',
     Backlash:'M2 20h7L26 4h-7ZM6 16l4-4M18 12l4-4',
@@ -51,7 +53,7 @@ const paths:Record<string,string>={
 }
 const groups=[
     ['Sources','Step','Ramp','DiscretePulseGenerator','Constant','Sin','Clock'],
-    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Rounding','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
+    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Lookup1D','Lookup2D','Rounding','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace','TransportDelay'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
     ['Électromécanique','DCMotor','AveragedHBridge','AveragedBuck','PMSM','PWMBuck','PWMBridge'],
@@ -64,6 +66,7 @@ const aliases:Record<string,string>={
     Product:'produit multiplication division quotient',Abs:'module absolute',Bias:'offset addition',
     Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
     Quantizer:'quantification quantizer palier adc',Rounding:'rounding floor ceil fix round entier',
+    Lookup1D:'lookup lut interpolation lineaire calibration etalonnage 1-d',Lookup2D:'lookup lut interpolation bilineaire calibration etalonnage 2-d',
     Relay:'relay hysteresis seuils',Backlash:'backlash jeu mecanique',
     RateLimiter:'rate limiter slew vitesse variation',TransportDelay:'transport delay retard pur',
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',

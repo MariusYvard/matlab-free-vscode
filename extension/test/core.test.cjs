@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,56)
+    assert.equal(Object.keys(catalog).length,58)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','triphase.mdl','decoupage.mdl']){
@@ -400,6 +400,38 @@ test('diagram editor: round trip, all block types, feedback, foreign and unsafe 
     const {systems}=await read(encode(model))
     const out=await s.call('simulate',JSON.stringify([systems[0],1,.01,1]))
     assert.ok(Math.abs(out.traces[0].values[100]-1+Math.exp(-1))<1e-8)
+})
+
+test('MFT1 import reuses columns, validates malformed frames and commits atomically',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {systems}=await s.call('diagram',readFileSync('../examples/atelier.mdl'))
+    const bindings={K:4,a:1,b:1,'Signal:drive':'0:0 1:1 2:0'}
+    const data=JSON.stringify([{...systems[0],bindings},2,.0001,1])
+    const frame=await s.traceFrame(data)
+    assert.equal(frame.byteLength,frame.buffer.byteLength)
+    for (const i of [0,4,8,12,16]) {
+        const bad=frame.slice()
+        bad[i+1]^=255
+        await assert.rejects(s.call('importBinary',bad))
+    }
+    await assert.rejects(s.call('importBinary',frame.subarray(0,frame.length-1)))
+    const bad=frame.slice()
+    new DataView(bad.buffer).setFloat64(bad.length-8,NaN,true)
+    await assert.rejects(s.call('importBinary',bad))
+    await assert.rejects(s.getMatrix('mesures'))
+    await s.call('importBinary',frame)
+    const saved=await s.call('save')
+    assert.equal((await s.getMatrix('mesures')).rows,20001)
+    await assert.rejects(s.call('importBinary',frame),/existe/)
+    await s.call('run','clear')
+    await s.call('importTraces',JSON.stringify(await s.call('simulate',data)))
+    const fromJson=await s.getMatrix('mesures')
+    await s.call('load',saved)
+    const fromFrame=await s.getMatrix('mesures')
+    assert.equal(fromFrame.real.length,fromJson.real.length)
+    for(let i=0;i<fromJson.real.length;i++)
+        assert.ok(Math.abs(fromJson.real[i]-fromFrame.real[i])<1e-12)
 })
 
 test('closed workspace loop, named vectors and atomic export',async t=>{
@@ -916,4 +948,33 @@ test('0.31 packaged API runs PWM, a three-phase motor, nested gates and image pr
     assert.deepEqual(Array.from(filtered.plots,p=>p.kind),Array(4).fill('imagesc'))
     assert.equal(filtered.plots[3].z.length,576)
     await assert.rejects(api.evaluate('imresize(ones(2),[4000 4000],\'bilinear\')'))
+})
+
+test('0.35 scalar lookup tables retain axes and extrapolation in editable MDL and SLX',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {decode,encode,ports}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const source=readFileSync('../examples/etalonnage.mdl','utf8').replace(/\r\n/g,'\n')
+    const model=await decode(source,data=>s.call('diagram',data))
+    assert.equal(encode(model),source)
+    assert.deepEqual(model.blocks.slice(2,4).map(b=>[b.kind,ports(b)]),[['Lookup1D',1],['Lookup2D',2]])
+    const slx=await s.call('saveSlx',source)
+    const system=(await s.call('diagram',slx)).systems[0]
+    const copy=editableCopy(system)
+    const api=bundle('Addons',{}).extensionApi()
+    for(const input of [slx,Buffer.from(encode(copy))]){
+        const {traces}=await api.simulate(input,5,.125)
+        assert.equal(traces.length,2)
+        for(let i=0;i<=40;i++){
+            const x=i/8-1
+            assert.equal(traces[0].values[i],Math.min(4,Math.max(0,Math.min(2*x,x+1))))
+            assert.equal(traces[1].values[i],1.5*x+.5)
+        }
+    }
+    const p=system.blocks.find(b=>b.params.NumberOfTableDimensions==='1').params
+    delete p.ExtrapMethod
+    assert.equal(editableCopy(system,[system]).blocks.find(b=>b.kind==='Lookup1D').params.ExtrapMethod,'Linear')
+    delete p.Table
+    assert.throws(()=>editableCopy(system,[system]),/Table incomplète/)
 })

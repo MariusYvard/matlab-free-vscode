@@ -102,12 +102,61 @@ impl Session {
     pub fn import_traces(&mut self, report: &Value) -> Result<Value> {
         let times = report["time"].as_array().ok_or("Temps absents")?;
         let traces = report["traces"].as_array().ok_or("Signaux absents")?;
-        if times.is_empty() || times.len() > 20001 || traces.len() > 16 {
+        for tr in traces.iter().filter(|tr| tr["variable"].is_string()) {
+            if tr["values"].as_array().ok_or("Valeurs absentes")?.len() != times.len() {
+                return Err("Destination dupliquée ou voie absente".into());
+            }
+        }
+        self.import_columns(traces, times.len(), |j, i| {
+            let v = if j == 0 {
+                &times[i]
+            } else {
+                &traces[j - 1]["values"][i]
+            };
+            v.as_f64().unwrap_or(f64::NAN)
+        })
+    }
+
+    pub fn import_binary(&mut self, frame: &[u8]) -> Result<Value> {
+        const ERR: &str = "Trame de simulation incorrecte";
+        if frame.len() < 16 || &frame[..4] != b"MFT1" {
+            return Err(ERR.into());
+        }
+        let word = |i| u32::from_le_bytes(frame[i..i + 4].try_into().unwrap()) as usize;
+        let (len, n, k) = (word(4), word(8), word(12));
+        if !(1..=20001).contains(&n) || !(2..=17).contains(&k) || len > frame.len() - 16 {
+            return Err(ERR.into());
+        }
+        let offset = (16 + len).next_multiple_of(8);
+        let data = frame.get(offset..).ok_or(ERR)?;
+        if data.len() != n * k * 8 {
+            return Err(ERR.into());
+        }
+        let report: Value = serde_json::from_slice(&frame[16..16 + len]).map_err(|_| ERR)?;
+        let traces = report["traces"].as_array().ok_or(ERR)?;
+        if traces.len() != k - 1 {
+            return Err(ERR.into());
+        }
+        self.import_columns(traces, n, |j, i| {
+            let start = 8 * (j * n + i);
+            f64::from_le_bytes(data[start..start + 8].try_into().unwrap())
+        })
+    }
+
+    // JSON and binary exports share validation, decimation, grouping and
+    // transaction boundaries. Read the selected columns in place.
+    fn import_columns(
+        &mut self,
+        traces: &[Value],
+        n: usize,
+        sample: impl Fn(usize, usize) -> f64,
+    ) -> Result<Value> {
+        if n == 0 || n > 20001 || traces.len() > 16 {
             return Err("Résultat hors limites".into());
         }
-        let mut groups: BTreeMap<&str, Vec<&Vec<Value>>> = BTreeMap::new();
+        let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         let mut rates = BTreeMap::new();
-        for tr in traces {
+        for (column, tr) in traces.iter().enumerate() {
             let Some(key) = tr["variable"].as_str() else {
                 continue;
             };
@@ -119,7 +168,6 @@ impl Session {
                     "{key} existe déjà. Utilisez clear {key} avant l’import."
                 ));
             }
-            let data = tr["values"].as_array().ok_or("Valeurs absentes")?;
             let stride = tr["stride"].as_u64().unwrap_or(1);
             let step = tr["gridStep"].as_f64().unwrap_or(0.);
             if !(1..=20001).contains(&stride)
@@ -130,11 +178,11 @@ impl Session {
             {
                 return Err("Période de sortie invalide".into());
             }
-            let cols = groups.entry(key).or_insert_with(|| vec![times]);
-            if data.len() != times.len() || tr["port"].as_u64() != Some(cols.len() as u64) {
+            let cols = groups.entry(key).or_insert_with(|| vec![0]);
+            if tr["port"].as_u64() != Some(cols.len() as u64) {
                 return Err("Destination dupliquée ou voie absente".into());
             }
-            cols.push(data)
+            cols.push(column + 1)
         }
         if groups.is_empty() {
             return Err("Aucun bloc To Workspace".into());
@@ -143,20 +191,16 @@ impl Session {
         for (name, cols) in groups {
             if cols
                 .iter()
-                .any(|c| c.iter().any(|n| !n.as_f64().is_some_and(f64::is_finite)))
+                .any(|c| (0..n).any(|i| !sample(*c, i).is_finite()))
             {
                 return Err("Série non numérique".into());
             }
             let (rate, step) = rates[name];
-            let rows = (0..times.len())
+            let rows = (0..n)
                 .step_by(rate as usize)
-                .filter(|i| {
-                    rate == 1 || (times[*i].as_f64().unwrap() / step - *i as f64).abs() < 1e-8
-                })
+                .filter(|i| rate == 1 || (sample(0, *i) / step - *i as f64).abs() < 1e-8)
                 .collect::<Vec<_>>();
-            let m = Matrix::new(rows.len(), cols.len(), |i, j| {
-                cols[j][rows[i]].as_f64().unwrap()
-            })?;
+            let m = Matrix::new(rows.len(), cols.len(), |i, j| sample(cols[j], rows[i]))?;
             next.insert(name.to_owned(), Data::Num(m));
         }
         value::check(&next)?;

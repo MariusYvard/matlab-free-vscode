@@ -27,6 +27,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "sweep",
         "solve",
         "vector",
+        "changing",
+        "primefft",
+        "varysvd",
+        "rankpair",
     ] {
         let mut session = Session::default();
         let mut sys = Value::Null;
@@ -39,7 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut times = Vec::new();
         let mut result = Value::Null;
         for i in 0..36 {
-            let source = if matches!(case, "drift" | "sweep" | "solve") {
+            let source = if matches!(
+                case,
+                "drift" | "sweep" | "solve" | "changing" | "primefft" | "varysvd" | "rankpair"
+            ) {
                 format!("pass={};\n{script}", i + 1)
             } else {
                 script.clone()

@@ -17,7 +17,7 @@ const signatures: Record<string,string> = {
     bode:'[mag,phase,w] = bode(sys,w)',nyquist:'[re,im,w] = nyquist(sys,w)',
     tf:'tf(num,den,Ts)',feedback:'feedback(G,H,sign)',dcgain:'dcgain(sys)',filter:'filter(b,a,x)',
     step:'[y,t] = step(sys,t)',impulse:'[y,t] = impulse(sys,t)',lsim:'[y,t] = lsim(sys,u,t)',
-    eig:'[V,D] = eig(A)',svd:"[U,S,V] = svd(A,'econ')",rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
+    eig:'[V,D] = eig(A)',svd:"[U,s,V] = svd(A,'econ','vector')",cond:'cond(A,2)',rank:'rank(A,tol)',pinv:'pinv(A,tol)',det:'det(A)',
     ode23tb:'[t,y] = ode23tb(fun,tspan,y0)',ode45:'[t,y] = ode45(fun,tspan,y0)',integral:'integral(fun,a,b)',fzero:'fzero(fun,[a b])',
     subplot:'subplot(rows,cols,index)',scatter:'scatter(x,y)',surf:'surf(X,Y,Z)',mesh:'mesh(X,Y,Z)',
     meshgrid:'[X,Y] = meshgrid(x,y)',plot:'plot(x,y)',reshape:'reshape(A,m,n,...)',

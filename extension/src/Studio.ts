@@ -8,6 +8,8 @@ const field=(id:string)=>document.getElementById(id) as HTMLInputElement
 const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerValue:'Début de zone morte',UpperValue:'Fin de zone morte',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 Object.assign(texts,{
+    BreakpointsForDimension1:'Axe 1 (lignes)',BreakpointsForDimension2:'Axe 2 (colonnes)',
+    Table:'Valeurs',InterpMethod:'Interpolation',ExtrapMethod:'Hors des axes',
     QuantizationInterval:'Pas de quantification',OnSwitchValue:'Seuil de montée',OffSwitchValue:'Seuil de descente',
     OnOutputValue:'Sortie active',OffOutputValue:'Sortie inactive',BacklashWidth:'Largeur du jeu',
     InitialOutput:'Sortie initiale',RisingSlewLimit:'Pente maximale',FallingSlewLimit:'Pente minimale',DelayTime:'Retard (s)'
@@ -138,9 +140,15 @@ export function studio(select:HTMLSelectElement){
         tools.innerHTML=`<h3>${catalog[b.kind].label}</h3>${b.kind==='Switch'?'<div class="placeholder">De haut en bas, signal vrai, commande u2, signal faux.</div>':''}${props.map(([key,v])=>{
             const choices=options(b.kind,key)
             const control=choices?`<select data-key="${key}">${choices.map(t=>`<option ${t===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`:
-                `<input data-key="${key}" value="${esc(v)}" maxlength="${key==='Name'?40:120}">`
+                `<input data-key="${key}" value="${esc(v)}" maxlength="${key==='Name'?40:b.kind.startsWith('Lookup')?1024:120}">`
             return `<label>${key==='Inputs'&&b.kind!=='Sum'?(b.kind==='Product'?'Opérations':'Entrées'):texts[key]||'Nom'}${control}</label>`
         }).join('')}<button id="copy-block" title="Dupliquer sans les fils (Ctrl+D)">Dupliquer</button><button id="remove-block">Supprimer le bloc</button>`
+        if(b.kind==='Lookup1D'||b.kind==='Lookup2D'){
+            const hint=document.createElement('p')
+            hint.className='placeholder'
+            hint.textContent=b.kind==='Lookup1D'?'Axe croissant et valeurs de même longueur. Clip maintient les valeurs aux bornes.':'Entrée 1 pour les lignes et entrée 2 pour les colonnes. Séparez les lignes par un point-virgule.'
+            tools.querySelector('h3')!.after(hint)
+        }
         if(b.kind==='Fcn'){
             const hint=document.createElement('p')
             hint.className='placeholder'

@@ -184,7 +184,7 @@ async function main(){
                 onDidDispose:cb=>{pendingCleanup=cb;clean=()=>{pendingCleanup=undefined;cb()}},
                 webview:{
                     onDidReceiveMessage:callback=>{receive=callback;return {dispose(){}}},
-                    postMessage:msg=>page.evaluate(data=>window.postMessage(data,'*'),msg)
+                    postMessage:msg=>require('./webview-bridge.cjs')(page,msg)
                 }
             }
             await tools.resolveCustomEditor({uri:{path:file,scheme:"file",fsPath:path.resolve(file)}},panel)

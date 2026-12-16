@@ -35,6 +35,7 @@ pub(super) fn simulate(
         Rotation => ("Rotation", "rad/s", "N*m"),
     };
     let mut inertias = BTreeMap::new();
+    let mut audit = false;
     let mut model = sys.clone();
     let mut links = vec![];
     let mut root = None;
@@ -68,6 +69,15 @@ pub(super) fn simulate(
             | (Rotation, "Mechanical Rotational Reference") => {
                 if domain == Rotation && !pins.contains_key(&terminal) {
                     return Err("Référence mécanique de rotation non reliée".into());
+                }
+                if domain == Rotation {
+                    match p.get("EnergyBalance") {
+                        Some(value) if value == "on" => audit = true,
+                        Some(value) if value != "off" => {
+                            return Err("EnergyBalance attend on ou off".into())
+                        }
+                        _ => {}
+                    }
                 }
                 root = Some(terminal.clone());
                 ("Electrical Reference", json!({}))
@@ -228,7 +238,7 @@ pub(super) fn simulate(
             .unwrap()
             .push(json!({"from":pin,"to":root,"physical":true}))
     }
-    let mut result = super::simulate(&model, time, h, input).map_err(|error| {
+    let mut result = super::simulate_inner(&model, time, h, input, audit).map_err(|error| {
         if domain == Rotation {
             error.replace("électrique", "mécanique en rotation")
         } else {
@@ -243,8 +253,10 @@ pub(super) fn simulate(
         let name = trace["source"].as_str().unwrap();
         let (label, unit) = if let Some(label) = name.strip_suffix(" (V)") {
             (label, across)
+        } else if let Some(label) = name.strip_suffix(" (A)") {
+            (label, through)
         } else {
-            (name.trim_end_matches(" (A)"), through)
+            continue;
         };
         trace["source"] = json!(format!("{label} ({unit})"));
     }

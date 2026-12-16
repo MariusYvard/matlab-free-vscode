@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.34.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.35.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.35.0
+
+- **Simulation** — le moteur envoie les traces binaires à l’oscilloscope et à l’éditeur. Pour importer les sorties dans la session, essayez [atelier.m](examples/atelier.m) avec [atelier.mdl](examples/atelier.mdl).
+- **Analyse numérique** — le moteur vectorise la préparation des grilles trigonométriques en WebAssembly. [conditionnement.m](examples/conditionnement.m) illustre la [SVD et le conditionnement](docs/svd-035.md).
+- **Éditeur** — deux nouvelles [tables d’interpolation](docs/etalonnage.md) portent la palette à 58 blocs. Ouvrez [etalonnage.mdl](examples/etalonnage.mdl) pour comparer les sorties.
+- **Mécanique en rotation** — simulez [bilan_rotation.mdl](examples/bilan_rotation.mdl) pour examiner les composantes du [bilan d’énergie](docs/bilan-rotation.md) expérimental.
 
 ## Version 0.34.0
 

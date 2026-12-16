@@ -1,4 +1,4 @@
-import {catalog,encode,makeBlock,ports,type Model,type Wire} from './BlockModel'
+import {catalog,editorKind,encode,makeBlock,ports,type Model,type Wire} from './BlockModel'
 type RawBlock={ref?:string;id:string;type:string;name:string;params:Record<string,string>}
 type Graph={blocks:RawBlock[];links:{from:string;to:string;physical?:boolean}[]}
 type Source=Graph & {name?:string;expanded?:Graph;expansionError?:string;parameters?:string[]}
@@ -18,7 +18,11 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         if(!id||ids.has(id))throw Error('Identifiant manquant ou dupliqué.')
         ids.set(id,i)
         const fail=(key:string):never=>{throw Error(`${name} · ${key} non pris en charge dans la copie modifiable.`)}
-        let kind=type
+        let kind=editorKind(type,p)
+        if(type==='Lookup_n-D'){
+            if(!p.Table||!p.BreakpointsForDimension1||(kind==='Lookup2D'&&!p.BreakpointsForDimension2))fail('Table incomplète')
+            if(p.SampleTime==='inf')fail('Période infinie')
+        }
         if(kind==='ModelReference'&&systems)kind='SubSystem'
         if(kind==='Reference'){
             const path=p.SourceBlock?.replace(/\s/g,'')
@@ -55,12 +59,18 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         // Defaults for missing serialized properties must match Rust, not the palette presets.
         const defaults:Record<string,string>={Value:'1',Gain:'1',Time:'1',Before:'0',After:'1',Frequency:'1',Phase:'0',Bias:'0',Amplitude:'1',
             LowerValue:'-0.5',UpperValue:'0.5',LowerLimit:'-0.5',UpperLimit:'0.5',InitialCondition:'0',SampleTime:'-1',P:'1',I:'0',D:'0',N:'100',gainval:'1',
-            OnSwitchValue:String(Number.EPSILON),OffSwitchValue:String(Number.EPSILON),
+            OnSwitchValue:String(Number.EPSILON),OffSwitchValue:String(Number.EPSILON),ExtrapMethod:'Linear',
             DelayLength:'1',A:'[1]',B:'[1]',C:'[1]',X0:'[0]',relop:'<=',Operator:kind==='Rounding'?'floor':kind==='Logic'?'AND':'<=',Inputs:kind==='Product'?'**':'++'}
         const accept:Record<string,string[]>={Commented:['off'],ExternalReset:['none'],InitialConditionSource:['internal'],LimitOutput:['off'],
             Form:['Parallel'],InitialConditionForIntegrator:['0','0.0'],InitialConditionForFilter:['0','0.0'],IntegratorMethod:['Forward Euler','Integration: Forward Euler'],
             FilterMethod:['Forward Euler'],PortDimensions:['1','-1'],SineType:['Time based'],TimeSource:['Use simulation time'],
             DelayLengthSource:['Dialog'],UseKiTs:['off'],TrackingMode:['off'],LimitIntegrator:['off'],UseExternalTs:['off']}
+        if(type==='Lookup_n-D')Object.assign(accept,{
+            NumberOfTableDimensions:[p.NumberOfTableDimensions],DataSpecification:['Table and breakpoints'],
+            BreakpointsSpecification:['Explicit values'],TableSource:['Dialog'],BreakpointsForDimension1Source:['Dialog'],
+            BreakpointsForDimension2Source:['Dialog'],UseOneInputPortForAllInputData:['off'],
+            DiagnosticForOutOfRangeInput:['None'],SupportTunableSize:['off']
+        })
         for(const [key,value] of Object.entries(p)){
             if(Object.prototype.hasOwnProperty.call(b.params,key))continue
             if(Object.prototype.hasOwnProperty.call(accept,key)&&accept[key].includes(value))continue

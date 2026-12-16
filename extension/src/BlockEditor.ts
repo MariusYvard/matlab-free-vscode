@@ -111,8 +111,8 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
                     if(!msg.model.blocks.length)throw Error('Ajoutez un bloc pour commencer.')
                     if(!msg.model.blocks.some((b:{kind:string})=>b.kind==='Scope'))throw Error('Ajoutez un oscilloscope et reliez-le à une sortie.')
                     const {systems}=await engine.call('diagram',source)
-                    const result=await engine.call('simulate',JSON.stringify([{...systems[0],solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
-                    await send({type:'result',index:0,stamp:msg.stamp,result})
+                    const report=await engine.traceFrame(JSON.stringify([{...systems[0],solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
+                    await send({type:'result',index:0,stamp:msg.stamp,frame:report.buffer})
                 }catch(e){await send({type:'result',index:0,stamp:msg.stamp,error:(e as Error).message})}
                 return
             }

@@ -45,8 +45,15 @@ export class RustSession {
         return decodeMatrix(await this.enqueue('getMatrix',name),name)
     }
 
+    async traceFrame(request:string):Promise<Uint8Array> {
+        const bytes=await this.enqueue('simulateBinary',request)
+        if(!(bytes instanceof Uint8Array)) throw Error('Trame de simulation absente')
+        return bytes.byteLength===bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer
+            ? bytes : Uint8Array.from(bytes)
+    }
+
     async simulateTraces(system:object,duration:number,step:number,input=1) {
-        const frame=await this.enqueue('simulateBinary',JSON.stringify([system,duration,step,input]))
+        const frame=await this.traceFrame(JSON.stringify([system,duration,step,input]))
         return decodeTraces(frame,true)
     }
 

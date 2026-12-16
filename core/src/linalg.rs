@@ -11,28 +11,147 @@ use nalgebra::{
 // Retain one finite dense spectrum per workspace. Both the input and result
 // are copy-on-write. A reshape or indexed write cannot give a stale hit.
 #[derive(Default)]
-pub(crate) struct LastSpectrum(Option<(M, V)>);
+pub(crate) struct LastSpectrum(Option<(M, M)>);
 impl LastSpectrum {
-    pub fn compute(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
-        if name == "svd" && nout == 1 {
-            if let [V::Num(m)] = args.as_slice() {
-                if m.rows.min(m.cols) >= 8 && m.rows.max(m.cols) <= 256 {
-                    if let Some((old, result)) = &self.0 {
-                        if (old.rows, old.cols) == (m.rows, m.cols)
-                            && old.data.as_slice() == m.data.as_slice()
-                        {
-                            return Ok(vec![result.clone()]);
-                        }
-                    }
-                    let snapshot = m.clone();
-                    let out = call(name, args, nout)?;
-                    self.0 = Some((snapshot, out[0].clone()));
-                    return Ok(out);
-                }
+    fn values(&mut self, m: M) -> Result<M> {
+        let (r, c) = (m.rows, m.cols);
+        let p = r.min(c);
+        if let Some((old, result)) = &self.0 {
+            if (old.rows, old.cols, old.logical) == (r, c, m.logical)
+                && (std::ptr::eq(old.data.as_slice(), m.data.as_slice())
+                    || old.data.iter().zip(&m.data).all(|(a, b)| {
+                        a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
+                    }))
+            {
+                return Ok(result.clone());
             }
         }
-        call(name, args, nout)
+        if m.data.iter().any(|z| !z.is_finite()) {
+            return Err("Matrice finie attendue".into());
+        }
+        // A diagonal matrix needs neither the dense copy nor a bidiagonal
+        // reduction. Reject a dense input as soon as the first off-diagonal
+        // nonzero is encountered, without any tolerance-based approximation.
+        let mut values = if m.data.chunks_exact(r).enumerate().all(|(j, col)| {
+            col.iter()
+                .enumerate()
+                .all(|(i, z)| i == j || *z == Z::default())
+        }) {
+            (0..p).map(|i| m.get(i, i).norm()).collect::<Vec<_>>()
+        } else if m.complex() {
+            SVD::try_new_unordered(
+                Dense::from_column_slice(r, c, &m.data),
+                false,
+                false,
+                4. * f64::EPSILON,
+                10_000,
+            )
+            .ok_or("SVD non convergente")?
+            .singular_values
+            .data
+            .into()
+        } else {
+            // Collect the contiguous real column data without per-entry
+            // indexing. Do not construct or permute complex singular vectors.
+            SVD::try_new_unordered(real_matrix(&m), false, false, 4. * f64::EPSILON, 10_000)
+                .ok_or("SVD non convergente")?
+                .singular_values
+                .data
+                .into()
+        };
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err("Valeurs singulières non finies".into());
+        }
+        values.sort_unstable_by(|a, b| b.total_cmp(a));
+        let s = M::new(p, 1, |i, _| values[i])?;
+        if p >= 8 {
+            self.0 = Some((m, s.clone()));
+        }
+        Ok(s)
     }
+
+    pub fn compute(&mut self, name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if args.is_empty() || args.len() > if name == "svd" { 3 } else { 2 } {
+            return Err("Matrice attendue".into());
+        }
+        let m = args.remove(0).matrix()?;
+        let (r, c) = (m.rows, m.cols);
+        let p = r.min(c);
+        let n = r.max(c);
+        if n > 256 {
+            return Err("Matrice de 256 × 256 maximum attendue".into());
+        }
+        let mut vector = nout == 1;
+        let mut econ = false;
+        if name == "svd" {
+            if let Some(V::Text(form)) = args.last() {
+                if matches!(form.as_str(), "vector" | "matrix") {
+                    vector = form == "vector";
+                    args.pop();
+                }
+            }
+            econ = match args.as_slice() {
+                [] => false,
+                [V::Text(s)] if s == "econ" => true,
+                [V::Num(z)] if z.number()? == 0. => r > c,
+                _ => return Err("Option svd attendue · econ ou 0 puis vector ou matrix".into()),
+            };
+        }
+        if nout == 1 && matches!(name, "svd" | "rank" | "cond") {
+            if name == "cond" && !args.is_empty() && args.remove(0).number()? != 2. {
+                return Err("Seule la norme 2 est disponible pour cond".into());
+            }
+            let s = self.values(m)?;
+            let first = s.data[0].re;
+            let result = match name {
+                "rank" => {
+                    let tol = tolerance(args, n, first)?;
+                    V::scalar(s.data.partition_point(|z| z.re > tol) as f64)
+                }
+                "cond" => {
+                    let last = s.data[p - 1].re;
+                    V::scalar(if last == 0. {
+                        f64::INFINITY
+                    } else {
+                        first / last
+                    })
+                }
+                _ if vector => V::Num(s),
+                _ => V::Num(diagonal(r, c, econ, |i| s.data[i].re)?),
+            };
+            return Ok(vec![result]);
+        }
+        factors(name, m, args, nout, econ, vector)
+    }
+}
+
+fn real_matrix(m: &M) -> DMatrix<f64> {
+    DMatrix::from_vec(m.rows, m.cols, m.data.iter().map(|z| z.re).collect())
+}
+
+fn tolerance(mut args: Vec<V>, n: usize, first: f64) -> Result<f64> {
+    // MATLAB uses max(size(A))*eps(norm(A)). At the largest finite value
+    // the next larger double is infinite, so use the equal spacing below.
+    let tol = if let Some(t) = args.pop() {
+        t.number()?
+    } else if first == f64::MAX {
+        n as f64 * (first - first.next_down())
+    } else {
+        n as f64 * (first.next_up() - first)
+    };
+    if !tol.is_finite() || tol < 0. {
+        return Err("Tolérance invalide".into());
+    }
+    Ok(tol)
+}
+
+fn diagonal(r: usize, c: usize, econ: bool, at: impl Fn(usize) -> f64) -> Result<M> {
+    let p = r.min(c);
+    M::new(
+        if econ { p } else { r },
+        if econ { p } else { c },
+        |i, j| if i == j { at(i) } else { 0. },
+    )
 }
 
 type Dense = DMatrix<Z>;
@@ -74,15 +193,18 @@ fn complete(q: Dense) -> Result<Dense> {
     Err("Impossible de compléter la base orthogonale".into())
 }
 
-pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
-    if args.is_empty() || args.len() > 2 {
-        return Err("Matrice attendue".into());
-    }
-    let m = args.remove(0).matrix()?;
+fn factors(
+    name: &str,
+    m: M,
+    args: Vec<V>,
+    nout: usize,
+    econ: bool,
+    vector: bool,
+) -> Result<Vec<V>> {
     let (r, c) = (m.rows, m.cols);
     let n = r.max(c);
     let p = r.min(c);
-    if n > 256 || m.data.iter().any(|z| !z.is_finite()) {
+    if m.data.iter().any(|z| !z.is_finite()) {
         return Err("Matrice finie de 256 × 256 maximum attendue".into());
     }
     let dense = || Dense::from_column_slice(r, c, &m.data);
@@ -91,36 +213,18 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             Ok(vec![V::scalar(dense().lu().determinant())])
         }
         "eig" if r == c && args.is_empty() && (1..=2).contains(&nout) => eig(dense(), nout),
-        "rank" | "pinv" | "svd" if nout == 1 || name == "svd" && (2..=3).contains(&nout) => {
-            let econ = name == "svd" && !args.is_empty();
-            if econ && args[0].text()? != "econ" {
-                return Err("Option econ attendue".into());
-            }
-            let vectors = nout > 1 || name == "pinv";
+        "pinv" | "svd"
+            if (name == "pinv" && nout == 1) || (name == "svd" && (2..=3).contains(&nout)) =>
+        {
+            let right = name == "pinv" || nout == 3;
             // The final rotation of a nearly singular bidiagonal pair can
             // lose precision when vectors are requested. Check the Frobenius
             // invariant and retry with earlier deflation if needed.
             let decompose = |eps| {
                 if m.complex() {
-                    SVD::try_new(dense(), vectors, vectors, eps, 10_000)
+                    SVD::try_new(dense(), true, right, eps, 10_000)
                 } else {
-                    let real = DMatrix::from_iterator(r, c, m.data.iter().map(|z| z.re));
-                    if !vectors {
-                        // Only the values need sorting, no permutation of U or V.
-                        return SVD::try_new_unordered(real, false, false, eps, 10_000).map(
-                            |mut d| {
-                                d.singular_values
-                                    .as_mut_slice()
-                                    .sort_unstable_by(|a, b| b.total_cmp(a));
-                                SVD {
-                                    singular_values: d.singular_values,
-                                    u: None,
-                                    v_t: None,
-                                }
-                            },
-                        );
-                    }
-                    SVD::try_new(real, vectors, vectors, eps, 10_000).map(|d| SVD {
+                    SVD::try_new(real_matrix(&m), true, right, eps, 10_000).map(|d| SVD {
                         singular_values: d.singular_values,
                         u: d.u.map(|u| u.map(Z::from)),
                         v_t: d.v_t.map(|v| v.map(Z::from)),
@@ -128,7 +232,7 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                 }
             };
             let mut svd = decompose(4. * f64::EPSILON).ok_or("SVD non convergente")?;
-            if vectors {
+            {
                 let peak = m.data.iter().map(|z| z.norm()).fold(0., f64::max);
                 if peak > 0. {
                     let energy = m.data.iter().map(|z| (*z / peak).norm_sqr()).sum::<f64>();
@@ -144,34 +248,19 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                 }
             }
             let s = &svd.singular_values;
-            let tol = if econ || args.is_empty() {
-                n as f64 * f64::EPSILON * s[0]
-            } else {
-                args.remove(0).number()?
-            };
-            if !tol.is_finite() || tol < 0. {
-                return Err("Tolérance invalide".into());
-            }
-            if name == "rank" {
-                return Ok(vec![V::scalar(
-                    s.iter().filter(|x| **x > tol).count() as f64
-                )]);
-            }
             if name == "pinv" {
+                let tol = tolerance(args, n, s[0])?;
                 return Ok(vec![value(svd.pseudo_inverse(tol)?)]);
             }
-            if nout == 1 {
-                return Ok(vec![V::Num(M::new(p, 1, |i, _| s[i])?)]);
-            }
             let u = svd.u.ok_or("U absent")?;
-            let v = svd.v_t.ok_or("V absent")?.adjoint();
-            let diag = M::new(
-                if econ { p } else { r },
-                if econ { p } else { c },
-                |i, j| if i == j { s[i] } else { 0. },
-            )?;
+            let diag = if vector {
+                M::new(p, 1, |i, _| s[i])?
+            } else {
+                diagonal(r, c, econ, |i| s[i])?
+            };
             let mut out = vec![value(if econ { u } else { complete(u)? }), V::Num(diag)];
             if nout == 3 {
+                let v = svd.v_t.ok_or("V absent")?.adjoint();
                 out.push(value(if econ { v } else { complete(v)? }))
             }
             Ok(out)
@@ -222,6 +311,14 @@ fn eig(a: Dense, nout: usize) -> Result<Vec<V>> {
 #[cfg(test)]
 mod tests_spectrum {
     use super::*;
+    fn call(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        LastSpectrum::default().compute(name, args, nout)
+    }
+    #[test]
+    fn rank_spacing_at_finite_extremes() {
+        assert_eq!(tolerance(vec![], 1, 0.).unwrap(), f64::from_bits(1));
+        assert_eq!(tolerance(vec![], 1, f64::MAX).unwrap(), 2f64.powi(971));
+    }
     #[test]
     fn real_spectrum_agrees_with_vectors_and_frobenius_norm() {
         for (r, c) in [(7, 4), (4, 7), (40, 40), (1, 5), (2, 2)] {

@@ -417,6 +417,20 @@ impl Matrix {
         }
         if b.data.len() == 1 && matches!(op, "/" | "./") {
             let y = b.data[0];
+            // Exact binary scalings only. Multiplying by the reciprocal of
+            // other divisors would introduce a second rounding.
+            if y.im == 0.
+                && y.re.is_normal()
+                && y.re.to_bits() & ((1 << 52) - 1) == 0
+                && a.data.len() >= 32
+            {
+                let scale = y.re.recip();
+                for v in &mut a.data {
+                    v.re *= scale;
+                    v.im = if v.im == 0. { 0. } else { v.im * scale };
+                }
+                return Ok(a);
+            }
             for v in &mut a.data {
                 *v = divide(*v, y);
             }
@@ -504,34 +518,86 @@ fn grid_trig(a: &mut Matrix, cosine: bool) -> bool {
     // Validate before detaching a shared buffer or modifying any samples.
     for block in a.data.chunks(BLOCK) {
         let base = block[0].re;
-        if block.iter().zip(offsets.iter()).any(|(x, offset)| {
-            x.im != 0. || !x.re.is_finite() || ((x.re - base) - offset).abs() > 1e-10
-        }) {
+        // A non-finite argument or anchor also fails the ordered comparison.
+        if !block
+            .iter()
+            .zip(offsets.iter())
+            .all(|(x, offset)| (x.im == 0.) & (((x.re - base) - offset).abs() <= 1e-10))
+        {
             return false;
         }
     }
-    let angles = offsets.map(f64::sin_cos);
+    // Choose coefficients once. Keep the two operations in the same order
+    // as scalar angle addition, including the first-order residual.
+    let angles = offsets.map(|a| {
+        let (s, c) = a.sin_cos();
+        if cosine {
+            (c, -s)
+        } else {
+            (s, c)
+        }
+    });
     for block in a.data.chunks_mut(BLOCK) {
         let base = block[0].re;
         let (s, c) = base.sin_cos();
-        for (i, x) in block.iter_mut().enumerate() {
-            let (ds, dc) = angles[i];
-            let sn = s * dc + c * ds;
-            let cs = c * dc - s * ds;
+        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+        let first = {
+            use std::arch::wasm32::*;
+            let sv = f64x2_splat(s);
+            let cv = f64x2_splat(c);
+            for (j, pair) in block.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                let i = 2 * j;
+                let u = f64x2(angles[i].0, angles[i + 1].0);
+                let v = f64x2(angles[i].1, angles[i + 1].1);
+                let initial = f64x2_add(f64x2_mul(cv, u), f64x2_mul(sv, v));
+                let derivative = f64x2_sub(f64x2_mul(cv, v), f64x2_mul(sv, u));
+                let input = f64x2(pair[0].re, pair[1].re);
+                let r = f64x2_sub(
+                    f64x2_sub(input, f64x2_splat(base)),
+                    f64x2(offsets[i], offsets[i + 1]),
+                );
+                let y = f64x2_add(initial, f64x2_mul(derivative, r));
+                let a = f64x2_abs(y);
+                if i64x2_all_true(v128_and(
+                    f64x2_gt(a, f64x2_splat(1e-6)),
+                    f64x2_lt(a, f64x2_splat(1.)),
+                )) {
+                    pair[0].re = f64x2_extract_lane::<0>(y);
+                    pair[1].re = f64x2_extract_lane::<1>(y);
+                } else {
+                    for (x, z) in pair
+                        .iter_mut()
+                        .zip([f64x2_extract_lane::<0>(y), f64x2_extract_lane::<1>(y)])
+                    {
+                        x.re = grid_sample(x.re, z, cosine);
+                    }
+                }
+            }
+            block.len() & !1
+        };
+        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+        let first = 0;
+        for (i, x) in block.iter_mut().enumerate().skip(first) {
+            let (u, v) = angles[i];
             // The residual includes rounding of the input grid. Its square
             // is below 1e-20. Use libm near zeros to preserve relative error.
             let r = (x.re - base) - offsets[i];
-            let y = if cosine { cs - sn * r } else { sn + cs * r };
-            x.re = if y.abs() > 1e-6 && y.abs() < 1. {
-                y
-            } else if cosine {
-                x.re.cos()
-            } else {
-                x.re.sin()
-            };
+            let y = (c * u + s * v) + (c * v - s * u) * r;
+            x.re = grid_sample(x.re, y, cosine);
         }
     }
     true
+}
+
+#[inline]
+fn grid_sample(x: f64, y: f64, cosine: bool) -> f64 {
+    if (y.abs() > 1e-6) & (y.abs() < 1.) {
+        y
+    } else if cosine {
+        x.cos()
+    } else {
+        x.sin()
+    }
 }
 
 pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
@@ -840,6 +906,31 @@ mod tests {
         let row = Matrix::new(1, 3, |_, j| j as f64).unwrap();
         let outer = col.binary("-", row).unwrap();
         assert_eq!(outer.data[..], [0., 1., -1., 0., -2., -1.].map(Z::from));
+    }
+
+    #[test]
+    fn binary_scaling_matches_division_including_subnormals() {
+        let a = Matrix::new(1, 257, |_, i| {
+            let v = [
+                0.,
+                -0.,
+                f64::MIN_POSITIVE,
+                f64::MAX,
+                f64::from_bits(3),
+                -1.25,
+                4.5,
+            ];
+            Z::new(v[i % 7], v[i / 7 % 7])
+        })
+        .unwrap();
+        for y in [2., -4., 8192., 3., f64::MIN_POSITIVE, 2f64.powi(1023)] {
+            let scaled = a.clone().binary("./", Matrix::scalar(y)).unwrap();
+            for (input, output) in a.data.iter().zip(&scaled.data) {
+                let expected = divide(*input, Z::from(y));
+                assert_eq!(output.re.to_bits(), expected.re.to_bits());
+                assert_eq!(output.im.to_bits(), expected.im.to_bits());
+            }
+        }
     }
 
     #[test]

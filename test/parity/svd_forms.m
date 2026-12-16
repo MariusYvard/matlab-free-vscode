@@ -1,0 +1,19 @@
+% Compare singular values and invariants, not arbitrary vector signs.
+A=reshape(sin((1:72).^2),9,8);
+spectrumA=svd(A);
+conditionA=cond(A);
+absoluteRank=rank(A,0.5);
+diagonalA=svd(A,'matrix');
+A(9,8)=A(9,8)+0.25;
+updatedA=svd(A,'econ','vector');
+updatedCondition=cond(A,2);
+B=[3 1 -2;2 -1 4;1 1 5;2 0 1]+1i*[0 1 0;0 2 1;0 0 0;1 1 1];
+[U,s,V]=svd(B,'econ','vector');
+restoredComplex=U*diag(s)*V';
+columnGram=U'*U;
+rightGram=V'*V;
+wideLegacy=svd(B',0,'matrix');
+wideEcon=svd(B','econ','matrix');
+complexCondition=cond(B);
+diagonalSpectrum=svd([3+4i 0 0;0 -2i 0]);
+thresholdRank=rank([1.9 0;0 6e-16]);

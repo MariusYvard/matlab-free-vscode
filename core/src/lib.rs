@@ -301,6 +301,7 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
         }
         29 => return binary::put(session, bytes),
         30 => return binary::get(session, text()?),
+        31 => session.import_binary(bytes)?,
         25 => return isolated_batch(bytes),
         26 => return sequence(session, bytes),
         0 | 23 => {

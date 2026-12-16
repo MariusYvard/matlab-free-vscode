@@ -15,17 +15,23 @@ function doubles(buf:Buffer, offset:number, size:number) {
     return result
 }
 export function decodeTraces(bytes:Uint8Array, typed=false) {
-    const buf=view(bytes,'MFT1',16)
-    const length=buf.readUInt32LE(4), n=buf.readUInt32LE(8), columns=buf.readUInt32LE(12)
+    if(!(bytes instanceof Uint8Array) || bytes.byteLength<16 || bytes.byteOffset%8)
+        throw Error('Trame de simulation incomplète')
+    const buf=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+    if(buf.getUint32(0)!==0x4d465431) throw Error('Format de simulation inconnu')
+    const length=buf.getUint32(4,true), n=buf.getUint32(8,true), columns=buf.getUint32(12,true)
     const start=16+8*Math.ceil(length/8)
-    if(!n || n>20001 || columns<2 || columns>17 || start+8*n*columns!==buf.length)
+    if(!n || n>20001 || columns<2 || columns>17 || start+8*n*columns!==bytes.byteLength)
         throw Error('Dimensions des traces incorrectes')
-    const report=JSON.parse(buf.toString('utf8',16,16+length))
+    const report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(16,16+length)))
     const result=report?.result ?? report
     if(!Array.isArray(result?.traces) || result.traces.length!==columns-1)
         throw Error('Métadonnées des traces incorrectes')
     function column(i:number) {
-        const values=doubles(buf,start+i*n*8,n)
+        const offset=start+i*n*8
+        const values=little
+            ? new Float64Array(bytes.buffer,bytes.byteOffset+offset,n)
+            : Float64Array.from({length:n},(_,j)=>buf.getFloat64(offset+8*j,true))
         return typed ? values : Array.from(values)
     }
     result.time=column(0)

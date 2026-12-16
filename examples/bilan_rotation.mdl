@@ -1,0 +1,145 @@
+Model {
+  Name "Bilan de rotation"
+  System {
+    Block {
+      BlockType Reference
+      Name "Ressort de torsion"
+      SID "1"
+      Position [420, 40, 550, 104]
+      SourceType "Rotational Spring"
+      spr_rate "2"
+      spr_rate_unit "N*m/rad"
+    }
+    Block {
+      BlockType Reference
+      Name "Amortisseur"
+      SID "2"
+      Position [420, 160, 550, 224]
+      SourceType "Rotational Damper"
+      D "2"
+      D_unit "N*m/(rad/s)"
+    }
+    Block {
+      BlockType Reference
+      Name "Volant"
+      SID "3"
+      Position [420, 280, 550, 344]
+      SourceType "Inertia"
+      inertia "1"
+      inertia_unit "kg*m^2"
+      InitialSpeed "0"
+      InitialSpeed_unit "rad/s"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [430, 410, 560, 474]
+      SourceType "Mechanical Rotational Reference"
+      EnergyBalance "on"
+    }
+    Block {
+      BlockType Reference
+      Name "Vitesse"
+      SID "5"
+      Position [630, 160, 760, 224]
+      SourceType "Ideal Rotational Motion Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Convertisseur"
+      SID "6"
+      Position [815, 160, 945, 224]
+      SourceType "PS-Simulink Converter"
+      Unit "rad/s"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [1000, 160, 1130, 224]
+    }
+    Block {
+      BlockType Step
+      Name "Consigne"
+      SID "8"
+      Position [20, 40, 140, 104]
+      Time "0.035"
+      Before "0"
+      After "4"
+    }
+    Block {
+      BlockType Reference
+      Name "Commande"
+      SID "9"
+      Position [20, 160, 140, 224]
+      SourceType "Simulink-PS Converter"
+      Unit "N*m"
+    }
+    Block {
+      BlockType Reference
+      Name "Couple moteur"
+      SID "10"
+      Position [210, 160, 340, 224]
+      SourceType "Ideal Torque Source"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#lconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+    Line {
+      Src "8#out:1"
+      Dst "9#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#rconn:1"
+      Dst "10#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "3#lconn:1"
+    }
+  }
+}

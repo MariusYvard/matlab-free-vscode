@@ -30,6 +30,10 @@ if os.environ.get('MFV_BASELINE_032') != '1':
                               'shortComplex complexHz complexTimes complexDensity '
                               'shortCenter centerHz centerTimes centerDensity '
                               'shortOdd oddHz oddTimes oddDensity')
+        if os.environ.get('MFV_BASELINE_034') != '1':
+            groups['svd_forms'] = ('spectrumA conditionA absoluteRank diagonalA updatedA updatedCondition '
+                                   's restoredComplex columnGram rightGram wideLegacy wideEcon '
+                                   'complexCondition diagonalSpectrum thresholdRank')
 results = {}
 
 def compare(name, expected, actual):

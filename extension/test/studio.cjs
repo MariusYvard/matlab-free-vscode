@@ -26,7 +26,7 @@ const panel={
     onDidDispose(fn){this.close=fn},
     webview:{
         onDidReceiveMessage(fn){receive=fn;return disposable},
-        postMessage:msg=>page.evaluate(data=>window.postMessage(data,'*'),msg)
+        postMessage:msg=>require('./webview-bridge.cjs')(page,msg)
     }
 }
 function bundle(file){
@@ -165,7 +165,7 @@ async function main(){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }
-        for(const [query,kind] of [['quantification','Quantizer'],['arrondi','Rounding'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
+        for(const [query,kind] of [['table 1D','Lookup1D'],['table 2D','Lookup2D'],['quantification','Quantizer'],['arrondi','Rounding'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
             await page.fill('#query',query)
             await page.press('#query','Enter')
             assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),kind)

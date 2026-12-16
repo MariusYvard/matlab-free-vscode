@@ -99,6 +99,11 @@ exports.run = async function () {
         const companion=vscode.extensions.getExtension('local.matlab-probe')
         assert.ok(companion)
         assert.match((await companion.activate()).text,/answer =\n42/)
+        const transport=api.createSession()
+        try {
+            const {systems}=await api.readDiagram(await fixture('moteur.mdl'))
+            await require('./webview-roundtrip.cjs')(transport,systems[0],await companion.activate())
+        } finally { transport.dispose() }
         console.log('VS Code extension host: companion OK')
     }
     const bank=await api.evaluate('[v,d]=filter([2 1],[2 -1],[1 2; 3 4],[],2);disp(d);')

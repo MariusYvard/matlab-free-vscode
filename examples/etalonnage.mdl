@@ -1,0 +1,76 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Ramp
+      Name "Rampe"
+      Position [40, 60, 170, 124]
+      slope "1"
+      start "0"
+      InitialOutput "-1"
+    }
+    Block {
+      BlockType Constant
+      Name "Constante"
+      Position [40, 240, 170, 304]
+      Value "0.5"
+    }
+    Block {
+      BlockType Lookup_n-D
+      Name "Table 1D"
+      Position [260, 60, 390, 124]
+      NumberOfTableDimensions "1"
+      BreakpointsForDimension1 "[0 1 3]"
+      Table "[0 2 4]"
+      InterpMethod "Linear point-slope"
+      ExtrapMethod "Clip"
+    }
+    Block {
+      BlockType Lookup_n-D
+      Name "Table 2D"
+      Position [260, 220, 390, 284]
+      NumberOfTableDimensions "2"
+      BreakpointsForDimension1 "[0 1 3]"
+      BreakpointsForDimension2 "[0 2]"
+      Table "[0 2; 1 5; 3 11]"
+      InterpMethod "Linear point-slope"
+      ExtrapMethod "Linear"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [490, 140, 620, 204]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Table 1D"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Table 2D"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Constante"
+      SrcPort 1
+      DstBlock "Table 2D"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Table 1D"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Table 2D"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

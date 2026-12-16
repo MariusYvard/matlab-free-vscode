@@ -114,6 +114,7 @@ pub(super) enum Formula {
     Abs,
     Sign,
     Quantizer(f64),
+    Lookup(Box<super::lookup::Lookup>),
     Bias(f64),
     Product(Vec<bool>),
     MinMax(bool),
@@ -132,6 +133,10 @@ impl Formula {
                 .ok_or("2 à 32 entrées attendues")
         };
         Ok(match kind {
+            "Lookup_n-D" => {
+                let (table, dims) = super::lookup::Lookup::parse(p, bindings)?;
+                (Self::Lookup(Box::new(table)), dims)
+            }
             "Quantizer" => {
                 let q = scalar(prop("QuantizationInterval").unwrap_or("0.5"), bindings)?;
                 if !q.is_finite() || q <= 0. {
@@ -273,6 +278,7 @@ impl Formula {
             }
             Self::Abs => a.abs(),
             Self::Quantizer(q) => (a / q).round() * q,
+            Self::Lookup(table) => table.evaluate(a, inputs.get(1).map_or(0., |&i| v[i])),
             Self::Sign => {
                 if a == 0. {
                     0.

@@ -54,9 +54,9 @@ async function main(){
         }
     })
     const portable = process.platform === 'win32'
-        ? ['matrix','power','fourier','filtering','response','drift','sweep','vector']
-        : process.platform === 'linux' && process.arch === 'x64' ? ['vector'] : ['fourier','sweep','vector']
-    for(const key of ['matrix','large','power','fourier','filtering','singular','response','simulation','drift','sweep','solve','vector']){
+        ? ['matrix','power','fourier','filtering','response','drift','sweep','changing','primefft','vector']
+        : process.platform === 'linux' && process.arch === 'x64' ? ['vector'] : ['fourier','sweep','changing','primefft','vector']
+    for(const key of ['matrix','large','power','fourier','filtering','singular','response','simulation','drift','sweep','solve','vector','changing','primefft','varysvd','rankpair']){
         await session(file,async call=>{
             const sim=key==='simulation'
             const data=sim?JSON.stringify([(await call('diagram',fs.readFileSync(model))).systems[0],2,0.01,1]):
@@ -64,7 +64,7 @@ async function main(){
             const times=[]
             let result
             for(let i=0;i<36;i++){
-                const source = ['drift','sweep','solve'].includes(key) ? 'pass='+(i+1)+';\n'+data : data
+                const source = ['drift','sweep','solve','changing','primefft','varysvd','rankpair'].includes(key) ? 'pass='+(i+1)+';\n'+data : data
                 const start=performance.now()
                 result=sim ? adapter.exports.decodeTraces(await call('simulateBinary',source)) : await call('run',source)
                 if(i>=5)times.push(performance.now()-start)

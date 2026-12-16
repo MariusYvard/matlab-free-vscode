@@ -1,5 +1,12 @@
 # Historique
 
+## 0.35.0
+
+- Transfert direct des traces binaires à la visionneuse, à l’éditeur et aux variables de la session.
+- Préparation vectorisée des grilles trigonométriques en WebAssembly et mise à l’échelle exacte par puissances de deux.
+- SVD complète ou réduite, valeurs en vecteur ou matrice et conditionnement en norme 2. Réutilisation du spectre compatible entre calculs.
+- Tables de calibration 1D et 2D. Bilan énergétique expérimental des réseaux linéaires de rotation.
+
 ## 0.34.0
 
 - Transport binaire des traces et API de matrices denses réelles ou complexes. Les anciennes commandes restent disponibles.

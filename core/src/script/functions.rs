@@ -258,7 +258,7 @@ impl<'a> Parser<'a> {
             ) {
                 return crate::control::call(name, args, nout);
             }
-            if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
+            if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank" | "cond") {
                 return self.cache.singular.compute(name, args, nout);
             }
             if matches!(name, "pwelch" | "periodogram" | "spectrogram") {

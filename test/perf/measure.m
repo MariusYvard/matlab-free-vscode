@@ -1,6 +1,6 @@
 function measure
 % Each script is repository-owned, deterministic and independent of the model archive.
-names = {'matrix','large','power','fourier','filtering','singular','response','drift','sweep','solve','vector'};
+names = {'matrix','large','power','fourier','filtering','singular','response','drift','sweep','solve','vector','changing','primefft','varysvd','rankpair'};
 for i=1:numel(names)
     samples.(names{i}) = script_times(names{i});
 end
@@ -25,7 +25,7 @@ sourceText = fileread([key '.m']);
 durations = zeros(1,36);
 for repeat=1:36
     pass=repeat;
-    if any(strcmp(key,{'drift','sweep','solve'}))
+    if any(strcmp(key,{'drift','sweep','solve','changing','primefft','varysvd','rankpair'}))
         current=sprintf('pass=%d;\n%s',pass,sourceText);
     else
         current=sourceText;

@@ -64,6 +64,7 @@ pub(crate) fn advance(
     Ok(())
 }
 
+mod lookup;
 mod machine;
 mod operators;
 mod routes;
@@ -270,6 +271,19 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
                                 keys.extend(names)
                             }
                         }
+                    }
+                }
+            }
+        }
+        if b["type"] == "Lookup_n-D" {
+            for key in [
+                "BreakpointsForDimension1",
+                "BreakpointsForDimension2",
+                "Table",
+            ] {
+                if let Some(raw) = b["params"][key].as_str() {
+                    if crate::script::valid_name(raw.trim()) {
+                        keys.insert(format!("Matrix:{}", raw.trim()));
                     }
                 }
             }
@@ -964,7 +978,7 @@ fn parse(
         }
         "Trigonometry" | "Math" | "Sqrt" | "Fcn" | "Product" | "Abs" | "Signum" | "MinMax"
         | "SaturationDynamic" | "DeadZoneDynamic" | "Switch" | "RelationalOperator"
-        | "CompareToConstant" | "Logic" | "Bias" | "Quantizer" | "Rounding" => {
+        | "CompareToConstant" | "Logic" | "Bias" | "Quantizer" | "Rounding" | "Lookup_n-D" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)
         }

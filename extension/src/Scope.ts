@@ -1,6 +1,8 @@
+import { decodeTraces } from './Binary'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
-interface Trace {scope:string;port:number;source:string;values:number[]}
-interface Result {method:string;time:number[];traces:Trace[];states:number}
+type Samples=number[]|Float64Array
+interface Trace {scope:string;port:number;source:string;values:Samples}
+interface Result {method:string;time:Samples;traces:Trace[];states:number}
 
 const byId=(id:string)=>document.getElementById(id)!
 const fmt=(n:number)=>String(+n.toPrecision(5))
@@ -271,9 +273,17 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             status.textContent='Simulation indisponible · '+data.error
             return
         }
-        if(store)store.hidden=!data.result.traces.some((tr:{variable?:string})=>tr.variable)
-        display(data.result)
-        status.textContent=`${data.result.method} · ${data.result.states} état${data.result.states===1?'':'s'} · ${data.result.time.length} échantillons par signal`
+        try {
+            const report=data.frame===undefined ? data.result : decodeTraces(new Uint8Array(data.frame),true)
+            if(store)store.hidden=!report.traces.some((tr:{variable?:string})=>tr.variable)
+            display(report)
+            status.textContent=`${report.method} · ${report.states} état${report.states===1?'':'s'} · ${report.time.length} échantillons par signal`
+        } catch {
+            result=undefined
+            scope.hidden=true
+            if(store)store.hidden=true
+            status.textContent='Résultat de simulation invalide. Relancez le calcul.'
+        }
     })
     if(pull)pull.onclick=()=>{busy(true);api.postMessage({type:'pullBindings',index:select.selectedIndex})}
     if(store)store.onclick=()=>{busy(true);api.postMessage({type:'storeTraces',index:select.selectedIndex})}

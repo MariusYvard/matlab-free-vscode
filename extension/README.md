@@ -4,6 +4,12 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.35.0
+
+L’oscilloscope et l’éditeur de blocs reçoivent directement les traces binaires. Pour récupérer des sorties dans la session, reliez un bloc To Workspace puis choisissez l’import dans la visionneuse. Les variables de même nom sont protégées.
+
+La palette comprend des tables d’interpolation 1D et 2D. Le simulateur expérimental de rotation peut afficher le bilan énergétique. Pour analyser une matrice dense, utilisez `cond(A)` ou `[U,s,V] = svd(A,'econ','vector')`.
+
 ## Version 0.34.0
 
 Utilisez `[S,f,t,P] = spectrogram(x,tukeywin(64,0.5),48,128,512)` pour examiner un signal échantillonné à 512 Hz. Le calcul accepte les signaux réels ou complexes. Les vecteurs de fréquences et de temps correspondent aux lignes et aux colonnes de S.

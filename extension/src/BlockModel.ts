@@ -17,6 +17,8 @@ export const catalog:Record<string,Spec>={
     Bias:{label:'Décalage',symbol:'+ b',inputs:1,params:{Bias:'1'}},
     Abs:{label:'Valeur absolue',symbol:'|u|',inputs:1,params:{}},
     Quantizer:{label:'Quantificateur',symbol:'Q(u)',inputs:1,params:{QuantizationInterval:'0.5'}},
+    Lookup1D:{label:'Table 1D',symbol:'f(u)',inputs:1,params:{BreakpointsForDimension1:'[0 1 2]',Table:'[0 1 4]',InterpMethod:'Linear point-slope',ExtrapMethod:'Clip'}},
+    Lookup2D:{label:'Table 2D',symbol:'f(u₁, u₂)',inputs:2,params:{BreakpointsForDimension1:'[0 1 2]',BreakpointsForDimension2:'[0 1]',Table:'[0 1; 1 2; 2 3]',InterpMethod:'Linear point-slope',ExtrapMethod:'Clip'}},
     Rounding:{label:'Arrondi',symbol:'⌊u⌋',inputs:1,params:{Operator:'floor'}},
     Relay:{label:'Relais à hystérésis',symbol:'⇄',inputs:1,params:{OnSwitchValue:'1',OffSwitchValue:'0',OnOutputValue:'1',OffOutputValue:'0'}},
     Backlash:{label:'Jeu mécanique',symbol:'↗ ↙',inputs:1,params:{BacklashWidth:'1',InitialOutput:'0'}},
@@ -68,6 +70,8 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
     if(key==='MotorOutput')return kind==='PMSM'?['speed','angle','currentA','id','iq','torque']:['speed','current']
     if(key==='PulseType')return ['Time based','Sample based']
+    if(key==='InterpMethod')return ['Linear point-slope','Linear Lagrange']
+    if(key==='ExtrapMethod')return ['Clip','Linear']
     if(key==='Operator'&&kind==='Rounding')return ['floor','ceil','fix','round']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations
@@ -179,12 +183,15 @@ export function encode(model:Model){
             throw Error('Chaque bloc doit avoir un nom distinct de 1 à 40 caractères, sans guillemets.')
         names.add(b.name)
         check([b.x,b.y].every(n=>Number.isInteger(n)&&n>=0&&n<=4000))
-        text+=`    Block {\n      BlockType ${b.kind}\n      Name "${b.name}"\n      Position [${b.x}, ${b.y}, ${b.x+130}, ${b.y+64}]\n`
+        const lut=b.kind==='Lookup1D'||b.kind==='Lookup2D'
+        text+=`    Block {\n      BlockType ${lut?'Lookup_n-D':b.kind}\n      Name "${b.name}"\n      Position [${b.x}, ${b.y}, ${b.x+130}, ${b.y+64}]\n`
+        if(lut)text+=`      NumberOfTableDimensions "${catalog[b.kind].inputs}"\n`
         if(boundary(b)&&b.params.Port)text+='      Port "'+b.params.Port+'"\n'
         for(const key of Object.keys(catalog[b.kind].params)){
             const value=b.params[key]
             const choices=options(b.kind,key)
-            if(typeof value!=='string'||value.length>120||!value.trim()||!(choices?choices.includes(value):
+            if(typeof value!=='string'||value.length>(lut?1024:120)||!value.trim()||!(choices?choices.includes(value):
+                lut?/^\[[-+0-9eE.,;: ]+\]$/.test(value):
                 key==='Expr'?/^[A-Za-z0-9+*/().^ -]+$/.test(value):
                 key==='InputSignalNames'?/^[A-Za-z]\w*,[A-Za-z]\w*$/.test(value)&&new Set(value.split(',')).size===2:
                 key==='OutputSignals'?value.split(',').length<=4&&value.split(',').every(path=>path.split('.').every(part=>/^[A-Za-z]\w*$/.test(part))):
@@ -222,10 +229,20 @@ export async function decode(text:string,diagram:(text:string)=>Promise<any>):Pr
     if(encode(model)!==src)throw Error('Ce MDL contient des données supplémentaires. Édition suspendue pour les préserver.')
     return model
 }
+export function editorKind(type:string,p:Record<string,string>) {
+    if(type!=='Lookup_n-D')return type
+    if(p.NumberOfTableDimensions==='1')return 'Lookup1D'
+    if(p.NumberOfTableDimensions==='2')return 'Lookup2D'
+    throw Error('Seules les tables explicites à une ou deux dimensions sont modifiables.')
+}
 export function readTree(systems:any[],s=systems[0],seen=new Set()):Model{
     if(!s||seen.has(s)||seen.size>=128)throw Error('Hiérarchie incomplète ou cyclique.')
     seen.add(s)
-    const blocks:Block[]=s.blocks.map((b:any)=>({name:b.name,kind:b.type,x:b.pos[0],y:b.pos[1],params:b.params,...(b.ref?{child:readTree(systems,systems.find(x=>x.name===b.ref)??null,seen)}:{})}))
+    const blocks:Block[]=s.blocks.map((b:any)=>{
+        const params={...b.params},kind=editorKind(b.type,params)
+        if(b.type==='Lookup_n-D')delete params.NumberOfTableDimensions
+        return {name:b.name,kind,x:b.pos[0],y:b.pos[1],params,...(b.ref?{child:readTree(systems,systems.find(x=>x.name===b.ref)??null,seen)}:{})}
+    })
     const syst=s
     const index=(s:string)=>syst.blocks.findIndex((b:any)=>b.id===s.split('#')[0])
     const wires:Wire[]=s.links.map((l:any)=>{

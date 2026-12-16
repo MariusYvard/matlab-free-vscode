@@ -11,6 +11,21 @@ mod decisions;
 mod export;
 pub use export::save_slx;
 const PARAMETERS: &[&str] = &[
+    "EnergyBalance",
+    "NumberOfTableDimensions",
+    "Table",
+    "BreakpointsForDimension1",
+    "BreakpointsForDimension2",
+    "InterpMethod",
+    "ExtrapMethod",
+    "DataSpecification",
+    "BreakpointsSpecification",
+    "TableSource",
+    "BreakpointsForDimension1Source",
+    "BreakpointsForDimension2Source",
+    "UseOneInputPortForAllInputData",
+    "DiagnosticForOutOfRangeInput",
+    "SupportTunableSize",
     "mass",
     "mass_unit",
     "alpha",

@@ -6,7 +6,7 @@ type Request = { operation: Operation, data: Uint8Array | string }
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix'])
+const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
 const journal: Request[] = []
 let size = 0
 

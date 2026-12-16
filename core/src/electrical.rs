@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod bldc;
+mod energy;
 mod foundation;
 mod joule;
 type Pin = Option<usize>;
@@ -312,6 +313,10 @@ fn kind(block: &Value) -> String {
     }
 }
 pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> {
+    simulate_inner(sys, time, h, input, false)
+}
+
+fn simulate_inner(sys: &Value, time: &[f64], h: f64, input: f64, audit: bool) -> Result<Value> {
     let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
     let links = sys["links"].as_array().ok_or("Connexions absentes")?;
     if raw.len() > 80 || links.len() > 256 {
@@ -649,7 +654,7 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
                     _ => return Err("Commande électrique non prise en charge".into()),
                 };
                 match drive {
-                    Drive::Step(at, ..) | Drive::Ramp(at, ..) if at > 0. && at < duration => {
+                    Drive::Step(at, ..) | Drive::Ramp(at, ..) if at > 0. && at <= duration => {
                         events.push(at)
                     }
                     Drive::Pulse(p) => p.events(duration, &mut events)?,
@@ -717,9 +722,13 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             ));
         }
     }
-    if traces.is_empty() {
+    if traces.is_empty() && !audit {
         return Err("Aucun capteur relié à un Scope ou Outport".into());
     }
+    if audit && traces.len() + energy::Balance::COUNT > 16 {
+        return Err("Le bilan de rotation nécessite cinq traces libres sur les seize".into());
+    }
+    let mut balance = audit.then(energy::Balance::default);
     let n = nodes.len();
     if n + branches.len() > 64 {
         return Err("Réseau limité à 64 inconnues".into());
@@ -739,11 +748,8 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
         // Split every branch at the union of input edges. Continuous
         // controls use the endpoint, steps use the interval's interior.
         while start < t {
-            let end = if events.peek().is_some_and(|&edge| edge <= t) {
-                events.next().unwrap()
-            } else {
-                t
-            };
+            let event = events.peek().is_some_and(|&edge| edge <= t);
+            let end = if event { events.next().unwrap() } else { t };
             if end <= start {
                 continue;
             }
@@ -805,9 +811,24 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             } else {
                 evolve(&mut branches, start, end)?
             }
+            if event {
+                if let Some(observer) = &mut balance {
+                    let left = solve(&branches, n, 0., start, end, &initial)?;
+                    observer.observe(end, &branches, &left, false)?;
+                    // On the output grid, the regular observation below already
+                    // samples the right limit.
+                    if end < t {
+                        let right = solve(&branches, n, 0., end, end, &initial)?;
+                        observer.observe(end, &branches, &right, false)?;
+                    }
+                }
+            }
             start = end;
         }
         let v = solve(&branches, n, 0., t, t, &initial)?;
+        if let Some(observer) = &mut balance {
+            observer.observe(t, &branches, &v, true)?;
+        }
         for (_, _, _, j, scale, y) in &mut traces {
             let reading = if matches!(branches[*j].kind, Element::Current) {
                 v[n + *j]
@@ -821,7 +842,10 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
             y.push(value);
         }
     }
-    let traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
+    let mut traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
+    if let Some(observer) = balance {
+        observer.append(&mut traces);
+    }
     Ok(
         json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if stiff{"Électrique · TR-BDF2"}else if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),
     )
