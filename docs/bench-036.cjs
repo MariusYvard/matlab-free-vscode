@@ -19,7 +19,7 @@ async function traces(report) {
     await session(file(before),a=>session(file(after),async b=>{
         const bytes=fs.readFileSync(path.join(__dirname,'../examples/moteur.mdl'))
         const system=(await a('diagram',bytes)).systems[0]
-        for (const [key,steps,typed] of [['shortTrace',200,true],['longTrace',20000,true]]) {
+        for (const [key,steps] of [['shortTrace',200],['longTrace',20000]]) {
             const times=[[],[]]
             const data=JSON.stringify([system,2,2/steps,1])
             let wire
@@ -28,18 +28,8 @@ async function traces(report) {
                 for(const k of i%2?[1,0]:[0,1]){
                     const start=performance.now()
                     wire=await (k?b:a)('simulateBinary',data)
-                    // Host-side preparation of the actual scope message. The
-                    // VS Code channel itself is measured in webview-roundtrip.
-                    if(!k) {
-                        replies[0]=binary.exports.decodeTraces(wire)
-                        JSON.stringify(replies[0])
-                    } else if(!typed) replies[1]=binary.exports.decodeTraces(wire)
                     if(i>=5) times[k].push(performance.now()-start)
-                }
-                if(typed) {
-                    replies[1]=binary.exports.decodeTraces(wire,true)
-                    replies[1].time=Array.from(replies[1].time)
-                    for(const tr of replies[1].traces) tr.values=Array.from(tr.values)
+                    replies[k]=binary.exports.decodeTraces(wire,true)
                 }
                 assert.equal(replies[0].time.length,steps+1)
                 assert.deepEqual(replies[0],replies[1])
@@ -52,14 +42,13 @@ async function traces(report) {
         const sys=(await a('diagram',fs.readFileSync(path.join(__dirname,'../examples/atelier.mdl')))).systems[0]
         const data=JSON.stringify([{...sys,bindings:{K:4,a:1,b:1,'Signal:drive':'0:0 1:1 2:0'}},2,.0001,1])
         const frame=await a('simulateBinary',data)
-        const json=JSON.stringify(binary.exports.decodeTraces(frame))
         const times=[[],[]]
         for(let i=0;i<36;i++) {
             for(const k of i%2?[1,0]:[0,1]){
                 const call=k?b:a
                 await call('run','clear')
                 const start=performance.now()
-                await call(k?'importBinary':'importTraces',k?frame:json)
+                await call('importBinary',frame)
                 if(i>=5) times[k].push(performance.now()-start)
                 assert.equal((await call('run','disp(mesures(10001,3))')).text,'4\n')
             }
@@ -70,7 +59,7 @@ async function traces(report) {
         assert.equal(right.real.length,left.real.length)
         for(let i=0;i<left.real.length;i++) assert.ok(Math.abs(left.real[i]-right.real[i])<1e-12)
         const [old,current]=times.map(stats)
-        report.cases.workspace={old,current,speedup:old.p50/current.p50,bytes:frame.byteLength,jsonBytes:Buffer.byteLength(json)}
+        report.cases.workspace={old,current,speedup:old.p50/current.p50,bytes:frame.byteLength}
         // The import path can accumulate enough bytes to trigger journal replay.
         // Clearing between measurements bounds it.
         for(const call of [a,b]) assert.equal((await call('runtime')).engine,engine)
@@ -149,6 +138,24 @@ async function checkSpectrum(sessions,name){
         }else assert.deepEqual(left.real,right.real)
     }
 }
+async function startup(report) {
+    // Match the request sequence observed at the worker boundary. Each
+    // sample starts a new worker. Exclude its teardown from elapsed time.
+    const times=[[],[]]
+    for(let i=0;i<36;i++)for(const k of i%2?[1,0]:[0,1]){
+        const file=path.join(k?after:before,'worker.js')
+        const start=performance.now()
+        await session(file,async call=>{
+            if(!k)await call('runtime','')
+            const result=await call('projectSource','disp(6*7)')
+            if(i>=5)times[k].push(performance.now()-start)
+            assert.equal(result.text,'42\n')
+            assert.equal((await call('runtime')).engine,engine)
+        })
+    }
+    const [old,current]=times.map(stats)
+    report.cases.startup={old,current,speedup:old.p50/current.p50}
+}
 async function main() {
     const report={engine,unit:'ms',node:process.version,platform:process.platform,
         workers:[before,after].map(d=>hash(fs.readFileSync(path.join(d,'worker.js')))),cases:{}}
@@ -191,6 +198,7 @@ async function main() {
         }
         await traces(report)
         await figures(report)
+        await startup(report)
         report.previous=process.argv[5]||'0.35.0'
         console.log(JSON.stringify(report))
     } finally {for(const s of sessions)s.dispose()}

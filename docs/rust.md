@@ -2,6 +2,24 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.36.0
+
+### Transport des figures MFP1
+
+Les opérations 32, 33 et 34 couvrent respectivement le script courant, le projet avec ses fonctions résolues et le fichier FIG. Le moteur conserve les opérations historiques. Une demande de dépendance manquante ou un calcul sans figure produit toujours une réponse JSON. Les scripts engagent les variables de session dans les mêmes conditions que les commandes précédentes.
+
+Pour les figures, [Rust](../core/src/plot_frame.rs) écrit les quatre octets ASCII `MFP1`, la longueur du JSON en entier non signé de 32 bits petit-boutiste, puis le JSON UTF-8. Chaque série numérique y est remplacée par sa longueur. Après alignement sur huit octets, les doubles petit-boutistes suivent dans l’ordre des figures. Les champs présents se succèdent dans l’ordre `x y z u v theta radius omega edges`, puis `intervals.lower` et `intervals.upper`. Les étiquettes, indices de sous-figures et styles restent dans les métadonnées.
+
+Le worker transmet le tampon dédié par transfert de propriété. [Le décodeur](../extension/src/PlotFrame.ts) isole les octets numériques pour la page, qui ne reçoit ni les variables ni les messages de la console. L’hôte ne matérialise les tableaux classiques de la commande qu’à la lecture de `plots`. La séquence transactionnelle conserve son protocole puis regroupe ses figures en un seul tampon pour la webview.
+
+La webview signale sa disponibilité à l’ouverture ou après recréation. Le panneau retient la dernière version, ignore les messages périmés et déconnecte les observateurs lors du remplacement du contenu. Les tableaux de coordonnées sont des vues `Float64Array`. La page construit les chemins SVG et les scènes 3D localement. La majeure partie du travail de rendu et de projection reste à la charge de la page. Les opérations de lecture du processus natif, de la mémoire WebAssembly et d’isolation des données peuvent effectuer des copies.
+
+Les applications intégrées qui génèrent leur propre HTML conservent le chemin de compatibilité. La première commande au worker n’attend plus une requête de diagnostic préalable. Le démarrage et le calcul ont des délais distincts.
+
+### Calcul et modèles
+
+[Normes et valeurs singulières](svd-036.md) décrit le calcul natif et ses conditions de repli. La préparation des entrées FFT emploie des boucles spécialisées pour translater et multiplier des vecteurs par un scalaire. La division réelle par un nombre quelconque conserve la division IEEE, sans remplacement par un inverse approché. Les [tables de calibration](etalonnage.md) et la [convection](convection.md) précisent les profils supplémentaires.
+
 ## Ajouts de la 0.35.0
 
 ### De la simulation à l’oscilloscope
