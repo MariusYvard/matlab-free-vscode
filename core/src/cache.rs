@@ -22,7 +22,7 @@ struct Trig {
     entry: Option<(Matrix, Data)>,
 }
 
-pub(crate) fn same(a: &Matrix, b: &Matrix) -> bool {
+fn same(a: &Matrix, b: &Matrix) -> bool {
     (a.rows, a.cols, a.logical) == (b.rows, b.cols, b.logical)
         && (std::ptr::eq(a.data.as_slice(), b.data.as_slice())
             || a.data

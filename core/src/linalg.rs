@@ -20,6 +20,7 @@ const COEFFICIENTS: usize = 2 * (256 * 256 + 256);
 pub(crate) struct SpectrumCache {
     // Least recently used entry first.
     entries: Vec<(M, M)>,
+    last_difference: usize,
 }
 
 impl SpectrumCache {
@@ -29,10 +30,26 @@ impl SpectrumCache {
                 && std::ptr::eq(old.data.as_slice(), input.data.as_slice())
         });
         let i = shared.or_else(|| {
+            // Parameter sweeps often edit the same coefficient many times.
+            // A mismatch can reject a key, but a match never proves equality.
+            let probe = &mut self.last_difference;
             self.entries.iter().rposition(|(old, _)| {
-                // A differing final element quickly excludes common indexed
-                // edits. A hit always requires a full exact key comparison.
-                old.data.last() == input.data.last() && crate::cache::same(old, input)
+                if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
+                    return false;
+                }
+                let differs = |i: usize| {
+                    let x = old.data[i];
+                    let y = input.data[i];
+                    x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits()
+                };
+                if *probe < old.data.len() && differs(*probe) {
+                    return false;
+                }
+                if let Some(i) = (0..old.data.len()).find(|&i| differs(i)) {
+                    *probe = i;
+                    return false;
+                }
+                true
             })
         })?;
         if i + 1 != self.entries.len() {
@@ -497,6 +514,24 @@ mod tests_spectrum {
         reshaped.rows = 8;
         reshaped.cols = 32;
         assert!(cache.lookup(&reshaped).is_none());
+        assert!(cache.lookup(&a).is_some());
+    }
+
+    #[test]
+    fn a_matching_probe_still_checks_the_remaining_coefficients() {
+        let mut cache = SpectrumCache::default();
+        let a = diagonal_input(16, 3.);
+        cache.values(a.clone()).unwrap();
+        let mut edited = a.clone();
+        edited.data[247].im = 2.;
+        assert!(cache.lookup(&edited).is_none());
+        assert_eq!(cache.last_difference, 247);
+        edited.data[247].im = 0.;
+        edited.data[254].re = -1.;
+        assert!(cache.lookup(&edited).is_none());
+        assert_eq!(cache.last_difference, 254);
+        cache.values(diagonal_input(8, 2.)).unwrap();
+        assert!(cache.lookup(&diagonal_input(8, 2.)).is_some());
         assert!(cache.lookup(&a).is_some());
     }
 
