@@ -19,6 +19,16 @@ Par **Marius Yvard**.
 
 Le choix automatique repose sur des indices dans la première commande, le type d’opération et la taille des données. Il ne garantit pas le meilleur temps. Pour comparer un même script, réglez `matlabFree.engine` sur `native` ou `wasm` puis ouvrez une nouvelle session. Sauvegardez vos variables avant de la redémarrer.
 
+### Mesures et installation de la 0.32.0
+
+Sur le [banc Linux avec MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49777616548), le **mode automatique** obtient une médiane inférieure à MATLAB sur **1 script sur 7**. Le natif forcé obtient le même score. Le moteur Rust seul devance MATLAB sur 6 scripts sur 7. La simulation est mesurée séparément. Ces résultats portent sur les scripts et le matériel testés.
+
+Les **133 sorties de référence** respectent les tolérances sur **86 237 valeurs**. Le contrôle porte sur le moteur en ligne de commande, l’édition portable, le mode natif et le mode automatique sous Linux x64 et Windows x64. Les huit scénarios chronométrés vérifient séparément 112 834 valeurs.
+
+Sur Windows x64, le mode automatique choisit le moteur le plus rapide en mode fixe pour **les huit scénarios mesurés**. Ce banc a servi au réglage, ce qui limite la portée du résultat. Le produit 256 × 256 prend 4,196 ms en mode automatique contre 4,865 ms en portable. La FFT utilise WebAssembly et prend 0,670 ms en mode automatique contre 0,837 ms en natif forcé. Les médianes incluent les échanges avec le moteur, hors affichage.
+
+[Installer depuis les artefacts GitHub](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49777616711) · [Résultats et protocole](docs/performances.md) · [Rapport HTML à ouvrir localement](docs/performances-0.32.0.html) · [Mesures JSON](docs/benchmark-0.32.0.json)
+
 ## Version 0.31.0
 
 - **Calcul matriciel.** Les produits réels compatibles utilisent des blocs SIMD de 4 × 4 en WebAssembly. Les puissances entières peuvent conserver leurs matrices intermédiaires au format réel.
@@ -453,7 +463,7 @@ Le [protocole reproductible](docs/rust.md#essai-de-compatibilité-0190) distingu
 | Fichier ou bloc | Dans VS Code | Limites |
 |---|---|---|
 | Source MEX `.c` | Activez le dossier ou la toolbox puis appelez le nom du fichier depuis un script. Le moteur Rust interprète une passerelle scalaire ou une boucle élément par élément. | Une ou deux entrées scalaires, une matrice réelle seule ou avec un scalaire, ou deux matrices réelles de même taille. Une sortie. Les sources doivent respecter les formes documentées. |
-| MEX natif et P-code `.p` | Utilisez **MATLAB: Identifier un fichier P-code ou MEX**. Une source compatible de même nom peut fournir le calcul. | Le VSIX n’exécute aucun binaire natif et ne décode pas le P-code. Le relais facultatif `interop/mfv_call.m` du dépôt exige MATLAB et reste à valider dans ce logiciel. |
+| MEX natif et P-code `.p` | Utilisez **MATLAB: Identifier un fichier P-code ou MEX**. Une source compatible de même nom peut fournir le calcul. | Le VSIX ne charge aucun binaire MEX et ne décode pas le P-code. Le relais facultatif `interop/mfv_call.m` du dépôt exige MATLAB et reste à valider dans ce logiciel. |
 | App Designer | Ouvrez un `.mlapp` ou choisissez **MATLAB: Prévisualiser une application (.mlapp ou classe .m)**. Modifiez une valeur puis cliquez sur une action reconnue. | Vue simplifiée, calculs numériques et tracés 2D. Le démarrage automatique, les interfaces complexes et les autres actions restent désactivés. |
 | Blocs personnalisés | Dans la bibliothèque, cherchez **Fonction** et saisissez par exemple `sin(u) + u^2`. Enregistrez le diagramme puis simulez-le. | Une entrée et une sortie scalaires. Les S-Functions natives restent exclues. |
 | Simscape `.ssc` | Activez une bibliothèque de composants avant d’ouvrir un modèle qui les référence. | Composants linéaires à deux bornes, dont les conductances électrique et thermique, résistances, condensateurs, inductances et amortisseurs en translation. |

@@ -1,5 +1,68 @@
 # Performances de MATLAB Free
 
+## Version 0.32.0 du 16 décembre 2026
+
+[Références MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49777616548) · [Rapport interactif](performances-0.32.0.html) · [Données](benchmark-0.32.0.json)
+
+Sur le [banc Linux avec MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49777616548), le **mode automatique** obtient une médiane inférieure à MATLAB sur **1 script sur 7**. Le natif forcé obtient le même score. Le moteur Rust seul devance MATLAB sur 6 scripts sur 7. La simulation est mesurée séparément. Ces résultats portent sur les scripts et le matériel testés.
+
+Les **133 sorties de référence** respectent les tolérances sur **86 237 valeurs**. Le contrôle porte sur le moteur en ligne de commande, l’édition portable, le mode natif et le mode automatique sous Linux x64 et Windows x64. Les huit scénarios chronométrés vérifient séparément 112 834 valeurs.
+
+### Serveur Linux x64 · Intel(R) Xeon(R) 6975P-C
+
+| Scénario | MATLAB | Rust seul | VSIX portable | VSIX natif | Auto |
+|---|---:|---:|---:|---:|---:|
+| Produit 128 × 128 | 0,342 | 0,318 | 0,741 | 0,417 | 0,417 |
+| Produit 256 × 256 | 1,513 | 1,439 | 3,430 | 1,778 | 1,826 |
+| Puissance 32 | 0,073 | 0,114 | 0,310 | 0,183 | 0,195 |
+| FFT | 0,182 | 0,142 | 0,430 | 0,245 | 0,247 |
+| Filtrage | 0,374 | 0,264 | 0,472 | 0,427 | 0,386 |
+| SVD | 0,108 | 0,022 | 0,157 | 0,113 | 0,111 |
+| Échelon | 1,492 | 0,159 | 0,308 | 0,256 | 0,257 |
+| Simulation | 57,640 | 0,035 | 0,267 | 0,164 | 0,163 |
+
+Sur la réponse à un échelon, le mode automatique prend 0,257 ms contre 1,492 ms pour MATLAB. Sur les six autres scripts, MATLAB garde l’avantage face à l’extension. Le premier essai de FFT en automatique sous Linux donnait 0,417 ms avec WebAssembly. Le nouvel essai atteint 0,247 ms en natif contre 0,430 ms pour le portable sur le même serveur. Pour les huit scénarios de ce banc Linux x64, le mode automatique sélectionne le natif. Les deux colonnes donnent les temps de deux exécutions distinctes. Les durées sont des médianes en millisecondes après cinq essais de chauffe et 31 mesures par scénario. On réutilise une session par cas. La SVD répétée peut réutiliser son spectre. Les temps VSIX incluent la communication avec le worker. Le rendu VS Code est exclu. Simulink prépare le modèle et collecte les résultats, tandis que le worker reçoit un système déjà analysé.
+
+Sur une affectation scalaire, les médianes de démarrage sont de 34,000 ms en portable, 24,177 ms en natif et 34,410 ms en automatique. À chaud, elles sont respectivement de 0,022, 0,089, 0,042 ms.
+
+### Windows x64 · mêmes scripts, sessions distinctes
+
+| Essai | Portable | Natif | Auto | Moteur choisi |
+|---|---:|---:|---:|---|
+| Produit 128 × 128 | 1,009 | 1,430 | 1,074 | WebAssembly |
+| Produit 256 × 256 | 4,543 | 3,956 | 4,164 | Natif |
+| Puissance 32 | 0,651 | 0,937 | 0,445 | WebAssembly |
+| FFT | 0,648 | 0,966 | 0,638 | WebAssembly |
+| Filtrage | 0,719 | 1,247 | 0,762 | WebAssembly |
+| SVD | 0,284 | 0,433 | 0,282 | Natif |
+| Échelon | 0,464 | 0,707 | 0,463 | WebAssembly |
+| Simulation | 0,444 | 0,417 | 0,354 | Natif |
+
+Sur une affectation scalaire, les médianes de démarrage sont de 53,125 ms en portable, 88,901 ms en natif et 52,515 ms en automatique. À chaud, elles sont respectivement de 0,081, 0,181, 0,095 ms.
+
+La série Windows utilise les [entrées du premier banc](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49774700115) et le même protocole de 31 mesures. Les modes sont exécutés successivement. Un même moteur peut donc donner des temps différents en automatique et en mode fixe. Le poste est partagé. Les valeurs MATLAB proviennent du serveur Linux uniquement. Les vérifications imposent la même forme, des valeurs finies et une erreur inférieure ou égale à `2e-9 + 2e-7 × abs(référence)`.
+
+### Contrôle Windows des trois modes, six ordres de passage
+
+| Scénario | Portable | Natif | Auto | Séries où le natif devance le portable |
+|---|---:|---:|---:|---:|
+| Démarrage | 57,010 | 91,823 | 55,006 | 0/6 |
+| Calcul scalaire à chaud | 0,149 | 0,233 | 0,097 | 1/6 |
+| Produit 128 × 128 | 1,087 | 1,490 | 1,037 | 0/6 |
+| Produit 256 × 256 | 4,865 | 4,273 | 4,196 | 5/6 |
+| Puissance 32 | 0,549 | 0,984 | 0,578 | 0/6 |
+| FFT | 0,659 | 0,837 | 0,670 | 1/6 |
+| Filtrage | 0,841 | 1,250 | 0,816 | 1/6 |
+| SVD | 0,392 | 0,281 | 0,317 | 6/6 |
+| Échelon | 0,529 | 0,725 | 0,536 | 1/6 |
+| Simulation | 0,538 | 0,445 | 0,446 | 4/6 |
+
+Les six permutations de l’ordre des trois modes sont testées. Pour les huit cas qui ont servi au réglage, le mode automatique choisit celui des deux moteurs qui obtient la meilleure médiane en mode fixe. Les temps du mode automatique peuvent cependant dépasser ceux du meilleur mode fixe, en particulier sur la SVD. Chaque série comporte 31 mesures à chaud par cas et 11 pour le démarrage. Le tableau donne les médianes de toutes les mesures. La comparaison de modes s’appuie sur ces séries, moins sensibles à l’ordre des essais. Les tests de régression dans le rapport comparent aussi la 0.31 et la 0.32 par séries alternées. Des vérifications d’installation et d’interface ont pu s’exécuter pendant cette comparaison. Les fluctuations entre deux séries ne suffisent pas à attribuer un gain ou une perte à un changement de code.
+
+Sur le portable, la première comparaison de FFT isolée passe de 0,383 à 0,417 ms. La répétition sans installation en parallèle donne 0,164 et 0,170 ms. Pour le natif, cette répétition donne 0,423 et 0,324 ms. Les deux versions contiennent le même module WebAssembly (SHA-256 vérifié). Dans le test direct sans communication avec le worker, les médianes de FFT sont de 0,093 et 0,093 ms. La variation de durée avec le worker n’indique donc pas à elle seule une régression dans le calcul Rust.
+
+Pour rejouer le mode automatique, utilisez la commande `node test/perf/worker.cjs CHEMIN_WORKER DOSSIER_SORTIE MODELE_SLX auto` sur un VSIX natif extrait. Les entrées et dépendances sont décrites dans [le workflow](../.github/workflows/numerical.yml). Le worker vérifie le moteur sélectionné à la fin de chaque scénario. Les chronométrages ne déclenchent aucun essai sur les scripts de l’utilisateur.
+
 ## Version 0.31.0 du 16 décembre 2026
 
 [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49768220365) · [Rapport interactif](performances-0.31.0.html) · [Données](benchmark-0.31.0.json)
