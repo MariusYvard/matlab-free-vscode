@@ -4,6 +4,7 @@ import { Native } from './Native'
 
 type Request = { operation: Operation, data: Uint8Array | string }
 const compact=workerData?.scriptText===true
+const splitFigures=workerData?.splitFigures===true
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
@@ -14,7 +15,7 @@ let size = 0
 // Only committed, self-contained requests are replayable. Project requests include
 // the resolved source files. No editor callbacks or disk reads during recovery.
 function recover(why: string) {
-    const next = new Core(compact)
+    const next = new Core(compact,splitFigures)
     for (const item of journal) {
         if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
     }
@@ -126,7 +127,7 @@ async function automatic(request: Request | {operation:'runtime'}) {
     // workspace, even if an independent simulation loses its native process.
     const reply = engine === 'native'
         ? await executeNative(request)
-        : {result: (local ??= new Core(compact)).call(operation, data)}
+        : {result: (local ??= new Core(compact,splitFigures)).call(operation, data)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
         const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
@@ -145,7 +146,10 @@ async function automatic(request: Request | {operation:'runtime'}) {
 // Transfer its standalone backing store instead of cloning it a second time.
 function respond(reply: { result?: unknown, error?: string }) {
     const data = reply.result
-    if (data instanceof Uint8Array && data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength) {
+    if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
+        typeof data.figureHeader==='string' && 'values' in data && data.values instanceof ArrayBuffer) {
+        parentPort!.postMessage(reply,[data.values])
+    } else if (data instanceof Uint8Array && data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength) {
         parentPort!.postMessage(reply, [data.buffer])
     } else {
         parentPort!.postMessage(reply)
@@ -155,7 +159,7 @@ function respond(reply: { result?: unknown, error?: string }) {
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
-    const core = new Core(compact)
+    const core = new Core(compact,splitFigures)
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
     parentPort!.on('message', ({operation, data}) => {
         try {

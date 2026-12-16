@@ -41,6 +41,9 @@ if os.environ.get('MFV_BASELINE_032') != '1':
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 37)):
     groups['spectral_cycle'] = ('firstA firstB firstC firstD revisited edited original '
                                 'conditions orders scaledOrder')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 38)):
+    groups['norm_lanes'] = ('columnLength rowLength columnPeak fractionalOrder vectorOrder '
+                            'pageReduction rowReduction outsideAxis nanLanes spectra returnNorms afterEdit')
 results = {}
 
 def compare(name, expected, actual):

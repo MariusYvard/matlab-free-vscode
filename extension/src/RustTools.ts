@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { viewerStyle } from './ViewerStyle'
-import { type PlotPacket, packPlots, readFigures } from './PlotFrame'
+import { type PlotPacket, packPlots, readFigures, isFigureFrame } from './PlotFrame'
 import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
 import { basename } from 'path'
@@ -94,7 +94,7 @@ export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Ar
 
 export class RustTools implements vscode.CustomReadonlyEditorProvider {
     readonly output = window.createOutputChannel('MATLAB · Rust')
-    private engine = new RustSession()
+    private engine = new RustSession(true)
     private jobs = new Set<RustSession>()
     private batch = false
     private disposed = false
@@ -105,7 +105,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
 
     restart() {
         this.engine.dispose()
-        this.engine = new RustSession()
+        this.engine = new RustSession(true)
         this.vars = []
         VariableExplorerPanel.update(this.vars)
         this.figure?.dispose()
@@ -232,7 +232,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     return resolve()
                 }
             },true)
-            const {report,packet}=result instanceof Uint8Array?readFigures(result):{report:result,packet:undefined}
+            const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
             this.present(report,uri,packet)
             return report
         } catch (e) {
@@ -396,7 +396,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 showInteractive(panel,title+diagrams(systems))
             } else if (/\.fig$/i.test(uri.path)) {
                 const reply=await this.engine.call('chartFile',data)
-                const packet=reply instanceof Uint8Array?readFigures(reply).packet:packPlots(reply.plots)
+                const packet=isFigureFrame(reply)?readFigures(reply).packet:packPlots(reply.plots)
                 showFigures(panel,packet,basename(uri.path),true)
             } else if (uri.path.toLowerCase().endsWith('.mlx')) {
                 const {code} = await this.engine.call('extract',data)

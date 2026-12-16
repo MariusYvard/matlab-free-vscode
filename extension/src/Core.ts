@@ -53,7 +53,7 @@ interface Exports {
 let compiled: WebAssembly.Module | undefined
 export class Core {
     private api: Exports
-    constructor(private compact=false) {
+    constructor(private compact=false,private splitFigures=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
@@ -65,6 +65,13 @@ export class Core {
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
         if(this.compact&&scriptText(operation,output))return output.toString()
+        if(this.splitFigures&&(operation==='chartSource'||operation==='chartProject'||operation==='chartFile')&&binaryReply(operation,output)){
+            // WASM owns the frame until the next call. Copy only coordinates
+            // into a transferable, never the workspace header or spare memory.
+            const end=8+output.readUInt32LE(4), start=Math.ceil(end/8)*8
+            if(start>output.length||output.length%8)throw Error('Trame de figures tronquée')
+            return {figureHeader:output.toString('utf8',8,end),values:Uint8Array.from(output.subarray(start)).buffer}
+        }
         return binaryReply(operation,output) ? Uint8Array.from(output) : JSON.parse(output.toString())
     }
 }

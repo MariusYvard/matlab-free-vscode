@@ -4,6 +4,10 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.38.0
+
+Les scripts conservent leurs coordonnées sous forme de colonnes numériques jusqu’à la visionneuse. Essayez `vecnorm(A,2,2)` pour mesurer la norme de chaque ligne. Le cache des valeurs singulières s’adapte à la taille des matrices. Le simulateur accélère certaines boucles continues, accepte des modèles à pôles et zéros réels et permet d’étudier le refroidissement d’une résistance par convection et rayonnement.
+
 ## Version 0.37.0
 
 La visionneuse accélère le dessin des courbes 3D denses tout en gardant les points pour l’inspection. Le moteur réutilise jusqu’à quatre spectres de matrices et accepte de nouvelles formes de `norm` et `cond`. Le simulateur propose un moteur à courant continu avec couple de charge et un modèle expérimental de transfert thermique par rayonnement.

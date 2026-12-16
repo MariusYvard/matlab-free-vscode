@@ -61,7 +61,7 @@ struct Variable<'a> {
 enum Reply<'a> {
     Complete {
         text: String,
-        plots: Vec<Value>,
+        plots: Vec<plot_frame::Plot>,
         vars: Vec<Variable<'a>>,
     },
     Missing {
@@ -270,7 +270,7 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
         #[derive(serde::Serialize)]
         struct Step {
             text: String,
-            plots: Vec<Value>,
+            plots: Vec<plot_frame::Plot>,
         }
         if count > 1 {
             out.push(b',');

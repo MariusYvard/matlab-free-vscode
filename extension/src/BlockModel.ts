@@ -42,6 +42,7 @@ export const catalog:Record<string,Spec>={
     Sum:{label:'Somme',symbol:'Σ',inputs:2,params:{Inputs:'+-'}},
     Integrator:{label:'Intégrateur',symbol:'∫',inputs:1,params:{InitialCondition:'0'}},
     TransferFcn:{label:'Transfert',symbol:'G(s)',inputs:1,params:{Numerator:'[1]',Denominator:'[1 1]'}},
+    ZeroPole:{label:'Zéros et pôles',symbol:'ZPK',inputs:1,params:{Zeros:'[1]',Poles:'[0 -1]',Gain:'1'}},
     PIDController:{label:'PID continu',symbol:'PID',inputs:1,params:{P:'1',I:'0.2',D:'0',N:'10'}},
     DiscretePIDController:{label:'PID discret',symbol:'PID(z)',inputs:1,params:{P:'1',I:'0.2',D:'0',N:'10',SampleTime:'0.05'}},
     DiscreteIntegrator:{label:'Intégrateur discret',symbol:'Σ Ts',inputs:1,params:{gainval:'1',InitialCondition:'0',SampleTime:'0.05'}},
@@ -180,6 +181,13 @@ export function starter():Model{
 }
 const preamble='Model {\n  Name "MATLABFreeDiagram"\n  System {\n'
 const check=(ok:boolean)=>{if(!ok)throw Error('Bloc, paramètre ou connexion invalide. Vérifiez le schéma.')}
+function rootCount(row:string){
+    if(typeof row!=='string'||!/^\[[-+0-9eE., ]*\]$/.test(row))return -1
+    const body=row.slice(1,-1).trim()
+    if(!body)return 0
+    const values=body.split(/ *, *| +/)
+    return values.every(v=>v!==''&&Number.isFinite(Number(v)))?values.length:-1
+}
 export function encode(model:Model){
     let total=0
     function system({blocks,wires}:Model,depth:number):string{
@@ -204,6 +212,10 @@ export function encode(model:Model){
         if(lut&&isStepped(b.params.InterpMethod)&&b.params.ExtrapMethod!=='Clip')
             throw Error(`${b.name} · Flat et Nearest exigent Clip`)
         const defaults=lut?tableDefaults(b.kind,b.params.BreakpointsSpecification==='Even spacing'):catalog[b.kind].params
+        if(b.kind==='ZeroPole'){
+            const zeros=rootCount(b.params.Zeros),poles=rootCount(b.params.Poles)
+            if(zeros<0||poles<zeros||poles>16)throw Error(b.name+' · vecteurs lignes réels attendus avec au moins autant de pôles que de zéros et 16 pôles maximum')
+        }
         for(const key of Object.keys(defaults)){
             const value=b.params[key]
             const choices=options(b.kind,key)
@@ -214,6 +226,8 @@ export function encode(model:Model){
                 key==='OutputSignals'?value.split(',').length<=4&&value.split(',').every(path=>path.split('.').every(part=>/^[A-Za-z]\w*$/.test(part))):
                 key==='DelayLength'?/^\d+$/.test(value)&&Number(value)<=1024:
                 ['A','B','C','X0'].includes(key)?/^\[[-+0-9eE.,; ]+\]$/.test(value):
+                key==='Zeros'||key==='Poles'?rootCount(value)>=0:
+                b.kind==='ZeroPole'&&key==='Gain'&&value.startsWith('[')?rootCount(value)===1:
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
             if(key==='QuantizationInterval'&&Number(value)<=0)throw Error(`${b.name} · pas de quantification strictement positif requis`)

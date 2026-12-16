@@ -2,6 +2,20 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.38.0
+
+### Trajet des figures
+
+Les scripts stockent les coordonnées denses des courbes et des grilles dans des vecteurs de doubles rattachés à leur figure. Un remplacement de sous-figure supprime ses anciennes colonnes. Les légendes et le style restent dans les métadonnées. Les sorties JSON sérialisent les vecteurs en tableaux à la demande. Les commandes MFP1 déplacent les colonnes vers l’encodeur, avec le même ordre de champs et le même alignement. Les figures FIG, les intervalles et les diagrammes de contrôle passent par le convertisseur de tableaux existant.
+
+La session de la visionneuse demande explicitement la séparation des trames. En WebAssembly, [Core.ts](../extension/src/Core.ts) lit l’en-tête dans la mémoire du module et copie uniquement les octets des séries dans un ArrayBuffer dédié. Le worker transfère ce tampon à l’hôte. [PlotFrame.ts](../extension/src/PlotFrame.ts) réutilise le même tampon pour le panneau et ne développe les tableaux JavaScript de l’API que si le rapport les demande. Le texte et la liste des variables restent hors du tampon transmis au panneau. Le protocole natif conserve sa trame complète. Aucune mémoire WebAssembly partagée entre les sessions.
+
+La [sonde](bench-figures-038.cjs) associe chaque VSIX à son propre adaptateur TypeScript. Elle compare les métadonnées et tous les octets des quatre scènes après chaque appel, dont une trajectoire modifiée à chaque passage. Le chronomètre inclut le calcul et la préparation de la réponse par l’hôte. Le transfert à VS Code et le dessin ont leurs propres sondes.
+
+### Calcul et simulation
+
+Le [cache des spectres](svd-038.md) garde au plus 32 entrées et 131 584 coefficients complexes réservés. Le [banc SVD](bench-svd-cache.cjs) couvre les cycles de 1, 2, 4, 5, 8, 16 et 32 matrices et une écriture indexée. Le [banc RK4](bench-rk4.cjs) contrôle la réponse analytique et les trames de six simulations, dont une [boucle à deux intégrateurs](asservissement.md). Le [profil à effet Joule](joule-mixte.md) traite des échanges thermiques non linéaires indépendamment du chemin rapide RK4.
+
 ## Version 0.37.0
 
 ### Sessions et petits calculs

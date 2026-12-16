@@ -6,6 +6,7 @@ import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
+    constructor(private readonly splitFigures=false) {}
     static preferWasm = () => false
     static automatic = () => false
     runtime(): Promise<{engine: 'native' | 'wasm' | 'idle', reason: string, last?: 'native' | 'wasm'}> {
@@ -128,7 +129,7 @@ export class RustSession {
 
     private start(){
         const worker=new Worker(join(__dirname,'worker.js'),{
-            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true}
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures}
         })
         worker.on('error',error=>this.fail(worker,error))
         worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))

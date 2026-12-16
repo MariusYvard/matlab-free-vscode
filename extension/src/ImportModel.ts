@@ -91,7 +91,7 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
                 if(/^[23]$/.test(value))value=(kind==='Product'?'*':'+').repeat(Number(value))
             }
             if(key==='SampleTime')value=p.OutPortSampleTime??value
-            if(['Numerator','Denominator','A','B','C','X0'].includes(key)&&!value.startsWith('['))value='['+value+']'
+            if(['Numerator','Denominator','Zeros','Poles','A','B','C','X0'].includes(key)&&!value.startsWith('['))value='['+value+']'
             if(kind.includes('PID')&&['P','I','D'].includes(key)&&p.Controller){
                 if(!['P','I','PI','PID','PD'].includes(p.Controller))fail('Controller')
                 if(!p.Controller.includes(key))value='0'
@@ -112,7 +112,7 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         return out===1?[a,b,p]:[a,b,p,out]
     })
     if(depth===0&&!blocks.some(b=>b.kind==='Scope')){
-        const probes=blocks.flatMap((b,i)=>/Integrator|TransferFcn|StateSpace|PIDController|UnitDelay|ZeroOrderHold|DiscreteDerivative/.test(b.kind)?[i]:[])
+        const probes=blocks.flatMap((b,i)=>/Integrator|TransferFcn|ZeroPole|StateSpace|PIDController|UnitDelay|ZeroOrderHold|DiscreteDerivative/.test(b.kind)?[i]:[])
         if(!probes.length||probes.length>4)throw Error('Ajoutez un oscilloscope au modèle source.')
         const scope=makeBlock('Scope',0,0)
         for(let n=2;names.has(scope.name);n++)scope.name='Oscilloscope '+n

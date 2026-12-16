@@ -1,0 +1,170 @@
+Model {
+  Name "Chauffage et refroidissement combinés"
+  System {
+    Block {
+      BlockType Reference
+      Name "Air ambiant"
+      SID "1"
+      Position [30, 100, 160, 164]
+      SourceType "Temperature Source"
+      temperature "26.85"
+      temperature_unit "degC"
+    }
+    Block {
+      BlockType Reference
+      Name "Convection"
+      SID "2"
+      Position [230, 100, 360, 164]
+      SourceType "Convective Heat Transfer"
+      area "0.1"
+      area_unit "m^2"
+      heat_tr_coeff "20"
+      heat_tr_coeff_unit "W/(K*m^2)"
+    }
+    Block {
+      BlockType Reference
+      Name "Masse thermique"
+      SID "3"
+      Position [430, 30, 560, 94]
+      SourceType "Thermal Mass"
+      mass "1"
+      sp_heat "100"
+      T "300"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [250, 265, 380, 329]
+      SourceType "Thermal Reference"
+      EnergyBalance "on"
+    }
+    Block {
+      BlockType Reference
+      Name "Température"
+      SID "5"
+      Position [465, 160, 595, 224]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Convertisseur"
+      SID "6"
+      Position [675, 160, 805, 224]
+      SourceType "PS-Simulink Converter"
+      Unit "degC"
+      AffineConversion "on"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [880, 160, 1010, 224]
+    }
+    Block {
+      BlockType Reference
+      Name "Masse électrique"
+      SID "8"
+      Position [32, 460, 172, 524]
+      SourceType "Electrical Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Alimentation"
+      SID "9"
+      Position [32, 355, 172, 419]
+      SourceType "DC Current Source"
+      i0 "3"
+      i0_unit "A"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance chauffante"
+      SID "10"
+      Position [450, 355, 590, 419]
+      SourceType "Resistor"
+      R "30"
+      R_unit "Ohm"
+      alpha "0.0015"
+      alpha_unit "1/K"
+      T_ref "126.85"
+      T_ref_unit "degC"
+    }
+    Block {
+      BlockType Reference
+      Name "Rayonnement"
+      SID "11"
+      Position [230, 10, 360, 74]
+      SourceType "Radiative Heat Transfer"
+      area "1000"
+      area_unit "cm^2"
+      rad_tr_coeff "4e-8"
+      rad_tr_coeff_unit "W/m^2/K^4"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#lconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#rconn:1"
+      Dst "1#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "9#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "10#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+  }
+}

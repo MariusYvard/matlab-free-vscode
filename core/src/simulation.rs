@@ -217,6 +217,45 @@ fn coefficients(text: &str, bindings: &Value) -> Result<Vec<f64>> {
     terms(s).map(|v| scalar(v, bindings)).collect()
 }
 
+// A row of real roots represents one SISO transfer. In particular a matrix
+// of zeros and multiple gains must not be flattened into a scalar system.
+fn zero_pole(z: &str, p: &str, gain: &str, bindings: &Value) -> Result<Transfer> {
+    let roots = |raw: &str| {
+        let s = raw.trim();
+        let row = s
+            .strip_prefix('[')
+            .and_then(|v| v.strip_suffix(']'))
+            .unwrap_or(s);
+        if s.is_empty()
+            || row.contains(['[', ']', ';'])
+            || (row.contains(',') && row.split(',').any(|v| v.trim().is_empty()))
+        {
+            return Err("Zero-Pole attend des vecteurs lignes réels".into());
+        }
+        coefficients(s, bindings)
+    };
+    let zeros = roots(z)?;
+    let poles = roots(p)?;
+    if zeros.len() > poles.len() || poles.len() > 16 {
+        return Err(
+            "Zero-Pole attend au moins autant de pôles que de zéros et 16 pôles maximum".into(),
+        );
+    }
+    let gain = gain.trim();
+    let k = scalar(
+        gain.strip_prefix('[')
+            .and_then(|v| v.strip_suffix(']'))
+            .unwrap_or(gain),
+        bindings,
+    )?;
+    let polynomial = |initial, roots: Vec<f64>| {
+        roots
+            .into_iter()
+            .fold(vec![initial], |c, r| crate::control::product(&c, &[1., -r]))
+    };
+    Transfer::new(polynomial(k, zeros), polynomial(1., poles))
+}
+
 fn transfer_names(raw: &str) -> Result<Vec<&str>> {
     let names: Vec<_> = raw.split(['*', '/']).map(str::trim).collect();
     if names.len() > 2 || !names.iter().all(|n| crate::script::valid_name(n)) {
@@ -319,7 +358,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
                 }
             }
         }
-        for key in ["Numerator", "Denominator"] {
+        for key in ["Numerator", "Denominator", "Zeros", "Poles"] {
             if let Some(s) = b["params"][key].as_str() {
                 if crate::script::valid_name(s.trim()) && s.trim() != "pi" {
                     keys.insert(format!("Coeffs:{}", s.trim()));
@@ -466,6 +505,11 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
                 continue;
             }
             if let Some(s) = b["params"][key].as_str() {
+                let s = if key == "Gain" && b["type"] == "ZeroPole" {
+                    s.trim().trim_matches(['[', ']'])
+                } else {
+                    s
+                };
                 if let Ok((_, names)) = crate::kernel::parameter(s, None) {
                     keys.extend(names)
                 }
@@ -1189,6 +1233,7 @@ fn parse(
         | "DiscreteStateSpace"
         | "Integrator"
         | "ContinuousLTI"
+        | "ZeroPole"
         | "TransferFcn"
         | "DiscreteTransferFcn"
         | "UnitDelay"
@@ -1209,6 +1254,17 @@ fn parse(
                 )?,
                 "ContinuousLTI" => {
                     State::companion(transfer_expression(prop("sys").unwrap_or(""), bindings)?)
+                }
+                "ZeroPole" => {
+                    if discrete {
+                        return Err("Zero-Pole continu attendu".into());
+                    }
+                    State::companion(zero_pole(
+                        prop("Zeros").unwrap_or("[1]"),
+                        prop("Poles").unwrap_or("[0 -1]"),
+                        prop("Gain").unwrap_or("1"),
+                        bindings,
+                    )?)
                 }
                 "Integrator" => tf(vec![1.], vec![1., 0.])?,
                 "UnitDelay" => tf(vec![1.], vec![1., 0.])?,
@@ -1353,6 +1409,7 @@ pub(crate) fn endpoint<'a>(s: &'a str, direction: &str) -> Result<(&'a str, usiz
 }
 
 mod conditional;
+mod coupled;
 mod drives;
 struct Network {
     conditional: Option<conditional::Controls>,
@@ -1360,10 +1417,11 @@ struct Network {
     order: Vec<usize>,
     values: Vec<f64>,
     independent: Option<Vec<usize>>,
+    coupled: Option<coupled::Plan>,
 }
 
 // Only re-use inputs proven constant through the dependency graph. A
-// time-varying source, feedback, gating or sampled state uses the full solver.
+// time-varying source or feedback must recompute signals at each stage.
 fn independent_linear(blocks: &[Block], order: &[usize]) -> Option<Vec<usize>> {
     let mut fixed = vec![false; blocks.len()];
     let mut systems = vec![];
@@ -1535,9 +1593,16 @@ impl Network {
         } else {
             None
         };
+        let coupled = if independent.is_none() && conditional.is_none() && sys["solver"] != "stiff"
+        {
+            coupled::Plan::compile(&blocks, &order)
+        } else {
+            None
+        };
         Ok(Self {
             conditional,
             independent,
+            coupled,
             order,
             values: vec![0.; blocks.len()],
             blocks,
@@ -1545,6 +1610,9 @@ impl Network {
     }
     fn eval(&mut self, t: f64, event_time: f64, x: &[f64], tick: Option<usize>) {
         let v = &mut self.values;
+        if let Some(plan) = &self.coupled {
+            return plan.eval(&self.blocks, v, x, event_time);
+        }
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             let mut x = x;
@@ -1812,6 +1880,13 @@ impl Network {
     fn step(&mut self, x: &mut [f64], t: f64, end: f64, stiff: bool) -> Result<()> {
         let h = end - t;
         if !stiff {
+            if let Some(plan) = &self.coupled {
+                let event = t + h / 2.;
+                return advance(x, h, |_, state, dx| {
+                    plan.eval(&self.blocks, &mut self.values, state, event);
+                    plan.rhs(&self.blocks, &self.values, state, dx);
+                });
+            }
             if let Some(indices) = &self.independent {
                 // Grid evaluation at t=0 populated every invariant input.
                 // Integrate each uncoupled system with the original RK4
@@ -2071,7 +2146,7 @@ pub(crate) fn simulate_into(
         start = t;
         let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
         model.eval(t, t, &x, tick);
-        if let Some(i) = tick.filter(|_| model.independent.is_none()) {
+        if let Some(i) = tick.filter(|_| model.independent.is_none() && model.coupled.is_none()) {
             model.latch(&mut x, i, t)
         }
         if !model.values.iter().chain(&x).all(|v| v.is_finite()) {

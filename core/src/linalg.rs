@@ -13,19 +13,23 @@ mod real;
 
 // Each pair owns a copy-on-write snapshot. Bound both the number of entries
 // and the total coefficient storage, including singular values.
-const SPECTRA: usize = 4;
+const SPECTRA: usize = 32;
 const COEFFICIENTS: usize = 2 * (256 * 256 + 256);
 
 #[derive(Default)]
 pub(crate) struct SpectrumCache {
-    // Least recently used entry first.
+    // Move only indices on a hit. Each index occurs exactly once in order,
+    // least recently used first.
     entries: Vec<(M, M)>,
+    order: Vec<usize>,
     last_difference: usize,
 }
 
 impl SpectrumCache {
     fn lookup(&mut self, input: &M) -> Option<M> {
-        let shared = self.entries.iter().rposition(|(old, _)| {
+        let entries = &self.entries;
+        let shared = self.order.iter().rposition(|&slot| {
+            let old = &entries[slot].0;
             (old.rows, old.cols, old.logical) == (input.rows, input.cols, input.logical)
                 && std::ptr::eq(old.data.as_slice(), input.data.as_slice())
         });
@@ -33,7 +37,8 @@ impl SpectrumCache {
             // Parameter sweeps often edit the same coefficient many times.
             // A mismatch can reject a key, but a match never proves equality.
             let probe = &mut self.last_difference;
-            self.entries.iter().rposition(|(old, _)| {
+            self.order.iter().rposition(|&slot| {
+                let old = &entries[slot].0;
                 if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
                     return false;
                 }
@@ -52,19 +57,36 @@ impl SpectrumCache {
                 true
             })
         })?;
-        if i + 1 != self.entries.len() {
-            self.entries[i..].rotate_left(1);
+        if i + 1 != self.order.len() {
+            self.order[i..].rotate_left(1);
         }
-        Some(self.entries.last()?.1.clone())
+        Some(entries[*self.order.last()?].1.clone())
     }
 
     fn remember(&mut self, input: M, s: M) {
-        let weight = |(a, b): &(M, M)| a.data.len() + b.data.len();
+        // A truncated vector may still retain a much larger allocation.
+        let weight = |(a, b): &(M, M)| a.data.capacity() + b.data.capacity();
         let mut occupied = self.entries.iter().map(weight).sum::<usize>();
         let pair = (input, s);
-        while self.entries.len() >= SPECTRA || occupied + weight(&pair) > COEFFICIENTS {
-            occupied -= weight(&self.entries.remove(0));
+        let incoming = weight(&pair);
+        if incoming > COEFFICIENTS {
+            return;
         }
+        while self.entries.len() >= SPECTRA || occupied + incoming > COEFFICIENTS {
+            let victim = self.order.remove(0);
+            occupied -= weight(&self.entries.swap_remove(victim));
+            let previous_last = self.entries.len();
+            if victim != previous_last {
+                // swap_remove moved the old last slot into the vacancy.
+                for index in &mut self.order {
+                    if *index == previous_last {
+                        *index = victim;
+                        break;
+                    }
+                }
+            }
+        }
+        self.order.push(self.entries.len());
         self.entries.push(pair);
     }
 
@@ -225,6 +247,66 @@ fn condition_via_inverse(m: &M, order: Option<f64>) -> Result<f64> {
     Ok(norm(&a)? * norm(&inverse)?)
 }
 
+// Walk each lane in column-major order, even when reducing a page axis.
+// The output is allocated once, with no intermediate row or slice copies.
+pub(crate) fn vecnorm(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    if nout != 1 || !(1..=3).contains(&args.len()) {
+        return Err("vecnorm attend A, éventuellement p et dim, et une seule sortie".into());
+    }
+    let input = args.remove(0);
+    let mut dims = input.dims();
+    let x = match input {
+        V::Num(m) | V::Tensor(_, m) => m,
+        _ => return Err("Tableau numérique dense attendu".into()),
+    };
+    let axis = if args.len() == 2 {
+        crate::matrix::count(args.pop().unwrap().number()?)? - 1
+    } else {
+        dims.iter().position(|&n| n != 1).unwrap_or(0)
+    };
+    let order = args.pop().map(V::number).transpose()?.unwrap_or(2.);
+    if order.is_nan() || order <= 0. {
+        return Err("vecnorm attend un ordre strictement positif ou Inf".into());
+    }
+    let stride: usize = dims.iter().take(axis).product();
+    let len = dims.get(axis).copied().unwrap_or(1);
+    if axis < dims.len() {
+        dims[axis] = 1;
+    }
+    let data = M::new(x.data.len() / len, 1, |i, _| {
+        let start = (i / stride) * stride * len + i % stride;
+        let slice = (0..len).map(|k| x.data[start + k * stride]);
+        if slice.clone().any(|z| z.re.is_nan() || z.im.is_nan()) {
+            return f64::NAN;
+        }
+        vector_length(slice.map(|z| z.norm()), order)
+    })?;
+    Ok(vec![V::shaped(dims, data)?])
+}
+
+fn vector_length(magnitudes: impl Iterator<Item = f64> + Clone, order: f64) -> f64 {
+    if order == 2. {
+        return magnitudes.fold(0., f64::hypot);
+    }
+    if order == 1. {
+        return magnitudes.sum();
+    }
+    if order == f64::NEG_INFINITY {
+        return magnitudes.fold(f64::INFINITY, f64::min);
+    }
+    let peak = magnitudes.clone().fold(0., f64::max);
+    if peak == 0. || peak.is_infinite() || order == f64::INFINITY {
+        return peak;
+    }
+    let total = magnitudes.map(|x| (x / peak).powf(order)).sum::<f64>();
+    let factor = total.powf(1. / order);
+    if factor.is_infinite() && peak < 1. {
+        (peak.ln() + total.ln() / order).exp()
+    } else {
+        peak * factor
+    }
+}
+
 fn standard_norm(m: &M, order: f64) -> Result<f64> {
     if order == 2. {
         return Ok(m.data.iter().fold(0.0_f64, |a, z| a.hypot(z.norm())));
@@ -240,24 +322,7 @@ fn standard_norm(m: &M, order: f64) -> Result<f64> {
         return Ok(f64::NAN);
     }
     if vector {
-        let magnitudes = m.data.iter().map(|z| z.norm());
-        if order == 1. {
-            return Ok(magnitudes.sum());
-        }
-        if order == f64::NEG_INFINITY {
-            return Ok(magnitudes.fold(f64::INFINITY, f64::min));
-        }
-        let peak = magnitudes.clone().fold(0., f64::max);
-        if peak == 0. || peak.is_infinite() || order == f64::INFINITY {
-            return Ok(peak);
-        }
-        let total = magnitudes.map(|x| (x / peak).powf(order)).sum::<f64>();
-        let factor = total.powf(1. / order);
-        return Ok(if factor.is_infinite() && peak < 1. {
-            (peak.ln() + total.ln() / order).exp()
-        } else {
-            peak * factor
-        });
+        return Ok(vector_length(m.data.iter().map(|z| z.norm()), order));
     }
     let columns = m.data.chunks_exact(m.rows);
     if order == 1. {
@@ -484,20 +549,67 @@ mod tests_spectrum {
     #[test]
     fn alternating_spectra_reuse_exact_keys_and_evict_lru() {
         let mut cache = SpectrumCache::default();
-        let matrices = (1..=5)
+        let matrices = (1..=SPECTRA + 1)
             .map(|k| diagonal_input(8, k as f64))
             .collect::<Vec<_>>();
         let mut s = cache.values(matrices[0].clone()).unwrap();
-        for m in &matrices[1..4] {
+        for m in &matrices[1..SPECTRA] {
             cache.values(m.clone()).unwrap();
         }
         let hit = cache.values(diagonal_input(8, 1.)).unwrap();
         assert!(std::ptr::eq(s.data.as_slice(), hit.data.as_slice()));
         s.data[0] = Z::from(77.);
-        cache.values(matrices[4].clone()).unwrap();
-        assert_eq!(cache.entries.len(), 4);
+        cache.values(matrices[SPECTRA].clone()).unwrap();
+        assert_eq!(cache.entries.len(), SPECTRA);
         assert!(cache.lookup(&matrices[1]).is_none());
         assert_eq!(cache.lookup(&matrices[0]).unwrap().data[0].re, 1.);
+        for m in &matrices[2..] {
+            let hit = cache.lookup(m).unwrap();
+            assert_eq!(hit.data[0].re, m.data[0].re);
+        }
+    }
+
+    #[test]
+    fn oversized_backing_store_is_not_retained_or_counted_as_a_small_matrix() {
+        let mut cache = SpectrumCache::default();
+        let a = diagonal_input(8, 3.);
+        cache.values(a.clone()).unwrap();
+        let mut b = diagonal_input(8, 4.);
+        b.data.reserve(COEFFICIENTS);
+        assert_eq!(cache.values(b.clone()).unwrap().data[0].re, 4.);
+        assert!(cache.lookup(&b).is_none());
+        assert!(cache.lookup(&a).is_some());
+    }
+
+    #[test]
+    fn mixed_size_evictions_keep_slot_mapping_and_lru_order() {
+        let mut cache = SpectrumCache::default();
+        for k in 1..=32 {
+            cache.values(diagonal_input(64, k as f64)).unwrap();
+        }
+        assert_eq!(cache.entries.len(), 31);
+        assert!(cache.lookup(&diagonal_input(64, 1.)).is_none());
+        assert!(cache.lookup(&diagonal_input(64, 2.)).is_some());
+        cache.values(diagonal_input(256, 41.)).unwrap();
+        assert_eq!(cache.entries.len(), 16);
+        assert_eq!(
+            cache.lookup(&diagonal_input(64, 2.)).unwrap().data[0].re,
+            2.
+        );
+        assert!(cache.lookup(&diagonal_input(64, 18.)).is_none());
+        for k in 19..=32 {
+            assert_eq!(
+                cache.lookup(&diagonal_input(64, k as f64)).unwrap().data[0].re,
+                k as f64
+            );
+        }
+        assert!(cache.lookup(&diagonal_input(256, 41.)).is_some());
+        cache.values(diagonal_input(256, 42.)).unwrap();
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(
+            cache.lookup(&diagonal_input(256, 42.)).unwrap().data[0].re,
+            42.
+        );
     }
 
     #[test]

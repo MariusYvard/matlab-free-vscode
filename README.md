@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.37.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.38.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.38.0
+
+- **Figures** — les [trajectoires 3D](examples/spirales.m) conservent leurs coordonnées sous forme de doubles dans Rust. En édition portable, le panneau reçoit un tampon distinct du texte et du résumé des variables.
+- **Analyse numérique** — [normes de capteurs](examples/normes_capteurs.m) utilise `vecnorm` pour réduire les données par axe. Le [cache SVD](docs/svd-038.md) conserve jusqu’à 32 spectres selon les dimensions et la capacité des tampons.
+- **Simulation** — comparez une [boucle position-vitesse](examples/asservissement.mdl) au [bloc Zero-Pole](examples/zero_pole.mdl). Les [courbes analytiques](docs/asservissement.md) permettent de vérifier les résultats.
+- **Thermique** — étudiez la température d’une [résistance en charge](examples/joule_mixte.mdl) et les flux de chaleur. Le [profil électrothermique](docs/joule-mixte.md) reste expérimental.
 
 ## Version 0.37.0
 

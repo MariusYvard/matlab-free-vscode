@@ -8,6 +8,7 @@ const field=(id:string)=>document.getElementById(id) as HTMLInputElement
 const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerValue:'Début de zone morte',UpperValue:'Fin de zone morte',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 Object.assign(texts,{
+    Zeros:'Zéros réels',Poles:'Pôles réels',
     ArmatureR:'Résistance (Ω)',ArmatureL:'Inductance (H)',MotorK:'Constante moteur (N·m/A)',
     Inertia:'Inertie (kg·m²)',Friction:'Frottement (N·m·s/rad)',InitialCurrent:'Courant initial (A)',
     InitialSpeed:'Vitesse initiale (rad/s)',MotorOutput:'Grandeur mesurée',LoadTorque:'Couple de charge (N·m)',
@@ -159,6 +160,12 @@ export function studio(select:HTMLSelectElement){
                 tools.querySelector<HTMLSelectElement>('[data-key=ExtrapMethod]')!.disabled=true
                 hint.textContent+=b.params.InterpMethod==='Flat'?' Flat conserve le palier inférieur.':' Nearest choisit le point le plus proche, le supérieur à égalité.'
             }
+            tools.querySelector('h3')!.after(hint)
+        }
+        if(b.kind==='ZeroPole'){
+            const hint=document.createElement('p')
+            hint.className='placeholder'
+            hint.textContent='Exemple de filtre du second ordre, zéros [] et pôles [-1 -1]. Utilisez au moins autant de pôles que de zéros, avec 16 pôles maximum.'
             tools.querySelector('h3')!.after(hint)
         }
         if(b.kind==='LoadedDCMotor'){

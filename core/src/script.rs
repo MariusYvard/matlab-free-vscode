@@ -159,7 +159,7 @@ struct Parser<'a> {
     steps: usize,
     vars: &'a mut Workspace,
     text: String,
-    plots: Vec<Value>,
+    plots: Vec<crate::plot_frame::Plot>,
     layout: Option<[usize; 3]>,
 }
 
@@ -1016,7 +1016,8 @@ impl<'a> Parser<'a> {
                 if self.plots.len() + plots.len() > 8 {
                     return Err("Huit figures maximum".into());
                 }
-                self.plots.extend(plots);
+                self.plots
+                    .extend(plots.into_iter().map(crate::plot_frame::Plot::from));
             } else if matches!(self.peek(), "step" | "impulse" | "lsim")
                 && !self.functions.contains_key(self.peek())
                 && self.t[self.at + 1].s == "("
@@ -1029,7 +1030,8 @@ impl<'a> Parser<'a> {
                     if self.plots.len() + plots.len() > 8 {
                         return Err("Huit figures maximum".into());
                     }
-                    self.plots.extend(plots);
+                    self.plots
+                        .extend(plots.into_iter().map(crate::plot_frame::Plot::from));
                     continue;
                 }
                 let sampled = matches!(args.first(),Some(V::Record(r)) if r.get("Ts").is_some_and(|v|v.clone().number().unwrap_or(0.)>0.));
@@ -1119,8 +1121,14 @@ pub fn valid_name(s: &str) -> bool {
         && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
 pub(crate) enum Output {
-    Complete { text: String, plots: Vec<Value> },
-    Missing { missing: String, error: String },
+    Complete {
+        text: String,
+        plots: Vec<crate::plot_frame::Plot>,
+    },
+    Missing {
+        missing: String,
+        error: String,
+    },
 }
 pub(crate) fn run(
     src: &str,

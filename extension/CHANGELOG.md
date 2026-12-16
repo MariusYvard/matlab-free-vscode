@@ -1,5 +1,12 @@
 # Historique
 
+## 0.38.0
+
+- Colonnes de coordonnées Rust pour les courbes et surfaces, avec transfert séparé des métadonnées en WebAssembly.
+- Cache SVD de 32 entrées maximum, limité par la mémoire, et calcul des normes par axe avec `vecnorm`.
+- Calcul RK4 spécialisé pour certaines boucles continues et bloc Zero-Pole à coefficients réels pour une entrée et une sortie.
+- Couplage expérimental de l’effet Joule, de la conduction thermique, de la convection et du rayonnement.
+
 ## 0.37.0
 
 - Tracé par segments des courbes 3D continues et réutilisation des points projetés pendant la rotation.

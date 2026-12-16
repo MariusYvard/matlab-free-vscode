@@ -46,14 +46,29 @@ export function unpackPlots(packet:PlotPacket, plain=false):Chart[]{
     return plots as Chart[]
 }
 
-export function readFigures(frame:Uint8Array){
+interface SplitFigures {figureHeader:string; values:ArrayBuffer}
+export function isFigureFrame(value:unknown):value is Uint8Array|SplitFigures {
+    return value instanceof Uint8Array || (!!value && typeof value==='object' &&
+        'figureHeader' in value && typeof value.figureHeader==='string' &&
+        'values' in value && value.values instanceof ArrayBuffer)
+}
+
+export function readFigures(frame:Uint8Array|SplitFigures){
+    if(!(frame instanceof Uint8Array)){
+        if(!isFigureFrame(frame)||frame.values.byteLength%8)throw Error('Trame de figures incorrecte')
+        return decode(frame.figureHeader,frame.values)
+    }
     const header=new DataView(frame.buffer,frame.byteOffset,frame.byteLength)
     if(frame.byteLength<8||header.getUint32(0)!==0x4d465031)throw Error('En-tête de figures incorrect')
     const end=8+header.getUint32(4,true), start=Math.ceil(end/8)*8
     if(start>frame.length||frame.length%8)throw Error('Trame de figures tronquée')
-    const {plots:spec,...report}=JSON.parse(new TextDecoder().decode(frame.subarray(8,end)))
+    const meta=new TextDecoder().decode(frame.subarray(8,end))
     // Do not expose text, workspace descriptions or pooled pipe bytes to the page.
-    const values=Uint8Array.from(frame.subarray(start)).buffer
+    return decode(meta,Uint8Array.from(frame.subarray(start)).buffer)
+}
+
+function decode(meta:string,values:ArrayBuffer){
+    const {plots:spec,...report}=JSON.parse(meta)
     if(!littleEndian){
         const src=new DataView(values)
         for(let i=0;i<values.byteLength;i+=8)src.setFloat64(i,src.getFloat64(i,true),false)

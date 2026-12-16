@@ -1,0 +1,106 @@
+//! A compact, topologically sorted plan for continuous scalar feedback.
+//! Keep the original operation order. No substitution of matrix products
+//! across blocks, no change to RK4 stage times or event selection.
+use super::{linear_rhs, Block, Op};
+
+enum Signal {
+    Constant(f64),
+    Step(f64, f64, f64),
+    Gain(usize, f64),
+    Sum2(usize, usize, f64, f64),
+    Sum3(usize, usize, usize, f64, f64, f64),
+    Scalar(usize, usize, f64, f64),
+    State,
+}
+
+enum Rate {
+    Scalar(usize, usize, f64, f64),
+    State(usize),
+}
+
+pub(super) struct Plan {
+    outputs: Vec<(usize, Signal)>,
+    rates: Vec<Rate>,
+}
+
+impl Plan {
+    pub(super) fn compile(blocks: &[Block], order: &[usize]) -> Option<Self> {
+        let mut outputs = Vec::with_capacity(order.len());
+        let mut rates = Vec::new();
+        for &i in order {
+            let b = &blocks[i];
+            let signal = match &b.op {
+                Op::Constant(n) => Signal::Constant(*n),
+                Op::Step(t, lo, hi) => Signal::Step(*t, *lo, *hi),
+                Op::Gain(g) => Signal::Gain(b.inputs[0], *g),
+                Op::Sum(weights) => match (b.inputs.as_slice(), weights.as_slice()) {
+                    (&[a, b], &[p, q]) => Signal::Sum2(a, b, p, q),
+                    (&[a, b, c], &[p, q, r]) => Signal::Sum3(a, b, c, p, q, r),
+                    _ => return None,
+                },
+                Op::Dynamic {
+                    sys,
+                    start,
+                    stride: 0,
+                    load,
+                    ..
+                } => {
+                    if sys.order() == 1 && load.is_none() {
+                        let u = b.inputs[0];
+                        rates.push(Rate::Scalar(*start, u, sys.a[(0, 0)], sys.b[0]));
+                        Signal::Scalar(*start, u, sys.c[0], sys.direct)
+                    } else {
+                        rates.push(Rate::State(i));
+                        Signal::State
+                    }
+                }
+                // Sinks stay zero and are not legal sources.
+                Op::Sink | Op::Stop => continue,
+                _ => return None,
+            };
+            outputs.push((i, signal));
+        }
+        (!rates.is_empty()).then_some(Self { outputs, rates })
+    }
+
+    pub(super) fn eval(&self, blocks: &[Block], v: &mut [f64], x: &[f64], event: f64) {
+        for &(i, ref signal) in &self.outputs {
+            v[i] = match *signal {
+                Signal::Constant(value) => value,
+                Signal::Step(t, lo, hi) => {
+                    if event < t {
+                        lo
+                    } else {
+                        hi
+                    }
+                }
+                Signal::Gain(src, g) => v[src] * g,
+                Signal::Sum2(a, b, p, q) => p * v[a] + q * v[b],
+                Signal::Sum3(a, b, c, p, q, r) => p * v[a] + q * v[b] + r * v[c],
+                Signal::Scalar(k, u, c, d) => {
+                    // A strictly proper system breaks the feedback cycle.
+                    // Its input may not yet be defined at this stage.
+                    let input = if d == 0. { 0. } else { v[u] };
+                    d * input + c * x[k]
+                }
+                Signal::State => {
+                    let b = &blocks[i];
+                    let Op::Dynamic { sys, start, .. } = &b.op else {
+                        unreachable!()
+                    };
+                    let input = if sys.direct == 0. { 0. } else { v[b.inputs[0]] };
+                    sys.output(&x[*start..], input)
+                }
+            };
+        }
+    }
+
+    pub(super) fn rhs(&self, blocks: &[Block], v: &[f64], x: &[f64], dx: &mut [f64]) {
+        for rate in &self.rates {
+            match *rate {
+                Rate::Scalar(k, u, a, b) => dx[k] = b * v[u] + a * x[k],
+                Rate::State(i) => linear_rhs(&blocks[i], v, x, dx),
+            }
+        }
+    }
+}

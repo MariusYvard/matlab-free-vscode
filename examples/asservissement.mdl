@@ -1,0 +1,89 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Constant
+      Name "Consigne"
+      Position [40, 120, 170, 184]
+      Value "1"
+    }
+    Block {
+      BlockType Sum
+      Name "Accélération"
+      Position [250, 120, 380, 184]
+      Inputs "+--"
+    }
+    Block {
+      BlockType Integrator
+      Name "Vitesse"
+      Position [440, 120, 570, 184]
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Integrator
+      Name "Position"
+      Position [640, 120, 770, 184]
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Gain
+      Name "Amortissement"
+      Position [360, 310, 490, 374]
+      Gain "2"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [860, 120, 990, 184]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Accélération"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Accélération"
+      SrcPort 1
+      DstBlock "Vitesse"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Vitesse"
+      SrcPort 1
+      DstBlock "Position"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Position"
+      SrcPort 1
+      DstBlock "Accélération"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Vitesse"
+      SrcPort 1
+      DstBlock "Amortissement"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Amortissement"
+      SrcPort 1
+      DstBlock "Accélération"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Position"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Vitesse"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

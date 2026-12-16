@@ -31,6 +31,33 @@ test('0.36 figures cross the worker as doubles, isolated from the command respon
     assert.equal((await s.call('run','disp(q)')).text,'12\n')
 })
 
+test('0.38 split WASM figures retain doubles, mixed subplots and private session data',async t=>{
+    const {RustSession}=bundle('RustSession')
+    RustSession.preferWasm=()=>true
+    const s=new RustSession(true)
+    const {readFigures,isFigureFrame,unpackPlots}=bundle('PlotFrame')
+    t.after(()=>s.dispose())
+    const run=code=>s.project(code,async()=>undefined,true)
+    const script="disp('private-message'); x=1:1024; subplot(1,2,1); plot(x,x); subplot(1,2,1); plot3(x,-x,x/2,'r--'); title('Spirale'); subplot(1,2,2); errorbar([3 5],[1 2]);"
+    const frame=await run(script)
+    assert.ok(isFigureFrame(frame))
+    assert.ok(frame.values instanceof ArrayBuffer)
+    const {report,packet}=readFigures(frame)
+    assert.equal(packet.values,frame.values)
+    assert.equal(packet.values.byteLength,(3*1024+8)*8)
+    assert.equal(Buffer.from(packet.values).includes('private-message'),false)
+    assert.ok(report.text.includes('private-message'))
+    assert.deepEqual(report,await s.call('projectSource',script))
+    const stable=Buffer.from(new Uint8Array(packet.values))
+    const multi=await s.project('q=quadruple(3); scatter3([1 2],[q 3],[4 5]);',async name=>name==='quadruple'?'function y=quadruple(x)\ny=4*x;\nend':undefined,true)
+    assert.equal(readFigures(multi).report.plots[0].y[0],12)
+    await assert.rejects(run('q=0; plot3(x,x,[1 2]);'))
+    assert.equal((await run('disp(q)')).text,'12\n')
+    assert.deepEqual(Buffer.from(packet.values),stable)
+    assert.throws(()=>readFigures({...frame,values:new ArrayBuffer(7)}))
+    assert.throws(()=>unpackPlots({...packet,values:packet.values.slice(8)}))
+})
+
 test('0.37 compact replies keep isolated, ordered workspace snapshots and errors',async t=>{
     const {RustSession}=bundle('RustSession')
     const s=new RustSession()
@@ -399,9 +426,9 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,59)
+    assert.equal(Object.keys(catalog).length,60)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
-    assert.equal(tiles.length,57)
+    assert.equal(tiles.length,58)
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
@@ -1068,6 +1095,40 @@ test('0.36 stepped lookup tables keep regular axes and midpoint ties across form
     data.BreakpointsForDimension2Spacing='1'
     data.ExtrapMethod='Linear'
     assert.throws(()=>encode(edited),/Clip/)
+})
+
+test('0.38 ZeroPole and coupled feedback agree through the editor, SLX and editable copies',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {decode,encode}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const api=bundle('Addons',{}).extensionApi()
+    for(const file of ['zero_pole','asservissement']){
+        const source=readFileSync('../examples/'+file+'.mdl','utf8').replace(/\r\n/g,'\n')
+        const model=await decode(source,data=>s.call('diagram',data))
+        assert.equal(encode(model),source)
+        const slx=await s.call('saveSlx',source)
+        const system=(await s.call('diagram',slx)).systems[0]
+        const copy=editableCopy(system)
+        for(const input of [slx,Buffer.from(encode(copy))]){
+            const {traces}=await api.simulate(input,2,.01)
+            assert.equal(traces[0].values.length,201)
+            for(let i=0;i<=200;i++){
+                const time=i*.01
+                assert.ok(Math.abs(traces[0].values[i]-1+(1+time)*Math.exp(-time))<1e-9)
+            }
+        }
+        if(file==='zero_pole'){
+            const p=model.blocks[1].params
+            p.Gain='[2]'
+            assert.equal(encode(await decode(encode(model),data=>s.call('diagram',data))),encode(model))
+            p.Poles='[1; 2]'
+            assert.throws(()=>encode(model),/pôles/)
+            p.Poles='[-1]'
+            p.Zeros='[-2 -3]'
+            assert.throws(()=>encode(model),/pôles/)
+        }
+    }
 })
 
 test('0.37 loaded DC drive keeps both inputs and its speed response through MDL and SLX',async t=>{

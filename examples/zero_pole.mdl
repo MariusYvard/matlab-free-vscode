@@ -1,0 +1,56 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Constant
+      Name "Consigne"
+      Position [40, 140, 170, 204]
+      Value "1"
+    }
+    Block {
+      BlockType ZeroPole
+      Name "Racines"
+      Position [260, 55, 390, 119]
+      Zeros "[]"
+      Poles "[-1 -1]"
+      Gain "1"
+    }
+    Block {
+      BlockType TransferFcn
+      Name "Polynômes"
+      Position [260, 245, 390, 309]
+      Numerator "[1]"
+      Denominator "[1 2 1]"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [510, 140, 640, 204]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Racines"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Polynômes"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Racines"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Polynômes"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

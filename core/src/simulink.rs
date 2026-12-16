@@ -189,6 +189,8 @@ const PARAMETERS: &[&str] = &[
     "InitialCondition",
     "Numerator",
     "Denominator",
+    "Zeros",
+    "Poles",
     "Time",
     "Before",
     "After",

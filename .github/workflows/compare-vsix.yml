@@ -4,7 +4,7 @@ on:
     inputs:
       previous:
         description: Successful Build & Release VSIX run number (database ID)
-        default: '49837394700'
+        default: '49853697329'
         required: true
       candidate:
         description: Successful candidate build (database ID)
@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ddb658647c58c411130941dd8199c38a939ab0d6
-          path: host-036
+          ref: 0c4bd25225bcb944db49b763d8ce41eb896ed4ca
+          path: host-037
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -59,8 +59,9 @@ jobs:
           previous=$(unzip -p old/matlab-free-vscode-[0-9]*.vsix extension/package.json | jq -r '.version')
           node docs/bench-rk4.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/rk4.jsonl
           node docs/fft-036.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
+          node docs/bench-figures-038.cjs old/wasm/extension/out new/wasm/extension/out host-037 > measurements/figures.json
           for mode in native wasm; do
-            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-036 > "measurements/$mode.json"
+            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-037 > "measurements/$mode.json"
             node docs/bench-svd-cache.cjs "$mode" "old/$mode/extension/out/worker.js" "new/$mode/extension/out/worker.js" > "measurements/cache-$mode.json"
             for dir in old new; do
               /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"

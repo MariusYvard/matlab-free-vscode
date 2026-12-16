@@ -28,7 +28,7 @@ impl Parser<'_> {
                 .plots
                 .last_mut()
                 .ok_or("Tracez une figure avant de la légender")?;
-            plot[cmd] = json!(args[0].text()?);
+            plot.meta[cmd] = json!(args[0].text()?);
             return Ok(());
         }
         let style = if matches!(cmd, "plot" | "plot3" | "stairs" | "stem" | "errorbar")
@@ -42,6 +42,7 @@ impl Parser<'_> {
         } else {
             String::new()
         };
+        let mut coordinates = Vec::new();
         let mut p = match (cmd, args.len()) {
             ("quiver", 2 | 4) => {
                 let a = args
@@ -93,7 +94,8 @@ impl Parser<'_> {
                 {
                     return Err("Trois vecteurs de même longueur attendus".into());
                 }
-                json!({"kind":cmd,"x":finite(&x)?,"y":finite(&y)?,"z":finite(&z)?})
+                coordinates = vec![finite(&x)?, finite(&y)?, finite(&z)?];
+                json!({"kind":cmd})
             }
             ("histogram", 1 | 2) => {
                 let m = args.remove(0).matrix()?;
@@ -139,7 +141,8 @@ impl Parser<'_> {
                         "Deux vecteurs de même longueur attendus (20 000 points maximum)".into(),
                     );
                 }
-                json!({"kind":cmd,"x":finite(&x)?,"y":finite(&y)?})
+                coordinates = vec![finite(&x)?, finite(&y)?];
+                json!({"kind":cmd})
             }
             ("surf" | "mesh" | "imagesc" | "heatmap" | "contour", 1 | 3) => {
                 let z = args.pop().unwrap().matrix()?;
@@ -165,21 +168,28 @@ impl Parser<'_> {
                         .map(|k| data[if is_x { k / r } else { k % r }])
                         .collect())
                 };
-                json!({"kind":cmd,"rows":r,"cols":c,"x":coord(true)?,"y":coord(false)?,"z":finite(&z)?})
+                coordinates = vec![coord(true)?, coord(false)?, finite(&z)?];
+                json!({"kind":cmd,"rows":r,"cols":c})
             }
             _ => return Err(format!("Signature incorrecte pour {cmd}")),
         };
+        for (key, column) in ["x", "y", "z"].into_iter().zip(&coordinates) {
+            p[key] = column.len().into();
+        }
         if !style.is_empty() {
             p["style"] = json!(style)
         }
         if let Some(layout) = self.layout {
             p["layout"] = json!(layout);
-            self.plots.retain(|prev| prev["layout"] != p["layout"])
+            self.plots.retain(|prev| prev.meta["layout"] != p["layout"])
         }
         if self.plots.len() >= 8 {
             return Err("Huit figures maximum".into());
         }
-        self.plots.push(p);
+        self.plots.push(crate::plot_frame::Plot {
+            meta: p,
+            coordinates,
+        });
         Ok(())
     }
 }
