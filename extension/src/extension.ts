@@ -20,6 +20,7 @@ function currentSection(editor: vscode.TextEditor) {
 export async function activate(context: vscode.ExtensionContext) {
     RustSession.preferWasm = () => !vscode.workspace.isTrusted ||
         vscode.workspace.getConfiguration('matlabFree').get('engine') === 'wasm'
+    RustSession.automatic = () => vscode.workspace.getConfiguration('matlabFree').get<string>('engine','auto') === 'auto'
     registerLanguageTools(context)
     const rust = new RustTools()
     context.subscriptions.push(rust, window.registerCustomEditorProvider('matlab-free.files',rust))
@@ -42,7 +43,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
     register('runtime', async () => {
         const info = await rust.runtime()
-        const label = info.engine === 'native' ? 'Rust natif' : 'Rust WebAssembly'
+        const label = info.engine === 'native' ? 'Rust natif' : info.engine === 'idle' ? 'Rust' : 'Rust WebAssembly'
         void window.showInformationMessage('MATLAB Free · ' + label + (info.reason ? ' · ' + info.reason : ''))
         return info
     })

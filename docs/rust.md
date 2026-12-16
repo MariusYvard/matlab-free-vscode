@@ -2,6 +2,14 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.32.0
+
+Dans VS Code, `auto` diffère le premier choix jusqu’au calcul. Le worker privilégie le natif pour les simulations, les lots isolés, Excel, les entrées à partir de 65 536 octets ou unités UTF-16 et certains motifs de calcul matriciel, de filtrage ou de résolution. La détection lexicale peut se tromper, notamment pour des noms surchargés ou des chaînes. Elle n’exécute aucun script d’essai. En dehors de VS Code, le worker sans option conserve son mode fixe pour les comparaisons.
+
+Après une première modification réussie, les lectures et écritures restent sur le moteur propriétaire. Seules les opérations indépendantes explicitement listées peuvent utiliser l’autre moteur. Même `inspect` lit le résumé des variables et doit respecter ce choix. Le cœur WebAssembly de secours du natif reste distinct du cœur local. La commande `clear` seule réautorise un choix, contrairement à `clear x`. Les limites du journal, les délais et la reprise sur panne restent applicables.
+
+`npm run package:native` exige un hôte Node et une cible Rust concordants. Les tests de `test/check_vsix.py VERSION CIBLE --smoke` vérifient le format PE, ELF ou Mach-O, l’architecture, les droits Unix et l’exécution du worker extrait avec les deux moteurs.
+
 ## Ajouts de la 0.31.0
 
 ### Algèbre linéaire

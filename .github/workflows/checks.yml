@@ -51,7 +51,7 @@ jobs:
           npm run package
           python ../test/check_vsix.py
           npm run package:native
-          python ../test/check_vsix.py "$(node -p "require('./package.json').version")" linux-x64
+          python ../test/check_vsix.py "$(node -p "require('./package.json').version")" linux-x64 --smoke
           MFV_EXPECT=native node --test test/core.test.cjs
 
       - name: Upload artifact (PR / push sans tag)

@@ -11,6 +11,8 @@ root = Path(sys.argv[1])
 engines = ['matlab','rust','vsix'] if (root/'matlab.json').exists() else ['rust','vsix']
 if len(sys.argv)>3:
     engines.append('native')
+    if '--auto' in sys.argv[4:]:
+        engines.append('auto')
 reports = {key: json.loads((root/(key+'.json')).read_text()) for key in engines}
 
 def read(key,name):
@@ -36,6 +38,9 @@ if 'native' in engines:
     result['nativeCold']=stats(reports['native']['cold'],11)
     result['nativeWarm']=stats(reports['native']['warm'])
     print('native startup + request / warm request',result['nativeCold']['p50'],result['nativeWarm']['p50'])
+if 'auto' in engines:
+    result['autoCold']=stats(reports['auto']['cold'],11)
+    result['autoWarm']=stats(reports['auto']['warm'])
 print(result['platform'],cpu,'| median / p95, milliseconds')
 for case in ['matrix','large','power','fourier','filtering','singular','response','simulation']:
     ref=read(engines[0],case)

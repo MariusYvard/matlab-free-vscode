@@ -1,0 +1,22 @@
+// Run against files extracted from the VSIX, not the build directory.
+const assert = require('node:assert/strict')
+const {session} = require('../../test/perf/worker.cjs')
+const file = process.argv[2]
+async function smoke() {
+    await session(file, async call => {
+        await call('run','a=42;')
+        assert.equal((await call('runtime')).engine,'wasm')
+        assert.equal((await call('run','disp(a)')).text,'42\n')
+        await call('run','clear')
+        await call('run','A=eye(4); b=svd(A);')
+        assert.equal((await call('runtime')).engine,'native')
+        assert.equal((await call('run','disp(b(1))')).text,'1\n')
+        assert.equal((await call('runtime')).engine,'native')
+    }, {auto:true})
+    await session(file, async call => {
+        await call('run','b=svd(eye(2));')
+        assert.equal((await call('runtime')).engine,'wasm')
+    }, {wasm:true,auto:true})
+    console.log('VSIX auto and forced WASM OK',process.platform,process.arch)
+}
+smoke().catch(e=>{console.error(e);process.exitCode=1})

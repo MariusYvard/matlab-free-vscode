@@ -4,6 +4,14 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.32.0
+
+- **Choix du moteur.** Dans un VSIX natif, `matlabFree.engine` vaut `auto` par défaut. Un calcul simple comme `a=42` démarre en WebAssembly. Une nouvelle session qui commence par `svd(eye(64))` privilégie le natif. La commande **MATLAB: Afficher le moteur actif** indique le choix effectué.
+- **Continuité du travail.** Les commandes qui partagent les variables restent sur le même moteur. Un `clear` seul libère ce choix en supprimant les variables. Une simulation indépendante peut utiliser le natif sans modifier la session de calcul.
+- **Plateformes.** Les éditions natives ciblent Windows x64, Linux x64 et ARM64, macOS Intel et Apple Silicon. Chaque paquet contient aussi le moteur WebAssembly. L’édition portable et les espaces de travail non approuvés utilisent uniquement WebAssembly.
+
+Le choix automatique repose sur des indices dans la première commande, le type d’opération et la taille des données. Il ne garantit pas le meilleur temps. Pour comparer un même script, réglez `matlabFree.engine` sur `native` ou `wasm` puis ouvrez une nouvelle session. Sauvegardez vos variables avant de la redémarrer.
+
 ## Version 0.31.0
 
 - **Calcul matriciel.** Les produits réels compatibles utilisent des blocs SIMD de 4 × 4 en WebAssembly. Les puissances entières peuvent conserver leurs matrices intermédiaires au format réel.
@@ -111,12 +119,14 @@ B = A^32
 
 | Édition | Quand la choisir |
 |---|---|
-| `win32-x64` ou `linux-x64` | Sur un hôte d’extension Windows ou Linux x64, pour lancer le moteur Rust natif fourni avec le VSIX. |
+| `win32-x64` | Windows x64 |
+| `linux-x64` ou `linux-arm64` | Linux avec glibc, selon l’architecture de l’hôte d’extension |
+| `darwin-x64` ou `darwin-arm64` | macOS Intel ou Apple Silicon |
 | Portable | Sur les autres plateformes ou pour utiliser uniquement WebAssembly. |
 
 Installez une seule édition. Ouvrez un fichier `.m`, exécutez une section puis lancez **MATLAB: Afficher le moteur actif** dans la palette de commandes. Le réglage `matlabFree.engine` vaut `auto` par défaut. Pour imposer WebAssembly aux nouvelles sessions, choisissez `wasm`. Enregistrez vos variables avant de redémarrer la session, car un redémarrage volontaire les efface.
 
-Le moteur natif partage les 23 opérations du moteur WebAssembly, y compris les imports MAT et les simulations de diagrammes. Si le binaire manque ou ne démarre pas, WebAssembly prend le relais. En cas d’interruption du processus natif, le worker tente de reconstituer la session en mémoire à partir des entrées validées, fichiers résolus compris. Il passe aussi à WebAssembly avant de dépasser 1 024 requêtes mémorisées ou 32 Mio. Le journal disparaît à la fermeture. Un calcul qui dépasse le délai global de 10 secondes peut réinitialiser la session. Pensez à sauvegarder les résultats importants au format MAT.
+Le moteur natif partage les 26 opérations du moteur WebAssembly, y compris les imports MAT et les simulations de diagrammes. Si le binaire manque ou ne démarre pas, WebAssembly prend le relais. En cas d’interruption du processus natif, le worker tente de reconstituer la session en mémoire à partir des entrées validées, fichiers résolus compris. Il passe aussi à WebAssembly avant de dépasser 1 024 requêtes mémorisées ou 32 Mio. Le journal disparaît à la fermeture. Un calcul qui dépasse le délai global de 10 secondes peut réinitialiser la session. Pensez à sauvegarder les résultats importants au format MAT.
 
 ## Version 0.23.0
 

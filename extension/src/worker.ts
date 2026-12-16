@@ -24,7 +24,7 @@ function recover(why: string) {
     journal.length = size = 0
 }
 
-async function execute({ operation, data = '' }: Request | {operation:'runtime',data?:string}) {
+async function executeNative({ operation, data = '' }: Request | {operation:'runtime',data?:string}) {
     if (!native && !wasm) {
         try { native = await Native.open() }
         catch { reason = 'Démarrage natif impossible' }
@@ -59,6 +59,62 @@ async function execute({ operation, data = '' }: Request | {operation:'runtime',
     return { result: wasm!.call(operation, data) }
 }
 
+// Only operations that never read Session in core::handle may bypass the
+// workspace. In particular inspect returns the current variable summary.
+const isolated = new Set<Operation>([
+    'extract','frames','analyze','diagram','figure','simulate','models','saveSlx',
+    'toolbox','component','validateMex','simulateProject','evaluateBatch'
+])
+const intensive = new Set<Operation>(['simulate','simulateProject','evaluateBatch','loadXlsx','saveXlsx'])
+type Engine = 'wasm' | 'native'
+let workspace: Engine | undefined
+let local: Core | undefined
+let last: Engine | undefined
+let choice = ''
+
+function prefersNative({ operation, data }: Request) {
+    if (intensive.has(operation) || data.length >= 65536) return true
+    if (operation !== 'projectSource' && operation !== 'run' && operation !== 'project') return false
+    const code = typeof data === 'string' ? data : Buffer.from(data).toString()
+    // Bounded lexical hints only. No timing probes or speculative execution.
+    const source = operation === 'project' ? code : code.replace(/%[^\r\n]*/g, '')
+    return /\\|\b(?:svd|eig|pinv|lu|qr|chol|ode\d+[a-z]*|integral|fsolve|lsqnonlin|filter|filtfilt|step|sim|mtimes|expm)\s*\(/i.test(source)
+        || (/\b(?:reshape|ones|zeros|randn?|eye)\s*\(/i.test(source) && /(?:^|[^.])[*^]/.test(source))
+}
+
+async function automatic(request: Request | {operation:'runtime'}) {
+    if (request.operation === 'runtime') {
+        if (native?.stopped && workspace === 'native') recover('Interruption du moteur natif, session rejouée')
+        const fallback = workspace === 'native' && wasm
+        return {result: {
+            engine: fallback ? 'wasm' : workspace ?? last ?? 'idle',
+            reason: fallback ? reason : choice || 'Auto · en attente du premier calcul',
+            last: fallback ? 'wasm' : last
+        }}
+    }
+    const {operation, data} = request
+    const separate = isolated.has(operation)
+    const pinned = !separate && workspace
+    const engine = pinned || (prefersNative(request) ? 'native' : 'wasm')
+    // Keep the native journal and its recovery Core separate from the local
+    // workspace, even if an independent simulation loses its native process.
+    const reply = engine === 'native'
+        ? await executeNative(request)
+        : {result: (local ??= new Core()).call(operation, data)}
+    last = engine === 'native' && native ? 'native' : 'wasm'
+    if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
+        const clear = (operation === 'run' || operation === 'projectSource') && data.length <= 64 &&
+            /^\s*clear\s*;?\s*$/.test(typeof data === 'string' ? data : Buffer.from(data).toString())
+        workspace = clear ? undefined : engine
+    }
+    choice = separate && workspace
+        ? 'Auto · variables conservées, dernière opération indépendante en ' + (last === 'native' ? 'natif' : 'WebAssembly')
+        : engine === 'native' && wasm ? reason
+        : pinned && workspace ? 'Auto · moteur conservé pour les variables'
+        : last === 'native' ? 'Auto · calcul intensif ou entrée volumineuse' : 'Auto · traitement local'
+    return reply
+}
+
 // Both engines create a detached-from-session Uint8Array for binary exports.
 // Transfer its standalone backing store instead of cloning it a second time.
 function respond(reply: { result?: unknown, error?: string }) {
@@ -87,7 +143,7 @@ if (!MFV_TARGET || workerData?.wasm) {
     let queue = Promise.resolve()
     parentPort!.on('message', request => {
         queue = queue.then(async () => {
-            try { respond(await execute(request)) }
+            try { respond(await (workerData?.auto ? automatic(request) : executeNative(request))) }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         })
     })

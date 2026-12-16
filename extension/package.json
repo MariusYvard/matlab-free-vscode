@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.31.0",
+  "version": "0.32.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -63,10 +63,10 @@
       "properties": {
         "matlabFree.engine": {
           "type": "string",
-          "enum": ["auto", "wasm"],
+          "enum": ["auto", "native", "wasm"],
           "default": "auto",
           "scope": "machine",
-          "description": "Moteur des nouvelles sessions. Auto utilise le moteur natif embarqué si disponible. Choisissez wasm pour imposer WebAssembly."
+          "description": "Moteur des nouvelles sessions. Auto choisit selon le calcul et conserve le moteur des variables jusqu’à clear. Native privilégie le binaire fourni. Wasm impose WebAssembly."
         }
       }
     },

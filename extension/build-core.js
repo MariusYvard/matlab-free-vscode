@@ -15,14 +15,23 @@ const targets = [target]
 for (const name of ['mfv-worker', 'mfv-worker.exe']) fs.rmSync(path.join('out',name),{force:true})
 if (process.env.MFV_BUILD_NATIVE) {
     const host = execFileSync('rustc', ['-vV'], {encoding:'utf8'}).match(/^host: (\S+)/m)[1]
-    if (!host.startsWith('x86_64-') || !host.includes(process.platform === 'win32' ? 'windows' : 'linux'))
-        throw Error('Rust host mismatch')
+    const platform = process.platform + '-' + process.arch
+    const hosts = {
+        'win32-x64': ['x86_64-pc-windows-msvc','x86_64-pc-windows-gnu'],
+        'linux-x64': ['x86_64-unknown-linux-gnu'],
+        'linux-arm64': ['aarch64-unknown-linux-gnu'],
+        'darwin-x64': ['x86_64-apple-darwin'],
+        'darwin-arm64': ['aarch64-apple-darwin']
+    }
+    if (platform !== process.env.MFV_BUILD_NATIVE || !hosts[platform]?.includes(host))
+        throw Error('Rust host mismatch: ' + host + ' / ' + platform)
     targets.push(host)
     execFileSync('cargo', ['build','--locked','--release','--target',host,'--bin','mfv-worker'], {
         cwd: path.join(root,'core'), stdio:'inherit'
     })
     const exe = process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker'
     fs.copyFileSync(path.join(targetDir,host,'release',exe), path.join('out',exe))
+    if (process.platform !== 'win32') fs.chmodSync(path.join('out',exe),0o755)
 }
 
 // Include notices for the union of linked platforms.

@@ -56,6 +56,7 @@ jobs:
           (cd extension && npm run package:native)
           python test/check_vsix.py "$(node -p "require('./extension/package.json').version")" linux-x64
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=native-worker.json python test/parity/compare.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=auto-worker.json python test/parity/compare.py
       - name: Time the native release build and the packaged VSIX on this runner
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')
@@ -67,7 +68,8 @@ jobs:
           unzip -q "$portable" extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
           node test/perf/worker.cjs "$RUNNER_TEMP/bench/extension/out/worker.js" test/perf test/parity/mfv_decay.slx
           node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx native
-          python test/perf/report.py test/perf "$portable" "$native"
+          node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx auto
+          python test/perf/report.py test/perf "$portable" "$native" --auto
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,6 +82,7 @@ jobs:
             test/perf/matlab.json
             worker.json
             native-worker.json
+            auto-worker.json
             comparison.json
           if-no-files-found: warn
           retention-days: 30

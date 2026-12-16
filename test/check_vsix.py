@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -12,7 +14,7 @@ version = manifest['version']
 if len(sys.argv) > 1 and version != sys.argv[1]:
     sys.exit(f'Requested release differs from package version {version}')
 target = sys.argv[2] if len(sys.argv)>2 else ''
-assert target in ('', 'win32-x64', 'linux-x64')
+assert target in ('', 'win32-x64', 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64')
 suffix = f'-{target}' if target else ''
 package = extension / f'matlab-free-vscode{suffix}-{version}.vsix'
 with zipfile.ZipFile(package) as archive:
@@ -25,9 +27,18 @@ with zipfile.ZipFile(package) as archive:
     if binaries != ([exe] if target else []):
         sys.exit(f'Unexpected runtime binaries: {binaries}')
     if target:
-        if not archive.read(exe).startswith(b'MZ' if target == 'win32-x64' else b'\x7fELF'):
-            sys.exit('Unexpected executable format')
-        if target == 'linux-x64' and not (archive.getinfo(exe).external_attr >> 16 & 0o111):
+        image = archive.read(exe)
+        arm = target.endswith('-arm64')
+        if target == 'win32-x64':
+            pe = int.from_bytes(image[60:64], 'little')
+            valid = image.startswith(b'MZ') and image[pe:pe+6] == b'PE\x00\x00\x64\x86'
+        elif target.startswith('linux-'):
+            valid = image.startswith(b'\x7fELF\x02\x01') and int.from_bytes(image[18:20], 'little') == (183 if arm else 62)
+        else:
+            valid = image.startswith(b'\xcf\xfa\xed\xfe') and int.from_bytes(image[4:8], 'little') == (0x100000c if arm else 0x1000007)
+        if not valid:
+            sys.exit('Unexpected executable format or architecture for ' + target)
+        if target != 'win32-x64' and not (archive.getinfo(exe).external_attr >> 16 & 0o100):
             sys.exit('Missing execute permission')
     for key, xml_key, expected in [('publisher', 'Publisher', 'MariusYvard'),
                                     ('name', 'Id', 'matlab-free-vscode'),
@@ -53,4 +64,12 @@ with zipfile.ZipFile(package) as archive:
                 sys.exit(f'External interpreter reference in {path}')
     if any(path.endswith(('.vsix', '.map', '.env')) or '/node_modules/' in path for path in archive.namelist()):
         sys.exit('Unexpected development files')
+    if target and '--smoke' in sys.argv[3:]:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('extension/out/worker.js', 'extension/out/mfv_core.wasm', exe):
+                asset = Path(archive.extract(name, tmp))
+                if name == exe and target != 'win32-x64':
+                    asset.chmod(archive.getinfo(name).external_attr >> 16 & 0o777)
+            subprocess.run(['node', str(extension / 'test/package-smoke.cjs'),
+                            str(Path(tmp) / 'extension/out/worker.js')], check=True)
 print(f'{package.name} SHA256 {hashlib.sha256(package.read_bytes()).hexdigest()}')

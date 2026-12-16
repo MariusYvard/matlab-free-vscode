@@ -24,6 +24,11 @@ exports.run = async function () {
     const outline=await commands.executeCommand('vscode.executeDocumentSymbolProvider',doc.uri)
     assert.deepEqual(outline.map(s=>s.name),['Test','Deux'])
     await commands.executeCommand('matlab-free.clearWorkspace')
+    const small = await workspace.openTextDocument({language:'matlab', content:'n=41; disp(n+1)'})
+    await window.showTextDocument(small)
+    assert.equal((await commands.executeCommand('matlab-free.runFile')).text,'42\n')
+    assert.equal((await commands.executeCommand('matlab-free.runtime')).engine,'wasm')
+    await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
 
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
     const root = require('node:path').resolve(__dirname, '../../examples')

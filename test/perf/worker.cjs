@@ -5,8 +5,9 @@ const fs=require('node:fs')
 const path=require('node:path')
 const [file,out,model,backend='vsix']=process.argv.slice(2)
 
-async function session(file,run){
-    const worker=new Worker(path.resolve(file))
+const auto = require.main === module && backend === 'auto'
+async function session(file,run,workerData={auto},autoEngine='wasm'){
+    const worker=new Worker(path.resolve(file),{workerData})
     function call(operation,data){
         return new Promise((resolve,reject)=>{
             const fail=err=>{worker.off('message',done);reject(err)}
@@ -24,7 +25,7 @@ async function session(file,run){
         const result = await run(call)
         if (require.main === module) {
             const info = await call('runtime')
-            if (info.engine !== (backend === 'native' ? 'native' : 'wasm')) throw Error(JSON.stringify(info))
+            if (info.engine !== (auto ? autoEngine : backend === 'native' ? 'native' : 'wasm')) throw Error(JSON.stringify(info))
         }
         return result
     } finally { await worker.terminate() }
@@ -61,7 +62,7 @@ async function main(){
             samples[key]=times
             if(sim)fs.writeFileSync(path.join(out,backend+'-simulation.json'),JSON.stringify(result.traces[0].values))
             else fs.writeFileSync(path.join(out,backend+'-'+key+'.mat'),await call('save',''))
-        })
+        },undefined,key==='fourier'?'wasm':'native')
     }
     fs.writeFileSync(path.join(out,backend+'.json'),JSON.stringify(samples))
 }

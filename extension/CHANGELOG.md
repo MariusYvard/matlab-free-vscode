@@ -1,5 +1,11 @@
 # Historique
 
+## 0.32.0
+
+- Sélection automatique du moteur selon le calcul, avec conservation du moteur de la session jusqu’à `clear` et option `native`.
+- Paquets Linux ARM64, macOS Intel et Apple Silicon, en complément de Windows x64, Linux x64 et du portable.
+- Contrôle de l’architecture et essai des deux moteurs depuis chaque VSIX natif extrait.
+
 ## 0.31.0
 
 - Produits matriciels SIMD en WebAssembly et réutilisation des matrices réelles dans les puissances.

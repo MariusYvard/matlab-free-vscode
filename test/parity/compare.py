@@ -37,7 +37,7 @@ def main():
         if 'MFV_VSIX' in os.environ:
             with zipfile.ZipFile(os.environ['MFV_VSIX']) as package:
                 names = ['worker.js', 'mfv_core.wasm']
-                if os.environ.get('MFV_EXPECT') == 'native':
+                if os.environ.get('MFV_EXPECT') in ('native','auto'):
                     names.append('mfv-worker.exe' if os.name == 'nt' else 'mfv-worker')
                 for name in names:
                     (Path(tmp)/name).write_bytes(package.read('extension/out/'+name))

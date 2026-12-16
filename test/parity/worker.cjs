@@ -2,7 +2,8 @@
 const fs=require('node:fs')
 const {Worker}=require('node:worker_threads')
 const [workerFile,operation,source,...args]=process.argv.slice(2)
-const worker=new Worker(workerFile)
+const auto = process.env.MFV_EXPECT === 'auto'
+const worker=new Worker(workerFile,{workerData:{auto}})
 function call(operation,data){
     return new Promise((resolve,reject)=>{
         worker.once('message',({error,result})=>error?reject(Error(error)):resolve(result))
@@ -20,6 +21,6 @@ async function main(){
         process.stdout.write(JSON.stringify(result))
     }else throw Error('Unsupported parity command')
     const info = await call('runtime')
-    if (info.engine !== (process.env.MFV_EXPECT || 'wasm')) throw Error(JSON.stringify(info))
+    if (auto ? !info.last || !info.reason.startsWith('Auto') : info.engine !== (process.env.MFV_EXPECT || 'wasm')) throw Error(JSON.stringify(info))
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>worker.terminate())

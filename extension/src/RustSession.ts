@@ -5,7 +5,8 @@ import type { Operation } from './Core'
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
     static preferWasm = () => false
-    runtime(): Promise<{engine: 'native' | 'wasm', reason: string}> {
+    static automatic = () => false
+    runtime(): Promise<{engine: 'native' | 'wasm' | 'idle', reason: string, last?: 'native' | 'wasm'}> {
         const task = this.queue.then(() => this.execute('runtime', ''))
         this.queue = task.then(() => {}, () => {})
         return task
@@ -71,12 +72,12 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
-        // Wait for the worker and native handshake (or WASM fallback) before
+        // Wait for worker startup (auto defers engine choice to the first calculation) before
         // starting a script's timeout. The queue keeps this first request exclusive.
         if (!this.worker && operation !== 'runtime') {
             return this.execute('runtime', '').then(() => this.execute(operation, data))
         }
-        const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm()}})
+        const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic()}})
         return new Promise((resolve, reject) => {
             const cleanup = () => {
                 clearTimeout(timer)

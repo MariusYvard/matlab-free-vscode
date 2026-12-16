@@ -513,6 +513,38 @@ test('runtime choice is real, including forced WebAssembly', async t => {
     assert.equal((await portable.runtime()).engine, 'wasm')
 })
 
+test('auto preserves variables across simulation, MAT and explicit clear', async t => {
+    const {RustSession} = bundle('RustSession')
+    RustSession.automatic = () => true
+    const s = new RustSession()
+    t.after(() => s.dispose())
+    const target = process.env.MFV_EXPECT || 'wasm'
+    await s.project('v=17; % svd(A)',async()=>undefined)
+    assert.equal((await s.runtime()).engine,'wasm')
+    const {systems} = await s.call('diagram',readFileSync('../examples/feedback.mdl'))
+    const report = await s.call('simulate',JSON.stringify([systems[0],5,0.01,1]))
+    assert.equal(report.time.length,501)
+    const info = await s.runtime()
+    assert.equal(info.engine,'wasm')
+    if (target === 'native') assert.equal(info.last,'native')
+    assert.equal((await s.call('run','b=svd(eye(2)); disp(v)')).text,'17\n')
+    assert.equal((await s.runtime()).engine,'wasm')
+    const saved = await s.call('save')
+    await s.project('clear;',async()=>undefined)
+    await assert.rejects(s.call('run','x=9; x(0)'))
+    await s.project('b=svd(eye(2));',async()=>undefined)
+    assert.equal((await s.runtime()).engine,target)
+    await s.call('load',saved)
+    await s.call('analyze','a=3;')
+    assert.equal((await s.call('run','disp(v)')).text,'17\n')
+    assert.equal((await s.runtime()).engine,target)
+    await s.call('run','clear v')
+    assert.equal((await s.runtime()).engine,target)
+    await s.call('run','clear')
+    await s.call('run','v=3;')
+    assert.equal((await s.runtime()).engine,'wasm')
+})
+
 test('native crash recovers committed inputs, binary data and resolved source', {
     skip: process.env.MFV_EXPECT !== 'native', timeout: 15000
 }, async t => {
@@ -573,6 +605,11 @@ test('a missing packaged executable falls back before the first assignment', {
         assert.equal((await call('runtime')).engine,'wasm')
         assert.equal((await call('run','disp(v+1)')).text,'20\n')
     })
+    await session(path.join(dir,'worker.js'),async call => {
+        await call('run','b=svd(eye(2));')
+        assert.equal((await call('runtime')).engine,'wasm')
+        assert.equal((await call('run','disp(b(1))')).text,'1\n')
+    },{auto:true})
 })
 
 test('journal switches to WebAssembly before exceeding the operation cap', {
