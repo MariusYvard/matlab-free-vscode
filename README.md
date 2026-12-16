@@ -19,6 +19,23 @@ Par **Marius Yvard**.
 
 Les commandes sont échantillonnées sur la grille de simulation. Le moteur et les convertisseurs sont des blocs locaux à signaux scalaires. La commutation détaillée et l’import général des réseaux Simscape restent à développer.
 
+### Mesures de la 0.30.0
+
+Sous Windows, les quatre appels à l’API de la 0.30 prennent les durées médianes suivantes en millisecondes, démarrage inclus. Les scripts sont identiques dans les deux cas.
+
+| Édition Windows | Quatre démarrages | Une session | Facteur |
+|---|---:|---:|---:|
+| Native | 381,070 | 102,334 | 3,72 × |
+| Portable | 194,821 | 50,135 | 3,89 × |
+
+Sur la FFT de 8 192 points avec un échantillon modifié à chaque appel, le VSIX portable passe de 0,273 à 0,204 ms (1,34 ×) puis de 0,226 à 0,172 ms (1,32 ×) sous Windows. Chaque campagne comporte cinq séries de 31 appels par version. Pour 64 FFT de 1 000 points, les facteurs atteignent 2,77 × et 2,88 ×. Le gain est plus faible en natif sur le signal modifié (1,07 × puis 1,05 ×).
+
+Sur le serveur Linux, Rust seul obtient une médiane inférieure à MATLAB sur 2 des sept scripts. Le VSIX natif, échanges compris, devance MATLAB sur la réponse à un échelon (0,310 ms contre 1,477 ms). MATLAB est plus rapide sur les six autres scripts, dont la FFT (0,168 ms contre 0,307 ms pour le VSIX natif). La SVD répétée peut réutiliser les valeurs singulières. Les conditions du serveur diffèrent d’une exécution à l’autre. Ce classement ne démontre aucune supériorité générale.
+
+Sur les références MATLAB R2025b, Simulink et Simscape, 122 sorties totalisant 84 032 valeurs respectent les tolérances. Les huit scénarios de performance contrôlent séparément 112 834 valeurs. Les contrôles locaux couvrent également quatre filtres FIR et deux cas de filtrage aller-retour comparés à SciPy, la réponse analytique du moteur et les séquences d’activation et de déclenchement. Ces essais ne couvrent qu’une partie des modèles et des toolboxes.
+
+[Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49758531090) · [Mesures et régressions](docs/performances.md) · [Rapport hors ligne](docs/performances-0.30.0.html) · [Données](docs/benchmark-0.30.0.json)
+
 ## Version 0.29.0
 
 Ajustez une courbe à des mesures avec `lsqnonlin`. Dans cet exemple, le moteur estime une amplitude et un taux de décroissance à partir de neuf observations.
