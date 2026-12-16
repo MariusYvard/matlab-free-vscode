@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.34.0
+# Compatibilité de MATLAB Free 0.35.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Traces binaires | Simulation dans la visionneuse et l’éditeur, import explicite des sorties dans la session. Les figures ordinaires ne passent pas par ce protocole. | [Transport](rust.md), [sonde VS Code](../extension/test/webview-roundtrip.cjs), [visionneuse](../extension/test/viewer.cjs) |
+| Décomposition en valeurs singulières | Matrices denses réelles ou complexes jusqu’à 256 × 256, facteurs complets ou réduits, conditionnement en norme 2. | [Formes](svd-035.md), [MATLAB](../test/parity/svd_forms.m), [SciPy](../test/parity/check_svd_forms.py) |
+| Tables d’étalonnage | Interpolation 1D et bilinéaire 2D sur axes strictement croissants. Pas de splines, de tables à plus de deux axes ni de certification de l’export dans Simulink. | [Profil](etalonnage.md), [tests](../core/tests/lookup.rs) |
+| Bilan de rotation | Option expérimentale propre au moteur. Travail, stockage, dissipation et résidu pour des réseaux linéaires. | [Conventions](bilan-rotation.md), [comparaison analytique](../core/tests/rotation_energy.rs) |
 | Matrices binaires | API de session v1, doubles réels ou complexes non vides en colonnes, un million d’éléments au maximum. Pas de matrices creuses ni de tenseurs dans ce protocole. | [Contrat](rust.md), [hôte VS Code](../extension/test/vscode.cjs), [reprise](../extension/test/core.test.cjs) |
 | Temps et fréquence | `spectrogram` sur vecteurs avec cinq arguments explicites et choix de plage facultatif. Fenêtres Tukey, Gauss et Blackman-Harris. Pas de réassignation. | [Périmètre](signal-034.md), [SciPy](../test/parity/check_timefreq.py), [MATLAB](../test/parity/timefreq.m) |
 | Blocs scalaires | Quantification et arrondi. Édition de six blocs supplémentaires. Export SLX expérimental. | [Exemple et limites](quantification.md), [contrôles](../core/tests/quantization.rs) |
@@ -22,7 +26,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Réduire les copies vers la webview et le retour JSON des blocs To Workspace. Mesurer séparément le coût du dessin et la mémoire de l’hôte et du processus natif.
-2. Étendre le corpus sur données variables aux systèmes mal conditionnés, FFT de tailles premières, SVD et scripts multifichiers de robotique.
-3. Qualifier les conversions avec des inventaires de métadonnées et signaler toute perte avant export.
-4. Ajouter des références de bilans énergétiques et d’événements hybrides avant d’étendre les réseaux physiques.
+1. Mesurer le dessin et la mémoire des webviews avec plusieurs courbes, puis évaluer un transport binaire pour les figures 2D et 3D.
+2. Réduire la latence haute des petits calculs et de la SVD sur matrices changeantes. Ajouter des systèmes mal conditionnés et des scripts multifichiers de robotique au banc.
+3. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
+4. Tester les bilans d’énergie sur des réseaux couplés et les événements hybrides sur des références indépendantes.

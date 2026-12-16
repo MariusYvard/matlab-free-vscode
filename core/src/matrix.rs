@@ -457,6 +457,14 @@ impl Matrix {
             return Ok(a.typed(logical));
         }
         if a.rows == b.rows && a.cols == b.cols {
+            // Select the operation once so LLVM can vectorize the contiguous
+            // product. Keep the complex formula, including signed zeros.
+            if op == ".*" {
+                for (x, y) in a.data.iter_mut().zip(&b.data) {
+                    *x *= *y;
+                }
+                return Ok(a.typed(false));
+            }
             for (x, y) in a.data.iter_mut().zip(&b.data) {
                 *x = apply(*x, *y);
             }
@@ -931,6 +939,21 @@ mod tests {
                 assert_eq!(output.im.to_bits(), expected.im.to_bits());
             }
         }
+    }
+
+    #[test]
+    fn elementwise_product_preserves_aliases_and_complex_signs() {
+        let a = Matrix::new(13, 17, |i, j| Z::new(i as f64 - 2., -(j as f64))).unwrap();
+        let b = Matrix::new(13, 17, |i, j| Z::new(-(j as f64), i as f64)).unwrap();
+        for rhs in [&a, &b] {
+            let product = a.clone().binary(".*", rhs.clone()).unwrap();
+            for (i, z) in product.data.iter().enumerate() {
+                let expected = a.data[i] * rhs.data[i];
+                assert_eq!(z.re.to_bits(), expected.re.to_bits());
+                assert_eq!(z.im.to_bits(), expected.im.to_bits());
+            }
+        }
+        assert_eq!(a.get(2, 3), Z::new(0., -3.));
     }
 
     #[test]

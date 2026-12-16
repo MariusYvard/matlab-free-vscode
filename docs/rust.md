@@ -2,6 +2,24 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.35.0
+
+### De la simulation à l’oscilloscope
+
+La réponse `MFT1` contient un en-tête de 16 octets, les métadonnées JSON alignées sur huit octets, le temps et une colonne de doubles par trace. Le worker transfère la réponse à l’hôte. `RustSession.traceFrame` isole les octets utiles si le tampon contient d’autres données. L’éditeur et la visionneuse transmettent cet `ArrayBuffer` par `postMessage`. Le [décodeur commun](../extension/src/Binary.ts) contrôle la structure et fournit des vues `Float64Array` à l’oscilloscope. La réception des anciens tableaux reste possible.
+
+L’hôte conserve la dernière trame de la visionneuse pour une importation explicite. La webview demande l’import, sans fournir les valeurs. L’opération 31 lit les doubles dans Rust. Les contrôles de nom, de regroupement, de décimation et de collision sont communs avec la voie JSON. L’écriture reste transactionnelle et s’inscrit dans le journal borné de reprise native. Les figures MATLAB ordinaires conservent leur chemin existant.
+
+La [sonde VS Code](../extension/test/webview-roundtrip.cjs) utilise le panneau d’une extension de test qui déclare une version récente de VS Code. L’[API Webview](https://code.visualstudio.com/api/references/vscode-api#Webview) prend en charge les tampons binaires. Des copies restent possibles entre processus et au passage du module WebAssembly. Aucune mémoire partagée générale n’est nécessaire.
+
+### FFT et algèbre linéaire
+
+Le chemin SIMD WebAssembly prépare deux arguments réels à la fois sur les grilles admissibles de sinus et de cosinus. Les cas non couverts reprennent le calcul scalaire. Pour au moins 32 éléments, la division par une puissance de deux réelle normale utilise son inverse exact. Les autres diviseurs conservent la division. Le test [FFT sur entrées variables](fft-034.cjs) distingue la création du signal, la mise à jour d’un point et les appels identiques.
+
+Le moteur conserve un spectre dense par session quand la plus petite dimension atteint huit. La forme et la nature logique doivent correspondre. Les données doivent partager le même stockage ou présenter les mêmes bits. Une écriture indexée ou un changement de forme force donc une nouvelle vérification. La [SVD](svd-035.md) reconnaît les diagonales exactes et distingue valeurs seules et facteurs. Les scripts [varysvd](../test/perf/varysvd.m) et [rankpair](../test/perf/rankpair.m) séparent une décomposition nouvelle d’une réutilisation dans le même script.
+
+Les [tables d’étalonnage](etalonnage.md) et le [bilan de rotation](bilan-rotation.md) documentent les conventions, exemples et restrictions de simulation.
+
 ## Ajouts de la 0.34.0
 
 ### Échanger une matrice depuis une autre extension
