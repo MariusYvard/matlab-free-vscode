@@ -29,6 +29,12 @@ Les sept premières lignes donnent 7/7 pour Rust seul et 5/7 pour le worker auto
 
 Le premier appel avec création du worker prend en mode automatique 36,51 ms en médiane et 41,51 ms au p95 sur onze essais. À chaud, les chiffres correspondants sont 0,066 et 0,102 ms. Voir le rapport pour les autres modes.
 
+### Contrôles supplémentaires sur Windows x64
+
+Sur les deux moteurs du VSIX Windows, [le contrôle FFT](fft-primes.py) fait varier les deux fréquences de signaux réels et complexes de 257, 509, 997, 4 093, 8 191, 8 192 et 16 384 points. NumPy vérifie séparément le signal, le spectre et la reconstruction. Pour chaque moteur, 56 scripts donnent 168 sorties sur 926 952 valeurs. Écart absolu maximal du spectre inférieur à 4,1 × 10⁻¹². Depuis la racine du dépôt, utiliser `python docs/fft-primes.py chemin/extension/out/worker.js` avec le VSIX Windows extrait.
+
+Le [contrôle de mémoire](traces-memory.cjs) conserve 24 simulations de moteur de 20 001 points et mesure la variation du tas JavaScript après collecte. Les anciennes réponses occupent environ 22,0 à 23,1 Mo supplémentaires, les tableaux reconstruits depuis la trame binaire 9,7 Mo. Les vues typées retiennent exactement 7 683 456 octets de tampons et ajoutent environ 14 ko au tas. Les trames font 320 144 octets chacune. Les 591 037 octets de la représentation JSON réencodée servent de repère de taille, sans constituer une mesure des octets effectifs sur les tubes. Les essais dans les deux ordres excluent la mémoire du solveur, du processus natif et de l’affichage. Lancer `node --expose-gc docs/traces-memory.cjs ancien/extension/out nouveau/extension/out native` puis remplacer `native` par `wasm` pour les paquets portables. Ces observations locales ne donnent aucune garantie de pic mémoire en production.
+
 ### Comparaisons des paquets extraits
 
 Les campagnes sur deux versions alternent l’ordre des appels sur le même runner Linux x64. Le [script](bench-034.cjs) contrôle les réponses et le MAT des calculs changeants à chaque passage. Pour les simulations, il compare toutes les colonnes et métadonnées à la réponse historique et la vitesse finale à la solution analytique. Le facteur est le quotient des médianes ancienne et nouvelle. Chaque intervalle ci-dessous donne les extrêmes de trois campagnes indépendantes, sans mélanger les échantillons de machines différentes.
