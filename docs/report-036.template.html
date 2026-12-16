@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATLAB Free · Mesures 0.36.0</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:white;--ink:#172e47;--muted:#47617a;--line:#d6e0ea;--accent:#007363;--bad:#9b421a;--bar:#d0f0ea;--neutral:#e1e9fa}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1828;--card:#15253a;--ink:#edf5ff;--muted:#b1c6dc;--line:#364c65;--accent:#68e0c3;--bad:#ffbd8b;--bar:#154c48;--neutral:#263e62}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;margin:auto;max-width:1180px;padding:4vw}
+header,section,footer{margin:0 0 24px}header b,a,.good{color:var(--accent)}header b{letter-spacing:.11em;font-size:.82rem}h1{font-size:clamp(2rem,4vw,3rem);line-height:1.13;margin:14px 0}
+h2{font-size:1.2rem;margin:0 0 10px}p,footer{color:var(--muted);max-width:86ch}section{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:clamp(12px,2.4vw,28px)}
+nav,.stats{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}label{min-width:0;max-width:100%;font-size:.88rem;color:var(--muted)}
+@media(max-width:600px){nav label,nav select{width:100%}p,small,footer,summary{overflow-wrap:anywhere}}
+select{display:block;color:var(--ink);background:var(--card);border:1px solid var(--muted);padding:9px;border-radius:6px;font:inherit;max-width:100%}
+.stats div{flex:1;min-width:170px;padding:12px 0;border-top:3px solid var(--accent)}.stats strong{display:block;font-size:1.8rem}
+.scroll{overflow:auto}table{width:100%;font-size:.92rem;font-variant-numeric:tabular-nums;border-collapse:collapse;white-space:nowrap}th,td{padding:10px;text-align:right;border-bottom:1px solid var(--line)}th:first-child{text-align:left}th{font-weight:550}
+td{background:linear-gradient(to right,var(--color,var(--neutral)) var(--w,0%),transparent 0)}.bad{color:var(--bad)}summary{cursor:pointer}small{color:var(--muted)}[hidden]{display:none}
+</style>
+<header><b>MATLAB FREE &nbsp; / &nbsp; 0.36.0</b><h1>Figures 2D et 3D, FFT et SVD</h1>
+<p>Mesures sous Windows et Linux x64 du 16 décembre 2026. Les temps des workers incluent les échanges avec le moteur. Ils excluent l’ouverture de VS Code et le dessin des figures.</p>
+<div class="stats" id="stats"></div></header>
+<section><h2>Comparer les latences</h2>
+<nav><label>Banc<select id="bank"><option value="ref">MATLAB R2025b et moteurs</option><option value="native">Versions · Natif</option><option value="wasm">Versions · Portable</option><option value="fft">FFT portable · sans worker</option></select></label>
+<label>Indicateur<select id="stat"><option value="p50">Médiane</option><option value="p95">95ᵉ percentile</option></select></label>
+<label id="pick" hidden>Campagne<select id="run"></select></label></nav>
+<p id="machine"></p><div class="scroll" tabindex="0"><table id="cases"></table></div>
+<p id="note" aria-live="polite"></p><small>Les barres sont proportionnelles à la durée sur une même ligne. Un temps plus court est préférable. Le facteur est le temps de la version de référence divisé par celui de la 0.36.</small></section>
+<section><h2>La 0.36 est-elle plus rapide que la 0.35 ?</h2>
+<p id="trend"></p>
+<div class="scroll" tabindex="0"><table id="across"></table></div>
+<p>Un facteur supérieur à 1 correspond à une accélération. Le décompte indique combien de campagnes ont une durée inférieure en 0.36. Les différences proches de 1 peuvent varier avec la machine et la charge.</p></section>
+<section><h2>Aller-retour dans une webview VS Code</h2>
+<p id="channel"></p>
+<div class="scroll" tabindex="0"><table id="transport"></table></div>
+<p>Chaque profil reçoit une simulation de 20 001 points et deux figures de 8 192 points. Les envois alternent entre tableaux JavaScript et tampons binaires. Cette sonde compare les représentations dans la même version. La webview lit chaque valeur et renvoie la somme de contrôle. Le calcul du modèle, la préparation des messages et le dessin sont exclus. Les durées de ce tableau ne s’additionnent pas aux mesures Linux.</p></section>
+<section><h2>Démarrage et session chaude</h2><p>Première affectation scalaire avec création du worker sur 11 essais, puis affectation en session ouverte sur 31 essais. Temps en millisecondes.</p>
+<div class="scroll" tabindex="0"><table id="startup"></table></div></section>
+<section><h2>Contrôles numériques</h2><p>Les quatre configurations respectent les tolérances sur 193 sorties. Les chronométrages vérifient séparément les résultats finaux des seize scénarios, soit 149 800 valeurs par configuration.</p>
+<details><summary>Voir les écarts absolus maximaux des 193 sorties</summary><div class="scroll" tabindex="0"><table id="errors"></table></div></details></section>
+<footer>Les scores historiques excluent la simulation et les huit ajouts. La simulation reçoit un modèle déjà analysé dans les workers. MATLAB prépare le modèle Simulink et collecte les résultats. Ces mesures ne démontrent aucune parité générale.<br>
+<a href="https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307846">Références MATLAB</a> · <a href="benchmark-0.36.0.json">Échantillons JSON</a> · <a href="https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/performances.md">Protocole</a></footer>
+<script type="application/json" id="raw"><!--DATA--></script>
+<script>
+const $=id=>document.getElementById(id), d=JSON.parse($('raw').textContent), t=d.linux
+const names={curve:'Courbe 2D · 8 192 points',space:'Trajectoire 3D · 8 192 points',gallery:'Galerie de figures',startup:'Premier appel du worker',matrix:'Produit 128²',large:'Produit 256²',power:'Puissance 32',fourier:'FFT · 8 192',filtering:'Filtrage',singular:'SVD',response:'Échelon',simulation:'Simulation¹',drift:'Produit modifié',sweep:'FFT modifiée',solve:'Système modifié',vector:'Produit vectoriel',scalar:'Scalaire',repeatedSolve:'Système répété',reduction:'Somme de carrés',sequence:'16 scripts dépendants',inputs:'Création du signal',increment:'FFT · un élément modifié',repeated:'FFT · même vecteur',changing:'FFT · deux fréquences modifiées',shortTrace:'Simulation · 201 points',longTrace:'Simulation · 20 001 points',workspace:'Import · 60 003 valeurs',primefft:'FFT · 997 points variables',varysvd:'SVD · matrice modifiée',rankpair:'SVD et rang · matrice modifiée'}
+const fmt=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:3,maximumFractionDigits:3})
+const engines=['matlab','rust','vsix','native','auto']
+const score=k=>Object.entries(t.cases).slice(0,7).filter(([,v])=>v.timings[k].p50<v.timings.matlab.p50).length
+$('stats').innerHTML='<div><strong>87 762</strong>valeurs de référence</div><div><strong>'+score('rust')+' / 7</strong>Rust seul devant MATLAB</div><div><strong>'+score('auto')+' / 7</strong>Auto devant MATLAB</div>'
+d.pairs.forEach((v,i)=>$('run').add(new Option(v.wasm.previous+' → 0.36 · '+v.cpu+' · '+v.run,i)))
+function header(list){return '<thead><tr>'+list.map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead>'}
+function row(label,a,factor=false){
+    const min=Math.min(...a),max=Math.max(...a),f=a[0]/a[1]
+    return '<tr><th scope="row">'+label+'</th>'+a.map(x=>'<td style="--w:'+100*x/max+'%;--color:var(--'+(x===min?'bar':'neutral')+')">'+fmt(x)+'</td>').join('')+(factor?'<td class="'+(f>=1?'good':'bad')+'">'+f.toFixed(2).replace('.',',')+' ×</td>':'')+'</tr>'
+}
+function draw(){
+    const k=$('bank').value,ref=k==='ref',s=$('stat').value,pair=d.pairs[+$('run').value],b=ref?t:pair[k]
+    $('channel').textContent='Windows x64 · VS Code '+d.webview.portable.version+' · 5 passages de chauffe et 31 mesures en ms'
+    $('transport').innerHTML=header(['Profil · '+(s==='p50'?'médiane':'95ᵉ percentile'),'Tableaux','Binaire','Facteur'])+Object.entries(d.webview).flatMap(([label,v])=>[["Simulation",v],["Courbe 2D",v.figures.curve],["Trajectoire 3D",v.figures.space]].map(([caseName,series])=>row((label==='portable'?'Portable':'Natif')+' · '+caseName+' · '+(series.bytes/1024).toLocaleString("fr-FR",{maximumFractionDigits:2})+' Kio',[series.stats.arrays[s],series.stats.binary[s]],true))).join('')
+    $('trend').textContent='Médiane des rapports 0.35 / 0.36 sur '+d.pairs.length+' campagnes Linux x64, selon '+(s==='p50'?'la médiane':'le 95ᵉ percentile')+' de chaque série.'
+    $('across').innerHTML=header(['Scénario','Portable','Gains','Natif','Gains'])+Object.keys(pair.wasm.cases).map(key=>{
+        return '<tr><th scope="row">'+names[key]+'</th>'+['wasm','native'].map(engine=>{
+            const ratios=d.pairs.map(v=>v[engine].cases[key]).map(c=>c.old[s]/c.current[s]).sort((a,b)=>a-b)
+            const f=(ratios[(ratios.length-1)>>1]+ratios[ratios.length>>1])/2
+            return '<td class="'+(f>=1?'good':'bad')+'">'+fmt(f)+' ×</td><td>'+ratios.filter(v=>v>1).length+' / '+ratios.length+'</td>'
+        }).join('')+'</tr>'
+    }).join('')
+    $('pick').hidden=ref
+    $('machine').textContent=(ref?t.cpu:pair.cpu)+(k==='fft'?' · millisecondes par appel · 40 moyennes de 32 appels':' · millisecondes · 5 passages de chauffe et 31 mesures')
+    $('cases').innerHTML=header(ref?['Scénario','MATLAB','Rust seul','Portable','Natif','Auto']:['Scénario',pair.wasm.previous,'0.36.0','Facteur'])+'<tbody>'+Object.entries(b.cases).map(([key,v])=>row(names[key],ref?engines.map(e=>v.timings[e][s]):[v.old[s],v.current[s]],!ref)).join('')+'</tbody>'
+    $('note').innerHTML=ref?'Les produits, puissances, FFT et SVD répétés peuvent utiliser le cache. Pour les entrées modifiées, la valeur du passage est injectée dans le texte du script avant chaque mesure. Le coût d’interprétation est inclus. ¹ Voir la réserve sur la simulation en pied de page.':(k==='fft'?'Appels directs au module WebAssembly. Deux ordres de chargement, dix lots de chauffe par ordre. Contrôle du fichier MAT à la fin de chaque lot. Le scénario à deux fréquences change également la seconde composante du signal.':'Les figures incluent le calcul et le retour au processus hôte, avec lecture de la trame en 0.36. Les simulations utilisent déjà un retour binaire dans les deux versions. Le rendu et le canal VS Code sont exclus. L’import compare deux messages déjà préparés. Pic RSS du banc séparé de 80 produits en Kio&ensp;'+b.rssKiB.join(' → '))+' · <a href="https://github.com/MariusYvard/matlab-free-vscode/actions/runs/'+pair.run+'">Exécution GitHub</a>'
+}
+document.querySelectorAll('select').forEach(el=>el.onchange=draw)
+$('startup').innerHTML=header(['Moteur','Démarrage p50','Démarrage p95','Chaud p50','Chaud p95'])+[['Portable',t.cold,t.warm],['Natif',t.nativeCold,t.nativeWarm],['Auto',t.autoCold,t.autoWarm]].map(([label,c,w])=>'<tr><th>'+label+'</th>'+[c.p50,c.p95,w.p50,w.p95].map(x=>'<td>'+fmt(x)+'</td>').join('')+'</tr>').join('')
+$('errors').innerHTML=header(['Sortie','Valeurs','CLI','Portable','Natif','Auto'])+Object.entries(d.parity.comparison).map(([key,v])=>'<tr><th>'+key+'</th><td>'+v.count+'</td>'+Object.values(d.parity).map(r=>'<td>'+r[key].maxAbs.toExponential(2)+'</td>').join('')+'</tr>').join('')
+draw()
+</script></html>

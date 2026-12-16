@@ -18,6 +18,14 @@ Par **Marius Yvard**.
 - **Modèles** — [les tables à paliers](examples/paliers.mdl) complètent les [tables d’étalonnage](docs/etalonnage.md) avec deux modes d’interpolation supplémentaires.
 - **Thermique** — [le modèle de convection](examples/convection.mdl) illustre la [conversion des températures absolues et des écarts](docs/convection.md) sur un réseau expérimental.
 
+### Résultats de la 0.36.0
+
+Sur cinq campagnes Linux appariées face à la 0.35, le calcul et le retour au processus hôte d’une figure de 8 192 points sont entre 2,71 et 3,75 fois plus rapides selon le moteur et la dimension. Ces mesures excluent le dessin. La FFT portable de 997 points et la SVD native sur matrice renouvelée progressent. La SVD native répétée et la simulation longue portable ralentissent.
+
+Les quatre configurations Linux valident 193 sorties et 87 762 valeurs face à MATLAB R2025b Update 7. Le banc de performances vérifie séparément 149 800 valeurs. Sur les sept scripts historiques, Rust seul obtient sept médianes inférieures à MATLAB et le mode automatique en obtient cinq, échanges avec le worker compris.
+
+[VSIX dans GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307887) · [Rapport interactif à ouvrir localement](docs/performances-0.36.0.html) · [Échantillons JSON](docs/benchmark-0.36.0.json) · [Méthode](docs/performances.md) · [Compatibilité](docs/compatibilite.md)
+
 ## Version 0.35.0
 
 - **Simulation** — le moteur envoie les traces binaires à l’oscilloscope et à l’éditeur. Pour importer les sorties dans la session, essayez [atelier.m](examples/atelier.m) avec [atelier.mdl](examples/atelier.mdl).

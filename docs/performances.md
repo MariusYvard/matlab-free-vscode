@@ -1,5 +1,74 @@
 # Performances de MATLAB Free
 
+## Version 0.36.0 du 16 décembre 2026
+
+[Rapport interactif](performances-0.36.0.html) · [Données brutes](benchmark-0.36.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307846) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307887)
+
+### Retour des figures et latence dans VS Code
+
+Sur cinq campagnes Linux x64, le temps médian de calcul et de retour des figures à l’hôte diminue dans chaque campagne. Le [banc](bench-036.cjs) compare les tableaux historiques au décodage de la [trame MFP1](rust.md). Il vérifie l’égalité du rapport complet après chaque mesure. La génération du HTML, le trajet jusqu’à la webview et le dessin ne font pas partie de cette comparaison.
+
+| Scénario | Facteur portable | Facteur natif |
+|---|---:|---:|
+| Courbe de 8 192 points | 3,449 | 2,713 |
+| Trajectoire 3D de 8 192 points | 3,752 | 2,960 |
+| [Galerie mixte](../examples/figures.m) | 2,878 | 2,626 |
+| Création du worker et premier affichage texte | 1,005 | 1,008 |
+
+Les facteurs sont les médianes de cinq rapports de temps 0.35.0 / 0.36.0. Une valeur supérieure à 1 indique une accélération. Le premier appel crée un worker neuf, demande le diagnostic préalable en 0.35 seulement, vérifie le résultat de `disp(6*7)` et exclut la fermeture. Le bénéfice de supprimer cet échange reste inférieur à 1 % en médiane.
+
+Sur Windows x64, la [sonde VS Code 1.150.0](../extension/test/webview-roundtrip.cjs) mesure séparément les deux représentations dans la **même version 0.36**. Elle chronomètre l’aller-retour, la lecture de toutes les valeurs et la somme de contrôle. Les durées ci-dessous sont en millisecondes après cinq échauffements et 31 mesures alternées. Elles excluent la construction du message et le rendu. On ne peut pas les additionner aux résultats Linux.
+
+| Profil et données | Tableaux p50 | Binaire p50 | Tableaux p95 | Binaire p95 |
+|---|---:|---:|---:|---:|
+| Portable, courbe | 7,668 | 3,205 | 17,907 | 8,249 |
+| Portable, 3D | 10,884 | 3,304 | 12,704 | 5,454 |
+| Natif, courbe | 7,856 | 2,994 | 13,851 | 6,052 |
+| Natif, 3D | 10,947 | 3,414 | 13,375 | 4,309 |
+
+### FFT, SVD et autres régressions
+
+Les campagnes [1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837845327), [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837865995), [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837892149), [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837912793) et [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837934364) utilisent les VSIX extraits sur des processeurs Intel Xeon 6975P-C, 6973P-C et AMD EPYC 9V74. Chaque paire partage la même machine. Le rapport donne les 25 scénarios par moteur, les échantillons, le p95 et les empreintes des fichiers. Les deux versions utilisent le format binaire des simulations.
+
+| Scénario | Facteur portable | Facteur natif |
+|---|---:|---:|
+| FFT complexe de 997 points variables | 1,081 | 1,010 |
+| FFT de 8 192 points, deux fréquences modifiées | 0,991 | 0,976 |
+| FFT de 8 192 points répétée | 0,991 | 0,992 |
+| SVD sur une nouvelle matrice réelle | 1,083 | 1,147 |
+| SVD et rang sur une matrice renouvelée | 1,054 | 1,078 |
+| SVD répétée | 1,029 | 0,944 |
+| Affectation scalaire | 0,905 | 0,980 |
+| Simulation de 20 001 points | 0,921 | 1,002 |
+| Résolution répétée d’un système | 1,024 | 0,867 |
+
+Les deux régressions ciblées de la 0.35 changent de sens dans les cinq campagnes, pour la FFT portable de longueur 997 et la SVD native sur matrice renouvelée. Le facteur médian au p95 vaut respectivement 1,137 et 1,219. Les [appels directs WebAssembly](fft-036.cjs) donnent 1,243 sur le script de longueur 997 et 1,004 sur celui à deux fréquences. Ce test inclut la préparation des données. Il ne prouve aucune accélération générale du noyau FFT. Chaque série comporte 40 moyennes de 32 appels, avec deux ordres de chargement et contrôle du fichier MAT après chaque lot.
+
+La SVD répétée en natif ralentit d’environ 6 % en médiane. Le temps de la longue simulation portable augmente d’environ 9 % et celui de l’affectation portable de 10 %, dans les deux cas avec cinq ralentissements sur cinq. Le [contrôle Windows complémentaire](latency-036.cjs), sur un poste chargé, donne des facteurs de 0,988 et 1,007 pour la simulation WebAssembly sans worker selon l’ordre de chargement. Pour la SVD native répétée en boucles de 32, les facteurs sont 1,169 et 0,879. Ces résultats ne permettent pas d’attribuer les ralentissements Linux à une cause unique. Les écarts restent à traiter.
+
+Le pic RSS du banc séparé de 80 produits en 0.36 va de 88 140 à 88 876 Kio en portable et de 70 320 à 70 652 Kio en natif. Il ne couvre pas toute la mémoire de VS Code ni le rendu des figures.
+
+### Comparaison avec MATLAB
+
+Sur Linux AMD EPYC 7763, les quatre configurations valident 193 sorties sur 87 762 valeurs. Le [contrôle des normes](../test/parity/spectral_norm.m) en ajoute 12 sur 102 valeurs. Le banc de performances contrôle séparément 149 800 valeurs finales sur 16 scénarios. Les durées médianes en millisecondes comprennent l’interprétation du script et, pour les trois dernières colonnes, les échanges avec le worker. Le lancement de VS Code et le dessin sont exclus.
+
+| Scénario | MATLAB | Rust seul | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|
+| FFT à deux fréquences modifiées | 0,879 | 0,156 | 0,561 | 0,400 | 0,407 |
+| FFT complexe de 997 points | 0,599 | 0,036 | 0,280 | 0,233 | 0,221 |
+| SVD sur une nouvelle matrice | 0,603 | 0,121 | 0,403 | 0,312 | 0,348 |
+| SVD et rang sur une nouvelle matrice | 0,821 | 0,123 | 0,415 | 0,330 | 0,316 |
+
+Rust seul obtient sept médianes inférieures à MATLAB sur les sept scripts historiques. Le mode automatique en obtient cinq. La puissance matricielle et la SVD répétée prennent respectivement 0,215 et 0,229 ms en Auto contre 0,179 et 0,177 ms dans MATLAB. Certains scripts bénéficient du cache. Les processeurs des références MATLAB changent entre versions. Pour comparer les versions, utiliser les campagnes appariées. Le scénario de simulation donne au worker un modèle déjà analysé tandis que MATLAB prépare Simulink et collecte les résultats.
+
+Le premier calcul scalaire avec création du worker prend 45,279 ms en portable, 33,389 ms en natif et 46,361 ms en Auto sur onze essais. Les médianes à chaud sont respectivement 0,073, 0,186 et 0,081 ms.
+
+### Reproduire les mesures
+
+- Lancer [la parité](../.github/workflows/numerical.yml) et [le build](../.github/workflows/build-vsix.yml). La [comparaison](../.github/workflows/compare-vsix.yml) publiée ici emploie les builds 49825732764 et 49836307887. Les artefacts GitHub sont temporaires. Pour le diagnostic local, passer à `node docs/latency-036.cjs` les deux dossiers contenant les archives extraites sous `portable/` et `native/`.
+- Extraire la référence et les cinq campagnes dans six dossiers distincts. Dans le dossier de référence, créer `webview.json` avec les clés `portable` et `native`. Pour chacune, utiliser le JSON de `MFV_WEBVIEW` et ajouter sous `figures` le JSON de `MFV_FIGURES` du [test hôte](../extension/test/vscode.cjs) avec `MFV_COMPANION=1` et `MFV_EXPECT` réglé sur `wasm` ou `native`.
+- Exécuter `python docs/report-036.py DOSSIER_REFERENCE ID1=DOSSIER1 ID2=DOSSIER2 ID3=DOSSIER3 ID4=DOSSIER4 ID5=DOSSIER5`. Les vérifications du générateur s’appliquent aux nombres de cas et d’échantillons ainsi qu’aux contrôles numériques des artefacts.
+
 ## Version 0.35.0 du 16 décembre 2026
 
 [Rapport interactif](performances-0.35.0.html) · [Données brutes](benchmark-0.35.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49825732615) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49825732764)
