@@ -8,6 +8,9 @@ const field=(id:string)=>document.getElementById(id) as HTMLInputElement
 const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerValue:'Début de zone morte',UpperValue:'Fin de zone morte',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 Object.assign(texts,{
+    ArmatureR:'Résistance (Ω)',ArmatureL:'Inductance (H)',MotorK:'Constante moteur (N·m/A)',
+    Inertia:'Inertie (kg·m²)',Friction:'Frottement (N·m·s/rad)',InitialCurrent:'Courant initial (A)',
+    InitialSpeed:'Vitesse initiale (rad/s)',MotorOutput:'Grandeur mesurée',LoadTorque:'Couple de charge (N·m)',
     BreakpointsForDimension1:'Axe 1 (lignes)',BreakpointsForDimension2:'Axe 2 (colonnes)',
     BreakpointsSpecification:'Définition des axes',BreakpointsForDimension1FirstPoint:'Début de l’axe 1',
     BreakpointsForDimension2FirstPoint:'Début de l’axe 2',BreakpointsForDimension1Spacing:'Pas de l’axe 1',
@@ -158,6 +161,12 @@ export function studio(select:HTMLSelectElement){
             }
             tools.querySelector('h3')!.after(hint)
         }
+        if(b.kind==='LoadedDCMotor'){
+            const hint=document.createElement('p')
+            hint.className='placeholder'
+            hint.textContent='En haut, tension (V). En bas, couple de charge (N·m). Un couple positif freine la rotation positive.'
+            tools.querySelector('h3')!.after(hint)
+        }
         if(b.kind==='Fcn'){
             const hint=document.createElement('p')
             hint.className='placeholder'
@@ -234,6 +243,7 @@ export function studio(select:HTMLSelectElement){
             const label=({SubSystem:count+' → '+outputs(node)+' · Ouvrir ↗',Inport:'In '+(node.params.Port||1),Outport:'Out '+(node.params.Port||1),BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
                 Bias:'+ '+node.params.Bias,Product:node.params.Inputs,Delay:'z^−'+node.params.DelayLength,RelationalOperator:node.params.Operator,
                 Rounding:node.params.Operator+'(u)',Quantizer:'q = '+node.params.QuantizationInterval,TransportDelay:'τ = '+node.params.DelayTime+' s',
+                LoadedDCMotor:'M · '+({speed:'rad/s',current:'A',torque:'N·m',backEmf:'V'} as Record<string,string>)[node.params.MotorOutput],
                 Fcn:node.params.Expr,Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
             const portLabel=(p:number,q:number)=>{
                 const channel=node.child?.blocks.find(b=>b.kind===(p?'Inport':'Outport')&&Number(b.params.Port||1)===(p||q))

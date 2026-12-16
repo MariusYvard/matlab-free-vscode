@@ -1,4 +1,4 @@
-//! Linear mechanical and thermal networks. Across/through variables are
+//! Mechanical and thermal networks. Across/through variables are
 //! speed/force, angular speed/torque or temperature/heat flow. Reuse the nodal equations of the
 //! electrical solver after validating the domain and translating units.
 use super::{endpoint, json, kind, scalar, thermal, BTreeMap, Observation, Result, Value};
@@ -102,6 +102,7 @@ pub(super) fn simulate(
                 let resistance = thermal::convection(&id, p, bind, pins)?;
                 ("Resistor", json!({"R":resistance.to_string()}))
             }
+            (Thermal, "Radiative Heat Transfer") => continue,
             (Thermal, "Temperature Source") => {
                 let t = thermal::absolute(p, "temperature", bind)?;
                 single = !pins.contains_key(&signal);
@@ -245,14 +246,13 @@ pub(super) fn simulate(
         Rotation if audit => Observation::RotationBalance,
         _ => Observation::Plain,
     };
-    let mut result =
-        super::simulate_inner(&model, time, h, input, observation).map_err(|error| {
-            if domain == Rotation {
-                error.replace("électrique", "mécanique en rotation")
-            } else {
-                error
-            }
-        })?;
+    let mut result = super::simulate_inner(&model, time, h, input, observation).map_err(
+        |error| match domain {
+            Rotation => error.replace("électrique", "mécanique en rotation"),
+            Thermal => error.replace("électrique", "thermique"),
+            Translation => error,
+        },
+    )?;
     result["method"] = json!(result["method"]
         .as_str()
         .unwrap()

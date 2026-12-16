@@ -31,6 +31,36 @@ test('0.36 figures cross the worker as doubles, isolated from the command respon
     assert.equal((await s.call('run','disp(q)')).text,'12\n')
 })
 
+test('0.37 compact replies keep isolated, ordered workspace snapshots and errors',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    await s.call('run','x=0;')
+    const values=await Promise.all(Array.from({length:32},()=>s.call('run','x=x+1; disp(x)')))
+    assert.deepEqual(values.map(r=>Number(r.text)),Array.from({length:32},(_,i)=>i+1))
+    values[0].vars[0].name='changed'
+    assert.equal(values[31].vars[0].name,'x')
+    await assert.rejects(s.call('run','x=1234; missing037;'))
+    const report=await s.project("disp('Été à 25 °C'); disp(x)",async()=>undefined,true)
+    assert.equal(report.text,"Été à 25 °C\n32\n")
+    assert.equal(report.vars[0].name,'x')
+    await s.call('run','clear')
+    const next=await s.project('q=2; disp(q)',async()=>undefined)
+    assert.deepEqual(next.vars.map(v=>v.name),['q'])
+    s.dispose()
+    await assert.rejects(s.call('run','x=1;'),/fermée/)
+})
+
+test('0.37 JSON forwarding requires a script response and leaves binary payloads alone',()=>{
+    const {scriptText}=bundle('Core')
+    const reply=Buffer.from('{"text":"résultat","plots":[],"vars":[]}')
+    assert.ok(scriptText('projectSource',reply))
+    assert.ok(!scriptText('save',reply))
+    assert.ok(!scriptText('run',Buffer.from('{"missing":"f","error":"absent"}')))
+    assert.ok(!scriptText('chartSource',Buffer.from('MFP1')))
+    assert.ok(!scriptText('run',Buffer.concat([reply,Buffer.alloc(65536)])))
+})
+
 function bundle(file,host) {
     const { outputFiles } = buildSync({
         entryPoints: ['src/' + file + '.ts'], platform: 'node', bundle: true, write: false, external:['vscode']
@@ -369,10 +399,11 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,58)
+    assert.equal(Object.keys(catalog).length,59)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
+    assert.equal(tiles.length,57)
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
-    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','triphase.mdl','decoupage.mdl']){
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
     }
@@ -1037,4 +1068,26 @@ test('0.36 stepped lookup tables keep regular axes and midpoint ties across form
     data.BreakpointsForDimension2Spacing='1'
     data.ExtrapMethod='Linear'
     assert.throws(()=>encode(edited),/Clip/)
+})
+
+test('0.37 loaded DC drive keeps both inputs and its speed response through MDL and SLX',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {decode,encode,ports}=bundle('BlockModel')
+    const source=readFileSync('../examples/moteur_charge.mdl','utf8').replace(/\r\n/g,'\n')
+    const model=await decode(source,data=>s.call('diagram',data))
+    assert.equal(encode(model),source)
+    assert.equal(ports(model.blocks[2]),2)
+    const api=bundle('Addons',{}).extensionApi()
+    const slx=await s.call('saveSlx',source)
+    for(const input of [Buffer.from(source),slx]){
+        const {traces}=await api.simulate(input,2,.01)
+        assert.equal(traces[0].values.length,201)
+        for(let i=0;i<=200;i++){
+            const time=i*.01,d=Math.max(0,time-.5)
+            const exact=6*(1-Math.exp(-time)*(Math.cos(time)+Math.sin(time)))
+                -(1+Math.exp(-d)*(Math.sin(d)-Math.cos(d)))
+            assert.ok(Math.abs(traces[0].values[i]-exact)<1e-8)
+        }
+    }
 })

@@ -1,7 +1,7 @@
 function reference
 % Fixed inputs only. No project hooks, user paths or external model files.
 fprintf('MATLAB %s on %s\n', version, computer);
-for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm"]
+for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm","spectral_cycle"]
     generate(group);
 end
 dynamic;

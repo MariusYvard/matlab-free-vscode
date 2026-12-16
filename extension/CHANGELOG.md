@@ -1,5 +1,12 @@
 # Historique
 
+## 0.37.0
+
+- Tracé par segments des courbes 3D continues et réutilisation des points projetés pendant la rotation.
+- Réponses compactes pour les petits calculs et écouteurs persistants par session.
+- Cache de quatre spectres au maximum, normes vectorielles généralisées et conditionnement en normes 1, infinie et de Frobenius.
+- Réutilisation des tampons en intégration RK4, moteur CC avec charge et rayonnement thermique expérimental.
+
 ## 0.36.0
 
 - Les courbes, nuages de points, maillages et surfaces passent par un tampon binaire. Le panneau se réutilise entre deux calculs.

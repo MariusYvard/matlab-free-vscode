@@ -27,6 +27,14 @@ export function sequenceFrame(scripts: readonly string[]) {
     return frame
 }
 export type Operation = typeof operations[number]
+// Only negotiated with RustSession. Forward a complete script reply as text
+// instead of building a variable tree in the worker and cloning it to the host.
+// Missing dependencies, errors, binary frames and older workers keep their ABI.
+export function scriptText(operation:Operation, bytes:Buffer) {
+    return (operation==='run'||operation==='projectSource'||operation==='chartSource') &&
+        bytes.length>=8 && bytes.length<=65536 &&
+        bytes.readUInt32BE(0)===0x7b227465 && bytes.readUInt32BE(4)===0x7874223a // {"text":
+}
 export function encode(operation: Operation, data: Uint8Array | string) {
     if (!operations.includes(operation)) throw Error('Opération inconnue')
     const input = typeof data === 'string' ? Buffer.from(data) : data
@@ -45,7 +53,7 @@ interface Exports {
 let compiled: WebAssembly.Module | undefined
 export class Core {
     private api: Exports
-    constructor() {
+    constructor(private compact=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
@@ -56,6 +64,7 @@ export class Core {
         const n = this.api.process(operations.indexOf(operation))
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
+        if(this.compact&&scriptText(operation,output))return output.toString()
         return binaryReply(operation,output) ? Uint8Array.from(output) : JSON.parse(output.toString())
     }
 }

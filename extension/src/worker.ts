@@ -3,6 +3,7 @@ import { Core, encode, Operation } from './Core'
 import { Native } from './Native'
 
 type Request = { operation: Operation, data: Uint8Array | string }
+const compact=workerData?.scriptText===true
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
@@ -13,7 +14,7 @@ let size = 0
 // Only committed, self-contained requests are replayable. Project requests include
 // the resolved source files. No editor callbacks or disk reads during recovery.
 function recover(why: string) {
-    const next = new Core()
+    const next = new Core(compact)
     for (const item of journal) {
         if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
     }
@@ -39,9 +40,9 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             recover('Limite du journal de session atteinte')
         } else {
             try {
-                const reply = await native.request(operation, input)
+                const reply = await native.request(operation, input,compact)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
-                    const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
+                    const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(typeof data==='string'?data:Buffer.from(input).toString())
                     if (clear || operation === 'load') journal.length = size = 0
                     if (!clear) {
                         // The message port already cloned incoming byte arrays.
@@ -125,7 +126,7 @@ async function automatic(request: Request | {operation:'runtime'}) {
     // workspace, even if an independent simulation loses its native process.
     const reply = engine === 'native'
         ? await executeNative(request)
-        : {result: (local ??= new Core()).call(operation, data)}
+        : {result: (local ??= new Core(compact)).call(operation, data)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
         const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
@@ -154,7 +155,7 @@ function respond(reply: { result?: unknown, error?: string }) {
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
-    const core = new Core()
+    const core = new Core(compact)
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
     parentPort!.on('message', ({operation, data}) => {
         try {

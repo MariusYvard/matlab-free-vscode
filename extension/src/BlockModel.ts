@@ -52,6 +52,7 @@ export const catalog:Record<string,Spec>={
     PWMBridge:{label:'Pont bipolaire PWM',symbol:'± PWM',inputs:1,params:{DCBus:'24',SwitchingFrequency:'10'}},
     PWMBuck:{label:'Abaisseur PWM',symbol:'PWM ↓',inputs:1,params:{DCBus:'24',SwitchingFrequency:'10'}},
     DCMotor:{label:'Moteur CC',symbol:'M',inputs:1,params:{ArmatureR:'1',ArmatureL:'0.1',MotorK:'0.1',Inertia:'0.01',Friction:'0.01',InitialCurrent:'0',InitialSpeed:'0',MotorOutput:'speed'}},
+    LoadedDCMotor:{label:'Moteur CC en charge',symbol:'M · τ',inputs:2,params:{ArmatureR:'1',ArmatureL:'0.1',MotorK:'0.1',Inertia:'0.01',Friction:'0.01',InitialCurrent:'0',InitialSpeed:'0',MotorOutput:'speed'}},
     AveragedHBridge:{label:'Pont en H moyenné',symbol:'± DC',inputs:1,params:{DCBus:'24'}},
     AveragedBuck:{label:'Abaisseur moyenné',symbol:'DC ↓',inputs:1,params:{DCBus:'24'}},
     UnitDelay:{label:'Retard',symbol:'z⁻¹',inputs:1,params:{InitialCondition:'0',SampleTime:'0.05'}},
@@ -68,6 +69,7 @@ export function options(kind:string,key:string):string[]|undefined {
 
     if((key==='Inputs'&&['Mux','BusCreator'].includes(kind))||key==='Outputs')return ['2']
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
+    if(key==='MotorOutput'&&kind==='LoadedDCMotor')return ['speed','current','torque','backEmf']
     if(key==='MotorOutput')return kind==='PMSM'?['speed','angle','currentA','id','iq','torque']:['speed','current']
     if(key==='PulseType')return ['Time based','Sample based']
     if(key==='InterpMethod')return ['Linear point-slope','Linear Lagrange','Flat','Nearest']

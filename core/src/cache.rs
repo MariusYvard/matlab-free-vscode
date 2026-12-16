@@ -1,7 +1,8 @@
 //! At most one dense operation and one transform per session, in addition
-//! to the SVD and two trigonometric vectors. Never cache source or bindings.
+//! to the bounded SVD cache and two trigonometric vectors. Never cache source
+//! or bindings.
 use crate::{
-    linalg::LastSpectrum,
+    linalg::SpectrumCache,
     matrix::Matrix,
     value::{self, Data},
     Result,
@@ -9,7 +10,7 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct Cache {
-    pub singular: LastSpectrum,
+    pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
     fft: Option<(bool, Matrix, Data)>,
     trig: [Trig; 2],
@@ -21,7 +22,7 @@ struct Trig {
     entry: Option<(Matrix, Data)>,
 }
 
-fn same(a: &Matrix, b: &Matrix) -> bool {
+pub(crate) fn same(a: &Matrix, b: &Matrix) -> bool {
     (a.rows, a.cols, a.logical) == (b.rows, b.cols, b.logical)
         && (std::ptr::eq(a.data.as_slice(), b.data.as_slice())
             || a.data

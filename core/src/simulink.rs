@@ -34,6 +34,8 @@ const PARAMETERS: &[&str] = &[
     "thermal_type",
     "heat_tr_coeff",
     "heat_tr_coeff_unit",
+    "rad_tr_coeff",
+    "rad_tr_coeff_unit",
     "AffineConversion",
     "mass_unit",
     "alpha",

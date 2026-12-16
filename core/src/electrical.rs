@@ -9,6 +9,7 @@ mod bldc;
 mod energy;
 mod foundation;
 mod joule;
+mod radiation;
 mod thermal;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
@@ -39,6 +40,7 @@ impl Drive {
 #[derive(Clone, Copy)]
 enum Element {
     Resistor(f64),
+    Radiation(f64),
     Mosfet {
         gate: Pin,
         polarity: f64,
@@ -98,6 +100,9 @@ impl Branch {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
+            // Tangent at equal temperatures of 300 K. Only used as the
+            // initial linear solve. Radiation::solve enforces the full law.
+            Element::Radiation(gain) => (gain * 4. * 300f64.powi(3), -1., 0.),
             Element::Diode { goff, .. } | Element::Mosfet { goff, .. } => (goff, -1., 0.),
             Element::Capacitor { c, r, g } => {
                 (1., -r - h / (c + h * g), self.state * c / (c + h * g))
@@ -138,11 +143,14 @@ impl Branch {
 // One cache per time step size. Trial solves never mutate the accepted state.
 struct Factors {
     off: DMatrix<f64>,
+    radiation: Option<radiation::Radiation>,
     modes: std::cell::RefCell<BTreeMap<u64, DMatrix<f64>>>,
 }
 fn factor(branches: &[Branch], nodes: usize, h: f64) -> Result<Factors> {
+    let off = inverse(branches, nodes, h, 0)?;
     Ok(Factors {
-        off: inverse(branches, nodes, h, 0)?,
+        radiation: radiation::Radiation::build(branches, nodes, &off)?,
+        off,
         modes: Default::default(),
     })
 }
@@ -178,6 +186,9 @@ fn solve(
     let mut rhs = DVector::zeros(inv.off.nrows());
     for (i, b) in branches.iter().enumerate() {
         rhs[nodes + i] = b.equation(h, event_time, t).2;
+    }
+    if let Some(radiation) = &inv.radiation {
+        return radiation.solve(&inv.off * &rhs);
     }
     let mut mask = 0u64;
     let mut seen = Vec::new();
@@ -515,6 +526,10 @@ fn simulate_inner(
                 }
                 (Element::Diode { vf, ron, goff }, 0.)
             }
+            "Radiative Heat Transfer" if observation == Observation::Thermal => {
+                let gain = thermal::radiation(id, p, bindings, &pins)?;
+                (Element::Radiation(gain), 0.)
+            }
             "Resistor" => {
                 let r = get("R", 1.)?;
                 if r <= 0. {
@@ -754,9 +769,12 @@ fn simulate_inner(
     if n + branches.len() > 64 {
         return Err("Réseau limité à 64 inconnues".into());
     }
-    let nonlinear = branches
-        .iter()
-        .any(|b| matches!(b.kind, Element::Diode { .. } | Element::Mosfet { .. }));
+    let nonlinear = branches.iter().any(|b| {
+        matches!(
+            b.kind,
+            Element::Diode { .. } | Element::Mosfet { .. } | Element::Radiation(_)
+        )
+    });
     let initial = factor(&branches, n, 0.)?;
     // TR-BDF2 with gamma=2-sqrt(2). Both stages have the same diagonal,
     // so even a split interval only needs one factorization.
@@ -785,8 +803,8 @@ fn simulate_inner(
                 // For linear branches the trapezoidal stage is an Euler solve
                 // for the mean state, with endpoint-averaged forcing.
                 if stiff && nonlinear {
-                    // A diode can switch across the trapezoidal stage. Evaluate
-                    // each endpoint separately instead of averaging the modes.
+                    // Both nonlinear conduction and radiative exchange require
+                    // the endpoint rates rather than a rate at the mean state.
                     let left = solve(branches, n, 0., interior, a, &initial)?;
                     let mut original = Vec::with_capacity(branches.len());
                     for (j, branch) in branches.iter_mut().enumerate() {

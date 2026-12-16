@@ -38,6 +38,9 @@ if os.environ.get('MFV_BASELINE_032') != '1':
                 groups['spectral_norm'] = ('initialSpectrum spectralNorm explicitNorm columnNorm rowNorm '
                                            'changedSpectrum wideSpectrum changedNorm complexNorms signalNorms '
                                            'smallestValues resolvedRanks')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 37)):
+    groups['spectral_cycle'] = ('firstA firstB firstC firstD revisited edited original '
+                                'conditions orders scaledOrder')
 results = {}
 
 def compare(name, expected, actual):

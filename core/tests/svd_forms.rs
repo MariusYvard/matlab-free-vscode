@@ -44,8 +44,8 @@ fn invalid_options_cannot_reuse_a_cached_result() {
         "svd(A,'econ','econ')",
         "svd(A,'vector','matrix')",
         "rank(A,-1)",
-        "cond(A,1)",
-        "cond(A,'fro')",
+        "cond(A,3)",
+        "cond(A,'other')",
         "svd([NaN 0;0 1])",
         "svd(eye(257))",
     ] {
@@ -58,5 +58,34 @@ fn vector_example_reconstructs_both_factors() {
     assert_eq!(
         output(include_str!("../../examples/conditionnement.m")),
         "1\n1\n"
+    );
+}
+
+#[test]
+fn extended_vector_norms_are_scaled_and_do_not_affect_matrix_rules() {
+    assert_eq!(
+        output("v=[3+4i -12i];disp(norm(v,-Inf));disp(round(norm(v,0.5)*1000));disp(round(norm([1e250 -1e250],4)/1e250*1000));disp(norm(zeros(3,1),3))"),
+        "5\n32492\n1189\n0\n"
+    );
+    for expr in [
+        "norm([1 2],0)",
+        "norm([1 2],-3)",
+        "norm(eye(2),-Inf)",
+        "norm(eye(2),4)",
+    ] {
+        assert!(Session::default().run(expr).is_err(), "{expr}");
+    }
+}
+
+#[test]
+fn square_condition_numbers_and_alternating_example() {
+    assert_eq!(
+        output("A=[1 0;0 2];disp(cond(A,1));disp(cond(A,Inf));disp(round(cond(A,'fro')*10));disp(isinf(cond(zeros(2),1)));disp(isinf(cond([1 2; 2 4],Inf)))"),
+        "2\n2\n25\n1\n1\n"
+    );
+    assert!(Session::default().run("cond(ones(2,3),'fro')").is_err());
+    assert_eq!(
+        output(include_str!("../../examples/spectres_alternes.m")),
+        "1\n1\n1\n"
     );
 }

@@ -148,7 +148,7 @@ type Point={x:number;y:number;depth:number;z:number}
 const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
-function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera) {
+function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
     const ratio=Math.min(Math.max(2,window.devicePixelRatio),4096/Math.max(w,h))
@@ -168,9 +168,13 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const zScale=.78
     const unit=zoom*Math.min((room-16)/span,(h-24)/(Math.abs(sp)*span+Math.abs(cp)*zScale))
     const cx=room/2+tx*w,cy=h/2+ty*h
-    const project=(x:number,y:number,z:number)=>{
+    const project=(x:number,y:number,z:number,out?:Point)=>{
         const d=si*x+co*y
-        return {x:cx+(co*x-si*y)*unit,y:cy-(sp*d+cp*z*zScale)*unit,depth:cp*d-sp*z*zScale,z}
+        const p=out??{x:0,y:0,depth:0,z}
+        p.x=cx+(co*x-si*y)*unit
+        p.y=cy-(sp*d+cp*z*zScale)*unit
+        p.depth=cp*d-sp*z*zScale
+        return p
     }
     const segment=(a:Point,b:Point)=>{
         c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
@@ -194,18 +198,31 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         }
     }
     c.globalAlpha=1
-    const points=Array.from(xyz[0],(x,i)=>project(x,xyz[1][i],xyz[2][i]))
+    // Keep every sample for inspection. Reuse coordinates between camera updates.
+    for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
     if(model.kind==='scatter3'){
         for(const p of points.slice().sort((a,b)=>b.depth-a.depth)){
             c.beginPath();c.arc(p.x,p.y,Math.min(4,2.4*Math.sqrt(zoom)),0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
         }
     }else if(model.kind==='plot3'){
         c.beginPath()
-        points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y))
         c.strokeStyle=lineColor(model.style||'',model.color)??css('accent');c.lineWidth=2.35
         if(model.style?.includes('-.'))c.setLineDash([9,4,2,4])
         else if(model.style?.includes('--'))c.setLineDash([9,5])
         else if(model.style?.includes(':'))c.setLineDash([2,4])
+        // Bound rasterizer work on self-intersecting solid paths. Round caps
+        // meet at the shared vertex. Keep the dash phase of patterned lines.
+        const split=points.length>512&&!c.getLineDash().length
+        if(points.length)c.moveTo(points[0].x,points[0].y)
+        for(let i=1;i<points.length;i++){
+            const p=points[i]
+            c.lineTo(p.x,p.y)
+            if(split&&i%128===0&&i+1<points.length){
+                c.stroke()
+                c.beginPath()
+                c.moveTo(p.x,p.y)
+            }
+        }
         c.stroke();c.setLineDash([])
         if(points.length===1){
             c.beginPath();c.arc(points[0].x,points[0].y,3,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill()
@@ -275,6 +292,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const probe=host.querySelector<HTMLElement>('.probe')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
+    let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
     function request(){
         if(probe)probe.hidden=true
         if(!frame&&!signal.aborted)frame=requestAnimationFrame(draw)
@@ -293,11 +311,19 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(diagram && view){
             const x=view.x+view.width/2,y=view.y+view.height/2
             diagram.setAttribute('transform',`translate(${x+tx} ${y+ty}) scale(${zoom}) translate(${-x} ${-y})`)
-        }else if(ctx&&model)points=render(ctx,model,xyz,camera)
+        }else if(ctx&&model){
+            points=render(ctx,model,xyz,camera,points)
+            drawnWidth=ctx.canvas.clientWidth
+            drawnHeight=ctx.canvas.clientHeight
+            drawnRatio=window.devicePixelRatio
+        }
     }
     if(canvas){
         cameras.set(host,next=>{camera={...next};request()})
-        observe(new ResizeObserver(request),canvas)
+        observe(new ResizeObserver(()=>{
+            if(drawnWidth!==canvas.clientWidth||drawnHeight!==canvas.clientHeight||
+               drawnRatio!==window.devicePixelRatio)request()
+        }),canvas)
         observe(new MutationObserver(request),document.body,{attributes:true,attributeFilter:['class','style']})
     }
     function action(name:string) {

@@ -105,43 +105,73 @@ export class RustSession {
         }
     }
 
+    // The session queue has one in-flight request. Keep the port listeners
+    // for the lifetime of the worker instead of recreating them per statement.
+    private pending?: {
+        operation:Operation|'runtime'
+        timer:NodeJS.Timeout
+        resolve:(result:any)=>void
+        reject:(error:Error)=>void
+    }
+
+    private fail(worker:Worker,error:Error){
+        if(this.worker!==worker)return
+        this.worker=undefined
+        void worker.terminate()
+        const request=this.pending
+        this.pending=undefined
+        if(request){
+            clearTimeout(request.timer)
+            request.reject(Error(error.message+' — session Rust réinitialisée.'))
+        }
+    }
+
+    private start(){
+        const worker=new Worker(join(__dirname,'worker.js'),{
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true}
+        })
+        worker.on('error',error=>this.fail(worker,error))
+        worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))
+        worker.once('online',()=>{
+            const request=this.pending
+            if(this.worker!==worker||!request||request.operation==='runtime')return
+            clearTimeout(request.timer)
+            request.timer=this.timeout(worker,false)
+        })
+        worker.on('message',({result,error})=>{
+            const request=this.pending
+            if(this.worker!==worker||!request)return
+            this.pending=undefined
+            clearTimeout(request.timer)
+            if(error)return request.reject(Error(error))
+            const op=request.operation
+            if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource')){
+                try{request.resolve(JSON.parse(result))}catch(e){request.reject(e as Error)}
+            }else request.resolve(result)
+        })
+        return worker
+    }
+
+    private timeout(worker:Worker,starting:boolean){
+        return setTimeout(()=>this.fail(worker,Error(starting?
+            'Délai de démarrage dépassé (30 s)':'Délai de calcul dépassé (10 s)')),starting?30000:10000)
+    }
+
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
-        if (this.disposed) throw Error('Session fermée')
-        // The first request itself initializes the worker. No separate runtime round trip.
-        const starting=!this.worker
-        const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic()}})
-        return new Promise((resolve, reject) => {
-            const cleanup = () => {
-                clearTimeout(timer)
-                worker.off('online', online)
-                worker.off('message', message)
-                worker.off('error', fail)
-                worker.off('exit', exit)
+        if(this.disposed)throw Error('Session fermée')
+        const starting=!this.worker||operation==='runtime'
+        const worker=this.worker??=this.start()
+        return new Promise((resolve,reject)=>{
+            this.pending={operation,resolve,reject,timer:this.timeout(worker,starting)}
+            try{
+                if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)
+                    worker.postMessage({operation,data},[data.buffer])
+                else worker.postMessage({operation,data})
+            }catch(e){
+                clearTimeout(this.pending.timer)
+                this.pending=undefined
+                reject(e)
             }
-            const fail = (error: Error) => {
-                cleanup()
-                this.worker = undefined
-                void worker.terminate()
-                reject(Error(error.message + ' — session Rust réinitialisée.'))
-            }
-            const exit = () => fail(Error('Arrêt du moteur'))
-            const message = ({ result, error }: any) => {
-                cleanup()
-                if (error) reject(Error(error))
-                else resolve(result)
-            }
-            const computation=()=>setTimeout(() => fail(Error('Délai de calcul dépassé (10 s)')), 10000)
-            const online=()=>{clearTimeout(timer);timer=computation()}
-            let timer = operation === 'runtime' || starting
-                ? setTimeout(() => fail(Error('Délai de démarrage dépassé (30 s)')), 30000)
-                : computation()
-            if(starting && operation!=='runtime')worker.once('online',online)
-            worker.once('message', message)
-            worker.once('error', fail)
-            worker.once('exit', exit)
-            if (transfer && data instanceof Uint8Array && data.buffer instanceof ArrayBuffer)
-                worker.postMessage({ operation, data }, [data.buffer])
-            else worker.postMessage({ operation, data })
         })
     }
 

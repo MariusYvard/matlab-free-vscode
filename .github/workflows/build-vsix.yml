@@ -3,6 +3,13 @@ name: Build & Release VSIX
 on:
   push:
     branches: [main, 'feat/**']
+    # Published benchmark reports do not enter any VSIX. Source, extension
+    # documentation and test changes still trigger the complete matrix.
+    paths-ignore:
+      - 'README.md'
+      - 'docs/*.md'
+      - 'docs/benchmark-*.json'
+      - 'docs/performances-*.html'
     tags:
       - 'v*'
   pull_request:

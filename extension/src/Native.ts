@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { operations, Operation, binaryReply } from './Core'
+import { operations, Operation, binaryReply, scriptText } from './Core'
 import type { ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 
@@ -86,7 +86,7 @@ export class Native {
         }
     }
 
-    async request(operation: Operation, input: Uint8Array) {
+    async request(operation: Operation, input: Uint8Array, compact=false) {
         if (this.closed) throw Error('Moteur arrêté')
         // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
         const separate = input.length >= 65536
@@ -99,6 +99,7 @@ export class Native {
         if (separate) this.pipe.stdin.write(input)
         const bytes = await reply
         if (this.header.readInt32LE() < 0) return { error: bytes.toString() }
+        if (compact&&scriptText(operation,bytes)) return {result:bytes.toString()}
         if (!binaryReply(operation,bytes)) return { result: JSON.parse(bytes.toString()) }
         // A complete, dedicated body can be handed directly to the port.
         // Never transfer a slice of a pipe chunk or the shared Buffer pool.

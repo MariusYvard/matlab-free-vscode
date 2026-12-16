@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.36.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.37.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.37.0
+
+- **Figures 3D** — ouvrez [les deux trajectoires](examples/spirales.m), faites pivoter les vues et inspectez les points. Les courbes denses à trait plein se dessinent par segments. Les coordonnées restent disponibles à leur résolution initiale.
+- **Petits calculs** — la session garde ses écouteurs pendant la vie du worker et décode une seule fois les réponses courtes des scripts.
+- **Calcul matriciel** — [spectres alternés](examples/spectres_alternes.m) illustre la réutilisation de quatre spectres au maximum et les [nouvelles formes de norm et cond](docs/svd-037.md).
+- **Simulation** — le solveur RK4 réutilise ses espaces de travail. [Moteur CC en charge](docs/moteur-charge.md) montre comment appliquer un couple résistant. [Rayonnement](docs/rayonnement.md) décrit le profil thermique non linéaire expérimental.
 
 ## Version 0.36.0
 

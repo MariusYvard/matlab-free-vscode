@@ -1,0 +1,125 @@
+Model {
+  Name "Refroidissement par rayonnement"
+  System {
+    Block {
+      BlockType Reference
+      Name "Environnement"
+      SID "1"
+      Position [20, 260, 175, 320]
+      SourceType "Temperature Source"
+      temperature "0"
+      temperature_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Rayonnement"
+      SID "2"
+      Position [220, 40, 375, 100]
+      SourceType "Radiative Heat Transfer"
+      area "1000"
+      area_unit "cm^2"
+      rad_tr_coeff "4e-8"
+      rad_tr_coeff_unit "W/m^2/K^4"
+    }
+    Block {
+      BlockType Reference
+      Name "Corps"
+      SID "3"
+      Position [20, 40, 175, 100]
+      SourceType "Thermal Mass"
+      mass "0.1"
+      mass_unit "kg"
+      sp_heat "100"
+      sp_heat_unit "J/(kg*K)"
+      T "400"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [20, 390, 175, 450]
+      SourceType "Thermal Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Température"
+      SID "5"
+      Position [430, 40, 585, 100]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Température absolue"
+      SID "6"
+      Position [630, 40, 785, 100]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [850, 150, 1005, 210]
+      NumInputPorts "2"
+    }
+    Block {
+      BlockType Reference
+      Name "Flux"
+      SID "10"
+      Position [430, 260, 585, 320]
+      SourceType "Heat Flow Rate Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Puissance"
+      SID "11"
+      Position [630, 260, 785, 320]
+      SourceType "PS-Simulink Converter"
+      Unit "W"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "1#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:1"
+      Dst "11#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+    Line {
+      Src "11#out:1"
+      Dst "7#in:2"
+    }
+  }
+}

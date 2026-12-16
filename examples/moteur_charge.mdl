@@ -1,0 +1,56 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Constant
+      Name "Tension"
+      Position [40, 60, 170, 124]
+      Value "12"
+    }
+    Block {
+      BlockType Step
+      Name "Charge"
+      Position [40, 240, 170, 304]
+      Time "0.5"
+      Before "0"
+      After "2"
+    }
+    Block {
+      BlockType LoadedDCMotor
+      Name "Moteur CC en charge"
+      Position [265, 140, 395, 204]
+      ArmatureR "1"
+      ArmatureL "1"
+      MotorK "1"
+      Inertia "1"
+      Friction "1"
+      InitialCurrent "0"
+      InitialSpeed "0"
+      MotorOutput "speed"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [490, 140, 620, 204]
+      NumInputPorts "1"
+    }
+    Line {
+      SrcBlock "Tension"
+      SrcPort 1
+      DstBlock "Moteur CC en charge"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Charge"
+      SrcPort 1
+      DstBlock "Moteur CC en charge"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Moteur CC en charge"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+  }
+}

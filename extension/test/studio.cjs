@@ -161,7 +161,7 @@ async function main(){
         await page.selectOption('[data-key=Operator]','NOT')
         assert.equal(await page.locator('.chosen .in').count(),1)
         await page.click('#remove-block')
-        for(const [query,kind] of [['moteur cc','DCMotor'],['pont en h','AveragedHBridge'],['buck moyenné','AveragedBuck'],['triphasé','PMSM'],['pont pwm','PWMBridge'],['abaisseur pwm','PWMBuck']]){
+        for(const [query,kind] of [['moteur cc à vide','DCMotor'],['moteur cc en charge','LoadedDCMotor'],['pont en h','AveragedHBridge'],['buck moyenné','AveragedBuck'],['triphasé','PMSM'],['pont pwm','PWMBridge'],['abaisseur pwm','PWMBuck']]){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }

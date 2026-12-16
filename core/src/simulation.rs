@@ -45,17 +45,28 @@ pub(crate) fn advance(
     h: f64,
     mut rhs: impl FnMut(f64, &[f64], &mut [f64]),
 ) -> Result<()> {
-    let mut tmp = x.to_vec();
-    let mut k = vec![0.; x.len()];
-    let mut sum = vec![0.; x.len()];
+    // Keep the three RK4 work vectors off the heap for small systems.
+    // k must start at zero for any discrete state not written by rhs.
+    let mut local = [0.; 3 * 16];
+    let mut large;
+    let n = 3 * x.len();
+    let scratch = if n <= local.len() {
+        &mut local[..n]
+    } else {
+        large = vec![0.; n];
+        &mut large[..]
+    };
+    let (tmp, tail) = scratch.split_at_mut(x.len());
+    let (k, sum) = tail.split_at_mut(x.len());
+    tmp.copy_from_slice(x);
     for (t, weight, next) in [(0., 1., 0.5), (0.5, 2., 0.5), (0.5, 2., 1.), (1., 1., 0.)] {
-        rhs(t, &tmp, &mut k);
+        rhs(t, tmp, k);
         for i in 0..x.len() {
             sum[i] += weight * k[i];
             tmp[i] = x[i] + h * next * k[i];
         }
     }
-    for (v, s) in x.iter_mut().zip(sum) {
+    for (v, &s) in x.iter_mut().zip(sum.iter()) {
         *v += s * h / 6.;
         if !v.is_finite() {
             return Err("État non fini. Réduisez le pas ou vérifiez le modèle.".into());
@@ -142,6 +153,8 @@ enum Op {
         start: usize,
         stride: usize,
         held: f64,
+        // Optional second input (resisting torque) on the mechanical state.
+        load: Option<f64>,
     },
     Sink,
 }
@@ -339,6 +352,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         for key in [
             "mass",
             "heat_tr_coeff",
+            "rad_tr_coeff",
             "inertia",
             "alpha",
             "T_ref",
@@ -1103,7 +1117,7 @@ fn parse(
             )?),
             3,
         ),
-        "DCMotor" => {
+        "DCMotor" | "LoadedDCMotor" => {
             let r = num("ArmatureR", 1.)?;
             let l = num("ArmatureL", 0.1)?;
             let j = num("Inertia", 0.01)?;
@@ -1117,17 +1131,20 @@ fn parse(
             {
                 return Err("Paramètres du moteur CC invalides".into());
             }
-            // SI, x = [armature current, angular velocity], no external load.
+            // SI, x = [armature current, angular velocity].
+            let loaded = kind == "LoadedDCMotor";
             let output = match prop("MotorOutput").unwrap_or("speed") {
-                "current" => 0,
-                "speed" => 1,
+                "current" => [1., 0.],
+                "speed" => [0., 1.],
+                "torque" if loaded => [k, 0.],
+                "backEmf" if loaded => [0., k],
                 _ => return Err("Sortie moteur inconnue".into()),
             };
             let a = [[-r / l, -k / l], [k / j, -f / j]];
             let sys = State::from_matrices(
                 Matrix::new(2, 2, |i, j| a[i][j])?,
                 Matrix::new(2, 1, |i, _| if i == 0 { 1. / l } else { 0. })?,
-                Matrix::new(1, 2, |_, i| if i == output { 1. } else { 0. })?,
+                Matrix::new(1, 2, |_, i| output[i])?,
                 0.,
             )?;
             let start = state.len();
@@ -1138,8 +1155,9 @@ fn parse(
                     start,
                     stride: 0,
                     held: 0.,
+                    load: loaded.then_some(1. / j),
                 },
-                1,
+                if loaded { 2 } else { 1 },
             )
         }
         "Gain" => (Op::Gain(num("Gain", 1.)?), 1),
@@ -1284,6 +1302,7 @@ fn parse(
                     start,
                     stride,
                     held: 0.,
+                    load: None,
                 },
                 1,
             )
@@ -1340,6 +1359,51 @@ struct Network {
     blocks: Vec<Block>,
     order: Vec<usize>,
     values: Vec<f64>,
+    independent: Option<Vec<usize>>,
+}
+
+// Only re-use inputs proven constant through the dependency graph. A
+// time-varying source, feedback, gating or sampled state uses the full solver.
+fn independent_linear(blocks: &[Block], order: &[usize]) -> Option<Vec<usize>> {
+    let mut fixed = vec![false; blocks.len()];
+    let mut systems = vec![];
+    for &i in order {
+        let b = &blocks[i];
+        match b.op {
+            Op::Constant(_) => fixed[i] = true,
+            Op::Gain(_)
+            | Op::Converter(..)
+            | Op::Saturate(..)
+            | Op::DeadZone(..)
+            | Op::Sum(_)
+            | Op::Formula(_) => {
+                fixed[i] = b.inputs.iter().all(|&src| fixed[src]);
+            }
+            Op::Dynamic { stride: 0, .. } => systems.push(i),
+            Op::Sink | Op::Stop => (),
+            _ => return None,
+        }
+    }
+    systems
+        .iter()
+        .all(|&i| blocks[i].inputs.iter().all(|&src| fixed[src]))
+        .then_some(systems)
+}
+
+fn linear_rhs(b: &Block, v: &[f64], state: &[f64], dx: &mut [f64]) {
+    if let Op::Dynamic {
+        sys,
+        start,
+        stride: 0,
+        load,
+        ..
+    } = &b.op
+    {
+        sys.derivative(&state[*start..], v[b.inputs[0]], &mut dx[*start..]);
+        if let Some(inverse_inertia) = load {
+            dx[*start + 1] -= inverse_inertia * v[b.inputs[1]];
+        }
+    }
 }
 impl Network {
     fn new(sys: &Value, state: &mut Vec<f64>, input: f64, step: f64) -> Result<Self> {
@@ -1466,8 +1530,14 @@ impl Network {
                     .into(),
             );
         }
+        let independent = if conditional.is_none() {
+            independent_linear(&blocks, &order)
+        } else {
+            None
+        };
         Ok(Self {
             conditional,
+            independent,
             order,
             values: vec![0.; blocks.len()],
             blocks,
@@ -1621,6 +1691,7 @@ impl Network {
                     start,
                     stride,
                     held,
+                    ..
                 } => {
                     if *stride != 0 && !tick.is_some_and(|i| i % stride == 0) {
                         *held
@@ -1726,6 +1797,7 @@ impl Network {
                 start,
                 stride,
                 held,
+                ..
             } = &mut b.op
             {
                 if *stride != 0 && tick.is_multiple_of(*stride) {
@@ -1739,17 +1811,26 @@ impl Network {
     }
     fn step(&mut self, x: &mut [f64], t: f64, end: f64, stiff: bool) -> Result<()> {
         let h = end - t;
+        if !stiff {
+            if let Some(indices) = &self.independent {
+                // Grid evaluation at t=0 populated every invariant input.
+                // Integrate each uncoupled system with the original RK4
+                // operations and arithmetic order, including adaptive trials.
+                if indices.is_empty() {
+                    return Ok(());
+                }
+                return advance(x, h, |_, state, dx| {
+                    for &i in indices {
+                        linear_rhs(&self.blocks[i], &self.values, state, dx);
+                    }
+                });
+            }
+        }
         let mut derivative = |at: f64, state: &[f64], dx: &mut [f64]| {
             self.eval(at, t + h / 2., state, None);
             for b in &self.blocks {
-                if let Op::Dynamic {
-                    sys: tf,
-                    start: k,
-                    stride: 0,
-                    ..
-                } = &b.op
-                {
-                    tf.derivative(&state[*k..], self.values[b.inputs[0]], &mut dx[*k..]);
+                if matches!(b.op, Op::Dynamic { .. }) {
+                    linear_rhs(b, &self.values, state, dx);
                 } else if let Op::Motor(motor) = &b.op {
                     motor.derivative(state, [0, 1, 2].map(|i| self.values[b.inputs[i]]), dx);
                 } else if let Op::Bounded { start, .. } = b.op {
@@ -1834,7 +1915,8 @@ pub(crate) fn simulate_into(
         flat["solver"] = system["solver"].clone();
         return simulate_into(&flat, duration, step, input, columns);
     }
-    let mut time = vec![0.];
+    let mut time = Vec::with_capacity((duration / step).ceil() as usize + 1);
+    time.push(0.);
     for i in 1..(duration / step).ceil() as usize {
         let t = i as f64 * step;
         if t < duration {
@@ -1946,6 +2028,9 @@ pub(crate) fn simulate_into(
     if signals.is_empty() || signals.len() > 16 {
         return Err("Reliez 1 à 16 signaux à un Scope ou Outport".into());
     }
+    for (_, _, _, values, _) in &mut signals {
+        values.reserve_exact(time.len());
+    }
     events.sort_by(f64::total_cmp);
     events.dedup();
     let mut event = 0;
@@ -1986,7 +2071,7 @@ pub(crate) fn simulate_into(
         start = t;
         let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
         model.eval(t, t, &x, tick);
-        if let Some(i) = tick {
+        if let Some(i) = tick.filter(|_| model.independent.is_none()) {
             model.latch(&mut x, i, t)
         }
         if !model.values.iter().chain(&x).all(|v| v.is_finite()) {

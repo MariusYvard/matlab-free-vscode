@@ -2,6 +2,24 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.37.0
+
+### Sessions et petits calculs
+
+Chaque session sérialise ses appels et garde ses écouteurs pendant la durée de vie du worker. Un seul calcul peut être en attente par session. Les messages tardifs d’un ancien worker sont ignorés. Après une erreur de script, la session reste ouverte et les affectations incomplètes sont annulées.
+
+L’option interne `scriptText` permet au worker de transmettre directement le JSON déjà produit par Rust pour les réponses complètes de 64 Kio au maximum. L’hôte le décode une fois. Le worker continue à lire les demandes de résolution de fonctions et à gérer le journal de récupération. Le protocole objet reste disponible par défaut pour les consommateurs historiques. Les figures et les matrices binaires gardent leur format.
+
+### Affichage
+
+Une courbe 3D continue de plus de 512 points est tracée par groupes de 128 segments. Les extrémités rondes se rejoignent sur un point commun. Les tirets et pointillés gardent une trajectoire unique pour préserver leur phase. L’anticrénelage aux raccords peut différer. Le tableau de projection est réutilisé après rotation ou changement de zoom, sans décimation des points inspectables. La première notification de redimensionnement évite un second dessin si les dimensions et la densité de pixels sont inchangées.
+
+La [sonde Playwright](../extension/test/render.cjs) réutilise le même panneau, avec les données déjà disponibles dans Chromium. Les temps de traitement du message et de deux rappels d’affichage incluent des coûts différents. Le [banc de comparaison](bench-037.cjs) emploie la couche TypeScript de chaque version pour les appels de session, et le même protocole MFP1 pour les deux versions de la visionneuse.
+
+### Calcul et simulation
+
+Voir le [cache SVD et les normes](svd-037.md), le [moteur CC et le solveur](moteur-charge.md) et les [échanges radiatifs](rayonnement.md). Les mesures isolées sont reproductibles avec [le banc SVD](bench-svd-cache.cjs) et [le banc RK4](bench-rk4.cjs).
+
 ## Version 0.36.0
 
 ### Transport des figures MFP1

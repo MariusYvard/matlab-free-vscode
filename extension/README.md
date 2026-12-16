@@ -4,6 +4,10 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.37.0
+
+La visionneuse accélère le dessin des courbes 3D denses tout en gardant les points pour l’inspection. Le moteur réutilise jusqu’à quatre spectres de matrices et accepte de nouvelles formes de `norm` et `cond`. Le simulateur propose un moteur à courant continu avec couple de charge et un modèle expérimental de transfert thermique par rayonnement.
+
 ## Version 0.36.0
 
 Les figures 2D et 3D partagent un panneau réutilisable. Les données numériques arrivent en binaire et les commandes de zoom, de rotation et d’inspection restent disponibles. Essayez `norm(A,2)` pour calculer la norme spectrale. Les blocs de calibration proposent aussi les interpolations Flat et Nearest. Le moteur thermique expérimental distingue température absolue et écart de température.

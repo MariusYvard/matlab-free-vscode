@@ -11,22 +11,52 @@ use nalgebra::{
 #[cfg(not(target_arch = "wasm32"))]
 mod real;
 
-// Retain one finite dense spectrum per workspace. Both the input and result
-// are copy-on-write. A reshape or indexed write cannot give a stale hit.
+// Each pair owns a copy-on-write snapshot. Bound both the number of entries
+// and the total coefficient storage, including singular values.
+const SPECTRA: usize = 4;
+const COEFFICIENTS: usize = 2 * (256 * 256 + 256);
+
 #[derive(Default)]
-pub(crate) struct LastSpectrum(Option<(M, M)>);
-impl LastSpectrum {
+pub(crate) struct SpectrumCache {
+    // Least recently used entry first.
+    entries: Vec<(M, M)>,
+}
+
+impl SpectrumCache {
+    fn lookup(&mut self, input: &M) -> Option<M> {
+        let shared = self.entries.iter().rposition(|(old, _)| {
+            (old.rows, old.cols, old.logical) == (input.rows, input.cols, input.logical)
+                && std::ptr::eq(old.data.as_slice(), input.data.as_slice())
+        });
+        let i = shared.or_else(|| {
+            self.entries.iter().rposition(|(old, _)| {
+                // A differing final element quickly excludes common indexed
+                // edits. A hit always requires a full exact key comparison.
+                old.data.last() == input.data.last() && crate::cache::same(old, input)
+            })
+        })?;
+        if i + 1 != self.entries.len() {
+            self.entries[i..].rotate_left(1);
+        }
+        Some(self.entries.last()?.1.clone())
+    }
+
+    fn remember(&mut self, input: M, s: M) {
+        let weight = |(a, b): &(M, M)| a.data.len() + b.data.len();
+        let mut occupied = self.entries.iter().map(weight).sum::<usize>();
+        let pair = (input, s);
+        while self.entries.len() >= SPECTRA || occupied + weight(&pair) > COEFFICIENTS {
+            occupied -= weight(&self.entries.remove(0));
+        }
+        self.entries.push(pair);
+    }
+
     fn values(&mut self, m: M) -> Result<M> {
         let (r, c) = (m.rows, m.cols);
         let p = r.min(c);
-        if let Some((old, result)) = &self.0 {
-            if (old.rows, old.cols, old.logical) == (r, c, m.logical)
-                && (std::ptr::eq(old.data.as_slice(), m.data.as_slice())
-                    || old.data.iter().zip(&m.data).all(|(a, b)| {
-                        a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
-                    }))
-            {
-                return Ok(result.clone());
+        if p >= 8 {
+            if let Some(result) = self.lookup(&m) {
+                return Ok(result);
             }
         }
         if m.data.iter().any(|z| !z.is_finite()) {
@@ -64,7 +94,7 @@ impl LastSpectrum {
         values.sort_unstable_by(|a, b| b.total_cmp(a));
         let s = M::new(p, 1, |i, _| values[i])?;
         if p >= 8 {
-            self.0 = Some((m, s.clone()));
+            self.remember(m, s.clone());
         }
         Ok(s)
     }
@@ -103,8 +133,14 @@ impl LastSpectrum {
             };
         }
         if nout == 1 && matches!(name, "svd" | "rank" | "cond" | "norm") {
-            if name == "cond" && !args.is_empty() && args.remove(0).number()? != 2. {
-                return Err("Seule la norme 2 est disponible pour cond".into());
+            if name == "cond" && !args.is_empty() {
+                let order = match args.remove(0) {
+                    V::Text(s) if s == "fro" => None,
+                    v => Some(v.number()?),
+                };
+                if order != Some(2.) {
+                    return Ok(vec![V::scalar(condition_via_inverse(&m, order)?)]);
+                }
             }
             let s = self.values(m)?;
             let first = s.data[0].re;
@@ -131,22 +167,79 @@ impl LastSpectrum {
     }
 }
 
+// Non-spectral condition numbers use the norm of the matrix and its
+// inverse. Scale both consistently to keep very small input units usable.
+fn condition_via_inverse(m: &M, order: Option<f64>) -> Result<f64> {
+    if m.rows != m.cols || m.data.iter().any(|z| !z.is_finite()) {
+        return Err("Matrice carrée finie attendue pour cette norme".into());
+    }
+    if order.is_some_and(|p| p != 1. && p != f64::INFINITY) {
+        return Err("Norme de conditionnement attendue · 1, 2, Inf ou fro".into());
+    }
+    let peak = m
+        .data
+        .iter()
+        .map(|z| z.re.abs().max(z.im.abs()))
+        .fold(0., f64::max);
+    if peak == 0. {
+        return Ok(f64::INFINITY);
+    }
+    let a = M::new(m.rows, m.cols, |i, j| m.get(i, j) / peak)?;
+    let norm = |x: &M| match order {
+        Some(p) => standard_norm(x, p),
+        None => Ok(x.data.iter().fold(0.0_f64, |acc, z| acc.hypot(z.norm()))),
+    };
+    let Some(inverse) = Dense::from_column_slice(a.rows, a.cols, &a.data)
+        .lu()
+        .try_inverse()
+    else {
+        return Ok(f64::INFINITY);
+    };
+    let entries: Vec<Z> = inverse.data.into();
+    if entries.iter().any(|z| !z.is_finite()) {
+        return Ok(f64::INFINITY);
+    }
+    let inverse = M {
+        rows: a.rows,
+        cols: a.cols,
+        logical: false,
+        data: entries.into(),
+    };
+    Ok(norm(&a)? * norm(&inverse)?)
+}
+
 fn standard_norm(m: &M, order: f64) -> Result<f64> {
     if order == 2. {
         return Ok(m.data.iter().fold(0.0_f64, |a, z| a.hypot(z.norm())));
     }
-    if order != 1. && order != f64::INFINITY {
+    let vector = m.rows.min(m.cols) == 1;
+    if vector && (order.is_nan() || order <= 0. && order != f64::NEG_INFINITY) {
+        return Err("Ordre positif, Inf ou -Inf attendu pour un vecteur".into());
+    }
+    if !vector && order != 1. && order != f64::INFINITY {
         return Err("Norme attendue · 1, 2, Inf ou fro".into());
     }
     if m.data.iter().any(|z| z.re.is_nan() || z.im.is_nan()) {
         return Ok(f64::NAN);
     }
-    if m.rows.min(m.cols) == 1 {
+    if vector {
         let magnitudes = m.data.iter().map(|z| z.norm());
-        return Ok(if order == 1. {
-            magnitudes.sum()
+        if order == 1. {
+            return Ok(magnitudes.sum());
+        }
+        if order == f64::NEG_INFINITY {
+            return Ok(magnitudes.fold(f64::INFINITY, f64::min));
+        }
+        let peak = magnitudes.clone().fold(0., f64::max);
+        if peak == 0. || peak.is_infinite() || order == f64::INFINITY {
+            return Ok(peak);
+        }
+        let total = magnitudes.map(|x| (x / peak).powf(order)).sum::<f64>();
+        let factor = total.powf(1. / order);
+        return Ok(if factor.is_infinite() && peak < 1. {
+            (peak.ln() + total.ln() / order).exp()
         } else {
-            magnitudes.fold(0., f64::max)
+            peak * factor
         });
     }
     let columns = m.data.chunks_exact(m.rows);
@@ -367,6 +460,63 @@ fn eig(a: Dense, nout: usize) -> Result<Vec<V>> {
 #[cfg(test)]
 mod tests_spectrum {
     use super::*;
+    fn diagonal_input(n: usize, level: f64) -> M {
+        M::new(n, n, |i, j| if i == j { level } else { 0. }).unwrap()
+    }
+
+    #[test]
+    fn alternating_spectra_reuse_exact_keys_and_evict_lru() {
+        let mut cache = SpectrumCache::default();
+        let matrices = (1..=5)
+            .map(|k| diagonal_input(8, k as f64))
+            .collect::<Vec<_>>();
+        let mut s = cache.values(matrices[0].clone()).unwrap();
+        for m in &matrices[1..4] {
+            cache.values(m.clone()).unwrap();
+        }
+        let hit = cache.values(diagonal_input(8, 1.)).unwrap();
+        assert!(std::ptr::eq(s.data.as_slice(), hit.data.as_slice()));
+        s.data[0] = Z::from(77.);
+        cache.values(matrices[4].clone()).unwrap();
+        assert_eq!(cache.entries.len(), 4);
+        assert!(cache.lookup(&matrices[1]).is_none());
+        assert_eq!(cache.lookup(&matrices[0]).unwrap().data[0].re, 1.);
+    }
+
+    #[test]
+    fn signed_zero_alias_edits_and_reshape_cannot_hit_old_spectra() {
+        let mut cache = SpectrumCache::default();
+        let a = diagonal_input(16, 3.);
+        cache.values(a.clone()).unwrap();
+        let mut altered = a.clone();
+        altered.data[3].im = -0.;
+        assert!(cache.lookup(&altered).is_none());
+        altered.data[3] = Z::new(0., 2.);
+        assert!(cache.lookup(&altered).is_none());
+        let mut reshaped = a.clone();
+        reshaped.rows = 8;
+        reshaped.cols = 32;
+        assert!(cache.lookup(&reshaped).is_none());
+        assert!(cache.lookup(&a).is_some());
+    }
+
+    #[test]
+    fn max_sized_matrices_obey_coefficient_budget() {
+        let mut cache = SpectrumCache::default();
+        for level in 1..=3 {
+            cache.values(diagonal_input(256, level as f64)).unwrap();
+        }
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(
+            cache
+                .entries
+                .iter()
+                .map(|(x, s)| x.data.len() + s.data.len())
+                .sum::<usize>(),
+            COEFFICIENTS
+        );
+        assert!(cache.lookup(&diagonal_input(256, 1.)).is_none());
+    }
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn implicit_qr_matches_general_svd_on_changing_real_matrices() {
@@ -444,7 +594,7 @@ mod tests_spectrum {
         }
     }
     fn call(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
-        LastSpectrum::default().compute(name, args, nout)
+        SpectrumCache::default().compute(name, args, nout)
     }
     #[test]
     fn rank_spacing_at_finite_extremes() {

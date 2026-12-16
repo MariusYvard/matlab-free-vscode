@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.36.0
+# Compatibilité de MATLAB Free 0.37.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Courbes 3D denses | Tracé continu par segments, coordonnées conservées. Tirets et pointillés en une passe. | [Sonde Chromium](../extension/test/render.cjs), [exemple](../examples/spirales.m) |
+| Normes et conditionnement | Ordres positifs réels et −Inf sur vecteurs, conditionnement en normes 1, infinie et Frobenius sur matrices carrées. | [Profils](svd-037.md), [SciPy](../test/parity/check_spectral_cycle.py) |
+| Moteur CC en charge | Deux entrées et une sortie sélectionnable. Modèle local, sans validation de la réouverture sous Simulink. | [Profil](moteur-charge.md), [tests](../core/tests/loaded_drive.rs) |
+| Rayonnement | Jusqu’à huit branches à coefficient constant dans un réseau thermique expérimental. | [Profil](rayonnement.md), [tests](../core/tests/radiation.rs) |
 | Figures 2D et 3D | Transport binaire des coordonnées des scripts, projets et FIG vers la visionneuse. HTML intégré historique des applications conservé. | [Protocole MFP1](rust.md), [visionneuse](../extension/test/viewer.cjs) |
 | Normes matricielles | Normes 1, 2, infinie et de Frobenius. Calcul natif spécialisé des valeurs singulières réelles. | [Limites et tests](svd-036.md) |
 | Convection | Réseau thermique expérimental à coefficient constant. | [Exemple et limites](convection.md) |
