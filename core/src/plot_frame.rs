@@ -74,7 +74,7 @@ fn encode<T: serde::Serialize>(report: T, columns: Vec<Vec<f64>>) -> Result<Vec<
     for column in columns {
         let start = out.len();
         out.resize(start + 8 * column.len(), 0);
-        for (dst, v) in out[start..].chunks_exact_mut(8).zip(column) {
+        for (dst, v) in out[start..].as_chunks_mut::<8>().0.iter_mut().zip(column) {
             dst.copy_from_slice(&v.to_le_bytes());
         }
     }
@@ -128,10 +128,18 @@ mod tests {
         }
         assert_eq!(plain["plots"][0]["title"], "six");
         assert_eq!(columns.len(), 7);
-        assert_eq!(
-            handle(&mut session, 32, src).unwrap(),
-            super::encode(expected, columns).unwrap()
-        );
+        let frame = handle(&mut session, 32, src).unwrap();
+        let n = u32::from_le_bytes(frame[4..8].try_into().unwrap()) as usize;
+        // The Reply struct and a JSON map can order object fields differently.
+        let meta: serde_json::Value = serde_json::from_slice(&frame[8..8 + n]).unwrap();
+        assert_eq!(meta, expected);
+        let numbers = &frame[(8 + n).next_multiple_of(8)..];
+        let bytes: Vec<_> = columns
+            .into_iter()
+            .flatten()
+            .flat_map(f64::to_le_bytes)
+            .collect();
+        assert_eq!(numbers, bytes);
     }
 
     #[test]
