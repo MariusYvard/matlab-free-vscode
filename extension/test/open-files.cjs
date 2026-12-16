@@ -5,13 +5,14 @@ const os=require('node:os')
 const assert=require('node:assert/strict')
 module.exports=async function(api,root){
     const {workspace,window,commands,Uri}=vscode
-    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfv-read-'))
+    // Use unique files in the OS temp directory. VS Code watches their parent while the host is active.
+    const prefix='mfv-'+require('node:crypto').randomUUID()+'-'
     const text='%% Lecture\r\nsignalTest=1234;\r\ndisp(signalTest)\r\n'
     const session=api.createSession()
     const files=[]
     async function file(name,data){
-        const full=path.join(dir,name)
-        await fs.writeFile(full,data)
+        const full=path.join(os.tmpdir(),prefix+name)
+        await fs.writeFile(full,data,{flag:'wx'})
         const uri=Uri.file(full)
         files.push([uri,Buffer.from(data)])
         return uri
@@ -44,13 +45,12 @@ module.exports=async function(api,root){
             assert.ok(opened(),uri.toString())
         }
         for(const [uri,bytes] of files)assert.deepEqual(await fs.readFile(uri.fsPath),bytes)
-        console.log('MFV_FILES .m .ssc .mat .mdl automatic + explicit language override, execution and byte preservation OK')
     }finally{
         session.dispose()
         for(const [uri] of files){
             for(const tab of tabs().filter(t=>t.input?.uri?.toString()===uri.toString()))await window.tabGroups.close(tab)
             await fs.unlink(uri.fsPath)
         }
-        await fs.rmdir(dir)
     }
+    console.log('MFV_FILES .m .ssc .mat .mdl automatic + explicit language override, execution and byte preservation OK')
 }
