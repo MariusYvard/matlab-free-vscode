@@ -1,7 +1,7 @@
 //! Linear mechanical and thermal networks. Across/through variables are
 //! speed/force, angular speed/torque or temperature/heat flow. Reuse the nodal equations of the
 //! electrical solver after validating the domain and translating units.
-use super::{endpoint, json, kind, scalar, BTreeMap, Result, Value};
+use super::{endpoint, json, kind, scalar, thermal, BTreeMap, Observation, Result, Value};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Domain {
@@ -84,10 +84,7 @@ pub(super) fn simulate(
             }
             (Thermal, "Thermal Mass") => {
                 let cap = pos("mass", "kg")? * pos("sp_heat", "J/(kg*K)")?;
-                let temp = get("T", "K")?;
-                if temp < 0. {
-                    return Err("Température absolue négative".into());
-                }
+                let temp = thermal::absolute(p, "T", bind)?;
                 single = true;
                 (
                     "Capacitor",
@@ -101,11 +98,13 @@ pub(super) fn simulate(
                 let r = pos("thickness", "m")? / (pos("area", "m^2")? * pos("th_cond", "W/(m*K)")?);
                 ("Resistor", json!({"R":r.to_string()}))
             }
+            (Thermal, "Convective Heat Transfer") => {
+                let resistance = thermal::convection(&id, p, bind, pins)?;
+                ("Resistor", json!({"R":resistance.to_string()}))
+            }
             (Thermal, "Temperature Source") => {
-                let t = get("temperature", "K")?;
-                if t < 0. {
-                    return Err("Température absolue négative".into());
-                }
+                let t = thermal::absolute(p, "temperature", bind)?;
+                single = !pins.contains_key(&signal);
                 ("DC Voltage Source", json!({"v0":t.to_string()}))
             }
             (Thermal, "Heat Flow Rate Source") => (
@@ -227,6 +226,9 @@ pub(super) fn simulate(
             _ => continue,
         };
         let u = b["params"]["Unit"].as_str().unwrap_or("inherit");
+        if expected == "K" && matches!(u, "degC" | "degF") {
+            continue;
+        }
         if !matches!(u, "inherit" | "1") && u != expected {
             return Err(format!("Unité du convertisseur attendue · {expected}"));
         }
@@ -238,13 +240,19 @@ pub(super) fn simulate(
             .unwrap()
             .push(json!({"from":pin,"to":root,"physical":true}))
     }
-    let mut result = super::simulate_inner(&model, time, h, input, audit).map_err(|error| {
-        if domain == Rotation {
-            error.replace("électrique", "mécanique en rotation")
-        } else {
-            error
-        }
-    })?;
+    let observation = match domain {
+        Thermal => Observation::Thermal,
+        Rotation if audit => Observation::RotationBalance,
+        _ => Observation::Plain,
+    };
+    let mut result =
+        super::simulate_inner(&model, time, h, input, observation).map_err(|error| {
+            if domain == Rotation {
+                error.replace("électrique", "mécanique en rotation")
+            } else {
+                error
+            }
+        })?;
     result["method"] = json!(result["method"]
         .as_str()
         .unwrap()

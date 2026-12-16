@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.35.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.36.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.36.0
+
+- **Figures** — [Oscillation et trajectoire 3D](examples/trajectoire.m) illustre la transmission binaire des coordonnées et la réutilisation du panneau. La visionneuse garde le zoom, les sondes et la rotation.
+- **Algèbre linéaire** — essayez [les normes matricielles](examples/norme_spectrale.m). La [voie native des valeurs singulières](docs/svd-036.md) traite les matrices réelles et conserve une solution de repli.
+- **Modèles** — [les tables à paliers](examples/paliers.mdl) complètent les [tables d’étalonnage](docs/etalonnage.md) avec deux modes d’interpolation supplémentaires.
+- **Thermique** — [le modèle de convection](examples/convection.mdl) illustre la [conversion des températures absolues et des écarts](docs/convection.md) sur un réseau expérimental.
 
 ## Version 0.35.0
 

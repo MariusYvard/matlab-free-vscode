@@ -170,6 +170,16 @@ async function main(){
             await page.press('#query','Enter')
             assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),kind)
             if(kind==='Rounding')await page.selectOption('[data-key=Operator]','round')
+            if(kind==='Lookup2D'){
+                await page.selectOption('[data-key=ExtrapMethod]','Linear')
+                await page.selectOption('[data-key=InterpMethod]','Nearest')
+                assert.equal(await page.inputValue('[data-key=ExtrapMethod]'),'Clip')
+                assert.ok(await page.locator('[data-key=ExtrapMethod]').isDisabled())
+                await page.selectOption('[data-key=BreakpointsSpecification]','Even spacing')
+                assert.equal(await page.inputValue('[data-key=BreakpointsForDimension2Spacing]'),'1')
+                await page.selectOption('[data-key=InterpMethod]','Linear Lagrange')
+                assert.ok(await page.locator('[data-key=ExtrapMethod]').isEnabled())
+            }
             await page.click('#remove-block')
         }
         await page.fill('#query','sum')

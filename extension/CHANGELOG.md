@@ -1,5 +1,11 @@
 # Historique
 
+## 0.36.0
+
+- Les courbes, nuages de points, maillages et surfaces passent par un tampon binaire. Le panneau se réutilise entre deux calculs.
+- La première commande démarre le worker directement. Le moteur accélère le décalage et la mise à l’échelle des signaux et ajoute un calcul natif des valeurs singulières réelles.
+- Normes matricielles, tables à paliers et au plus proche voisin, convection thermique expérimentale avec conversion de températures.
+
 ## 0.35.0
 
 - Transfert direct des traces binaires à la visionneuse, à l’éditeur et aux variables de la session.

@@ -52,9 +52,9 @@ jobs:
           (cd extension && npm ci)
           lscpu > measurements/cpu.txt
           previous=$(unzip -p old/matlab-free-vscode-[0-9]*.vsix extension/package.json | jq -r '.version')
-          node docs/fft-034.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
+          node docs/fft-036.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
           for mode in native wasm; do
-            node docs/bench-035.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" > "measurements/$mode.json"
+            node docs/bench-036.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" > "measurements/$mode.json"
             for dir in old new; do
               /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"
             done

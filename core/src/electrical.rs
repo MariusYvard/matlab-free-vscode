@@ -9,6 +9,7 @@ mod bldc;
 mod energy;
 mod foundation;
 mod joule;
+mod thermal;
 type Pin = Option<usize>;
 #[derive(Clone, Copy)]
 enum Drive {
@@ -312,11 +313,25 @@ fn kind(block: &Value) -> String {
         block["type"].as_str().unwrap_or("").into()
     }
 }
-pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> {
-    simulate_inner(sys, time, h, input, false)
+#[derive(Clone, Copy, PartialEq)]
+enum Observation {
+    Plain,
+    RotationBalance,
+    Thermal,
 }
 
-fn simulate_inner(sys: &Value, time: &[f64], h: f64, input: f64, audit: bool) -> Result<Value> {
+pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> {
+    simulate_inner(sys, time, h, input, Observation::Plain)
+}
+
+fn simulate_inner(
+    sys: &Value,
+    time: &[f64],
+    h: f64,
+    input: f64,
+    observation: Observation,
+) -> Result<Value> {
+    let audit = observation == Observation::RotationBalance;
     let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
     let links = sys["links"].as_array().ok_or("Connexions absentes")?;
     if raw.len() > 80 || links.len() > 256 {
@@ -708,16 +723,22 @@ fn simulate_inner(sys: &Value, time: &[f64], h: f64, input: f64, audit: bool) ->
             let &(i, sensor) = sensors
                 .get(&net(converter, "lconn:1")?)
                 .ok_or("Capteur non connecté")?;
-            let (unit, scale) = converter_unit(
-                &blocks[converter]["params"],
-                matches!(branches[i].kind, Element::Current),
-            )?;
+            let params = &blocks[converter]["params"];
+            let (unit, scale, offset) = if observation == Observation::Thermal
+                && matches!(params["Unit"].as_str(), Some("degC" | "degF"))
+            {
+                thermal::reading(params, branches[i].n.is_none())?
+            } else {
+                let (unit, scale) =
+                    converter_unit(params, matches!(branches[i].kind, Element::Current))?;
+                (unit, scale, 0.)
+            };
             traces.push((
                 b["name"].clone(),
                 j,
                 format!("{} ({unit})", sensor["name"].as_str().unwrap_or("Capteur")),
                 i,
-                scale,
+                (scale, offset),
                 Vec::new(),
             ));
         }
@@ -826,16 +847,22 @@ fn simulate_inner(sys: &Value, time: &[f64], h: f64, input: f64, audit: bool) ->
             start = end;
         }
         let v = solve(&branches, n, 0., t, t, &initial)?;
+        if observation == Observation::Thermal && v.rows(0, n).iter().any(|&temp| temp < -1e-10) {
+            return Err(format!("Température inférieure au zéro absolu à t = {t} s"));
+        }
         if let Some(observer) = &mut balance {
             observer.observe(t, &branches, &v, true)?;
         }
-        for (_, _, _, j, scale, y) in &mut traces {
+        for (_, _, _, j, (scale, offset), y) in &mut traces {
             let reading = if matches!(branches[*j].kind, Element::Current) {
                 v[n + *j]
             } else {
                 branches[*j].voltage(&v)
             };
-            let value = reading / *scale;
+            let mut value = reading / *scale;
+            if *offset != 0. {
+                value += *offset;
+            }
             if !value.is_finite() {
                 return Err("Conversion électrique non finie".into());
             }

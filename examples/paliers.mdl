@@ -1,0 +1,79 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Ramp
+      Name "Rampe"
+      Position [40, 60, 170, 124]
+      slope "1"
+      start "0"
+      InitialOutput "-1"
+    }
+    Block {
+      BlockType Constant
+      Name "Constante"
+      Position [40, 240, 170, 304]
+      Value "0.5"
+    }
+    Block {
+      BlockType Lookup_n-D
+      Name "Paliers"
+      Position [265, 60, 395, 124]
+      NumberOfTableDimensions "1"
+      BreakpointsForDimension1 "[0 1 3]"
+      Table "[0 2 4]"
+      InterpMethod "Flat"
+      ExtrapMethod "Clip"
+    }
+    Block {
+      BlockType Lookup_n-D
+      Name "Plus proche"
+      Position [265, 220, 395, 284]
+      NumberOfTableDimensions "2"
+      BreakpointsSpecification "Even spacing"
+      BreakpointsForDimension1FirstPoint "0"
+      BreakpointsForDimension1Spacing "1.5"
+      BreakpointsForDimension2FirstPoint "0"
+      BreakpointsForDimension2Spacing "1"
+      Table "[0 1; 2 3; 4 5]"
+      InterpMethod "Nearest"
+      ExtrapMethod "Clip"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [490, 140, 620, 204]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Paliers"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Plus proche"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Constante"
+      SrcPort 1
+      DstBlock "Plus proche"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Paliers"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Plus proche"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

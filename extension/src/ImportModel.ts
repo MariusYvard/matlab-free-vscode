@@ -1,4 +1,4 @@
-import {catalog,editorKind,encode,makeBlock,ports,type Model,type Wire} from './BlockModel'
+import {catalog,editorKind,encode,isStepped,makeBlock,ports,tableDefaults,type Model,type Wire} from './BlockModel'
 type RawBlock={ref?:string;id:string;type:string;name:string;params:Record<string,string>}
 type Graph={blocks:RawBlock[];links:{from:string;to:string;physical?:boolean}[]}
 type Source=Graph & {name?:string;expanded?:Graph;expansionError?:string;parameters?:string[]}
@@ -20,7 +20,8 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         const fail=(key:string):never=>{throw Error(`${name} · ${key} non pris en charge dans la copie modifiable.`)}
         let kind=editorKind(type,p)
         if(type==='Lookup_n-D'){
-            if(!p.Table||!p.BreakpointsForDimension1||(kind==='Lookup2D'&&!p.BreakpointsForDimension2))fail('Table incomplète')
+            const even=p.BreakpointsSpecification==='Even spacing'
+            if(!p.Table||(!even&&(!p.BreakpointsForDimension1||(kind==='Lookup2D'&&!p.BreakpointsForDimension2))))fail('Table incomplète')
             if(p.SampleTime==='inf')fail('Période infinie')
         }
         if(kind==='ModelReference'&&systems)kind='SubSystem'
@@ -46,6 +47,7 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         if(kind==='SubSystem'&&!systems)fail('Référence absente')
         if(!Object.prototype.hasOwnProperty.call(catalog,kind))fail(type)
         const b=makeBlock(kind,0,0)
+        if(type==='Lookup_n-D'&&p.BreakpointsSpecification==='Even spacing')b.params=tableDefaults(kind,true)
         if(kind==='SubSystem'){
             const child=systems?.find(s=>s.name===raw[i].ref)
             if(!raw[i].ref||!child)throw Error('Sous-système non résolu · '+name)
@@ -59,7 +61,7 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         // Defaults for missing serialized properties must match Rust, not the palette presets.
         const defaults:Record<string,string>={Value:'1',Gain:'1',Time:'1',Before:'0',After:'1',Frequency:'1',Phase:'0',Bias:'0',Amplitude:'1',
             LowerValue:'-0.5',UpperValue:'0.5',LowerLimit:'-0.5',UpperLimit:'0.5',InitialCondition:'0',SampleTime:'-1',P:'1',I:'0',D:'0',N:'100',gainval:'1',
-            OnSwitchValue:String(Number.EPSILON),OffSwitchValue:String(Number.EPSILON),ExtrapMethod:'Linear',
+            OnSwitchValue:String(Number.EPSILON),OffSwitchValue:String(Number.EPSILON),ExtrapMethod:isStepped(p.InterpMethod)?'Clip':'Linear',
             DelayLength:'1',A:'[1]',B:'[1]',C:'[1]',X0:'[0]',relop:'<=',Operator:kind==='Rounding'?'floor':kind==='Logic'?'AND':'<=',Inputs:kind==='Product'?'**':'++'}
         const accept:Record<string,string[]>={Commented:['off'],ExternalReset:['none'],InitialConditionSource:['internal'],LimitOutput:['off'],
             Form:['Parallel'],InitialConditionForIntegrator:['0','0.0'],InitialConditionForFilter:['0','0.0'],IntegratorMethod:['Forward Euler','Integration: Forward Euler'],

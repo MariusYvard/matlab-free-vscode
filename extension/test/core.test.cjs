@@ -4,6 +4,33 @@ const { buildSync } = require('esbuild')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
+test('0.36 figures cross the worker as doubles, isolated from the command response',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const {readFigures,unpackPlots,packPlots}=bundle('PlotFrame')
+    const s=new RustSession()
+    t.after(()=>s.dispose())
+    const src='x=1:512; y=sin(x); plot(x,y); plot3(x,y,x);'
+    const plain=await s.call('projectSource',src)
+    const bytes=await s.project(src,async()=>undefined,true)
+    assert.equal(Buffer.from(bytes).toString('ascii',0,4),'MFP1')
+    const {report,packet}=readFigures(bytes)
+    assert.deepEqual(report,plain)
+    assert.equal(packet.values.byteLength,512*5*8)
+    const typed=unpackPlots(packet)
+    assert.equal(typed[0].x.buffer,typed[1].z.buffer)
+    assert.deepEqual(unpackPlots(packPlots(plain.plots),true),plain.plots)
+    report.plots[0].x[0]=42
+    assert.equal(typed[0].x[0],1)
+    assert.equal((await s.getMatrix('x')).real[0],1)
+    assert.throws(()=>readFigures(bytes.slice(0,7)),/En-tête/)
+    assert.throws(()=>unpackPlots({...packet,values:packet.values.slice(8)}),/Longueur/)
+    assert.throws(()=>unpackPlots({...packet,spec:[]}),/excédentaires/)
+    const multi=await s.project('q=quadruple(3); plot([1 2],[q 3]);',async name=>name==='quadruple'?'function y=quadruple(x)\ny=4*x;\nend':undefined,true)
+    assert.equal(readFigures(multi).report.plots[0].y[0],12)
+    await assert.rejects(s.project('q=99; noSuchFunc(0);',async()=>undefined,true))
+    assert.equal((await s.call('run','disp(q)')).text,'12\n')
+})
+
 function bundle(file,host) {
     const { outputFiles } = buildSync({
         entryPoints: ['src/' + file + '.ts'], platform: 'node', bundle: true, write: false, external:['vscode']
@@ -977,4 +1004,37 @@ test('0.35 scalar lookup tables retain axes and extrapolation in editable MDL an
     assert.equal(editableCopy(system,[system]).blocks.find(b=>b.kind==='Lookup1D').params.ExtrapMethod,'Linear')
     delete p.Table
     assert.throws(()=>editableCopy(system,[system]),/Table incomplète/)
+})
+
+test('0.36 stepped lookup tables keep regular axes and midpoint ties across formats',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {decode,encode}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const source=readFileSync('../examples/paliers.mdl','utf8').replace(/\r\n/g,'\n')
+    const model=await decode(source,data=>s.call('diagram',data))
+    assert.equal(encode(model),source)
+    const slx=await s.call('saveSlx',source)
+    const system=(await s.call('diagram',slx)).systems[0]
+    const copy=editableCopy(system)
+    assert.equal(copy.blocks.find(b=>b.kind==='Lookup2D').params.BreakpointsForDimension1Spacing,'1.5')
+    const api=bundle('Addons',{}).extensionApi()
+    for(const input of [Buffer.from(source),slx,Buffer.from(encode(copy))]){
+        const {traces}=await api.simulate(input,5,.25)
+        assert.equal(traces.length,2)
+        for(let i=0;i<=20;i++){
+            assert.equal(traces[0].values[i],i<8?0:i<16?2:4)
+            assert.equal(traces[1].values[i],i<7?1:i<13?3:5)
+        }
+    }
+    const p=system.blocks.find(b=>b.params.InterpMethod==='Nearest').params
+    delete p.ExtrapMethod
+    const edited=editableCopy(system,[system])
+    const data=edited.blocks.find(b=>b.kind==='Lookup2D').params
+    assert.equal(data.ExtrapMethod,'Clip')
+    data.BreakpointsForDimension2Spacing='0'
+    assert.throws(()=>encode(edited),/strictement positif/)
+    data.BreakpointsForDimension2Spacing='1'
+    data.ExtrapMethod='Linear'
+    assert.throws(()=>encode(edited),/Clip/)
 })

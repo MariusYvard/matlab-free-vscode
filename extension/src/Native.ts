@@ -99,7 +99,7 @@ export class Native {
         if (separate) this.pipe.stdin.write(input)
         const bytes = await reply
         if (this.header.readInt32LE() < 0) return { error: bytes.toString() }
-        if (!binaryReply(operation)) return { result: JSON.parse(bytes.toString()) }
+        if (!binaryReply(operation,bytes)) return { result: JSON.parse(bytes.toString()) }
         // A complete, dedicated body can be handed directly to the port.
         // Never transfer a slice of a pipe chunk or the shared Buffer pool.
         const owned = bytes.byteLength === bytes.buffer.byteLength && bytes.byteOffset === 0 && bytes.length >= 8192

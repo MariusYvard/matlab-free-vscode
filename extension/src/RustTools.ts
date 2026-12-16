@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { promises as fs, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { viewerStyle } from './ViewerStyle'
+import { type PlotPacket, packPlots, readFigures } from './PlotFrame'
 import { charts, diagrams } from './Charts'
 import * as vscode from 'vscode'
 import { basename } from 'path'
@@ -31,6 +32,34 @@ ${nonce?viewerStyle:''}</style></head><body>${body}${nonce?'<script nonce="'+non
 export function showInteractive(panel:vscode.WebviewPanel,body:string) {
     panel.webview.options={enableScripts:true,localResourceRoots:[]}
     panel.webview.html=page(body,randomBytes(18).toString('base64'))
+}
+
+type FigureState={ready:boolean,revision:number,packet:PlotPacket,file:string,reconstructed:boolean}
+const figures=new WeakMap<vscode.WebviewPanel,FigureState>()
+
+// Keep one shell and one latest snapshot. Hidden VS Code pages can be
+// destroyed and ask for the current snapshot again after a reveal.
+export function showFigures(panel:vscode.WebviewPanel,packet:PlotPacket,file='',reconstructed=false){
+    const send=(state:FigureState)=>{
+        const rev=state.revision
+        const offline=()=>{if(state.revision===rev)state.ready=false}
+        void panel.webview.postMessage({type:'figures',revision:rev,file:state.file,
+            reconstructed:state.reconstructed,...state.packet}).then(ok=>{if(!ok)offline()},offline)
+    }
+    const current=figures.get(panel)
+    if(current){
+        current.revision++
+        Object.assign(current,{packet,file,reconstructed})
+        if(current.ready)send(current)
+        return
+    }
+    const state={ready:false,revision:0,packet,file,reconstructed}
+    figures.set(panel,state)
+    const listener=panel.webview.onDidReceiveMessage(m=>{
+        if(m?.type==='figuresReady'){state.ready=true;send(state)}
+    })
+    panel.onDidDispose(()=>{listener.dispose();figures.delete(panel)})
+    showInteractive(panel,'<div id="plot-region" aria-busy="true">Chargement des figures…</div>')
 }
 
 interface Entry {
@@ -162,17 +191,17 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         }
     }
 
-    private present(report: {vars: WorkspaceVar[],text:string,plots:Parameters<typeof charts>[0]}, uri?: vscode.Uri) {
+    private present(report: {vars: WorkspaceVar[],text:string,plots:Parameters<typeof charts>[0]}, uri?: vscode.Uri, packet?:PlotPacket) {
         this.vars = report.vars
         VariableExplorerPanel.update(this.vars)
         this.output.append(report.text || `Rust · ${this.vars.length} variable(s)\n`)
-        if (report.plots.length) {
+        if (packet || report.plots.length) {
             if (!this.figure) {
                 this.figure = window.createWebviewPanel('mfvRustPlot', 'Figures · Rust',
                     {viewColumn: vscode.ViewColumn.Beside, preserveFocus:true}, {localResourceRoots:[]})
                 this.figure.onDidDispose(() => { this.figure = undefined })
             }
-            showInteractive(this.figure,charts(report.plots,uri && basename(uri.path)))
+            showFigures(this.figure,packet??packPlots(report.plots),uri && basename(uri.path))
             this.figure.reveal(undefined, true)
         }
     }
@@ -180,7 +209,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     async run(source: string, uri?: vscode.Uri) {
         this.output.show(true)
         try {
-            const report = await this.engine.project(source, async name => {
+            const result = await this.engine.project(source, async name => {
                 const resolve=()=>{
                     const body=lookup(name)
                     if(!body&&compiledFile(name))throw Error(name+' · P-code ou MEX natif détecté. Activez une source compatible ou utilisez le relais MATLAB séparé.')
@@ -202,8 +231,9 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     }
                     return resolve()
                 }
-            })
-            this.present(report,uri)
+            },true)
+            const {report,packet}=result instanceof Uint8Array?readFigures(result):{report:result,packet:undefined}
+            this.present(report,uri,packet)
             return report
         } catch (e) {
             this.output.appendLine((e as Error).message)
@@ -365,8 +395,9 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 panel.onDidDispose(()=>{receiver.dispose();solver.dispose()})
                 showInteractive(panel,title+diagrams(systems))
             } else if (/\.fig$/i.test(uri.path)) {
-                const {plots}=await this.engine.call('figure',data)
-                showInteractive(panel,charts(plots,basename(uri.path),true))
+                const reply=await this.engine.call('chartFile',data)
+                const packet=reply instanceof Uint8Array?readFigures(reply).packet:packPlots(reply.plots)
+                showFigures(panel,packet,basename(uri.path),true)
             } else if (uri.path.toLowerCase().endsWith('.mlx')) {
                 const {code} = await this.engine.call('extract',data)
                 panel.webview.html = page(title + '<p>Code uniquement · Utilisez « MATLAB: Extraire le code MLX vers un script » pour ouvrir une copie modifiable.</p><pre>' + escape(code) + '</pre>')

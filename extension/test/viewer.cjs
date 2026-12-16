@@ -6,12 +6,16 @@ const fs = require('node:fs')
 const path = require('node:path')
 const packaged = path.resolve(process.env.MFV_TEST_OUT || 'out')
 const panels = []
+let receive,page
 const host={
     workspace:{isTrusted:true,textDocuments:[],fs:{stat:uri=>({...fs.statSync(uri.path),type:1}),readFile:uri=>fs.readFileSync(uri.path)}},
     window:{
         createOutputChannel:()=>({show(){},append(){},dispose(){},appendLine:console.error}),
         createWebviewPanel:()=>{
-            const panel={webview:{},onDidDispose(){},reveal(){},dispose(){}}
+            const panel={webview:{
+                onDidReceiveMessage:callback=>{receive=callback;return {dispose(){}}},
+                postMessage:msg=>require('./webview-bridge.cjs')(page,msg)
+            },onDidDispose(){},reveal(){},dispose(){}}
             panels.push(panel)
             return panel
         }
@@ -27,12 +31,11 @@ async function main(){
         ? {executablePath:process.env.MFV_CHROMIUM,headless:true}
         : {channel:'chrome',headless:true})
     try{
-        const page=await browser.newPage({viewport:{width:1180,height:940}})
+        page=await browser.newPage({viewport:{width:1180,height:940}})
         const errors=[]
         page.on('pageerror',e=>errors.push(String(e)))
         page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
         await page.emulateMedia({reducedMotion:'reduce'})
-        let receive
         await page.exposeFunction('requestSimulation',msg=>receive(msg))
         const display=async panel=>{
             assert.ok(panel.webview.html.includes('nonce-'))
@@ -42,6 +45,12 @@ async function main(){
                 window.acquireVsCodeApi=()=>({postMessage:msg=>window.requestSimulation(msg)})
             })
             await page.setContent(panel.webview.html)
+            if(panel.webview.html.includes('id="plot-region"')){
+                assert.ok(!panel.webview.html.includes('<section class="plot'))
+                await page.locator('#plot-region .plot').first().waitFor({timeout:10000})
+                assert.equal(await page.locator('canvas[data-plot*="{"]').count(),0)
+                assert.equal(await page.locator('svg[data-spectrum*="{"]').count(),0)
+            }
             assert.deepEqual(errors,[])
         }
         await tools.run(fs.readFileSync('../examples/figures.m','utf8'),{path:'figures.m'})
@@ -142,8 +151,12 @@ async function main(){
         await page.waitForFunction(()=>window.scrollY>0,undefined,{timeout:2000})
         assert.equal(await page.locator('output').first().textContent(),'100 %')
         await page.setViewportSize({width:1180,height:940})
+        const shell=panels[0].webview.html
         await tools.run(fs.readFileSync('../examples/charts.m','utf8'),{path:'charts.m'})
-        await display(panels[0])
+        await page.locator('.plane svg').first().waitFor()
+        assert.equal(panels.length,1)
+        assert.equal(panels[0].webview.html,shell)
+        assert.equal(await page.locator('canvas').count(),0)
         assert.equal(await page.locator('.plane svg').count(),6)
         await shot('courbes')
         await action('expand').first().click()

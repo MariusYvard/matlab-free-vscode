@@ -431,8 +431,16 @@ impl Matrix {
                 }
                 return Ok(a);
             }
-            for v in &mut a.data {
-                *v = divide(*v, y);
+            // Do not turn a non-binary division into two roundings. Real
+            // sample grids can use contiguous divisions by the same scalar.
+            if y.im == 0. && a.data.len() >= 128 && !a.complex() {
+                for v in &mut a.data {
+                    *v = Z::from(v.re / y.re);
+                }
+            } else {
+                for v in &mut a.data {
+                    *v = divide(*v, y);
+                }
             }
             return Ok(a);
         }
@@ -451,8 +459,12 @@ impl Matrix {
         }
         if b.data.len() == 1 {
             let y = b.data[0];
-            for x in &mut a.data {
-                *x = apply(*x, y);
+            // Keep the operation outside the loop on shifted and scaled axes.
+            match op {
+                "*" | ".*" => a.data.iter_mut().for_each(|x| *x *= y),
+                "+" => a.data.iter_mut().for_each(|x| *x += y),
+                "-" => a.data.iter_mut().for_each(|x| *x -= y),
+                _ => a.data.iter_mut().for_each(|x| *x = apply(*x, y)),
             }
             return Ok(a.typed(logical));
         }
@@ -937,6 +949,21 @@ mod tests {
                 let expected = divide(*input, Z::from(y));
                 assert_eq!(output.re.to_bits(), expected.re.to_bits());
                 assert_eq!(output.im.to_bits(), expected.im.to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn varying_axes_match_scalar_arithmetic_including_prime_lengths() {
+        let samples = Matrix::new(1, 997, |_, j| j as f64 - 17.).unwrap();
+        for y in [11., 50., 0., -3.25] {
+            let shifted = samples.clone().binary("+", Matrix::scalar(y)).unwrap();
+            let scaled = shifted.clone().binary(".*", Matrix::scalar(y)).unwrap();
+            let quotient = shifted.binary("./", Matrix::scalar(y)).unwrap();
+            for (i, &v) in samples.data.iter().enumerate() {
+                let expected = v.re + y;
+                assert_eq!(scaled.data[i].re, expected * y);
+                assert_eq!(quotient.data[i].re.to_bits(), (expected / y).to_bits());
             }
         }
     }

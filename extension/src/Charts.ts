@@ -1,15 +1,16 @@
 import { library } from './Library'
+export type Series=number[]|Float64Array
 export interface Chart {
     kind: 'quiver'|'plot'|'scatter'|'mesh'|'surf'|'stairs'|'area'|'stem'|'bar'|'histogram'|'plot3'|'scatter3'|'imagesc'|'heatmap'|'contour'
-    x: number[]
-    y: number[]
-    u?: number[]
-    v?: number[]
-    edges?: number[]
+    x: Series
+    y: Series
+    u?: Series
+    v?: Series
+    edges?: Series
     polar?: boolean
-    theta?: number[]
-    radius?: number[]
-    z?: number[]
+    theta?: Series
+    radius?: Series
+    z?: Series
     rows?: number
     cols?: number
     layout?: [number,number,number]
@@ -25,7 +26,7 @@ export interface Chart {
     width?:number
     marker?:string
     markerSize?:number
-    intervals?:{lower:number[],upper:number[]}
+    intervals?:{lower:Series,upper:Series}
     xlabel?:string
     ylabel?:string
     zlabel?:string
@@ -33,7 +34,11 @@ export interface Chart {
 
 const html=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
 const label=(n:number)=>+n.toPrecision(4)
-const limits=(axis:number[])=>[Math.min(...axis),Math.max(...axis)]
+const limits=(axis:Series)=>{
+    let min=Infinity,max=-Infinity
+    for(let i=0;i<axis.length;i++){min=Math.min(min,axis[i]);max=Math.max(max,axis[i])}
+    return [min,max]
+}
 const scale=(v:number,a:number,b:number)=>a===b ? .5 : (v-a)/(b-a)
 export const ramp=['#5439b7','#3759dc','#168ee4','#08b7c8','#22c6a0','#86d768','#ffe15a']
 export const swatches=Array.from({length:256},(_,i)=>{
@@ -75,13 +80,16 @@ const titles:Record<Chart['kind'],string>={
 }
 const is3D=(p:Chart)=>['plot3','scatter3','mesh','surf'].includes(p.kind)
 
-function interactive(p:Chart) {
+function bind(data:unknown,refs?:unknown[]){
+    return refs?String(refs.push(data)-1):html(JSON.stringify(data))
+}
+function interactive(p:Chart,refs?:unknown[]) {
     const axes=[p.x,p.y,p.z!].map((v,i)=>{
         const name=html([p.xlabel,p.ylabel,p.zlabel][i]||'XYZ'[i])
         const [min,max]=limits(v).map(label)
         return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
     })
-    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser." data-plot="${html(JSON.stringify(p))}"></canvas>
+    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser." data-plot="${bind(p,refs)}"></canvas>
     <div class="probe" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
 function grid(p:Chart) {
@@ -113,7 +121,7 @@ function grid(p:Chart) {
     return `<svg role="img" aria-label="${p.kind}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
-function plane(p:Chart) {
+function plane(p:Chart,refs?:unknown[]) {
     const {kind,x,y,style='',color,nyquist}=p
     const bars=kind==='bar'||kind==='histogram'
     const origin=bars||kind==='area'||kind==='stem'
@@ -142,7 +150,7 @@ function plane(p:Chart) {
     const sx=(v:number)=>80+670*scale(tx(v),left,right)
     const sy=(v:number)=>330-300*scale(ty(v),low,high)
     const tick=(v:number,log?:boolean)=>label(log?10**v:v)
-    const coords=x.map((v,i)=>[sx(v),sy(y[i])])
+    const coords=Array.from(x,(v,i)=>[sx(v),sy(y[i])])
     const ticksY=Array.from({length:5},(_,i)=>`
         ${low!==high||i===2?`<span class="y" style="bottom:${i*25}%">${tick(low+(high-low)*i/4,logY)}</span>`:''}`).join('')
     const decades=logX&&right-left>=2&&right-left<=9
@@ -193,7 +201,7 @@ function plane(p:Chart) {
         data+=`<path d="${line}" stroke="${ink}" stroke-dasharray="${dash}" stroke-width="${p.width??2}" fill="none"/>`
         if(p.marker)data+=coords.map(([a,b],i)=>marker(a,b,i)).join('')
         if(nyquist){
-            const reflected=x.map((v,i)=>`${i?'L':'M'}${sx(v)} ${sy(-y[i])}`).join('')
+            const reflected=Array.from(x,(v,i)=>`${i?'L':'M'}${sx(v)} ${sy(-y[i])}`).join('')
             data=`<path d="M80 ${sy(0)}h670 M${sx(0)} 30v300" stroke="currentColor" opacity=".45"/>
                 <text x="747" y="${sy(0)-7}" text-anchor="end" class="axis">Re</text>
                 <text x="${sx(0)+7}" y="42" class="axis">Im</text>
@@ -201,11 +209,11 @@ function plane(p:Chart) {
                 <g transform="translate(${sx(-1)} ${sy(0)})"><path class="symbol" d="M-5 -5L5 5M-5 5L5 -5" stroke="#e25345" stroke-width="2"><title>Point critique (−1, 0)</title></path></g>`+data
         }
     }
-    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${html(JSON.stringify({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),u:p.u,v:p.v,spatial:kind==='quiver'||p.polar||kind==='scatter'}))}" tabindex="0"`:''
+    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${bind({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),u:p.u,v:p.v,spatial:kind==='quiver'||p.polar||kind==='scatter'},refs)}" tabindex="0"`:''
     return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
 }
 
-export function charts(plots:Chart[], file='', reconstructed=false) {
+export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknown[]) {
     const frequency=plots.length===3&&plots[0].logX&&plots[1].logX&&plots[2].nyquist&&!plots.some(p=>p.layout)
     const cols=frequency?2:plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
     const cameras=plots.filter(is3D).length
@@ -222,7 +230,7 @@ export function charts(plots:Chart[], file='', reconstructed=false) {
         <small>${count.toLocaleString('fr-FR')} ${p.kind==='histogram'?'classe':'point'}${count>1?'s':''}</small><div class="actions">
         ${is3D(p)?button('reset','Réinitialiser la vue (0)'):''}
         ${plots.length>1?button('expand','Agrandir la figure')+button('shrink','Revenir à la galerie (Échap)'):''}</div></header>
-        ${is3D(p)?interactive(p):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p)}</div>${caption?`<footer>${caption}</footer>`:''}`}
+        ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
     })
     const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''

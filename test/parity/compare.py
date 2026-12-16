@@ -34,6 +34,10 @@ if os.environ.get('MFV_BASELINE_032') != '1':
             groups['svd_forms'] = ('spectrumA conditionA absoluteRank diagonalA updatedA updatedCondition '
                                    's restoredComplex columnGram rightGram wideLegacy wideEcon '
                                    'complexCondition diagonalSpectrum thresholdRank')
+            if os.environ.get('MFV_BASELINE_035') != '1':
+                groups['spectral_norm'] = ('initialSpectrum spectralNorm explicitNorm columnNorm rowNorm '
+                                           'changedSpectrum wideSpectrum changedNorm complexNorms signalNorms '
+                                           'smallestValues resolvedRanks')
 results = {}
 
 def compare(name, expected, actual):

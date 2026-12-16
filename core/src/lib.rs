@@ -19,6 +19,7 @@ mod mat;
 mod matrix;
 mod mlx;
 mod nonlinear;
+mod plot_frame;
 mod script;
 mod signal;
 mod simulation;
@@ -302,6 +303,13 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
         29 => return binary::put(session, bytes),
         30 => return binary::get(session, text()?),
         31 => session.import_binary(bytes)?,
+        32 => return plot_frame::project(session.execute(text()?, &BTreeMap::new(), true)?),
+        33 => {
+            let (code, files): (String, BTreeMap<String, String>) =
+                serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            return plot_frame::project(session.execute(&code, &files, true)?);
+        }
+        34 => return plot_frame::figure(figure(bytes)?),
         25 => return isolated_batch(bytes),
         26 => return sequence(session, bytes),
         0 | 23 => {

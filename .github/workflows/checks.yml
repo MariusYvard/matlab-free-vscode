@@ -43,6 +43,7 @@ jobs:
           python ../test/parity/check_imaging.py
           python ../test/parity/check_timefreq.py
           python ../test/parity/check_svd_forms.py
+          python ../test/parity/check_spectral_norm.py
 
       - name: Compile extension and exercise WebAssembly
         run: |

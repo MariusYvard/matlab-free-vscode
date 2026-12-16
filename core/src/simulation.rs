@@ -276,11 +276,29 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             }
         }
         if b["type"] == "Lookup_n-D" {
+            let even = b["params"]["BreakpointsSpecification"] == "Even spacing";
+            if even {
+                for key in [
+                    "BreakpointsForDimension1FirstPoint",
+                    "BreakpointsForDimension1Spacing",
+                    "BreakpointsForDimension2FirstPoint",
+                    "BreakpointsForDimension2Spacing",
+                ] {
+                    if let Some(raw) = b["params"][key].as_str() {
+                        if let Ok((_, names)) = crate::kernel::parameter(raw, None) {
+                            keys.extend(names);
+                        }
+                    }
+                }
+            }
             for key in [
                 "BreakpointsForDimension1",
                 "BreakpointsForDimension2",
                 "Table",
             ] {
+                if even && key != "Table" {
+                    continue;
+                }
                 if let Some(raw) = b["params"][key].as_str() {
                     if crate::script::valid_name(raw.trim()) {
                         keys.insert(format!("Matrix:{}", raw.trim()));
@@ -320,6 +338,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         }
         for key in [
             "mass",
+            "heat_tr_coeff",
             "inertia",
             "alpha",
             "T_ref",

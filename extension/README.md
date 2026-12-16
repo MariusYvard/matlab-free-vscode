@@ -4,6 +4,10 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.36.0
+
+Les figures 2D et 3D partagent un panneau réutilisable. Les données numériques arrivent en binaire et les commandes de zoom, de rotation et d’inspection restent disponibles. Essayez `norm(A,2)` pour calculer la norme spectrale. Les blocs de calibration proposent aussi les interpolations Flat et Nearest. Le moteur thermique expérimental distingue température absolue et écart de température.
+
 ## Version 0.35.0
 
 L’oscilloscope et l’éditeur de blocs reçoivent directement les traces binaires. Pour récupérer des sorties dans la session, reliez un bloc To Workspace puis choisissez l’import dans la visionneuse. Les variables de même nom sont protégées.

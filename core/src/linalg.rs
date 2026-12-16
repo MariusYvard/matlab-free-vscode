@@ -8,6 +8,9 @@ use nalgebra::{
     DMatrix,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+mod real;
+
 // Retain one finite dense spectrum per workspace. Both the input and result
 // are copy-on-write. A reshape or indexed write cannot give a stale hit.
 #[derive(Default)]
@@ -53,11 +56,7 @@ impl LastSpectrum {
         } else {
             // Collect the contiguous real column data without per-entry
             // indexing. Do not construct or permute complex singular vectors.
-            SVD::try_new_unordered(real_matrix(&m), false, false, 4. * f64::EPSILON, 10_000)
-                .ok_or("SVD non convergente")?
-                .singular_values
-                .data
-                .into()
+            real_values(&m)?
         };
         if values.iter().any(|v| !v.is_finite()) {
             return Err("Valeurs singulières non finies".into());
@@ -78,6 +77,12 @@ impl LastSpectrum {
         let (r, c) = (m.rows, m.cols);
         let p = r.min(c);
         let n = r.max(c);
+        if name == "norm" && nout == 1 {
+            let order = args.pop().map(V::number).transpose()?.unwrap_or(2.);
+            if p == 1 || order != 2. {
+                return Ok(vec![V::scalar(standard_norm(&m, order)?)]);
+            }
+        }
         if n > 256 {
             return Err("Matrice de 256 × 256 maximum attendue".into());
         }
@@ -97,13 +102,14 @@ impl LastSpectrum {
                 _ => return Err("Option svd attendue · econ ou 0 puis vector ou matrix".into()),
             };
         }
-        if nout == 1 && matches!(name, "svd" | "rank" | "cond") {
+        if nout == 1 && matches!(name, "svd" | "rank" | "cond" | "norm") {
             if name == "cond" && !args.is_empty() && args.remove(0).number()? != 2. {
                 return Err("Seule la norme 2 est disponible pour cond".into());
             }
             let s = self.values(m)?;
             let first = s.data[0].re;
             let result = match name {
+                "norm" => V::scalar(first),
                 "rank" => {
                     let tol = tolerance(args, n, first)?;
                     V::scalar(s.data.partition_point(|z| z.re > tol) as f64)
@@ -123,6 +129,56 @@ impl LastSpectrum {
         }
         factors(name, m, args, nout, econ, vector)
     }
+}
+
+fn standard_norm(m: &M, order: f64) -> Result<f64> {
+    if order == 2. {
+        return Ok(m.data.iter().fold(0.0_f64, |a, z| a.hypot(z.norm())));
+    }
+    if order != 1. && order != f64::INFINITY {
+        return Err("Norme attendue · 1, 2, Inf ou fro".into());
+    }
+    if m.data.iter().any(|z| z.re.is_nan() || z.im.is_nan()) {
+        return Ok(f64::NAN);
+    }
+    if m.rows.min(m.cols) == 1 {
+        let magnitudes = m.data.iter().map(|z| z.norm());
+        return Ok(if order == 1. {
+            magnitudes.sum()
+        } else {
+            magnitudes.fold(0., f64::max)
+        });
+    }
+    let columns = m.data.chunks_exact(m.rows);
+    if order == 1. {
+        Ok(columns
+            .map(|col| col.iter().map(|z| z.norm()).sum::<f64>())
+            .fold(0., f64::max))
+    } else {
+        let mut rows = vec![0.; m.rows];
+        for col in columns {
+            for (sum, z) in rows.iter_mut().zip(col) {
+                *sum += z.norm();
+            }
+        }
+        Ok(rows.into_iter().fold(0., f64::max))
+    }
+}
+
+fn real_values(m: &M) -> Result<Vec<f64>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if m.rows.min(m.cols) >= 12 {
+        if let Some(s) = real::spectrum(m) {
+            return Ok(s);
+        }
+    }
+    Ok(
+        SVD::try_new_unordered(real_matrix(m), false, false, 4. * f64::EPSILON, 10_000)
+            .ok_or("SVD non convergente")?
+            .singular_values
+            .data
+            .into(),
+    )
 }
 
 fn real_matrix(m: &M) -> DMatrix<f64> {
@@ -311,6 +367,82 @@ fn eig(a: Dense, nout: usize) -> Result<Vec<V>> {
 #[cfg(test)]
 mod tests_spectrum {
     use super::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn implicit_qr_matches_general_svd_on_changing_real_matrices() {
+        for (r, c) in [(12, 12), (40, 40), (23, 56), (67, 32), (128, 96)] {
+            for pass in 1..=4 {
+                let m = M::new(r, c, |i, j| {
+                    let k = (1 + i + j * r) as f64;
+                    (k * k + pass as f64 / 16.).sin()
+                })
+                .unwrap();
+                let mut fast = real::spectrum(&m).expect("well conditioned spectrum");
+                fast.sort_unstable_by(|a, b| b.total_cmp(a));
+                let general =
+                    SVD::try_new(real_matrix(&m), false, false, 4. * f64::EPSILON, 10_000).unwrap();
+                for (&a, &b) in fast.iter().zip(general.singular_values.iter()) {
+                    assert!(
+                        (a - b).abs() <= 1e-12 * b.max(1.),
+                        "{r}x{c} pass {pass} {a} versus {b}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn almost_singular_inputs_keep_general_svd_and_rank_tolerance() {
+        let m = M::new(16, 16, |i, j| match (i, j) {
+            (15, 15) => 1e-13,
+            (1, 0) => 0.1,
+            _ if i == j => 1.,
+            _ => 0.,
+        })
+        .unwrap();
+        assert!(real::spectrum(&m).is_none());
+        let args = vec![V::Num(m.clone())];
+        assert_eq!(
+            call("rank", args, 1).unwrap().remove(0).number().unwrap(),
+            16.
+        );
+        let args = vec![V::Num(m), V::scalar(1e-12)];
+        assert_eq!(
+            call("rank", args, 1).unwrap().remove(0).number().unwrap(),
+            15.
+        );
+    }
+
+    #[test]
+    fn matrix_norms_and_complex_vector_norms() {
+        let m = M::new(2, 2, |i, j| [[3., -4.], [0., 0.]][i][j]).unwrap();
+        assert_eq!(standard_norm(&m, 1.).unwrap(), 4.);
+        assert_eq!(standard_norm(&m, f64::INFINITY).unwrap(), 7.);
+        let spectral = call("norm", vec![V::Num(m.clone())], 1)
+            .unwrap()
+            .remove(0)
+            .number()
+            .unwrap();
+        assert!((spectral - 5.).abs() < 1e-12);
+        assert!(call("norm", vec![V::Num(m), V::scalar(3.)], 1).is_err());
+        let v = M::new(
+            1,
+            300,
+            |_, i| if i == 0 { Z::new(3., 4.) } else { Z::from(0.) },
+        )
+        .unwrap();
+        for p in [1., 2., f64::INFINITY] {
+            assert_eq!(
+                call("norm", vec![V::Num(v.clone()), V::scalar(p)], 1)
+                    .unwrap()
+                    .remove(0)
+                    .number()
+                    .unwrap(),
+                5.
+            );
+        }
+    }
     fn call(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         LastSpectrum::default().compute(name, args, nout)
     }

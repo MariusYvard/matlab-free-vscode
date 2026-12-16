@@ -6,7 +6,7 @@ type Request = { operation: Operation, data: Uint8Array | string }
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
+const changes = new Set<Operation>(['run','chartSource','chartProject','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
 const journal: Request[] = []
 let size = 0
 
@@ -41,7 +41,7 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             try {
                 const reply = await native.request(operation, input)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
-                    const clear = (operation === 'run' || operation === 'projectSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
+                    const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(Buffer.from(input).toString())
                     if (clear || operation === 'load') journal.length = size = 0
                     if (!clear) {
                         // The message port already cloned incoming byte arrays.
@@ -62,7 +62,7 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
 // Only operations that never read Session in core::handle may bypass the
 // workspace. In particular inspect returns the current variable summary.
 const isolated = new Set<Operation>([
-    'extract','frames','analyze','diagram','figure','simulate','models','saveSlx',
+    'extract','frames','analyze','diagram','chartFile','figure','simulate','models','saveSlx',
     'toolbox','component','validateMex','simulateProject','evaluateBatch','simulateBinary','projectBinary'
 ])
 const intensive = new Set<Operation>(['simulate','simulateProject','simulateBinary','projectBinary','evaluateBatch','loadXlsx','saveXlsx'])
@@ -73,6 +73,8 @@ let last: Engine | undefined
 let choice = ''
 
 function prefersNative({ operation, data }: Request) {
+    if(operation==='chartSource')operation='projectSource'
+    if(operation==='chartProject')operation='project'
     if (intensive.has(operation) || data.length >= 65536) return true
     if (operation === 'sequence' && typeof data !== 'string') {
         const bytes = Buffer.from(data.buffer,data.byteOffset,data.length)
@@ -126,7 +128,7 @@ async function automatic(request: Request | {operation:'runtime'}) {
         : {result: (local ??= new Core()).call(operation, data)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
-        const clear = (operation === 'run' || operation === 'projectSource') && data.length <= 64 &&
+        const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
             /^\s*clear\s*;?\s*$/.test(typeof data === 'string' ? data : Buffer.from(data).toString())
         workspace = clear ? undefined : engine
     }

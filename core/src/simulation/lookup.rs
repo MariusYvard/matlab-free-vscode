@@ -1,12 +1,19 @@
 //! Scalar Lookup_n-D subset. Parse once per model, search each axis separately.
-use super::{vector, Result, Value};
+use super::{scalar, vector, Result, Value};
+
+enum Method {
+    PointSlope,
+    Lagrange,
+    Flat,
+    Nearest,
+}
 
 pub(super) struct Lookup {
     rows: Vec<f64>,
     columns: Vec<f64>,
     table: Vec<f64>,
     clip: bool,
-    lagrange: bool,
+    method: Method,
 }
 
 fn series(text: &str) -> Result<Vec<f64>> {
@@ -40,8 +47,7 @@ fn series(text: &str) -> Result<Vec<f64>> {
     vector(text)
 }
 
-fn axis(text: &str) -> Result<Vec<f64>> {
-    let v = series(text)?;
+fn axis(v: Vec<f64>) -> Result<Vec<f64>> {
     if !(2..=256).contains(&v.len())
         || v.windows(2)
             .any(|p| p[0] >= p[1] || !(p[1] - p[0]).is_finite())
@@ -49,6 +55,21 @@ fn axis(text: &str) -> Result<Vec<f64>> {
         return Err("Axe de table strictement croissant de 2 à 256 points attendu".into());
     }
     Ok(v)
+}
+
+// Exact knots select their own entry. In nearest mode ties go to the
+// higher index, independently on each axis. No interpolation or division.
+fn select(axis: &[f64], x: f64, nearest: bool) -> usize {
+    let right = axis.partition_point(|&v| v <= x);
+    if right == 0 || right == axis.len() {
+        return right.saturating_sub(1);
+    }
+    let left = right - 1;
+    if nearest && x - axis[left] >= axis[right] - x {
+        right
+    } else {
+        left
+    }
 }
 
 fn bracket(axis: &[f64], x: f64, clip: bool) -> (usize, f64) {
@@ -78,7 +99,6 @@ impl Lookup {
         };
         for (k, expected) in [
             ("DataSpecification", "Table and breakpoints"),
-            ("BreakpointsSpecification", "Explicit values"),
             ("TableSource", "Dialog"),
             ("BreakpointsForDimension1Source", "Dialog"),
             ("BreakpointsForDimension2Source", "Dialog"),
@@ -95,23 +115,25 @@ impl Lookup {
             Some("2") => 2,
             _ => return Err("Nombre de dimensions de table explicite requis · 1 ou 2".into()),
         };
-        let lagrange = match prop("InterpMethod").unwrap_or("Linear point-slope") {
-            "Linear point-slope" => false,
-            "Linear Lagrange" => true,
-            _ => return Err("Interpolation linéaire de table attendue".into()),
+        let method = match prop("InterpMethod").unwrap_or("Linear point-slope") {
+            "Linear point-slope" => Method::PointSlope,
+            "Linear Lagrange" => Method::Lagrange,
+            "Flat" => Method::Flat,
+            "Nearest" => Method::Nearest,
+            _ => return Err("Interpolation de table non prise en charge".into()),
         };
-        let clip = match prop("ExtrapMethod").unwrap_or("Linear") {
-            "Clip" => true,
-            "Linear" => false,
+        let stepped = matches!(method, Method::Flat | Method::Nearest);
+        let clip = match prop("ExtrapMethod") {
+            None => stepped,
+            Some("Clip") => true,
+            Some("Linear") if stepped => return Err("Flat et Nearest exigent Clip".into()),
+            Some("Linear") => false,
             _ => return Err("Extrapolation de table Clip ou Linear attendue".into()),
         };
-        let rows = axis(data("BreakpointsForDimension1")?)?;
         let raw = data("Table")?;
-        let mut columns = vec![];
-        let table = if dims == 1 {
-            series(raw)?
+        let (table, width) = if dims == 1 {
+            (series(raw)?, 1)
         } else {
-            columns = axis(data("BreakpointsForDimension2")?)?;
             // Workspace matrix bindings are serialized as bare rows with ';'.
             let body = if raw.starts_with('[') || raw.ends_with(']') {
                 raw.strip_prefix('[')
@@ -120,38 +142,73 @@ impl Lookup {
             } else {
                 raw
             };
-            let mut cells = Vec::new();
-            for line in body.split(';') {
+            let mut lines = body.split(';');
+            let mut cells = vector(lines.next().unwrap_or_default())?;
+            let width = cells.len();
+            if !(2..=256).contains(&width) {
+                return Err("Nombre de colonnes de table incorrect".into());
+            }
+            for line in lines {
                 let values = vector(line)?;
-                if values.len() != columns.len() {
+                if values.len() != width {
                     return Err("Nombre de colonnes de table incorrect".into());
                 }
                 cells.extend(values);
             }
-            cells
+            (cells, width)
         };
-        if table.len() != rows.len() * columns.len().max(1) {
-            return Err("Dimensions de table incompatibles avec les axes".into());
-        }
+        let make_axis = |name: &str, count: usize| {
+            if !(2..=256).contains(&count) {
+                return Err("Table limitée à 2 à 256 points par axe".to_string());
+            }
+            let values = match prop("BreakpointsSpecification").unwrap_or("Explicit values") {
+                "Explicit values" => series(data(name)?)?,
+                "Even spacing" => {
+                    let start =
+                        scalar(prop(&format!("{name}FirstPoint")).unwrap_or("1"), bindings)?;
+                    let step = scalar(prop(&format!("{name}Spacing")).unwrap_or("1"), bindings)?;
+                    (0..count).map(|i| start + i as f64 * step).collect()
+                }
+                _ => return Err("Définition des axes de table inconnue".into()),
+            };
+            if values.len() != count {
+                return Err("Dimensions de table incompatibles avec les axes".into());
+            }
+            axis(values)
+        };
+        let rows = make_axis("BreakpointsForDimension1", table.len() / width)?;
+        let columns = if dims == 1 {
+            vec![]
+        } else {
+            make_axis("BreakpointsForDimension2", width)?
+        };
         Ok((
             Self {
                 rows,
                 columns,
                 table,
                 clip,
-                lagrange,
+                method,
             },
             dims,
         ))
     }
 
     pub fn evaluate(&self, x: f64, y: f64) -> f64 {
+        if matches!(self.method, Method::Flat | Method::Nearest) {
+            let nearest = matches!(self.method, Method::Nearest);
+            let r = select(&self.rows, x, nearest);
+            if self.columns.is_empty() {
+                return self.table[r];
+            }
+            return self.table[r * self.columns.len() + select(&self.columns, y, nearest)];
+        }
         let mix = |a: f64, b: f64, f: f64| {
             if f == 0. {
                 a
             } else if f == 1. {
                 b
-            } else if self.lagrange {
+            } else if matches!(self.method, Method::Lagrange) {
                 a * (1. - f) + b * f
             } else {
                 a + (b - a) * f

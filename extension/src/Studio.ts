@@ -1,4 +1,4 @@
-import { catalog,encode,makeBlock,ports,options,resizePorts,boundary,outputs,type Model,type Block } from './BlockModel'
+import { catalog,encode,isStepped,makeBlock,ports,options,resizePorts,boundary,outputs,tableDefaults,type Model,type Block } from './BlockModel'
 import { arrange } from './ImportModel'
 import { attachLibrary } from './Library'
 import { setupScope } from './Scope'
@@ -9,6 +9,9 @@ const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Cana
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 Object.assign(texts,{
     BreakpointsForDimension1:'Axe 1 (lignes)',BreakpointsForDimension2:'Axe 2 (colonnes)',
+    BreakpointsSpecification:'Définition des axes',BreakpointsForDimension1FirstPoint:'Début de l’axe 1',
+    BreakpointsForDimension2FirstPoint:'Début de l’axe 2',BreakpointsForDimension1Spacing:'Pas de l’axe 1',
+    BreakpointsForDimension2Spacing:'Pas de l’axe 2',
     Table:'Valeurs',InterpMethod:'Interpolation',ExtrapMethod:'Hors des axes',
     QuantizationInterval:'Pas de quantification',OnSwitchValue:'Seuil de montée',OffSwitchValue:'Seuil de descente',
     OnOutputValue:'Sortie active',OffOutputValue:'Sortie inactive',BacklashWidth:'Largeur du jeu',
@@ -136,17 +139,23 @@ export function studio(select:HTMLSelectElement){
     function inspect(){
         const b=model.blocks[selected]
         if(!b){tools.innerHTML='<h3>Propriétés</h3><div class="placeholder">Sélectionnez un bloc pour changer son nom ou ses paramètres.</div>';return}
-        const props=Object.entries({Name:b.name,...b.params}).filter(([key])=>key!=='Port')
+        const lut=b.kind==='Lookup1D'||b.kind==='Lookup2D'
+        const props=Object.entries({Name:b.name,...(lut?{BreakpointsSpecification:'Explicit values'}:{}),...b.params}).filter(([key])=>key!=='Port')
         tools.innerHTML=`<h3>${catalog[b.kind].label}</h3>${b.kind==='Switch'?'<div class="placeholder">De haut en bas, signal vrai, commande u2, signal faux.</div>':''}${props.map(([key,v])=>{
             const choices=options(b.kind,key)
             const control=choices?`<select data-key="${key}">${choices.map(t=>`<option ${t===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`:
                 `<input data-key="${key}" value="${esc(v)}" maxlength="${key==='Name'?40:b.kind.startsWith('Lookup')?1024:120}">`
             return `<label>${key==='Inputs'&&b.kind!=='Sum'?(b.kind==='Product'?'Opérations':'Entrées'):texts[key]||'Nom'}${control}</label>`
         }).join('')}<button id="copy-block" title="Dupliquer sans les fils (Ctrl+D)">Dupliquer</button><button id="remove-block">Supprimer le bloc</button>`
-        if(b.kind==='Lookup1D'||b.kind==='Lookup2D'){
+        if(lut){
             const hint=document.createElement('p')
             hint.className='placeholder'
-            hint.textContent=b.kind==='Lookup1D'?'Axe croissant et valeurs de même longueur. Clip maintient les valeurs aux bornes.':'Entrée 1 pour les lignes et entrée 2 pour les colonnes. Séparez les lignes par un point-virgule.'
+            hint.textContent=b.kind==='Lookup1D'?'Une valeur par point de l’axe croissant.':'Entrée 1 pour les lignes et entrée 2 pour les colonnes. Séparez les lignes par un point-virgule.'
+            hint.textContent+=' Changer la définition réinitialise les axes.'
+            if(isStepped(b.params.InterpMethod)){
+                tools.querySelector<HTMLSelectElement>('[data-key=ExtrapMethod]')!.disabled=true
+                hint.textContent+=b.params.InterpMethod==='Flat'?' Flat conserve le palier inférieur.':' Nearest choisit le point le plus proche, le supérieur à égalité.'
+            }
             tools.querySelector('h3')!.after(hint)
         }
         if(b.kind==='Fcn'){
@@ -189,7 +198,12 @@ export function studio(select:HTMLSelectElement){
                 edit(m=>{
                     const block=m.blocks[selected]
                     if(k==='Name')block.name=v
+                    else if(k==='BreakpointsSpecification'){
+                        const {Table,InterpMethod,ExtrapMethod}=block.params
+                        block.params={...tableDefaults(block.kind,v==='Even spacing'),Table,InterpMethod,ExtrapMethod}
+                    }
                     else block.params[k]=v
+                    if(k==='InterpMethod'&&isStepped(v))block.params.ExtrapMethod='Clip'
                     m.wires=m.wires.filter(([a,to,p,q=1])=>(to!==selected||p<=ports(block))&&(a!==selected||q<=outputs(block)))
                 })
             }

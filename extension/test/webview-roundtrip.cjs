@@ -27,6 +27,19 @@ module.exports=async function testTransport(session,system,companion) {
                 const host=acquireVsCodeApi()
                 window.addEventListener('error',e=>host.postMessage({error:e.message}))
                 window.addEventListener('message',({data})=>{
+                    if(data.spec){
+                        const cols=data.values?new Float64Array(data.values):undefined
+                        let sum=0,n=0
+                        for(const key of ['x','y','z']){
+                            const field=data.spec[0][key]
+                            if(field===undefined)continue
+                            const axis=cols?cols.subarray(n,n+field):field
+                            for(const v of axis)sum+=v
+                            n+=axis.length
+                        }
+                        host.postMessage({id:data.id,n,sum})
+                        return
+                    }
                     let time,values
                     if(data.frame){
                         const v=new DataView(data.frame)
@@ -62,5 +75,29 @@ module.exports=async function testTransport(session,system,companion) {
             if(i>=5)samples[key].push(elapsed)
         }
         console.log('MFV_WEBVIEW '+JSON.stringify({platform:process.platform,version:vscode.version,unit:'ms',bytes:frame.byteLength,samples}))
+        const studies={}
+        for(const [name,source] of Object.entries({
+            curve:'x=1:8192; plot(x,sin(x/100));',
+            space:'x=1:8192; plot3(x,sin(x/10),cos(x/10));'
+        })){
+            const {plots}=await session.evaluate(source)
+            const p=plots[0]
+            const spec=[{kind:p.kind,x:p.x.length,y:p.y.length,...(p.z?{z:p.z.length}:{})}]
+            const numbers=new Float64Array([...p.x,...p.y,...(p.z??[])])
+            const expected=numbers.reduce((a,b)=>a+b,0)
+            const stats=studies[name]={samples:{arrays:[],binary:[]},bytes:numbers.byteLength}
+            for(let i=0;i<36;i++)for(const key of (i%2?['arrays','binary']:['binary','arrays'])){
+                const id=name+key+i
+                const message=key==='arrays'?{id,spec:plots}:{id,spec,values:numbers.buffer}
+                const start=performance.now()
+                const response=await waitForReply(()=>panel.webview.postMessage(message),id)
+                const elapsed=performance.now()-start
+                assert.equal(response.id,id)
+                assert.equal(response.n,numbers.length)
+                assert.equal(response.sum,expected)
+                if(i>=5)stats.samples[key].push(elapsed)
+            }
+        }
+        console.log('MFV_FIGURES '+JSON.stringify(studies))
     }finally{listener.dispose();panel.dispose()}
 }

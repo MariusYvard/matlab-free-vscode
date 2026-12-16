@@ -57,11 +57,11 @@ export class RustSession {
         return decodeTraces(frame,true)
     }
 
-    project(code: string, resolve: (name:string) => Promise<string | undefined>) {
+    project(code: string, resolve: (name:string) => Promise<string | undefined>, graphics=false) {
         const task = this.queue.then(async () => {
             const files: Record<string,string> = Object.create(null)
             // Send raw source until a dependency actually needs resolving.
-            let report = await this.execute('projectSource', code)
+            let report = await this.execute(graphics?'chartSource':'projectSource', code)
             for (;;) {
                 if (!report.missing) return report
                 const name: string = report.missing
@@ -70,7 +70,7 @@ export class RustSession {
                 const body = await resolve(name)
                 if (!body) throw Error(report.error)
                 files[name] = body
-                report = await this.execute('project', JSON.stringify([code,files]))
+                report = await this.execute(graphics?'chartProject':'project', JSON.stringify([code,files]))
             }
         })
         this.queue = task.then(() => {}, () => {})
@@ -107,15 +107,13 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
-        // Wait for worker startup (auto defers engine choice to the first calculation) before
-        // starting a script's timeout. The queue keeps this first request exclusive.
-        if (!this.worker && operation !== 'runtime') {
-            return this.execute('runtime', '').then(() => this.execute(operation, data, transfer))
-        }
+        // The first request itself initializes the worker. No separate runtime round trip.
+        const starting=!this.worker
         const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic()}})
         return new Promise((resolve, reject) => {
             const cleanup = () => {
                 clearTimeout(timer)
+                worker.off('online', online)
                 worker.off('message', message)
                 worker.off('error', fail)
                 worker.off('exit', exit)
@@ -132,9 +130,12 @@ export class RustSession {
                 if (error) reject(Error(error))
                 else resolve(result)
             }
-            const timer = operation === 'runtime'
+            const computation=()=>setTimeout(() => fail(Error('Délai de calcul dépassé (10 s)')), 10000)
+            const online=()=>{clearTimeout(timer);timer=computation()}
+            let timer = operation === 'runtime' || starting
                 ? setTimeout(() => fail(Error('Délai de démarrage dépassé (30 s)')), 30000)
-                : setTimeout(() => fail(Error('Délai de calcul dépassé (10 s)')), 10000)
+                : computation()
+            if(starting && operation!=='runtime')worker.once('online',online)
             worker.once('message', message)
             worker.once('error', fail)
             worker.once('exit', exit)

@@ -70,7 +70,8 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
     if(key==='MotorOutput')return kind==='PMSM'?['speed','angle','currentA','id','iq','torque']:['speed','current']
     if(key==='PulseType')return ['Time based','Sample based']
-    if(key==='InterpMethod')return ['Linear point-slope','Linear Lagrange']
+    if(key==='InterpMethod')return ['Linear point-slope','Linear Lagrange','Flat','Nearest']
+    if(key==='BreakpointsSpecification')return ['Explicit values','Even spacing']
     if(key==='ExtrapMethod')return ['Clip','Linear']
     if(key==='Operator'&&kind==='Rounding')return ['floor','ceil','fix','round']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
@@ -80,6 +81,17 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='Function')return ['min','max']
 }
 export const hasOutput=(kind:string)=>kind!=='Scope'&&kind!=='Terminator'&&kind!=='Outport'
+export const isStepped=(method:string)=>method==='Flat'||method==='Nearest'
+export function tableDefaults(kind:string,even:boolean):Record<string,string>{
+    const params=catalog[kind].params
+    if(!even)return {...params}
+    const axes:Record<string,string>={BreakpointsSpecification:'Even spacing'}
+    for(let i=1;i<=catalog[kind].inputs;i++){
+        axes['BreakpointsForDimension'+i+'FirstPoint']='1'
+        axes['BreakpointsForDimension'+i+'Spacing']='1'
+    }
+    return {...axes,Table:params.Table,InterpMethod:params.InterpMethod,ExtrapMethod:params.ExtrapMethod}
+}
 const width=(b:Block,k:string)=>b.child?.blocks.filter(p=>p.kind===k).length??0
 export const outputs=(b:Block)=>b.kind==='SubSystem'?width(b,'Outport'):b.kind==='Demux'?2:b.kind==='BusSelector'?b.params.OutputSignals.split(',').length:Number(hasOutput(b.kind))
 export const boundary=(b:Block)=>['Inport','Outport'].includes(b.kind)
@@ -187,11 +199,14 @@ export function encode(model:Model){
         text+=`    Block {\n      BlockType ${lut?'Lookup_n-D':b.kind}\n      Name "${b.name}"\n      Position [${b.x}, ${b.y}, ${b.x+130}, ${b.y+64}]\n`
         if(lut)text+=`      NumberOfTableDimensions "${catalog[b.kind].inputs}"\n`
         if(boundary(b)&&b.params.Port)text+='      Port "'+b.params.Port+'"\n'
-        for(const key of Object.keys(catalog[b.kind].params)){
+        if(lut&&isStepped(b.params.InterpMethod)&&b.params.ExtrapMethod!=='Clip')
+            throw Error(`${b.name} · Flat et Nearest exigent Clip`)
+        const defaults=lut?tableDefaults(b.kind,b.params.BreakpointsSpecification==='Even spacing'):catalog[b.kind].params
+        for(const key of Object.keys(defaults)){
             const value=b.params[key]
             const choices=options(b.kind,key)
             if(typeof value!=='string'||value.length>(lut?1024:120)||!value.trim()||!(choices?choices.includes(value):
-                lut?/^\[[-+0-9eE.,;: ]+\]$/.test(value):
+                lut&&/^(Table|BreakpointsForDimension[12])$/.test(key)?/^\[[-+0-9eE.,;: ]+\]$/.test(value):
                 key==='Expr'?/^[A-Za-z0-9+*/().^ -]+$/.test(value):
                 key==='InputSignalNames'?/^[A-Za-z]\w*,[A-Za-z]\w*$/.test(value)&&new Set(value.split(',')).size===2:
                 key==='OutputSignals'?value.split(',').length<=4&&value.split(',').every(path=>path.split('.').every(part=>/^[A-Za-z]\w*$/.test(part))):
@@ -200,6 +215,7 @@ export function encode(model:Model){
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
             if(key==='QuantizationInterval'&&Number(value)<=0)throw Error(`${b.name} · pas de quantification strictement positif requis`)
+            if(key.endsWith('Spacing')&&Number(value)<=0)throw Error(`${b.name} · pas d’axe strictement positif requis`)
             text+=`      ${key} "${value}"\n`
         }
         if(b.kind==='SubSystem'){

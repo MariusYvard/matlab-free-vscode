@@ -18,7 +18,8 @@ if(form){
 }
 import { studio } from './Studio'
 import { setupScope } from './Scope'
-import { type Chart, ramp, swatches, lineColor } from './Charts'
+import { unpackPlots } from './PlotFrame'
+import { charts, type Series, type Chart, ramp, swatches, lineColor } from './Charts'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
 else if (systems) {
@@ -54,13 +55,20 @@ if(mat){
     filterMat()
 }
 
-function normalizer(data:number[]) {
+function normalizer(data:Series) {
     const lo=Math.min(...data),hi=Math.max(...data)
     return (v:number)=>hi===lo?0:(v-lo)/(hi-lo)-.5
 }
 
 type Camera={yaw:number;pitch:number;zoom:number;tx:number;ty:number}
 const home=():Camera=>({yaw:-.72,pitch:.48,zoom:1,tx:0,ty:0})
+function bindViews(signal:AbortSignal,refs?:unknown[]){
+const resolve=(id:string)=>refs?refs[Number(id)] as any:JSON.parse(id)
+const observe=(observer:ResizeObserver|MutationObserver,target:Element,options?:MutationObserverInit)=>{
+    signal.addEventListener('abort',()=>observer.disconnect(),{once:true})
+    if(observer instanceof ResizeObserver)observer.observe(target)
+    else observer.observe(target,options)
+}
 const figures=document.querySelector<HTMLElement>('.figures')
 const cameras=new Map<HTMLElement,(camera:Camera)=>void>()
 let linked=false
@@ -75,6 +83,7 @@ if(figures){
             svg.style.setProperty('--marker-size',`scale(${670/width},${300/height})`)
         }
     })
+    signal.addEventListener('abort',()=>sizeMarkers.disconnect(),{once:true})
     figures.querySelectorAll('.plane svg').forEach(svg=>sizeMarkers.observe(svg))
     const plots=Array.from(figures.querySelectorAll<HTMLElement>('.plot'))
     const grid=byName('grid'),column=byName('column'),link=byName('link'),help=byName('help')
@@ -82,7 +91,7 @@ if(figures){
     const gallery=figures.querySelector<HTMLElement>('.gallery')!
     const cols=Number(gallery.style.getPropertyValue('--cols'))
     const responsive=()=>figures.classList.toggle('stack',cols>1&&figures.clientWidth<cols*370)
-    new ResizeObserver(responsive).observe(figures)
+    observe(new ResizeObserver(responsive),figures)
     responsive()
     for(const button of [grid,column])if(button)button.onclick=()=>{
         figures.classList.toggle('column',button===column)
@@ -99,7 +108,7 @@ if(figures){
     }
     document.addEventListener('pointerdown',e=>{
         if(!help?.contains(e.target as Node)&&!aside.contains(e.target as Node))closeHelp()
-    })
+    },{signal})
     if(link)link.onclick=()=>{
         linked=!linked
         link.setAttribute('aria-pressed',String(linked))
@@ -132,14 +141,14 @@ if(figures){
         if(e.key!=='Escape')return
         if(!aside.hidden){closeHelp();help?.focus()}
         else if(previous)restore()
-    })
+    },{signal})
 }
 
 type Point={x:number;y:number;depth:number;z:number}
 const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
-function render(c:CanvasRenderingContext2D,model:Chart,xyz:number[][],camera:Camera) {
+function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
     const ratio=Math.min(Math.max(2,window.devicePixelRatio),4096/Math.max(w,h))
@@ -185,7 +194,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:number[][],camera:Cam
         }
     }
     c.globalAlpha=1
-    const points=xyz[0].map((x,i)=>project(x,xyz[1][i],xyz[2][i]))
+    const points=Array.from(xyz[0],(x,i)=>project(x,xyz[1][i],xyz[2][i]))
     if(model.kind==='scatter3'){
         for(const p of points.slice().sort((a,b)=>b.depth-a.depth)){
             c.beginPath();c.arc(p.x,p.y,Math.min(4,2.4*Math.sqrt(zoom)),0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
@@ -249,7 +258,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:number[][],camera:Cam
 for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interactive'))) {
     const el=host.querySelector<HTMLElement>('canvas,svg[tabindex]')!
     const canvas=el instanceof HTMLCanvasElement ? el : undefined
-    const model:Chart|undefined=canvas && JSON.parse(canvas.dataset.plot!)
+    const model:Chart|undefined=canvas && resolve(canvas.dataset.plot!)
     const ctx=canvas?.getContext('2d')
     const diagram=host.querySelector<SVGGElement>('.diagram')
     const info=host.querySelector<HTMLElement>('.component-info')
@@ -268,7 +277,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     let camera=home(),frame=0,points:Point[]=[]
     function request(){
         if(probe)probe.hidden=true
-        if(!frame)frame=requestAnimationFrame(draw)
+        if(!frame&&!signal.aborted)frame=requestAnimationFrame(draw)
     }
     function update(){
         request()
@@ -278,6 +287,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     function draw(){
         frame=0
+        if(signal.aborted)return
         const {tx,ty,zoom}=camera
         counter.value=Math.round(zoom*100)+' %'
         if(diagram && view){
@@ -287,8 +297,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     if(canvas){
         cameras.set(host,next=>{camera={...next};request()})
-        new ResizeObserver(request).observe(canvas)
-        new MutationObserver(request).observe(document.body,{attributes:true,attributeFilter:['class','style']})
+        observe(new ResizeObserver(request),canvas)
+        observe(new MutationObserver(request),document.body,{attributes:true,attributeFilter:['class','style']})
     }
     function action(name:string) {
         if(name==='reset')camera=home()
@@ -362,7 +372,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
 
 // Read the sampled response without evaluating expressions from chart labels.
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
-    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,u?:number[],v?:number[],theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=JSON.parse(svg.dataset.spectrum!)
+    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,u?:number[],v?:number[],theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=resolve(svg.dataset.spectrum!)
     const parent=svg.parentElement!
     const label=document.createElement('div')
     label.className='probe'
@@ -416,3 +426,29 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
         }
     }
 }
+}
+
+let views=new AbortController()
+const region=document.getElementById('plot-region')
+if(region){
+    const api=acquireVsCodeApi()
+    let revision=-1
+    window.addEventListener('message',({data})=>{
+        if(data?.type!=='figures'||!Number.isSafeInteger(data.revision)||data.revision<=revision)return
+        try{
+            const plots=unpackPlots(data)
+            const refs:unknown[]=[]
+            const markup=charts(plots,data.file,data.reconstructed,refs)
+            views.abort()
+            views=new AbortController()
+            region.innerHTML=markup
+            bindViews(views.signal,refs)
+            revision=data.revision
+            region.removeAttribute('aria-busy')
+        }catch{
+            region.textContent='Impossible de lire les données des figures.'
+            region.removeAttribute('aria-busy')
+        }
+    })
+    api.postMessage({type:'figuresReady'})
+}else bindViews(views.signal)
