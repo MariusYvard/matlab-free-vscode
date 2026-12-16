@@ -162,7 +162,7 @@ async function main() {
     const sessions=[open(before),open(after)]
     try {
         for(const [name,code] of Object.entries({
-            scalar:'x=7;',tiny:'a=pass/2; b=a^2+2*a; disp(b)',summary:'x=pass;',matrix:source('matrix'),large:source('large'),power:source('power'),
+            scalar:'x=7;',varyScalar:'x=pass;',tiny:'a=pass/2; b=a^2+2*a; disp(b)',summary:'x=pass;',matrix:source('matrix'),large:source('large'),power:source('power'),
             fourier:source('fourier'),filtering:source('filtering'),singular:source('singular'),
             response:source('response'),drift:source('drift'),sweep:source('sweep'),solve:source('solve'),
             changing:source('changing'),primefft:source('primefft'),varysvd:source('varysvd'),rankpair:source('rankpair'),
@@ -176,7 +176,7 @@ async function main() {
             if(name==='summary')for(const s of sessions)await s.evaluate(Array.from({length:64},(_,i)=>'v'+i+'='+i+';').join(''))
             const changing=['tiny','summary','drift','sweep','solve','changing','primefft','varysvd','rankpair'].includes(name)
             for(let i=0;i<36;i++) {
-                const input=changing?'pass='+(i+1)+';\n'+code:code
+                const input=name==='varyScalar'?'x='+(i+1)+';':changing?'pass='+(i+1)+';\n'+code:code
                 const replies=[]
                 for(const k of i%2?[1,0]:[0,1]) {
                     const start=performance.now()
@@ -184,6 +184,7 @@ async function main() {
                     if(i>=5) times[k].push(performance.now()-start)
                 }
                 assert.deepEqual(replies[1],replies[0],name)
+                if(name==='varyScalar')for(const s of sessions)assert.equal((await s.getMatrix('x')).real[0],i+1)
                 if(name==='tiny')assert.equal(Number(replies[1].text),((i+1)/2)**2+i+1)
                 if(name==='summary')assert.equal(replies[1].vars.length,66)
                 if(name==='sequence') assert.equal(replies[1].steps.at(-1).text,'120\n')

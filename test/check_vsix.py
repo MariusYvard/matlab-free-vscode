@@ -51,6 +51,12 @@ with zipfile.ZipFile(package) as archive:
             sys.exit(f'Empty file: {path}')
     if not archive.read('extension/out/mfv_core.wasm').startswith(b'\x00asm'):
         sys.exit('Missing WebAssembly module')
+    languages = {entry['id']: entry for entry in metadata['contributes']['languages']}
+    for language, suffix in [('matlab', '.m'), ('simscape', '.ssc')]:
+        assert suffix in languages[language]['extensions']
+        json.loads(archive.read('extension/' + languages[language]['configuration'].removeprefix('./')))
+        grammar, = [g for g in metadata['contributes']['grammars'] if g['language'] == language]
+        assert json.loads(archive.read('extension/' + grammar['path'].removeprefix('./')))['scopeName'] == grammar['scopeName']
     if metadata.get('author') != 'Marius Yvard':
         sys.exit('Unexpected author')
     for path in archive.namelist():

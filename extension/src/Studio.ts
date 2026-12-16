@@ -162,10 +162,12 @@ export function studio(select:HTMLSelectElement){
             }
             tools.querySelector('h3')!.after(hint)
         }
-        if(b.kind==='ZeroPole'){
+        if(b.kind==='ZeroPole'||b.kind==='DiscreteZeroPole'){
             const hint=document.createElement('p')
             hint.className='placeholder'
-            hint.textContent='Exemple de filtre du second ordre, zéros [] et pôles [-1 -1]. Utilisez au moins autant de pôles que de zéros, avec 16 pôles maximum.'
+            hint.textContent=b.kind==='DiscreteZeroPole'
+                ?'Filtre discret dans le plan z. Exemple avec zéros [], pôles [0.8] et gain 0.2. Choisissez une période multiple du pas ou −1 pour hériter du pas.'
+                :'Exemple de filtre du second ordre, zéros [] et pôles [-1 -1]. Utilisez au moins autant de pôles que de zéros, avec 16 pôles maximum.'
             tools.querySelector('h3')!.after(hint)
         }
         if(b.kind==='LoadedDCMotor'){

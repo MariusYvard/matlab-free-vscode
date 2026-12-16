@@ -47,6 +47,7 @@ export const catalog:Record<string,Spec>={
     DiscretePIDController:{label:'PID discret',symbol:'PID(z)',inputs:1,params:{P:'1',I:'0.2',D:'0',N:'10',SampleTime:'0.05'}},
     DiscreteIntegrator:{label:'Intégrateur discret',symbol:'Σ Ts',inputs:1,params:{gainval:'1',InitialCondition:'0',SampleTime:'0.05'}},
     DiscreteTransferFcn:{label:'Transfert discret',symbol:'G(z)',inputs:1,params:{Numerator:'[0.2]',Denominator:'[1 -0.8]',SampleTime:'0.05'}},
+    DiscreteZeroPole:{label:'Zéros et pôles discrets',symbol:'ZPK(z)',inputs:1,params:{Zeros:'[1]',Poles:'[0 0.5]',Gain:'1',SampleTime:'-1'}},
     StateSpace:{label:'État continu',symbol:'A B C D',inputs:1,params:{A:'[-1]',B:'[1]',C:'[1]',D:'0',X0:'[0]'}},
     DiscreteStateSpace:{label:'État discret',symbol:'A B C D',inputs:1,params:{A:'[0.8]',B:'[0.2]',C:'[1]',D:'0',X0:'[0]',SampleTime:'0.05'}},
     PMSM:{label:'Machine synchrone triphasée',symbol:'M 3~',inputs:3,params:{PolePairs:'2',StatorR:'1',StatorL:'0.05',MagnetFlux:'0.1',Inertia:'0.01',Friction:'0.01',LoadTorque:'0',InitialD:'0',InitialQ:'0',InitialSpeed:'0',InitialAngle:'0',MotorOutput:'speed'}},
@@ -212,7 +213,8 @@ export function encode(model:Model){
         if(lut&&isStepped(b.params.InterpMethod)&&b.params.ExtrapMethod!=='Clip')
             throw Error(`${b.name} · Flat et Nearest exigent Clip`)
         const defaults=lut?tableDefaults(b.kind,b.params.BreakpointsSpecification==='Even spacing'):catalog[b.kind].params
-        if(b.kind==='ZeroPole'){
+        const zpk=b.kind==='ZeroPole'||b.kind==='DiscreteZeroPole'
+        if(zpk){
             const zeros=rootCount(b.params.Zeros),poles=rootCount(b.params.Poles)
             if(zeros<0||poles<zeros||poles>16)throw Error(b.name+' · vecteurs lignes réels attendus avec au moins autant de pôles que de zéros et 16 pôles maximum')
         }
@@ -227,9 +229,11 @@ export function encode(model:Model){
                 key==='DelayLength'?/^\d+$/.test(value)&&Number(value)<=1024:
                 ['A','B','C','X0'].includes(key)?/^\[[-+0-9eE.,; ]+\]$/.test(value):
                 key==='Zeros'||key==='Poles'?rootCount(value)>=0:
-                b.kind==='ZeroPole'&&key==='Gain'&&value.startsWith('[')?rootCount(value)===1:
+                zpk&&key==='Gain'&&value.startsWith('[')?rootCount(value)===1:
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
+            if(b.kind==='DiscreteZeroPole'&&key==='SampleTime'&&Number(value)!==-1&&Number(value)<=0)
+                throw Error(b.name+' · période positive ou −1 pour hériter du pas')
             if(key==='QuantizationInterval'&&Number(value)<=0)throw Error(`${b.name} · pas de quantification strictement positif requis`)
             if(key.endsWith('Spacing')&&Number(value)<=0)throw Error(`${b.name} · pas d’axe strictement positif requis`)
             text+=`      ${key} "${value}"\n`

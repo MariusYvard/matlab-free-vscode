@@ -1,8 +1,104 @@
-//! TR-BDF2 with a numerical Jacobian. Both implicit stages use the same
+//! TR-BDF2 with a numerical or exact Jacobian. Both implicit stages use the same
 //! diagonal coefficient for gamma = 2 - sqrt(2). No state is committed on failure.
 use crate::Result;
 use nalgebra::{DMatrix, DVector};
+type Factors = nalgebra::LU<f64, nalgebra::Dyn, nalgebra::Dyn>;
 type Rhs<'a> = dyn FnMut(f64, &[f64]) -> Result<Vec<f64>> + 'a;
+
+/// Per-simulation storage for x' = A x + b, with b fixed between events.
+/// The generic Newton path below is retained for all other systems.
+pub(crate) struct Linear {
+    a: DMatrix<f64>,
+    factors: Vec<(f64, Factors)>,
+    base: Vec<f64>,
+    guess: Vec<f64>,
+    change: DVector<f64>,
+}
+
+impl Linear {
+    pub(crate) fn new(a: DMatrix<f64>) -> Self {
+        let n = a.nrows();
+        Self {
+            a,
+            factors: Vec::new(),
+            base: vec![0.; n],
+            guess: vec![0.; n],
+            change: DVector::zeros(n),
+        }
+    }
+
+    pub(crate) fn step(
+        &mut self,
+        x: &mut [f64],
+        h: f64,
+        mut rhs: impl FnMut(&[f64], &mut [f64]),
+    ) -> Result<()> {
+        let n = x.len();
+        let g = 2. - std::f64::consts::SQRT_2;
+        let alpha = g * h / 2.;
+        // Grid subtraction can yield several distinct floating point lengths.
+        // Never round a short event interval to the nominal grid spacing.
+        let pos = self
+            .factors
+            .iter()
+            .position(|(key, _)| *key == alpha)
+            .unwrap_or_else(|| {
+                let matrix = DMatrix::from_fn(n, n, |i, j| {
+                    let id = if i == j { 1. } else { 0. };
+                    id - alpha * self.a[(i, j)]
+                });
+                if self.factors.len() == 16 {
+                    self.factors.remove(0);
+                }
+                self.factors.push((alpha, matrix.lu()));
+                self.factors.len() - 1
+            });
+        let lu = &self.factors[pos].1;
+        let (base, guess, change) = (&mut self.base, &mut self.guess, &mut self.change);
+        rhs(x, base);
+        for i in 0..n {
+            base[i] = x[i] + alpha * base[i];
+        }
+        guess.copy_from_slice(x);
+        for stage in 0..2 {
+            if stage == 1 {
+                for i in 0..n {
+                    base[i] = x[i] + (guess[i] - x[i]) / (g * (2. - g));
+                }
+            }
+            // Use the full graph for the residual, including constant and
+            // step inputs. Refine if needed under the original Newton bound.
+            for attempt in 0..10 {
+                rhs(guess, change.as_mut_slice());
+                let mut converged = true;
+                for i in 0..n {
+                    change[i] = base[i] + alpha * change[i] - guess[i];
+                    if !change[i].is_finite() {
+                        return Err("Résidu implicite non fini".into());
+                    }
+                    converged &= change[i].abs() <= 1e-11 * (1. + guess[i].abs());
+                }
+                if converged {
+                    break;
+                }
+                if attempt == 9 {
+                    return Err("TR-BDF2 ne converge pas. Réduisez le pas.".into());
+                }
+                if !lu.solve_mut(change) {
+                    return Err("Jacobienne singulière dans TR-BDF2".into());
+                }
+                for i in 0..n {
+                    guess[i] += change[i];
+                    if !guess[i].is_finite() {
+                        return Err("État implicite non fini".into());
+                    }
+                }
+            }
+        }
+        x.copy_from_slice(guess);
+        Ok(())
+    }
+}
 
 fn eval(f: &mut Rhs<'_>, t: f64, y: &[f64]) -> Result<Vec<f64>> {
     let v = f(t, y)?;

@@ -103,6 +103,8 @@ exports.run = async function () {
         try {
             const {systems}=await api.readDiagram(await fixture('moteur.mdl'))
             await require('./webview-roundtrip.cjs')(transport,systems[0],await companion.activate())
+            if(process.env.MFV_PREVIOUS_OUT)
+                await require('./webview-rotation.cjs')(transport,await companion.activate(),process.env.MFV_PREVIOUS_OUT)
         } finally { transport.dispose() }
         console.log('VS Code extension host: companion OK')
     }
@@ -148,5 +150,6 @@ exports.run = async function () {
     for (let i=0;i<60 && !hasError();i++) await new Promise(resolve=>setTimeout(resolve,100))
     assert.ok(hasError(),'missing block diagnostic')
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
+    await require('./open-files.cjs')(api,root)
     console.log('VS Code extension host: section, selection, figure, local and sibling functions, FFT, masks and anonymous functions, science, MIMO, classes, custom block editor, diagnostics and completion OK')
 }

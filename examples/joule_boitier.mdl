@@ -1,0 +1,191 @@
+Model {
+  Name "Effet Joule avec boîtier"
+  System {
+    Block {
+      BlockType Reference
+      Name "Air ambiant"
+      SID "1"
+      Position [32, 180, 172, 244]
+      SourceType "Temperature Source"
+      temperature "300"
+      temperature_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Isolation"
+      SID "2"
+      Position [240, 180, 380, 244]
+      SourceType "Thermal Resistance"
+      R "1"
+      R_unit "K/W"
+    }
+    Block {
+      BlockType Reference
+      Name "Corps chauffé"
+      SID "3"
+      Position [460, 180, 600, 244]
+      SourceType "Thermal Mass"
+      mass "1"
+      sp_heat "1"
+      T "300"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [250, 350, 390, 414]
+      SourceType "Thermal Reference"
+      EnergyBalance "on"
+    }
+    Block {
+      BlockType Reference
+      Name "Cœur"
+      SID "5"
+      Position [460, 290, 600, 354]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Convertisseur"
+      SID "6"
+      Position [660, 290, 800, 354]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [860, 290, 1000, 354]
+    }
+    Block {
+      BlockType Reference
+      Name "Masse électrique"
+      SID "8"
+      Position [32, 495, 172, 559]
+      SourceType "Electrical Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Alimentation"
+      SID "9"
+      Position [32, 388, 172, 452]
+      SourceType "DC Voltage Source"
+      v0 "10"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance chauffante"
+      SID "10"
+      Position [460, 430, 600, 494]
+      SourceType "Resistor"
+      R "5"
+      alpha "0"
+      T_ref "300"
+    }
+    Block {
+      BlockType Reference
+      Name "Boîtier"
+      SID "11"
+      Position [240, 40, 380, 104]
+      SourceType "Thermal Mass"
+      mass "1"
+      sp_heat "1"
+      T "300"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Contact"
+      SID "12"
+      Position [460, 40, 600, 104]
+      SourceType "Thermal Resistance"
+      R "0.01"
+      R_unit "K/W"
+    }
+    Block {
+      BlockType Reference
+      Name "Boîtier vers air"
+      SID "13"
+      Position [32, 40, 172, 104]
+      SourceType "Thermal Resistance"
+      R "1"
+      R_unit "K/W"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "12#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "12#rconn:1"
+      Dst "11#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#lconn:1"
+      Dst "13#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "13#rconn:1"
+      Dst "1#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "9#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#lconn:1"
+      Dst "10#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+  }
+}

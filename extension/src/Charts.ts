@@ -34,7 +34,7 @@ export interface Chart {
 
 const html=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
 const label=(n:number)=>+n.toPrecision(4)
-const limits=(axis:Series)=>{
+export const limits=(axis:Series)=>{
     let min=Infinity,max=-Infinity
     for(let i=0;i<axis.length;i++){min=Math.min(min,axis[i]);max=Math.max(max,axis[i])}
     return [min,max]

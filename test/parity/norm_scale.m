@@ -1,0 +1,11 @@
+calibration=[1 8 2;3 -5 9;4 13 -7;8 2 3];
+[standardized,meanValues,stdValues]=normalize(calibration);
+rowScores=normalize(calibration,2,'zscore','std');
+centeredValues=normalize(calibration,'center','mean');
+scaledValues=normalize(calibration,'scale','std');
+unitRows=normalize(calibration,2,'norm',1);
+phasePreserved=normalize([1+2i 2-2i 3+7i 4-7i],'norm',Inf);
+unitRange=normalize(calibration,'range');
+unitPages=normalize(reshape(1:24,2,3,4),3,'norm');
+rowVector=normalize([1 -2 5 4]);
+newBatch=normalize(calibration+3,'center',meanValues,'scale',stdValues);

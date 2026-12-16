@@ -46,6 +46,7 @@ jobs:
           python ../test/parity/check_spectral_norm.py
           python ../test/parity/check_spectral_cycle.py
           python ../test/parity/check_norm_lanes.py
+          python ../test/parity/check_norm_scale.py
 
       - name: Compile extension and exercise WebAssembly
         run: |

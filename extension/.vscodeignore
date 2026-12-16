@@ -6,6 +6,7 @@
 !CHANGELOG.md
 !language-configuration.json
 !syntaxes/matlab.tmLanguage.json
+!syntaxes/simscape.tmLanguage.json
 !out/extension.js
 !out/worker.js
 !out/mfv_core.wasm

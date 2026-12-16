@@ -44,6 +44,9 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 37)):
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 38)):
     groups['norm_lanes'] = ('columnLength rowLength columnPeak fractionalOrder vectorOrder '
                             'pageReduction rowReduction outsideAxis nanLanes spectra returnNorms afterEdit')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 39)):
+    groups['norm_scale'] = ('standardized meanValues stdValues rowScores centeredValues scaledValues '
+                            'unitRows phasePreserved unitRange unitPages rowVector newBatch')
 results = {}
 
 def compare(name, expected, actual):

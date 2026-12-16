@@ -505,7 +505,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
                 continue;
             }
             if let Some(s) = b["params"][key].as_str() {
-                let s = if key == "Gain" && b["type"] == "ZeroPole" {
+                let s = if key == "Gain"
+                    && matches!(b["type"].as_str(), Some("ZeroPole" | "DiscreteZeroPole"))
+                {
                     s.trim().trim_matches(['[', ']'])
                 } else {
                     s
@@ -1234,6 +1236,7 @@ fn parse(
         | "Integrator"
         | "ContinuousLTI"
         | "ZeroPole"
+        | "DiscreteZeroPole"
         | "TransferFcn"
         | "DiscreteTransferFcn"
         | "UnitDelay"
@@ -1255,13 +1258,13 @@ fn parse(
                 "ContinuousLTI" => {
                     State::companion(transfer_expression(prop("sys").unwrap_or(""), bindings)?)
                 }
-                "ZeroPole" => {
-                    if discrete {
+                "ZeroPole" | "DiscreteZeroPole" => {
+                    if kind == "ZeroPole" && discrete {
                         return Err("Zero-Pole continu attendu".into());
                     }
                     State::companion(zero_pole(
                         prop("Zeros").unwrap_or("[1]"),
-                        prop("Poles").unwrap_or("[0 -1]"),
+                        prop("Poles").unwrap_or(if discrete { "[0 0.5]" } else { "[0 -1]" }),
                         prop("Gain").unwrap_or("1"),
                         bindings,
                     )?)
@@ -1418,6 +1421,7 @@ struct Network {
     values: Vec<f64>,
     independent: Option<Vec<usize>>,
     coupled: Option<coupled::Plan>,
+    implicit: Option<crate::stiff::Linear>,
 }
 
 // Only re-use inputs proven constant through the dependency graph. A
@@ -1593,9 +1597,16 @@ impl Network {
         } else {
             None
         };
-        let coupled = if independent.is_none() && conditional.is_none() && sys["solver"] != "stiff"
-        {
+        let stiff = sys["solver"] == "stiff";
+        let coupled = if (independent.is_none() || stiff) && conditional.is_none() {
             coupled::Plan::compile(&blocks, &order)
+        } else {
+            None
+        };
+        let implicit = if stiff {
+            coupled
+                .as_ref()
+                .and_then(|p| p.linear_solver(&blocks, state.len()))
         } else {
             None
         };
@@ -1603,6 +1614,7 @@ impl Network {
             conditional,
             independent,
             coupled,
+            implicit,
             order,
             values: vec![0.; blocks.len()],
             blocks,
@@ -1879,6 +1891,13 @@ impl Network {
     }
     fn step(&mut self, x: &mut [f64], t: f64, end: f64, stiff: bool) -> Result<()> {
         let h = end - t;
+        if let (Some(plan), Some(solver)) = (&self.coupled, &mut self.implicit) {
+            let event = t + h / 2.;
+            return solver.step(x, h, |state, dx| {
+                plan.eval(&self.blocks, &mut self.values, state, event);
+                plan.rhs(&self.blocks, &self.values, state, dx);
+            });
+        }
         if !stiff {
             if let Some(plan) = &self.coupled {
                 let event = t + h / 2.;

@@ -4,6 +4,12 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.39.0
+
+Ouvrez directement les fichiers `.m` et `.ssc` depuis l’explorateur de VS Code. En cas de conflit avec un autre langage, choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape** dans la palette de commandes. Votre fichier reste inchangé à l’ouverture. Les archives `.mltbx` et `.mlappinstall` affichent les éléments reconnus sans installer de bibliothèque.
+
+Utilisez `normalize(A)` pour centrer et réduire les colonnes d’une matrice. Explorez les vues 3D, les blocs à pôles et zéros discrets et les modèles électrothermiques à deux masses. La prise en charge reste partielle. Consultez le [guide des formats](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/ouverture.md).
+
 ## Version 0.38.0
 
 Les scripts conservent leurs coordonnées sous forme de colonnes numériques jusqu’à la visionneuse. Essayez `vecnorm(A,2,2)` pour mesurer la norme de chaque ligne. Le cache des valeurs singulières s’adapte à la taille des matrices. Le simulateur accélère certaines boucles continues, accepte des modèles à pôles et zéros réels et permet d’étudier le refroidissement d’une résistance par convection et rayonnement.

@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.38.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
+
+## Version 0.39.0
+
+- Édition de scripts MATLAB et de composants Simscape, aperçu des archives de bibliothèques sans activation et tracé 3D adapté à l’écran.
+- [Normalisation de mesures](examples/normalisation.m) avec `normalize` et [cache SVD](docs/svd-039.md) pour 32 matrices de taille 64 × 64.
+- [Système raide](examples/raide.mdl) avec deux constantes de temps et [zéros et pôles discrets](examples/zero_pole_discret.mdl). Voir le [guide du solveur](docs/solveur-raide.md).
+- [Corps chauffé et boîtier](examples/joule_boitier.mdl) avec deux masses thermiques et [bilan énergétique expérimental](docs/joule-boitier.md).
 
 ## Version 0.38.0
 

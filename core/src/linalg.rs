@@ -14,7 +14,7 @@ mod real;
 // Each pair owns a copy-on-write snapshot. Bound both the number of entries
 // and the total coefficient storage, including singular values.
 const SPECTRA: usize = 32;
-const COEFFICIENTS: usize = 2 * (256 * 256 + 256);
+const COEFFICIENTS: usize = SPECTRA * (64 * 64 + 64);
 
 #[derive(Default)]
 pub(crate) struct SpectrumCache {
@@ -22,59 +22,79 @@ pub(crate) struct SpectrumCache {
     // least recently used first.
     entries: Vec<(M, M)>,
     order: Vec<usize>,
+    occupied: usize,
     last_difference: usize,
 }
 
 impl SpectrumCache {
+    #[inline]
     fn lookup(&mut self, input: &M) -> Option<M> {
-        let entries = &self.entries;
-        let shared = self.order.iter().rposition(|&slot| {
-            let old = &entries[slot].0;
-            (old.rows, old.cols, old.logical) == (input.rows, input.cols, input.logical)
-                && std::ptr::eq(old.data.as_slice(), input.data.as_slice())
-        });
-        let i = shared.or_else(|| {
-            // Parameter sweeps often edit the same coefficient many times.
-            // A mismatch can reject a key, but a match never proves equality.
-            let probe = &mut self.last_difference;
-            self.order.iter().rposition(|&slot| {
-                let old = &entries[slot].0;
-                if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
-                    return false;
-                }
-                let differs = |i: usize| {
-                    let x = old.data[i];
-                    let y = input.data[i];
-                    x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits()
-                };
-                if *probe < old.data.len() && differs(*probe) {
-                    return false;
-                }
-                if let Some(i) = (0..old.data.len()).find(|&i| differs(i)) {
-                    *probe = i;
-                    return false;
-                }
-                true
-            })
-        })?;
-        if i + 1 != self.order.len() {
-            self.order[i..].rotate_left(1);
+        let (&latest, older) = self.order.split_last()?;
+        let (key, result) = &self.entries[latest];
+        if Self::shared(key, input) {
+            return Some(result.clone());
         }
-        Some(entries[*self.order.last()?].1.clone())
+        let shared = older
+            .iter()
+            .rposition(|&slot| Self::shared(&self.entries[slot].0, input));
+        let i = shared.or_else(|| self.by_value(input))?;
+        let hit = self.order[i];
+        self.order[i..].rotate_left(1);
+        Some(self.entries[hit].1.clone())
+    }
+
+    #[inline]
+    fn shared(old: &M, input: &M) -> bool {
+        std::ptr::eq(old.data.as_slice(), input.data.as_slice())
+            && (old.rows, old.cols, old.logical) == (input.rows, input.cols, input.logical)
+    }
+
+    fn by_value(&mut self, input: &M) -> Option<usize> {
+        let entries = &self.entries;
+        // Parameter sweeps often edit the same coefficient many times.
+        // A mismatch can reject a key, but a match never proves equality.
+        let probe = &mut self.last_difference;
+        self.order.iter().rposition(|&slot| {
+            let old = &entries[slot].0;
+            if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
+                return false;
+            }
+            let differs = |i: usize| {
+                let x = old.data[i];
+                let y = input.data[i];
+                x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits()
+            };
+            if *probe < old.data.len() && differs(*probe) {
+                return false;
+            }
+            if let Some(i) = (0..old.data.len()).find(|&i| differs(i)) {
+                *probe = i;
+                return false;
+            }
+            true
+        })
     }
 
     fn remember(&mut self, input: M, s: M) {
         // A truncated vector may still retain a much larger allocation.
         let weight = |(a, b): &(M, M)| a.data.capacity() + b.data.capacity();
-        let mut occupied = self.entries.iter().map(weight).sum::<usize>();
         let pair = (input, s);
         let incoming = weight(&pair);
         if incoming > COEFFICIENTS {
             return;
         }
-        while self.entries.len() >= SPECTRA || occupied + incoming > COEFFICIENTS {
-            let victim = self.order.remove(0);
-            occupied -= weight(&self.entries.swap_remove(victim));
+        self.occupied += incoming;
+        while self.entries.len() >= SPECTRA || self.occupied > COEFFICIENTS {
+            let victim = self.order[0];
+            self.occupied -= weight(&self.entries[victim]);
+            if self.occupied <= COEFFICIENTS {
+                // Reuse the final victim's slot without renumbering any others.
+                self.entries[victim] = pair;
+                self.order.rotate_left(1);
+                return;
+            }
+            self.order.remove(0);
+            self.entries.swap_remove(victim);
             let previous_last = self.entries.len();
             if victim != previous_last {
                 // swap_remove moved the old last slot into the vacancy.
@@ -282,6 +302,139 @@ pub(crate) fn vecnorm(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         vector_length(slice.map(|z| z.norm()), order)
     })?;
     Ok(vec![V::shaped(dims, data)?])
+}
+
+/// Normalize independent vectors in MATLAB storage order. Only allocate the
+/// arrays of per-vector parameters if the caller requests them.
+pub(crate) fn normalize(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    if args.is_empty() || !(1..=3).contains(&nout) {
+        return Err("normalize attend un tableau et une à trois sorties".into());
+    }
+    let input = args.remove(0);
+    let dims = input.dims();
+    let x = match input {
+        V::Num(m) | V::Tensor(_, m) if !m.logical => m,
+        _ => return Err("Tableau numérique dense attendu".into()),
+    };
+    let axis = if matches!(args.first(), Some(V::Num(_))) {
+        crate::matrix::count(args.remove(0).number()?)? - 1
+    } else {
+        dims.iter().position(|&n| n != 1).unwrap_or(0)
+    };
+    let stride: usize = dims.iter().take(axis).product();
+    let len = dims.get(axis).copied().unwrap_or(1);
+    let count = x.data.len() / len;
+    let mut reduced = dims.clone();
+    if axis < reduced.len() {
+        reduced[axis] = 1;
+    }
+    while reduced.len() > 2 && reduced.last() == Some(&1) {
+        reduced.pop();
+    }
+
+    enum Method<'a> {
+        Zscore,
+        Center,
+        Scale,
+        Norm(f64),
+        Range,
+        Reuse(&'a M, &'a M),
+    }
+    fn parameter<'a>(v: &'a V, dims: &[usize]) -> Result<&'a M> {
+        match v {
+            V::Num(m) | V::Tensor(_, m)
+                if !m.logical && (m.data.len() == 1 || v.dims() == dims) =>
+            {
+                Ok(m)
+            }
+            _ => Err("normalize attend un scalaire ou un paramètre par vecteur".into()),
+        }
+    }
+    let method = match args.as_slice() {
+        [] => Method::Zscore,
+        [V::Text(s)] if s == "zscore" => Method::Zscore,
+        [V::Text(s), V::Text(t)] if s == "zscore" && t == "std" => Method::Zscore,
+        [V::Text(s)] if s == "center" => Method::Center,
+        [V::Text(s), V::Text(t)] if s == "center" && t == "mean" => Method::Center,
+        [V::Text(s)] if s == "scale" => Method::Scale,
+        [V::Text(s), V::Text(t)] if s == "scale" && t == "std" => Method::Scale,
+        [V::Text(s)] if s == "norm" => Method::Norm(2.),
+        [V::Text(s), V::Num(p)] if s == "norm" && p.number()? > 0. => Method::Norm(p.number()?),
+        [V::Text(s)] if s == "range" && !x.complex() => Method::Range,
+        [V::Text(c), center, V::Text(s), scale] if c == "center" && s == "scale" => {
+            let scale = parameter(scale, &reduced)?;
+            if scale.complex() || scale.data.iter().any(|v| v.re == 0.) {
+                return Err("Facteurs d’échelle réels non nuls attendus".into());
+            }
+            Method::Reuse(parameter(center, &reduced)?, scale)
+        }
+        _ => return Err("Option normalize non prise en charge".into()),
+    };
+    let mut result = M::new(x.data.len(), 1, |_, _| 0.)?;
+    let out = result.data.as_mut_slice();
+    let mut centers = Vec::with_capacity(if nout >= 2 { count } else { 0 });
+    let mut scales = Vec::with_capacity(if nout == 3 { count } else { 0 });
+    for i in 0..count {
+        let start = (i / stride) * stride * len + i % stride;
+        let positions = (0..len).map(|k| start + k * stride);
+        let valid = positions.clone().map(|j| x.data[j]).filter(|z| !z.is_nan());
+        let (center, scale) = match method {
+            Method::Reuse(c, s) => (c.data[i % c.data.len()], s.data[i % s.data.len()].re),
+            Method::Norm(p) => (Z::default(), vector_length(valid.map(|z| z.norm()), p)),
+            Method::Range => {
+                let min = valid.clone().map(|v| v.re).fold(f64::NAN, f64::min);
+                let max = valid.map(|v| v.re).fold(f64::NAN, f64::max);
+                (Z::from(min), max - min)
+            }
+            Method::Zscore | Method::Center | Method::Scale => {
+                let (sum, n) = valid
+                    .clone()
+                    .fold((Z::default(), 0usize), |(sum, n), z| (sum + z, n + 1));
+                let mean = if n == 0 {
+                    Z::from(f64::NAN)
+                } else {
+                    sum / n as f64
+                };
+                let std = if matches!(method, Method::Center) {
+                    1.
+                } else if n == 0 {
+                    f64::NAN
+                } else {
+                    vector_length(valid.map(|z| (z - mean).norm()), 2.)
+                        / ((n - 1).max(1) as f64).sqrt()
+                };
+                (
+                    if matches!(method, Method::Scale) {
+                        Z::default()
+                    } else {
+                        mean
+                    },
+                    std,
+                )
+            }
+        };
+        let scale = if scale == 0. { 1. } else { scale };
+        for j in positions {
+            out[j] = (x.data[j] - center) / scale;
+        }
+        if nout >= 2 {
+            centers.push(center);
+        }
+        if nout == 3 {
+            scales.push(Z::from(scale));
+        }
+    }
+    let mut outputs = vec![V::shaped(dims, result)?];
+    for values in [centers, scales].into_iter().take(nout - 1) {
+        let data = M {
+            rows: count,
+            cols: 1,
+            logical: false,
+            data: values.into(),
+        };
+        outputs.push(V::shaped(reduced.clone(), data)?);
+    }
+    Ok(outputs)
 }
 
 fn vector_length(magnitudes: impl Iterator<Item = f64> + Clone, order: f64) -> f64 {
@@ -587,16 +740,18 @@ mod tests_spectrum {
         for k in 1..=32 {
             cache.values(diagonal_input(64, k as f64)).unwrap();
         }
-        assert_eq!(cache.entries.len(), 31);
-        assert!(cache.lookup(&diagonal_input(64, 1.)).is_none());
+        assert_eq!(cache.entries.len(), 32);
+        assert_eq!(cache.occupied, COEFFICIENTS);
+        assert!(cache.lookup(&diagonal_input(64, 1.)).is_some());
         assert!(cache.lookup(&diagonal_input(64, 2.)).is_some());
         cache.values(diagonal_input(256, 41.)).unwrap();
-        assert_eq!(cache.entries.len(), 16);
+        assert_eq!(cache.entries.len(), 17);
         assert_eq!(
             cache.lookup(&diagonal_input(64, 2.)).unwrap().data[0].re,
             2.
         );
         assert!(cache.lookup(&diagonal_input(64, 18.)).is_none());
+        assert!(cache.lookup(&diagonal_input(64, 1.)).is_some());
         for k in 19..=32 {
             assert_eq!(
                 cache.lookup(&diagonal_input(64, k as f64)).unwrap().data[0].re,
@@ -648,6 +803,36 @@ mod tests_spectrum {
     }
 
     #[test]
+    fn cycle_of_32_fits_and_repeated_evictions_preserve_capacity_accounting() {
+        let mut cache = SpectrumCache::default();
+        let inputs = (1..=32)
+            .map(|k| diagonal_input(64, k as f64))
+            .collect::<Vec<_>>();
+        for m in &inputs {
+            cache.values(m.clone()).unwrap();
+        }
+        for m in inputs.iter().cycle().take(128) {
+            assert_eq!(cache.lookup(m).unwrap().data[0], m.data[0]);
+        }
+        for i in 0..160 {
+            let mut m = inputs[i % 32].clone();
+            m.data[4094].im = (i + 1) as f64;
+            assert!(cache.lookup(&m).is_none());
+            cache.remember(m.clone(), M::scalar((i + 1) as f64));
+            assert_eq!(cache.lookup(&m).unwrap().data[0].re, (i + 1) as f64);
+            assert_eq!(
+                cache.occupied,
+                cache
+                    .entries
+                    .iter()
+                    .map(|(a, b)| a.data.capacity() + b.data.capacity())
+                    .sum::<usize>()
+            );
+            assert!(cache.occupied <= COEFFICIENTS);
+        }
+    }
+
+    #[test]
     fn max_sized_matrices_obey_coefficient_budget() {
         let mut cache = SpectrumCache::default();
         for level in 1..=3 {
@@ -660,7 +845,7 @@ mod tests_spectrum {
                 .iter()
                 .map(|(x, s)| x.data.len() + s.data.len())
                 .sum::<usize>(),
-            COEFFICIENTS
+            2 * (256 * 256 + 256)
         );
         assert!(cache.lookup(&diagonal_input(256, 1.)).is_none());
     }

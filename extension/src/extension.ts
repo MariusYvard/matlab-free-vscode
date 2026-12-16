@@ -41,6 +41,23 @@ export async function activate(context: vscode.ExtensionContext) {
         }))
     }
 
+    register('openFile', async uri => {
+        const formats = ['m','ssc','mat','mlx','mdl','slx','fig','mlapp','mlappinstall','mltbx','p','mex','mexw64','mexa64','mexmaci64','mexmaca64']
+        uri ??= (await window.showOpenDialog({canSelectMany:false, title:'Ouvrir dans MATLAB Free',
+            filters:{'MATLAB, Simulink et Simscape':formats}}))?.[0]
+        if(!uri)return
+        const ext=uri.path.split('.').pop()!.toLowerCase()
+        if(!formats.includes(ext))throw Error('Format non reconnu')
+        if(ext==='m'||ext==='ssc'){
+            // Resolve conflicting associations for this document only, on explicit request.
+            const language=ext==='m'?'matlab':'simscape'
+            let doc=await vscode.workspace.openTextDocument(uri)
+            if(doc.languageId!==language)doc=await vscode.languages.setTextDocumentLanguage(doc,language)
+            await window.showTextDocument(doc,{preview:false})
+        }else if(ext==='p')await rust.showLibraryModel(vscode.workspace.asRelativePath(uri,false),new Uint8Array())
+        else await commands.executeCommand('vscode.openWith',uri,'matlab-free.files')
+    })
+
     register('runtime', async () => {
         const info = await rust.runtime()
         const label = info.engine === 'native' ? 'Rust natif' : info.engine === 'idle' ? 'Rust' : 'Rust WebAssembly'

@@ -19,7 +19,8 @@ if(form){
 import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
-import { charts, type Series, type Chart, ramp, swatches, lineColor } from './Charts'
+import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
+import { chordEnd } from './Projection'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
 else if (systems) {
@@ -55,9 +56,10 @@ if(mat){
     filterMat()
 }
 
-function normalizer(data:Series) {
-    const lo=Math.min(...data),hi=Math.max(...data)
-    return (v:number)=>hi===lo?0:(v-lo)/(hi-lo)-.5
+function normalize(data:Series) {
+    const [lo,hi]=limits(data),out=new Float64Array(data.length)
+    if(hi!==lo)for(let i=0;i<data.length;i++)out[i]=(data[i]-lo)/(hi-lo)-.5
+    return out
 }
 
 type Camera={yaw:number;pitch:number;zoom:number;tx:number;ty:number}
@@ -148,10 +150,11 @@ type Point={x:number;y:number;depth:number;z:number}
 const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
-function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[]) {
+type Face={k:number;color:string;depth:number}
+function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],faces:Face[],range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
-    const ratio=Math.min(Math.max(2,window.devicePixelRatio),4096/Math.max(w,h))
+    const ratio=Math.min(Math.max(1,window.devicePixelRatio),4096/Math.max(w,h))
     const width=Math.round(w*ratio),height=Math.round(h*ratio)
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
     c.setTransform(width/w,0,0,height/h,0,0)
@@ -161,7 +164,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const {yaw,pitch,tx,ty,zoom}=camera
     const co=Math.cos(yaw),si=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch)
     const colored=model.kind!=='plot3'
-    const legend=colored&&w>=315&&Math.min(...model.z!)!==Math.max(...model.z!)
+    const legend=colored&&w>=315&&range[0]!==range[1]
     const room=w-(legend?66:0)
     const span=Math.abs(si)+Math.abs(co)
     // Keep the entire projected box in frame, even when the editor changes size.
@@ -214,10 +217,12 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         // meet at the shared vertex. Keep the dash phase of patterned lines.
         const split=points.length>512&&!c.getLineDash().length
         if(points.length)c.moveTo(points[0].x,points[0].y)
-        for(let i=1;i<points.length;i++){
+        let segments=0
+        for(let i=0;i+1<points.length;){
+            i=split?chordEnd(points,i,.18/Math.max(1,ratio)):i+1
             const p=points[i]
             c.lineTo(p.x,p.y)
-            if(split&&i%128===0&&i+1<points.length){
+            if(split&&++segments%128===0&&i+1<points.length){
                 c.stroke()
                 c.beginPath()
                 c.moveTo(p.x,p.y)
@@ -229,19 +234,29 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         }
     }else{
         const r=model.rows!,cols=model.cols!
-        const faces=[]
-        for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
-            const k=i+j*r
-            const face=[points[k],points[k+1],points[k+r+1],points[k+r]]
-            faces.push({face,depth:face.reduce((s,p)=>s+p.depth,0),z:face.reduce((s,p)=>s+p.z,0)/4})
-        }
         const mesh=model.kind==='mesh',paper=css('paper')
-        for(const {face,z} of faces.sort((a,b)=>b.depth-a.depth)){
-            const color=shade(z)
-            c.beginPath();face.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath()
-            c.fillStyle=mesh?paper:color;c.fill()
-            c.strokeStyle=color;c.lineWidth=mesh?1.05:.65;c.stroke()
-            if(!mesh){c.strokeStyle='rgba(12,40,78,.24)';c.lineWidth=.48;c.stroke()}
+        if(!faces.length){
+            for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
+                const k=i+j*r,z=xyz[2]
+                const color=shade((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4)
+                faces.push({k,color,depth:0})
+            }
+        }
+        for(const item of faces){
+            const k=item.k
+            item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
+        }
+        // Break ties by cell index, so reset is independent of past rotations.
+        faces.sort((a,b)=>b.depth-a.depth||a.k-b.k)
+        c.lineWidth=mesh?1.05:.65
+        if(mesh)c.fillStyle=paper
+        else c.strokeStyle='rgba(12,40,78,.32)'
+        for(const {k,color} of faces){
+            const a=points[k],b=points[k+1],d=points[k+r],e=points[k+r+1]
+            c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.lineTo(e.x,e.y);c.lineTo(d.x,d.y);c.closePath()
+            if(mesh)c.strokeStyle=color
+            else c.fillStyle=color
+            c.fill();c.stroke()
         }
     }
     c.font='600 11px system-ui'
@@ -261,7 +276,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         if(Math.hypot(dx,dy)>6)c.fillText('XYZ'[i],44+dx*1.52,h-39+dy*1.52)
     }
     if(legend){
-        const lo=Math.min(...model.z!),hi=Math.max(...model.z!)
+        const [lo,hi]=range
         const x=w-68,len=Math.min(160,h*.46),top=(h-len)/2
         const gradient=c.createLinearGradient(0,top+len,0,top)
         ramp.forEach((color,i)=>gradient.addColorStop(i/(ramp.length-1),color))
@@ -288,7 +303,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         diagram.addEventListener('focusin',describe)
     }
     const view=host.querySelector<SVGSVGElement>('svg[tabindex]')?.viewBox.baseVal
-    const xyz=model? [model.x,model.y,model.z!].map(a=>a.map(normalizer(a))):[]
+    const xyz=model? [model.x,model.y,model.z!].map(normalize):[]
+    const faces:Face[]=[],range=model?limits(model.z!):[]
     const probe=host.querySelector<HTMLElement>('.probe')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
@@ -312,7 +328,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             const x=view.x+view.width/2,y=view.y+view.height/2
             diagram.setAttribute('transform',`translate(${x+tx} ${y+ty}) scale(${zoom}) translate(${-x} ${-y})`)
         }else if(ctx&&model){
-            points=render(ctx,model,xyz,camera,points)
+            points=render(ctx,model,xyz,camera,points,faces,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
             drawnRatio=window.devicePixelRatio

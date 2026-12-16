@@ -63,9 +63,40 @@ impl Plan {
         (!rates.is_empty()).then_some(Self { outputs, rates })
     }
 
+    /// With every exogenous input set to zero, the response to each unit
+    /// state vector gives one column of A without finite differences.
+    pub(super) fn linear_solver(&self, blocks: &[Block], n: usize) -> Option<crate::stiff::Linear> {
+        if !(1..=32).contains(&n) {
+            return None;
+        }
+        let mut a = nalgebra::DMatrix::zeros(n, n);
+        let mut x = vec![0.; n];
+        let mut v = vec![0.; blocks.len()];
+        for i in 0..n {
+            x[i] = 1.;
+            self.signals::<true>(blocks, &mut v, &x, 0.);
+            self.rhs(blocks, &v, &x, a.column_mut(i).as_mut_slice());
+            x[i] = 0.;
+        }
+        a.iter()
+            .all(|v| v.is_finite())
+            .then(|| crate::stiff::Linear::new(a))
+    }
+
     pub(super) fn eval(&self, blocks: &[Block], v: &mut [f64], x: &[f64], event: f64) {
+        self.signals::<false>(blocks, v, x, event);
+    }
+
+    fn signals<const HOMOGENEOUS: bool>(
+        &self,
+        blocks: &[Block],
+        v: &mut [f64],
+        x: &[f64],
+        event: f64,
+    ) {
         for &(i, ref signal) in &self.outputs {
             v[i] = match *signal {
+                Signal::Constant(_) | Signal::Step(..) if HOMOGENEOUS => 0.,
                 Signal::Constant(value) => value,
                 Signal::Step(t, lo, hi) => {
                     if event < t {

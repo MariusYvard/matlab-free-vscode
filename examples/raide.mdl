@@ -1,0 +1,89 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Integrator
+      Name "Lent"
+      Position [40, 100, 170, 164]
+      InitialCondition "1"
+    }
+    Block {
+      BlockType Gain
+      Name "Décroissance"
+      Position [40, 260, 170, 324]
+      Gain "-1"
+    }
+    Block {
+      BlockType Sum
+      Name "Écart"
+      Position [250, 150, 380, 214]
+      Inputs "+-"
+    }
+    Block {
+      BlockType Gain
+      Name "Rappel"
+      Position [430, 150, 560, 214]
+      Gain "1000"
+    }
+    Block {
+      BlockType Integrator
+      Name "Rapide"
+      Position [620, 150, 750, 214]
+      InitialCondition "1"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [820, 60, 950, 124]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Lent"
+      SrcPort 1
+      DstBlock "Décroissance"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Décroissance"
+      SrcPort 1
+      DstBlock "Lent"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Lent"
+      SrcPort 1
+      DstBlock "Écart"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rapide"
+      SrcPort 1
+      DstBlock "Écart"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Écart"
+      SrcPort 1
+      DstBlock "Rappel"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rappel"
+      SrcPort 1
+      DstBlock "Rapide"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Lent"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rapide"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

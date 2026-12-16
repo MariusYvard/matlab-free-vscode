@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.38.0
+# Compatibilité de MATLAB Free 0.39.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Lecture depuis l’explorateur | Édition .m et .ssc. Inspection des archives de bibliothèques sans activation. P-code et MEX identifiés seulement. | [Formats](ouverture.md), [profil VS Code](../extension/test/open-files.cjs) |
+| Normalisation | Sous-ensemble de `normalize`, un à trois résultats et réutilisation des paramètres. | [Contrat](svd-039.md), [test](../test/parity/norm_scale.m) |
+| Zéros et pôles discrets | Entrée et sortie uniques, racines réelles, période explicite. TR-BDF2 spécialisé sur graphes linéaires continus admissibles. | [Guide](solveur-raide.md), [tests](../core/tests/stiff_linear.rs) |
+| Boîtier thermique | Une charge sous courant continu, une ou deux masses et une ambiance. | [Profil expérimental](joule-boitier.md), [tests](../core/tests/joule_two.rs) |
 | Fonctions externes | Fin de fichier acceptée pour une seule fonction autonome. Les fonctions locales d’un script conservent leur délimiteur. Constante `eps` en double et assertions logiques scalaires sans formatage. | [Tests](../core/tests/function_files.rs), [syntaxe de référence](https://www.mathworks.com/help/matlab/ref/function.html) |
 | Courbes et surfaces de scripts | Coordonnées x, y et z en double dans Rust. Transfert séparé en WebAssembly pour la visionneuse. Les appels JSON et l’ancien protocole binaire restent disponibles. | [Sonde du worker](bench-figures-038.cjs), [intégration](../extension/test/core.test.cjs) |
 | Normes par axe | `vecnorm` sur tableaux denses réels et complexes. Cache des valeurs singulières limité en taille et en nombre. | [Contrat](svd-038.md), [parité](../test/parity/norm_lanes.m) |

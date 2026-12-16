@@ -4,6 +4,39 @@ const { buildSync } = require('esbuild')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
+test('0.39 short source preserves FIFO, invalidation and isolation across repeated settings',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    const run=code=>s.project(code,async()=>undefined,true)
+    const init='a = -3; b = 4.5e+1;'
+    const first=await run(init)
+    first.vars[0].name='changed'
+    assert.deepEqual((await run(init)).vars.map(v=>v.name),['a','b'])
+    const replies=await Promise.all([run('a=a+1;'),run('a=a+1;'),run('disp(a)'),run(init),run('disp(a+b)')])
+    assert.equal(replies[2].text,'-1\n')
+    assert.equal(replies[4].text,'42\n')
+    await run(init)
+    await s.setMatrix('a',1,1,new Float64Array([99]))
+    await run(init)
+    assert.equal((await s.getMatrix('a')).real[0],-3)
+    await assert.rejects(run('a=42; unbound(1)'))
+    assert.equal((await run('disp(a)')).text,'-3\n')
+    await run(init)
+    await run('clear')
+    await run(init)
+    assert.equal((await run('disp(b)')).text,'45\n')
+})
+
+test('0.39 projected solid paths preserve peaks, reversals and endpoints',()=>{
+    const {chordEnd}=bundle('Projection')
+    const line=Array.from({length:17},(_,x)=>({x,y:2*x}))
+    assert.equal(chordEnd(line,0,.18),16)
+    line[7].y+=5
+    assert.ok(chordEnd(line,0,.18)<=7)
+    assert.equal(chordEnd([{x:0,y:0},{x:2,y:0},{x:1,y:0}],0,.18),1)
+    assert.equal(chordEnd([{x:0,y:0},{x:1,y:0},{x:0,y:0}],0,.18),1)
+})
+
 test('0.36 figures cross the worker as doubles, isolated from the command response',async t=>{
     const {RustSession}=bundle('RustSession')
     const {readFigures,unpackPlots,packPlots}=bundle('PlotFrame')
@@ -440,9 +473,9 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,60)
+    assert.equal(Object.keys(catalog).length,61)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
-    assert.equal(tiles.length,58)
+    assert.equal(tiles.length,59)
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))

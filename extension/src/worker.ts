@@ -4,6 +4,13 @@ import { Native } from './Native'
 
 type Request = { operation: Operation, data: Uint8Array | string }
 const compact=workerData?.scriptText===true
+const shortSource=workerData?.shortSource===true
+type Message=Request|{operation:'runtime',data?:string}
+function unpack(message:Message|string):Message{
+    if(typeof message!=='string')return message
+    if(!shortSource||!['r','p','c'].includes(message[0]))throw Error('Commande texte inconnue')
+    return {operation:message[0]==='r'?'run':message[0]==='p'?'projectSource':'chartSource',data:message.slice(1)}
+}
 const splitFigures=workerData?.splitFigures===true
 let native: Native | undefined
 let wasm: Core | undefined
@@ -146,7 +153,9 @@ async function automatic(request: Request | {operation:'runtime'}) {
 // Transfer its standalone backing store instead of cloning it a second time.
 function respond(reply: { result?: unknown, error?: string }) {
     const data = reply.result
-    if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
+    if(shortSource && typeof data==='string'){
+        parentPort!.postMessage(data)
+    }else if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
         typeof data.figureHeader==='string' && 'values' in data && data.values instanceof ArrayBuffer) {
         parentPort!.postMessage(reply,[data.values])
     } else if (data instanceof Uint8Array && data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength) {
@@ -161,8 +170,9 @@ if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
     const core = new Core(compact,splitFigures)
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
-    parentPort!.on('message', ({operation, data}) => {
+    parentPort!.on('message', message => {
         try {
+            const {operation,data}=unpack(message)
             const result = operation === 'runtime' ? info : core.call(operation, data)
             respond({result})
         } catch (e) {
@@ -171,9 +181,12 @@ if (!MFV_TARGET || workerData?.wasm) {
     })
 } else {
     let queue = Promise.resolve()
-    parentPort!.on('message', request => {
+    parentPort!.on('message', message => {
         queue = queue.then(async () => {
-            try { respond(await (workerData?.auto ? automatic(request) : executeNative(request))) }
+            try {
+                const request=unpack(message)
+                respond(await (workerData?.auto ? automatic(request) : executeNative(request)))
+            }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         })
     })

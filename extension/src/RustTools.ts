@@ -315,12 +315,23 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const title = `<h1>${escape(basename(uri.path))}</h1>`
         panel.webview.options = {enableScripts:false,localResourceRoots:[]}
         try {
-            if(/\.(p|mexw64|mexa64|mexmaci64|mexmaca64)$/i.test(uri.path)){
+            if(/\.(p|mex|mexw64|mexa64|mexmaci64|mexmaca64)$/i.test(uri.path)){
                 const pcode=/\.p$/i.test(uri.path)
                 panel.webview.html=page(title+'<h2>'+(pcode?'P-code MATLAB':'Module MEX natif')+'</h2><p>Format identifié par son extension. Ce fichier reste fermé dans le moteur WebAssembly.</p><p>Activez un dossier contenant une fonction .m ou une passerelle .c compatible de même nom. Pour exécuter le fichier original, consultez interop/mfv_call.m dans le dépôt. MATLAB et un fichier de confiance sont requis.</p>')
                 return
             }
             const data = bytes??await file(uri)
+            if(/\.(mltbx|mlappinstall)$/i.test(uri.path)){
+                const pkg=await this.engine.call('toolbox',data)
+                const group=(label:string,items:string[])=>items.length?
+                    '<h2>'+label+' · '+items.length+'</h2><ul>'+items.map(x=>'<li>'+escape(x)+'</li>').join('')+'</ul>':''
+                panel.webview.html=page(title+'<p>Contenu reconnu en lecture seule. Aucune installation ni activation.</p>'+
+                    group('Fonctions',Object.keys(pkg.files))+group('Modèles',Object.keys(pkg.models))+
+                    group('Applications',Object.keys(pkg.apps))+group('Composants',Object.keys(pkg.components))+
+                    group('Fichiers protégés ou compilés',pkg.opaque)+group('Doublons',pkg.duplicates)+
+                    '<p>Entrées ignorées · '+Number(pkg.skipped)+'</p>')
+                return
+            }
             if(/\.(mlapp|m)$/i.test(uri.path)){
                 const source=/\.mlapp$/i.test(uri.path)?(await this.engine.call('extract',data)).code:Buffer.from(data).toString('utf8')
                 const app=readApp(source)

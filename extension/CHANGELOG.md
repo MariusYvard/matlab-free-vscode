@@ -1,5 +1,12 @@
 # Historique
 
+## 0.39.0
+
+- Commande d’ouverture des fichiers, association MATLAB pour les scripts .m, coloration Simscape pour .ssc et inventaire passif des archives .mltbx et .mlappinstall.
+- Rendu 3D adapté à la densité de pixels, réutilisation des faces et simplification des traits continus avec conservation de chaque point pour la sonde.
+- Transfert texte des petites commandes, réutilisation de la réponse aux affectations littérales identiques et cache SVD étendu à 32 matrices de taille 64 × 64.
+- Normalisation selon une dimension, bloc Zéros et pôles discrets, réutilisation des factorisations pour les systèmes linéaires raides et modèle électrothermique à deux masses.
+
 ## 0.38.0
 
 - Fermeture implicite d’une fonction externe unique en fin de fichier, constante `eps` et assertions logiques scalaires.

@@ -51,7 +51,7 @@ pub struct Session {
 #[derive(serde::Serialize)]
 struct Variable<'a> {
     name: &'a str,
-    size: String,
+    size: std::borrow::Cow<'static, str>,
     class: &'a str,
     bytes: usize,
 }
@@ -133,9 +133,14 @@ fn variables(vars: &Workspace) -> Vec<Variable<'_>> {
                     .map(usize::to_string)
                     .collect::<Vec<_>>()
                     .join(" × ")
+                    .into()
             } else {
                 let (r, c) = v.shape();
-                format!("{r} × {c}")
+                if (r, c) == (1, 1) {
+                    "1 × 1".into()
+                } else {
+                    format!("{r} × {c}").into()
+                }
             };
             Variable {
                 name,

@@ -6,7 +6,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.38.0",
+  "version": "0.39.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -46,8 +46,15 @@
           "matlab"
         ],
         "extensions": [
-          ".m"
+          ".m", ".M"
         ],
+        "filenamePatterns": ["*.m", "*.M"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "simscape",
+        "aliases": ["Simscape", "simscape"],
+        "extensions": [".ssc"],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -56,6 +63,11 @@
         "language": "matlab",
         "scopeName": "source.matlab",
         "path": "./syntaxes/matlab.tmLanguage.json"
+      },
+      {
+        "language": "simscape",
+        "scopeName": "source.simscape",
+        "path": "./syntaxes/simscape.tmLanguage.json"
       }
     ],
     "configuration": {
@@ -71,6 +83,7 @@
       }
     },
     "commands": [
+      {"command":"matlab-free.openFile","title":"MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape"},
       {"command":"matlab-free.runtime","title":"MATLAB: Afficher le moteur actif"},
       {"command":"matlab-free.inspectBinary","title":"MATLAB: Identifier un fichier P-code ou MEX"},
       {"command":"matlab-free.previewApp","title":"MATLAB: Prévisualiser une application (.mlapp ou classe .m)"},
@@ -196,6 +209,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"matlab-free.openFile","when":"resourceExtname =~ /^\\.(m|mat|mlx|mdl|slx|fig|ssc|mlapp|mlappinstall|mltbx|mex|mexw64|mexa64|mexmaci64|mexmaca64|p)$/i","group":"navigation@1"},
         {"command":"matlab-free.inspectBinary","when":"resourceExtname =~ /^(\\.p|\\.mexw64|\\.mexa64|\\.mexmaci64|\\.mexmaca64)$/","group":"navigation"},
         {
           "command": "matlab-free.importDiagram",
@@ -251,6 +265,9 @@
             "filenamePattern": "*.mat"
           },
           {"filenamePattern":"*.mlapp"},
+          {"filenamePattern":"*.mltbx"},
+          {"filenamePattern":"*.mlappinstall"},
+          {"filenamePattern":"*.mex"},
           {"filenamePattern":"*.mexw64"},
           {"filenamePattern":"*.mexa64"},
           {"filenamePattern":"*.mexmaci64"},

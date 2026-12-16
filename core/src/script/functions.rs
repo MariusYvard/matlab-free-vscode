@@ -262,6 +262,9 @@ impl<'a> Parser<'a> {
             if name == "vecnorm" {
                 return crate::linalg::vecnorm(args, nout);
             }
+            if name == "normalize" {
+                return crate::linalg::normalize(args, nout);
+            }
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank" | "cond")
                 || name == "norm" && !matches!(args.get(1), Some(V::Text(_)))
             {

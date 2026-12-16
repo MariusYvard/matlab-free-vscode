@@ -57,7 +57,7 @@ const groups=[
     ['Sources','Step','Ramp','DiscretePulseGenerator','Constant','Sin','Clock'],
     ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Lookup1D','Lookup2D','Rounding','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
     ['Temps continu','Integrator','TransferFcn','ZeroPole','PIDController','StateSpace','TransportDelay'],
-    ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
+    ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscreteZeroPole','DiscretePIDController','DiscreteStateSpace'],
     ['Électromécanique','DCMotor','LoadedDCMotor','AveragedHBridge','AveragedBuck','PMSM','PWMBuck','PWMBridge'],
     ['Décision','Switch','RelationalOperator','CompareToConstant','Logic','Relay'],
     ['Mesure','Scope','Terminator'],
@@ -77,6 +77,7 @@ const aliases:Record<string,string>={
     Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',SaturationDynamic:'saturation dynamic borne haute entree basse',DeadZone:'dead zone fixe seuils insensibilite',DeadZoneDynamic:'dead zone dynamic borne haute entree basse',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
     ZeroPole:'zero-pole zero pole gain zpk racines',
+    DiscreteZeroPole:'discrete zero-pole zero pole zpk racines filtre numérique',
     PMSM:'machine synchrone moteur triphase aimants permanents pmsm permanent magnet',
     PWMBridge:'hacheur mli modulation bipolaire',
     PWMBuck:'hacheur mli modulation unipolaire',
@@ -87,7 +88,7 @@ const aliases:Record<string,string>={
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
     StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'
 }
-const icons:Record<string,string>={DigitalClock:'Clock',Delay:'UnitDelay',DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteStateSpace:'StateSpace'}
+const icons:Record<string,string>={DigitalClock:'Clock',Delay:'UnitDelay',DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteZeroPole:'ZeroPole',DiscreteStateSpace:'StateSpace'}
 const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
 export function library(){
     return `<aside id="library" aria-label="Bibliothèque de blocs">

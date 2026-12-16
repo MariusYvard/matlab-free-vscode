@@ -1,4 +1,4 @@
-//! A single DC resistive load with a thermal port and parallel ambient paths.
+//! A DC resistive load with a thermal port and optional housing.
 //! Validate every net before eliminating the algebraic voltage and current.
 use super::{endpoint, foundation::number, json, kind, thermal, BTreeMap, BTreeSet, Result, Value};
 
@@ -10,6 +10,10 @@ struct Cooling {
 }
 
 impl Cooling {
+    fn active(&self) -> bool {
+        self.conductance > 0. || self.convection > 0. || self.radiation > 0.
+    }
+
     fn losses(&self, t: f64, ambient: f64) -> [f64; 3] {
         let delta = t - ambient;
         let emitted = if self.radiation == 0. {
@@ -19,6 +23,37 @@ impl Cooling {
         };
         [self.conductance * delta, self.convection * delta, emitted]
     }
+}
+
+struct Mass {
+    capacity: f64,
+    initial: f64,
+}
+
+impl Mass {
+    fn read(b: &Value, bind: &Value) -> Result<Self> {
+        let p = &b["params"];
+        let mass = number(p, "mass", "kg", bind)?;
+        let specific = number(p, "sp_heat", "J/(kg*K)", bind)?;
+        let capacity = mass * specific;
+        if [mass, specific, capacity]
+            .iter()
+            .any(|x| *x <= 0. || !x.is_finite())
+        {
+            return Err("Propriétés électrothermiques non physiques".into());
+        }
+        Ok(Self {
+            capacity,
+            initial: thermal::absolute(p, "T", bind)?,
+        })
+    }
+}
+
+struct HeatRates {
+    power: f64,
+    direct: [f64; 3],
+    housing: [f64; 3],
+    internal: f64,
 }
 
 const LABELS: [&str; 8] = [
@@ -73,13 +108,16 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut ids = BTreeSet::new();
     let mut blocks = BTreeMap::new();
     let mut paths = Vec::new();
+    let mut masses = Vec::new();
     for b in sys["blocks"].as_array().ok_or("Blocs absents")? {
         let id = b["id"].as_str().ok_or("Identifiant absent")?;
         if !ids.insert(id) {
             return Err("Identifiant électrothermique dupliqué".into());
         }
         let typ = kind(b);
-        if matches!(
+        if typ == "Thermal Mass" {
+            masses.push((id, b));
+        } else if matches!(
             typ.as_str(),
             "Thermal Resistance" | "Convective Heat Transfer" | "Radiative Heat Transfer"
         ) {
@@ -88,6 +126,20 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             return Err("Un exemplaire de chaque composant électrothermique attendu".into());
         }
     }
+    // Locate the heated mass by its net, independently of the block order.
+    if !(1..=2).contains(&masses.len()) {
+        return Err("Une ou deux masses thermiques attendues".into());
+    }
+    let heater = blocks
+        .get("Resistor")
+        .and_then(|(id, _)| pins.get(&endpoint(id, "rconn:2")))
+        .ok_or("Port thermique de la résistance chauffante manquant")?;
+    let heated = masses
+        .iter()
+        .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(heater))
+        .ok_or("Relier une masse thermique à la résistance chauffante")?;
+    blocks.insert("Thermal Mass".into(), masses.swap_remove(heated));
+    let housing = masses.pop();
     let source = if blocks.contains_key("DC Voltage Source") {
         "DC Voltage Source"
     } else {
@@ -147,19 +199,45 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         terminals += 1;
     }
     if paths.is_empty() || paths.len() > 8 {
-        return Err("Un à huit chemins de refroidissement parallèles attendus".into());
+        return Err("Un à huit chemins thermiques attendus".into());
     }
     let body = net("Thermal Mass")?;
     let air = net("Temperature Source")?;
-    let mut cooling = Cooling::default();
-    for (typ, id, params) in paths {
-        let a = pins.get(&endpoint(id, "lconn:1")).copied();
-        let b = pins.get(&endpoint(id, "rconn:1")).copied();
-        if !((a == Some(body) && b == Some(air)) || (a == Some(air) && b == Some(body))) {
-            return Err(format!(
-                "Relier {id} entre la masse et la source de température"
-            ));
+    let case = if let Some((id, _)) = housing {
+        let pin = *pins
+            .get(&endpoint(id, "lconn:1"))
+            .ok_or("Boîtier non connecté")?;
+        if !nets.insert(pin) {
+            return Err("Nœud thermique du boîtier confondu avec un autre nœud".into());
         }
+        terminals += 1;
+        Some(pin)
+    } else {
+        None
+    };
+    let mut cooling = Cooling::default();
+    let mut case_cooling = Cooling::default();
+    let mut coupling = Cooling::default();
+    for (typ, id, params) in paths {
+        let pin = |port| {
+            pins.get(&endpoint(id, port))
+                .copied()
+                .ok_or_else(|| format!("Chemin thermique incomplet · {id}"))
+        };
+        let a = pin("lconn:1")?;
+        let b = pin("rconn:1")?;
+        let between = |x, y| (a == x && b == y) || (a == y && b == x);
+        let path = if between(body, air) {
+            &mut cooling
+        } else if case.is_some_and(|c| between(body, c)) {
+            &mut coupling
+        } else if case.is_some_and(|c| between(c, air)) {
+            &mut case_cooling
+        } else {
+            return Err(format!(
+                "Relier {id} entre la masse et le milieu, ou via le boîtier"
+            ));
+        };
         terminals += 2;
         match typ.as_str() {
             "Thermal Resistance" => {
@@ -167,16 +245,22 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                 if r <= 0. || !r.recip().is_finite() {
                     return Err("Résistance thermique positive et finie attendue".into());
                 }
-                cooling.conductance += r.recip();
+                path.conductance += r.recip();
             }
             "Convective Heat Transfer" => {
-                cooling.convection += thermal::convection(id, params, bind, pins)?.recip()
+                path.convection += thermal::convection(id, params, bind, pins)?.recip()
             }
             "Radiative Heat Transfer" => {
-                cooling.radiation += thermal::radiation(id, params, bind, pins)?
+                path.radiation += thermal::radiation(id, params, bind, pins)?
             }
             _ => unreachable!(),
         }
+    }
+    if housing.is_some() && !coupling.active() {
+        return Err("Relier les deux masses par un chemin thermique".into());
+    }
+    if !cooling.active() && !case_cooling.active() {
+        return Err("Relier au moins une masse au milieu ambiant".into());
     }
     let (conv, c) = get("PS-Simulink Converter")?;
     let (scope, s) = get("Scope")?;
@@ -212,9 +296,8 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     };
     let read = |k, key, unit| number(&get(k)?.1["params"], key, unit, bind);
     let r = read("Resistor", "R", "Ohm")?;
-    let mass = read("Thermal Mass", "mass", "kg")?;
-    let specific = read("Thermal Mass", "sp_heat", "J/(kg*K)")?;
-    let t0 = thermal::absolute(&get("Thermal Mass")?.1["params"], "T", bind)?;
+    let body_mass = Mass::read(get("Thermal Mass")?.1, bind)?;
+    let case_mass = housing.map(|(_, b)| Mass::read(b, bind)).transpose()?;
     let ambient = thermal::absolute(&get("Temperature Source")?.1["params"], "temperature", bind)?;
     let p = &get("Resistor")?.1["params"];
     let alpha = if p["alpha"].is_null() {
@@ -233,55 +316,93 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     } else {
         read(source, "i0", "A")?
     };
-    let capacity = mass * specific;
-    if [mass, specific, r, capacity]
-        .iter()
-        .any(|x| *x <= 0. || !x.is_finite())
-    {
+    if r <= 0. || !r.is_finite() {
         return Err("Propriétés électrothermiques non physiques".into());
     }
-    let rates = |temp: f64| -> Result<(f64, [f64; 3])> {
+    let rates = |y: &[f64]| -> Result<HeatRates> {
+        let temp = y[0];
         let resistance = r * (1. + alpha * (temp - reference));
-        if temp < 0. || resistance <= 0. || !resistance.is_finite() {
+        if y.iter().any(|t| *t < 0. || !t.is_finite())
+            || resistance <= 0.
+            || !resistance.is_finite()
+        {
             return Err("Température ou résistance hors domaine".into());
         }
         let power = drive.powi(2) * if voltage { 1. / resistance } else { resistance };
-        let losses = cooling.losses(temp, ambient);
-        if !power.is_finite() || !losses.iter().all(|v| v.is_finite()) {
+        let direct = cooling.losses(temp, ambient);
+        let (housing, internal) = if let Some(&tc) = y.get(1) {
+            (
+                case_cooling.losses(tc, ambient),
+                coupling.losses(temp, tc).iter().sum::<f64>(),
+            )
+        } else {
+            ([0.; 3], 0.)
+        };
+        if !power.is_finite()
+            || !internal.is_finite()
+            || !direct.iter().chain(&housing).all(|v| v.is_finite())
+        {
             return Err("Puissance électrothermique non finie".into());
         }
-        Ok((power, losses))
+        Ok(HeatRates {
+            power,
+            direct,
+            housing,
+            internal,
+        })
     };
     let evolve = |state: &mut [f64], a, b| {
         crate::stiff::step(state, a, b, &mut |_, y| {
-            let (power, losses) = rates(y[0])?;
-            Ok(vec![(power - losses.iter().sum::<f64>()) / capacity])
+            let q = rates(y)?;
+            let body = (q.power - q.direct.iter().sum::<f64>() - q.internal) / body_mass.capacity;
+            Ok(if let Some(m) = &case_mass {
+                vec![
+                    body,
+                    (q.internal - q.housing.iter().sum::<f64>()) / m.capacity,
+                ]
+            } else {
+                vec![body]
+            })
         })
     };
     let adaptive = sys["solver"] == "adaptive";
     let mut integrator = crate::adaptive::Integrator::new(2);
-    let mut state = [t0];
+    let mut state = vec![body_mass.initial];
+    if let Some(m) = &case_mass {
+        state.push(m.initial);
+    }
     let mut values = Vec::with_capacity(time.len());
-    let mut record = |t: f64, temp: f64| -> Result<()> {
-        let (power, losses) = rates(temp)?;
+    let mut case_values = Vec::new();
+    let mut transfers = Vec::new();
+    let mut record = |t: f64, y: &[f64]| -> Result<()> {
+        let q = rates(y)?;
         if let Some(observer) = &mut balance {
-            observer.record(t, power, losses, capacity * (temp - t0))?;
+            let mut stored = body_mass.capacity * (y[0] - body_mass.initial);
+            if let Some(m) = &case_mass {
+                stored += m.capacity * (y[1] - m.initial);
+                transfers.push(q.internal);
+            }
+            // Internal transfers cancel across the two control volumes.
+            let losses = std::array::from_fn(|i| q.direct[i] + q.housing[i]);
+            observer.record(t, q.power, losses, stored)?;
         }
-        let output = temp / divisor + offset;
-        if !output.is_finite() {
-            return Err("Température convertie non finie".into());
+        for (&temp, series) in y.iter().zip([&mut values, &mut case_values]) {
+            let output = temp / divisor + offset;
+            if !output.is_finite() {
+                return Err("Température convertie non finie".into());
+            }
+            series.push(output);
         }
-        values.push(output);
         Ok(())
     };
-    record(time[0], t0)?;
+    record(time[0], &state)?;
     for pair in time.windows(2) {
         if adaptive {
             integrator.advance(&mut state, pair[0], pair[1], evolve, |x| *x)?
         } else {
             evolve(&mut state, pair[0], pair[1])?
         }
-        record(pair[1], state[0])?;
+        record(pair[1], &state)?;
     }
     let label = get("Temperature Sensor")?.1["name"]
         .as_str()
@@ -289,15 +410,22 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut traces = vec![
         json!({"scope":s["name"],"port":1,"source":format!("{label} ({unit})"),"values":values}),
     ];
+    if let Some((_, block)) = housing {
+        let label = block["name"].as_str().unwrap_or("Boîtier");
+        traces.push(json!({"scope":"État thermique","port":1,"source":format!("{label} ({unit})"),"values":case_values}));
+    }
     if let Some(observer) = balance {
         for (i, (name, series)) in LABELS.into_iter().zip(observer.traces).enumerate() {
             traces.push(
                 json!({"scope":"Bilan électrothermique","port":i+1,"source":name,"values":series}),
             );
         }
+        if housing.is_some() {
+            traces.push(json!({"scope":"Bilan électrothermique","port":LABELS.len()+1,"source":"Flux vers le boîtier (W)","values":transfers}));
+        }
     }
     Ok(
-        json!({"states":1,"substeps":integrator.accepted,"time":time,
+        json!({"states":state.len(),"substeps":integrator.accepted,"time":time,
         "method":if adaptive{"Électrothermique · TR-BDF2 adaptatif"}else{"Électrothermique · TR-BDF2"},
         "traces":traces}),
     )

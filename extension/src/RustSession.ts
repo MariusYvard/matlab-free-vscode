@@ -16,6 +16,9 @@ export class RustSession {
     }
 
     private worker?: Worker
+    // Reapplying the same literal settings cannot change the workspace.
+    // Only the last confirmed assignment is eligible. Keep immutable JSON.
+    private literals?:{operation:string;source:string;json:string}
     private queue = Promise.resolve()
     private disposed = false
 
@@ -109,6 +112,7 @@ export class RustSession {
     // The session queue has one in-flight request. Keep the port listeners
     // for the lifetime of the worker instead of recreating them per statement.
     private pending?: {
+        literal?:string
         operation:Operation|'runtime'
         timer:NodeJS.Timeout
         resolve:(result:any)=>void
@@ -117,6 +121,7 @@ export class RustSession {
 
     private fail(worker:Worker,error:Error){
         if(this.worker!==worker)return
+        this.literals=undefined
         this.worker=undefined
         void worker.terminate()
         const request=this.pending
@@ -129,7 +134,7 @@ export class RustSession {
 
     private start(){
         const worker=new Worker(join(__dirname,'worker.js'),{
-            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures}
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true}
         })
         worker.on('error',error=>this.fail(worker,error))
         worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))
@@ -139,7 +144,8 @@ export class RustSession {
             clearTimeout(request.timer)
             request.timer=this.timeout(worker,false)
         })
-        worker.on('message',({result,error})=>{
+        worker.on('message',message=>{
+            const {result,error}=typeof message==='string'?{result:message,error:undefined}:message
             const request=this.pending
             if(this.worker!==worker||!request)return
             this.pending=undefined
@@ -147,7 +153,12 @@ export class RustSession {
             if(error)return request.reject(Error(error))
             const op=request.operation
             if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource')){
-                try{request.resolve(JSON.parse(result))}catch(e){request.reject(e as Error)}
+                try{
+                    const reply=JSON.parse(result)
+                    if(request.literal && result.length<=8192 && reply.text==='' && reply.plots?.length===0)
+                        this.literals={operation:op,source:request.literal,json:result}
+                    request.resolve(reply)
+                }catch(e){request.reject(e as Error)}
             }else request.resolve(result)
         })
         return worker
@@ -160,12 +171,21 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
+        const last=this.literals
+        if(last&&this.worker&&operation===last.operation&&data===last.source)
+            return Promise.resolve(JSON.parse(last.json))
+        this.literals=undefined
         const starting=!this.worker||operation==='runtime'
         const worker=this.worker??=this.start()
         return new Promise((resolve,reject)=>{
             this.pending={operation,resolve,reject,timer:this.timeout(worker,starting)}
             try{
-                if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)
+                if(typeof data==='string' && data.length<=4096 &&
+                    (operation==='run'||operation==='projectSource'||operation==='chartSource')){
+                    if(data.length<=512&&/^(?:\s*[a-zA-Z]\w{0,62}\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*;)+\s*$/.test(data))
+                        this.pending.literal=data
+                    worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
+                }else if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)
                     worker.postMessage({operation,data},[data.buffer])
                 else worker.postMessage({operation,data})
             }catch(e){
@@ -178,6 +198,7 @@ export class RustSession {
 
     dispose() {
         this.disposed = true
+        this.literals=undefined
         void this.worker?.terminate()
     }
 }

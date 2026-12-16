@@ -1,0 +1,16 @@
+{
+  "name": "Simscape",
+  "scopeName": "source.simscape",
+  "fileTypes": [
+    "ssc"
+  ],
+  "patterns": [
+    {
+      "name": "keyword.control.simscape",
+      "match": "\\b(component|domain|nodes|branches|equations|outputs|inputs|parameters|variables|setup|connections|components|intermediates|annotations|connect|through|across|der|let|in|end)\\b"
+    },
+    {
+      "include": "source.matlab"
+    }
+  ]
+}

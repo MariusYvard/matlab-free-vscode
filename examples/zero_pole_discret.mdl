@@ -1,0 +1,58 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Constant
+      Name "Consigne"
+      Position [40, 140, 170, 204]
+      Value "1"
+    }
+    Block {
+      BlockType DiscreteZeroPole
+      Name "Racines discrètes"
+      Position [260, 55, 390, 119]
+      Zeros "[]"
+      Poles "[0.8]"
+      Gain "[0.2]"
+      SampleTime "0.05"
+    }
+    Block {
+      BlockType DiscreteTransferFcn
+      Name "Polynômes discrets"
+      Position [260, 245, 390, 309]
+      Numerator "[0.2]"
+      Denominator "[1 -0.8]"
+      SampleTime "0.05"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [510, 140, 640, 204]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Racines discrètes"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Polynômes discrets"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Racines discrètes"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Polynômes discrets"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}
