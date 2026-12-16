@@ -5,6 +5,8 @@ const file = process.argv[2]
 async function smoke() {
     await session(file, async call => {
         await call('run','a=42;')
+        const frame = Buffer.from('\x08\0\0\0disp(a);')
+        assert.equal((await call('sequence',frame)).steps[0].text,'42\n')
         assert.equal((await call('runtime')).engine,'wasm')
         assert.equal((await call('run','disp(a)')).text,'42\n')
         await call('run','clear')
@@ -19,6 +21,7 @@ async function smoke() {
             await call('run','clear')
         }
         await call('run','A=eye(4); b=svd(A);')
+        assert.equal((await call('sequence',Buffer.from('\x0b\0\0\0disp(b(1));'))).steps[0].text,'1\n')
         assert.equal((await call('runtime')).engine,'native')
         assert.equal((await call('run','disp(b(1))')).text,'1\n')
         assert.equal((await call('runtime')).engine,'native')

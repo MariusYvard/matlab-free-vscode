@@ -1,12 +1,31 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch'] as const
+export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch', 'sequence'] as const
+export function sequenceFrame(scripts: readonly string[]) {
+    if (!Array.isArray(scripts) || !scripts.length || scripts.length > 32)
+        throw Error('Séquence de 1 à 32 scripts attendue')
+    let size = 0
+    for (const script of scripts) {
+        if (typeof script !== 'string') throw Error('Source texte attendue')
+        size += 4 + Buffer.byteLength(script)
+        if (size > 1024 * 1024) throw Error('Séquence supérieure à 1 Mio')
+    }
+    // Dedicated backing store. The caller retains the original strings.
+    const frame = Buffer.alloc(size)
+    let offset = 0
+    for (const script of scripts) {
+        const n = frame.write(script,offset+4)
+        frame.writeUInt32LE(n,offset)
+        offset += 4 + n
+    }
+    return frame
+}
 export type Operation = typeof operations[number]
 export function encode(operation: Operation, data: Uint8Array | string) {
     if (!operations.includes(operation)) throw Error('Opération inconnue')
     const input = typeof data === 'string' ? Buffer.from(data) : data
-    const limit=operation==='toolbox'?128:32
+    const limit=operation==='toolbox'?128:operation==='sequence'?1:32
     if (input.length > limit * 1024 * 1024) throw Error('Limite de '+limit+' Mio dépassée.')
     return input
 }

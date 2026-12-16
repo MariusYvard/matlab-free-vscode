@@ -165,12 +165,19 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 #scope p,#status {font-size:12px;color:var(--muted);margin:10px 0}
 #scope p {padding:0 16px}
 #scope button {padding:0 9px}
+#scope header {flex-wrap:wrap}
+#scope .actions {flex-wrap:wrap}
+#measure {border:1px solid var(--line)}
+#measure[aria-pressed=true] {border-color:currentColor}
 #signals {margin:10px 16px 0;gap:6px}
 #signals button {border-left:4px solid;border-radius:4px;font-size:12px;color:var(--ink);background:var(--wash);overflow-wrap:anywhere;height:auto;min-height:28px}
 #signals button[aria-pressed=false] {opacity:.55;text-decoration:line-through}
 #wave {height:clamp(210px,30vh,430px);cursor:crosshair;margin:0}
 .readings {margin:0 16px;border-top:1px solid var(--line);padding-top:10px}
-.readings output {font-weight:600}
+#scope .readings {overflow-wrap:anywhere}
+#scope .readings strong {font-weight:600}
+#scope #samples {min-width:0}
+#samples .difference {display:block;color:var(--accent)}
 #samples span {border-left:3px solid;padding-left:7px;overflow-wrap:anywhere}
 .system p {margin:0;float:right;line-height:45px;color:var(--muted)}
 .system nav {margin:8px 0;gap:8px}

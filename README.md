@@ -9,7 +9,17 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.32.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.33.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.33.0
+
+- **Calculs en série.** L’[API de session](docs/rust.md) permet d’enchaîner jusqu’à 32 scripts dépendants en une requête binaire et d’annuler leurs affectations si une étape échoue.
+- **Calculs répétés.** La session réutilise le dernier résultat de certaines opérations d’algèbre linéaire et de Fourier lorsque les entrées sont identiques. Les essais sur données changeantes figurent séparément dans le [protocole](docs/performances.md).
+- **Mesures.** Ouvrez [feedback.mdl](examples/feedback.mdl), simulez le modèle et activez **Mesurer**. Les [deux curseurs](docs/scope.md) donnent les écarts de temps et de signal.
+- **Images.** Cherchez un motif dans [correlation_image.m](examples/correlation_image.m). L’exemple présente les [fonctions de filtrage et de corrélation](docs/imaging.md).
+- **Robotique.** La fonction `cross` calcule le produit vectoriel sur un axe de longueur trois. Voir les [cas du projet Modern Robotics](docs/recherche-0.33.md).
+
+La compatibilité MATLAB, Simulink et Simscape reste partielle. Consultez la [matrice de compatibilité](docs/compatibilite.md) avant de travailler sur une copie de votre projet.
 
 ## Version 0.32.0
 

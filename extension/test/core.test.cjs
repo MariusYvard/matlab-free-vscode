@@ -582,6 +582,9 @@ test('native crash recovers committed inputs, binary data and resolved source', 
     const code = 'z = triple(a);'
     assert.equal((await call('project',JSON.stringify([code,{}]))).missing,'triple')
     await call('project',JSON.stringify([code,{triple:'function y=triple(a)\ny=a*3;\nend'}]))
+    const {sequenceFrame} = bundle('Core')
+    await call('sequence', sequenceFrame(['d=z+1;', 'd=d+1;']))
+    await assert.rejects(call('sequence',sequenceFrame(['d=999;', 'bad_var;'])), /Script 2/)
     await assert.rejects(call('run','a=90; a(0)'),/Ligne 1/)
     const stopped = new Promise(resolve => {
         worker.on('message',msg => { if (msg.stopped) resolve() })
@@ -589,6 +592,7 @@ test('native crash recovers committed inputs, binary data and resolved source', 
     await call('runtime','',true)
     await stopped
     assert.equal((await call('run','disp(a+x(2,2)+z)')).text,'20\n')
+    assert.equal((await call('run','disp(d)')).text,'14\n')
     assert.equal((await call('runtime')).engine, 'wasm')
 })
 
@@ -737,6 +741,28 @@ test('batch separates workspaces and reports errors in input order',async()=>{
     await assert.rejects(api.evaluateBatch([]),/32/)
     await assert.rejects(api.evaluateBatch(Array(33).fill('x=1;')),/32/)
     await assert.rejects(api.evaluateBatch(['x'.repeat(1048576)]),/Mio/)
+})
+
+test('ordered binary sequence, final workspace, UTF-8, rollback and limits',async t=>{
+    const api=bundle('Addons',{}).extensionApi()
+    const s=api.createSession()
+    t.after(()=>s.dispose())
+    const [report,after]=await Promise.all([
+        s.evaluateSequence(['x=12; % début','x=x+2; disp(x)','plot([1 x])']),
+        s.evaluate('disp(x*3)')
+    ])
+    assert.equal(after.text,'42\n')
+    assert.equal(report.steps.length,3)
+    assert.equal(report.steps[1].text,'14\n')
+    assert.equal(report.steps[1].vars,undefined)
+    assert.deepEqual(report.steps[2].plots[0].y,[1,14])
+    assert.ok(report.vars.some(x=>x.name==='x'))
+    await assert.rejects(s.evaluateSequence(['x=123;', 'x(0)']),/Script 2/)
+    for (const invalid of [[],['a'.repeat(1024*1024)],Array(33).fill('x=0;'),[false]])
+        await assert.rejects(s.evaluateSequence(invalid))
+    assert.equal((await s.evaluate('disp(x)')).text,'14\n')
+    await s.clear()
+    await assert.rejects(s.evaluate('disp(x)'))
 })
 
 test('persistent API transactions, isolation, files, MAT restore and host shutdown',async t=>{

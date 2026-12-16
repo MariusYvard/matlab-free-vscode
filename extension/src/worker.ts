@@ -6,7 +6,7 @@ type Request = { operation: Operation, data: Uint8Array | string }
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces'])
+const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence'])
 const journal: Request[] = []
 let size = 0
 
@@ -74,6 +74,18 @@ let choice = ''
 
 function prefersNative({ operation, data }: Request) {
     if (intensive.has(operation) || data.length >= 65536) return true
+    if (operation === 'sequence' && typeof data !== 'string') {
+        const bytes = Buffer.from(data.buffer,data.byteOffset,data.length)
+        let offset = 0
+        while (offset + 4 <= bytes.length) {
+            const length = bytes.readUInt32LE(offset)
+            offset += 4
+            if (offset + length > bytes.length) return false
+            if (prefersNative({operation:'run',data:bytes.toString('utf8',offset,offset+length)})) return true
+            offset += length
+        }
+        return false
+    }
     if (operation !== 'projectSource' && operation !== 'run' && operation !== 'project') return false
     const code = typeof data === 'string' ? data : Buffer.from(data).toString()
     // Bounded lexical hints only. No timing probes or speculative execution.

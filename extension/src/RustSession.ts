@@ -1,6 +1,7 @@
 import { Worker } from 'worker_threads'
 import { join } from 'path'
 import type { Operation } from './Core'
+import { sequenceFrame } from './Core'
 
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
@@ -18,6 +19,13 @@ export class RustSession {
 
     call(operation: Operation, data: Uint8Array | string = '') {
         const task = this.queue.then(() => this.execute(operation, data))
+        this.queue = task.then(() => {}, () => {})
+        return task
+    }
+
+    async sequence(scripts: readonly string[]) {
+        const data = sequenceFrame(scripts)
+        const task = this.queue.then(() => this.execute('sequence', data, true))
         this.queue = task.then(() => {}, () => {})
         return task
     }
@@ -70,12 +78,12 @@ export class RustSession {
         }
     }
 
-    private execute(operation: Operation | "runtime", data: Uint8Array | string): Promise<any> {
+    private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if (this.disposed) throw Error('Session fermée')
         // Wait for worker startup (auto defers engine choice to the first calculation) before
         // starting a script's timeout. The queue keeps this first request exclusive.
         if (!this.worker && operation !== 'runtime') {
-            return this.execute('runtime', '').then(() => this.execute(operation, data))
+            return this.execute('runtime', '').then(() => this.execute(operation, data, transfer))
         }
         const worker = this.worker ??= new Worker(join(__dirname, 'worker.js'), {workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic()}})
         return new Promise((resolve, reject) => {
@@ -103,7 +111,9 @@ export class RustSession {
             worker.once('message', message)
             worker.once('error', fail)
             worker.once('exit', exit)
-            worker.postMessage({ operation, data })
+            if (transfer && data instanceof Uint8Array && data.buffer instanceof ArrayBuffer)
+                worker.postMessage({ operation, data }, [data.buffer])
+            else worker.postMessage({ operation, data })
         })
     }
 

@@ -360,9 +360,9 @@ export function diagrams(systems:System[],editing=false) {
     <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
-    <div class="actions"><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
-    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer."></canvas>
-    <div class="readings"><output id="time"></output><div id="samples"></div></div>
-    <p>Glissez pour agrandir un intervalle · Cliquez pour fixer le curseur · Double-clic pour réinitialiser</p></section>
+    <div class="actions"><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div class="readings" role="status" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
+    <p id="scope-help">Cliquez pour fixer le curseur · M pour mesurer · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
     ${systems.map((s,i)=>systemGraph(s,i,systems)).join('')}</main>`
 }

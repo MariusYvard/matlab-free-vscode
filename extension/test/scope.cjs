@@ -1,0 +1,95 @@
+// Optional headless test. Run in extension/ with Playwright and Chrome.
+const { chromium } = require('playwright')
+const { buildSync } = require('esbuild')
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+
+// Use the shipped diagram markup, styles and viewer. Only the VS Code message
+// bridge and the solver result are synthetic, so the grid need not be uniform.
+const source = buildSync({
+    stdin: {
+        contents: `import {diagrams} from './src/Charts'
+        import {viewerStyle} from './src/ViewerStyle'
+        document.head.appendChild(document.createElement('style')).textContent=viewerStyle
+        document.body.innerHTML=diagrams([{name:'Test',blocks:[{type:'Scope',id:'1',name:'Scope'}],links:[]}])
+        window.acquireVsCodeApi=()=>({postMessage:msg=>window.request=msg})`,
+        resolveDir: process.cwd()
+    }, bundle:true, write:false
+}).outputFiles[0].text
+const viewer = process.env.MFV_TEST_OUT
+    ? readFileSync(join(process.env.MFV_TEST_OUT,'viewer.js'),'utf8')
+    : buildSync({entryPoints:['src/viewer.ts'],bundle:true,write:false}).outputFiles[0].text
+
+async function main(){
+    const executablePath=process.env.MFV_CHROMIUM
+    const browser = await chromium.launch(executablePath?{executablePath,headless:true}:{channel:'chrome',headless:true})
+    try {
+        const page = await browser.newPage({viewport:{width:960,height:750}})
+        page.setDefaultTimeout(5000)
+        const errors=[]
+        page.on('pageerror',err=>errors.push(String(err)))
+        await page.setContent('<!doctype html><style>button{border:0}canvas{display:block;width:100%}</style><body></body>')
+        await page.addScriptTag({content:source})
+        await page.addScriptTag({content:viewer})
+        const wave=page.locator('#wave'),time=page.locator('#time')
+        const measure=page.getByRole('button',{name:'Mesurer',exact:true})
+        const simulate=async()=>{
+            await page.click('#simulate')
+            assert.equal(await page.evaluate(()=>window.request.type),'simulate')
+            await page.evaluate(()=>window.postMessage({type:'result',index:0,result:{
+                method:'Test',states:1,time:[0,0.03,0.24,0.31,1,1.1],
+                traces:[
+                    {scope:'Scope',source:'V',port:1,values:[0,1.25,4,0,9,10]},
+                    {scope:'Scope',source:'I',port:2,values:[1,3,2,4,5,7]}
+                ]
+            }},'*'))
+            await wave.waitFor()
+        }
+        await simulate()
+        assert.equal(await measure.getAttribute('aria-pressed'),'false')
+        assert.equal(await page.locator('#scope .readings').getAttribute('aria-atomic'),'true')
+        const bounds=await wave.boundingBox()
+        const at=t=>({x:66+t/1.1*(bounds.width-100),y:80})
+        await wave.click({position:at(.026)})
+        await measure.click()
+        await wave.press('ArrowRight')
+        assert.equal(await time.innerText(),'A 0.03 s · B 0.24 s · Δt = 0.21 s')
+        const differences=page.locator('#samples .difference')
+        assert.deepEqual(await differences.allTextContents(),['Δy = 2.75','Δy = -1'])
+        await wave.press('Shift+ArrowRight')
+        assert.match(await time.innerText(),/Δt = 0 s/)
+        await wave.click({position:at(1.09),modifiers:['Shift']})
+        assert.equal(await time.innerText(),'A 1.1 s · B 0.24 s · Δt = -0.86 s')
+        assert.deepEqual(await differences.allTextContents(),['Δy = -6','Δy = -5'])
+        await page.locator('#signals button').first().click()
+        assert.deepEqual(await differences.allTextContents(),['Δy = -5'])
+        await wave.click({position:at(.30)})
+        await wave.press('=')
+        await wave.press('=')
+        assert.equal(await time.innerText(),'A 1.1 s (hors vue) · B 0.31 s · Δt = -0.79 s')
+        await page.click('#anchor')
+        assert.deepEqual(await differences.allTextContents(),['Δy = 0'])
+        await wave.press('Escape')
+        assert.equal(await measure.getAttribute('aria-pressed'),'false')
+        await wave.press('m')
+        assert.equal(await measure.getAttribute('aria-pressed'),'true')
+        await wave.press('ArrowLeft')
+        await page.evaluate(()=>document.body.className='vscode-dark')
+        await page.setViewportSize({width:320,height:750})
+        assert.equal(await time.innerText(),'A 0.31 s · B 0.24 s · Δt = -0.07 s')
+        assert.ok(await page.locator('#scope').evaluate(el=>el.scrollWidth===el.clientWidth))
+        await page.click('#fit')
+        assert.equal(await measure.getAttribute('aria-pressed'),'false')
+        await measure.click()
+        await page.fill('#step','0.005')
+        assert.ok(await wave.isHidden())
+        await simulate()
+        assert.equal(await measure.getAttribute('aria-pressed'),'false')
+        assert.equal(await page.locator('#samples span').count(),2)
+        assert.deepEqual(errors,[])
+        await page.context().close()
+    } finally { await browser.close() }
+    console.log('Scope OK · signed sample differences, irregular time, keyboard, mouse, zoom, reset and narrow layout')
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

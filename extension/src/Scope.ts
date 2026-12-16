@@ -4,6 +4,7 @@ interface Result {method:string;time:number[];traces:Trace[];states:number}
 
 const byId=(id:string)=>document.getElementById(id)!
 const fmt=(n:number)=>String(+n.toPrecision(5))
+const precise=(n:number)=>String(+n.toPrecision(10))
 const colors=['#3278ef','#0cad91','#ee8a31','#ab68e6','#e55470','#039ecb']
 
 export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<string,unknown>):void}=acquireVsCodeApi(),stamp?:()=>number){
@@ -13,6 +14,25 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     const fields=['duration','step','input'].map(id=>byId(id) as HTMLInputElement)
     const hint=status.textContent
     let result:Result|undefined,lo=0,hi=0,cursor=0,drag:number|undefined,fixed=false
+    // Both cursors are sample indices, even for irregular time grids. Zoom may
+    // hide A but must never move it or change the value used for subtraction.
+    let anchor:number|undefined
+    const measure=byId('measure'),pin=byId('anchor'),help=byId('scope-help')
+    const normalHelp=help.textContent
+    function measuring(active:boolean){
+        anchor=active?cursor:undefined
+        measure.setAttribute('aria-pressed',String(active))
+        pin.hidden=!active
+        help.textContent=active
+            ? 'Clic ou flèches ← → pour B · Avec Maj pour A · Écarts B − A · Échap pour quitter'
+            : normalHelp
+    }
+    measure.onclick=()=>{
+        measuring(anchor===undefined)
+        fixed=true
+        draw()
+    }
+    pin.onclick=()=>{anchor=cursor;draw()}
     const hidden=new Set<number>()
     const clamp=(i:number)=>Math.min(hi,Math.max(lo,i))
     function index(x:number){
@@ -62,6 +82,12 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         const samples=byId('samples')
         samples.replaceChildren()
+        const a=anchor,visible=a!==undefined&&a>=lo&&a<=hi
+        if(visible){
+            c.fillStyle=ink;c.globalAlpha=.05
+            c.fillRect(x(a),18,x(cursor)-x(a),h-50)
+            c.globalAlpha=1
+        }
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
             const color=colors[j%colors.length]
@@ -69,24 +95,50 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             c.beginPath()
             for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(s.values[i]))
             c.stroke()
+            if(visible){
+                c.setLineDash([])
+                c.strokeRect(x(a)-5,y(s.values[a])-5,10,10)
+            }
             c.fillStyle=color;c.beginPath();c.arc(x(cursor),y(s.values[cursor]),4,0,Math.PI*2);c.fill()
             const readout=document.createElement('span')
-            readout.textContent=s.source+'  '+fmt(s.values[cursor])
+            if(a===undefined)readout.textContent=s.source+'  '+fmt(s.values[cursor])
+            else{
+                const start=s.values[a],end=s.values[cursor]
+                readout.textContent=`${s.source} · A ${precise(start)} · B ${precise(end)}`
+                const diff=document.createElement('b')
+                diff.className='difference'
+                diff.textContent='Δy = '+precise(end-start)
+                readout.append(diff)
+            }
             readout.style.borderColor=color
             samples.append(readout)
         })
-        c.setLineDash([]);c.lineWidth=1;c.strokeStyle=ink;c.globalAlpha=.6
+        c.lineWidth=1;c.strokeStyle=c.fillStyle=ink
+        if(a!==undefined){
+            c.font='bold 11px system-ui'
+            if(visible){
+                c.setLineDash([4,3]);c.beginPath();c.moveTo(x(a),18);c.lineTo(x(a),h-32);c.stroke()
+                c.textAlign=a<=cursor?'right':'left'
+                c.fillText('A',x(a)+(a<=cursor?-3:3),10)
+            }
+            c.textAlign=a<=cursor?'left':'right'
+            c.fillText('B',x(cursor)+(a<=cursor?3:-3),10)
+        }
+        c.setLineDash([]);c.globalAlpha=.6
         c.beginPath();c.moveTo(x(cursor),18);c.lineTo(x(cursor),h-32);c.stroke()
         if(drag!==undefined){
             c.globalAlpha=.15;c.fillStyle=colors[0];c.fillRect(x(drag),18,x(cursor)-x(drag),h-50)
         }
         c.globalAlpha=1
         byId('range').textContent=fmt(time[lo])+' – '+fmt(time[hi])+' s'
-        byId('time').textContent=`t = ${fmt(time[cursor])} s`+(fixed?' · fixé':'')
+        byId('time').textContent=a===undefined
+            ? `t = ${fmt(time[cursor])} s`+(fixed?' · fixé':'')
+            : `A ${precise(time[a])} s${visible?'':' (hors vue)'} · B ${precise(time[cursor])} s · Δt = ${precise(time[cursor]-time[a])} s`
     }
     function fit(){
         if(!result)return
         lo=0;hi=result.time.length-1;cursor=hi;fixed=false;drag=undefined
+        measuring(false)
         draw()
     }
     function display(data:Result){
@@ -115,6 +167,9 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     canvas.ondblclick=fit
     canvas.onpointerdown=e=>{
         if(e.button!==0)return
+        if(e.shiftKey&&anchor!==undefined){
+            anchor=index(e.offsetX);draw();return
+        }
         canvas.setPointerCapture(e.pointerId)
         drag=cursor=index(e.offsetX);draw()
     }
@@ -125,16 +180,23 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         if(drag===undefined)return
         cursor=index(e.offsetX)
         if(cursor!==drag){
-            lo=Math.min(cursor,drag);hi=Math.max(cursor,drag);fixed=false
-        }else fixed=!fixed
+            lo=Math.min(cursor,drag);hi=Math.max(cursor,drag);fixed=anchor!==undefined
+        }else fixed=anchor!==undefined||!fixed
         drag=undefined;draw()
     }
     canvas.onpointercancel=()=>{drag=undefined;draw()}
     canvas.onkeydown=e=>{
-        if(!result)return
+        if(!result||e.ctrlKey||e.altKey||e.metaKey)return
         if(e.key==='Home'||e.key==='0')fit()
+        else if(e.key.toLowerCase()==='m'||(e.key==='Escape'&&anchor!==undefined)){
+            if(!e.repeat)measure.click()
+            e.preventDefault();return
+        }
         else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-            fixed=true;cursor=clamp(cursor+(e.key==='ArrowLeft'?-1:1))
+            const step=e.key==='ArrowLeft'?-1:1
+            fixed=true
+            if(e.shiftKey&&anchor!==undefined)anchor=Math.max(0,Math.min(result.time.length-1,anchor+step))
+            else cursor=clamp(cursor+step)
         }else if(['+','=','-'].includes(e.key)){
             if(result.time.length===1)return
             const end=result.time.length-1

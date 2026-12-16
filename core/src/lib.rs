@@ -1,6 +1,7 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
 mod adaptive;
 mod arrays;
+mod cache;
 mod control;
 mod dae;
 mod dsp;
@@ -40,7 +41,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 pub struct Session {
     vars: Workspace,
-    singular: linalg::LastSpectrum,
+    cache: cache::Cache,
 }
 
 // Keep the workspace borrowed while serializing the response. The WASM
@@ -86,7 +87,7 @@ impl Session {
         }
         // A failed selection never commits its partial assignments.
         let mut next = self.vars.clone();
-        match script::run(code, &mut next, files, &mut self.singular)? {
+        match script::run(code, &mut next, files, &mut self.cache)? {
             script::Output::Missing { missing, error } if resolve => {
                 Ok(Reply::Missing { missing, error })
             }
@@ -110,6 +111,7 @@ impl Session {
             }
             value::check(&file.vars)?;
             self.vars = file.vars;
+            self.cache = Default::default();
         }
         Ok(json!({"entries":file.info,"vars":summary(&self.vars)}))
     }
@@ -236,12 +238,63 @@ fn isolated_batch(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+// One transaction, one workspace summary, separate script scopes and errors.
+// Frame boundaries preserve local function definitions and trailing comments.
+fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    if frame.is_empty() || frame.len() > 1024 * 1024 {
+        return Err("Séquence vide ou supérieure à 1 Mio".into());
+    }
+    let mut next = session.vars.clone();
+    let mut out = br#"{"steps":["#.to_vec();
+    let mut count = 0;
+    let files = BTreeMap::new();
+    while !frame.is_empty() {
+        count += 1;
+        if count > 32 {
+            return Err("32 scripts maximum".into());
+        }
+        let (header, rest) = frame.split_first_chunk::<4>().ok_or("En-tête incomplet")?;
+        let len = u32::from_le_bytes(*header) as usize;
+        let (code, rest) = rest.split_at_checked(len).ok_or("Script incomplet")?;
+        frame = rest;
+        let src = std::str::from_utf8(code).map_err(|e| e.to_string())?;
+        let fail = |e: String| format!("Script {count} — {e}");
+        let (text, plots) =
+            match script::run(src, &mut next, &files, &mut session.cache).map_err(fail)? {
+                script::Output::Complete { text, plots } => (text, plots),
+                script::Output::Missing { error, .. } => return Err(fail(error)),
+            };
+        #[derive(serde::Serialize)]
+        struct Step {
+            text: String,
+            plots: Vec<Value>,
+        }
+        if count > 1 {
+            out.push(b',');
+        }
+        serde_json::to_writer(&mut out, &Step { text, plots }).map_err(|e| e.to_string())?;
+        if out.len() > LIMIT {
+            return Err("Résultats supérieurs à 8 Mio".into());
+        }
+    }
+    out.extend_from_slice(br#"],"vars":"#);
+    serde_json::to_writer(&mut out, &variables(&next)).map_err(|e| e.to_string())?;
+    out.push(b'}');
+    if out.len() > LIMIT {
+        return Err("Résultats supérieurs à 8 Mio".into());
+    }
+    session.vars = next;
+    Ok(out)
+}
+
 /// Path-free operations shared by the standalone worker and WebAssembly.
 pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
     let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
     let reply = match op {
         24 => project_simulation(bytes)?,
         25 => return isolated_batch(bytes),
+        26 => return sequence(session, bytes),
         0 | 23 => {
             return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
                 .map_err(|e| e.to_string())

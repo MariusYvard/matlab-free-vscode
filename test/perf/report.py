@@ -42,7 +42,8 @@ if 'auto' in engines:
     result['autoCold']=stats(reports['auto']['cold'],11)
     result['autoWarm']=stats(reports['auto']['warm'])
 print(result['platform'],cpu,'| median / p95, milliseconds')
-for case in ['matrix','large','power','fourier','filtering','singular','response','simulation']:
+for case in ['matrix','large','power','fourier','filtering','singular','response','simulation',
+             'drift','sweep','solve','vector']:
     ref=read(engines[0],case)
     values={}
     for key in engines:

@@ -12,6 +12,8 @@ on:
       - 'extension/src/Core.ts'
       - 'extension/src/worker.ts'
       - 'extension/src/Native.ts'
+      - 'extension/src/RustSession.ts'
+      - 'extension/src/Addons.ts'
       - 'core/src/**/*.rs'
 
 permissions:

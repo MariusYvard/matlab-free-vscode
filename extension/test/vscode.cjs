@@ -53,6 +53,15 @@ exports.run = async function () {
     }
     const api=await vscode.extensions.getExtension('MariusYvard.matlab-free-vscode').activate()
     assert.equal(api.apiVersion,1)
+    const chain = api.createSession()
+    try {
+        const result = await chain.evaluateSequence(['p=6;', 'disp(p*7)'])
+        assert.equal(result.steps[1].text,'42\n')
+        assert.equal((await chain.evaluate('disp(p)')).text,'6\n')
+        assert.equal((await api.evaluate('disp(cross([1 0 0],[0 1 0]))')).text,'0\t0\t1\n')
+        assert.equal((await api.evaluate(Buffer.from(await workspace.fs.readFile(vscode.Uri.file(root+'/correlation_image.m'))).toString())).plots.length,4)
+        console.log('VS Code extension host: sequence, cross and correlation OK')
+    } finally { chain.dispose() }
     const fixture=name=>workspace.fs.readFile(vscode.Uri.file(root+'/'+name))
     const gated=await api.simulate(await fixture('activation.mdl'),8,1)
     assert.deepEqual(Array.from(gated.traces[0].values),[-1,9,1,1,1,2,5,5,5])

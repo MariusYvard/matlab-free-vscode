@@ -189,11 +189,58 @@ impl Data {
     }
 }
 
+fn cross(mut args: Vec<Data>) -> Result<Data> {
+    let dims = args[0].dims();
+    if dims != args[1].dims() {
+        return Err("cross attend deux tableaux de même taille".into());
+    }
+    let axis = if args.len() == 3 {
+        matrix::count(args.remove(2).number()?)? - 1
+    } else {
+        dims.iter().position(|&n| n == 3).unwrap_or(dims.len())
+    };
+    if dims.get(axis) != Some(&3) {
+        return Err("cross attend une dimension de longueur 3".into());
+    }
+    let dense = |v| match v {
+        Data::Num(m) | Data::Tensor(_, m) if !m.logical => Ok(m.data),
+        _ => Err("cross attend des tableaux numériques denses"),
+    };
+    let mut a = dense(args.remove(0))?;
+    let b = dense(args.remove(0))?;
+    // Column-major storage. Load a complete triple before replacing it.
+    // The matrix buffer detaches on write if the workspace still owns it.
+    let stride: usize = dims[..axis].iter().product();
+    for (x, y) in a
+        .chunks_exact_mut(3 * stride)
+        .zip(b.chunks_exact(3 * stride))
+    {
+        for i in 0..stride {
+            let j = i + stride;
+            let k = j + stride;
+            let (u, v, w) = (x[i], x[j], x[k]);
+            x[i] = v * y[k] - w * y[j];
+            x[j] = w * y[i] - u * y[k];
+            x[k] = u * y[j] - v * y[i];
+        }
+    }
+    Data::shaped(
+        dims,
+        Matrix {
+            rows: a.len(),
+            cols: 1,
+            data: a,
+            logical: false,
+        },
+    )
+}
+
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("cross", 2 | 3) => cross(args),
         ("mldivide" | "mrdivide", 2) => {
             let left = args.remove(0);
             left.binary(if name == "mldivide" { "\\" } else { "/" }, args.remove(0))

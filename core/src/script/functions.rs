@@ -259,7 +259,7 @@ impl<'a> Parser<'a> {
                 return crate::control::call(name, args, nout);
             }
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
-                return self.singular.compute(name, args, nout);
+                return self.cache.singular.compute(name, args, nout);
             }
             if matches!(name, "pwelch" | "periodogram") {
                 return crate::signal::spectrum(name, args, nout);
@@ -294,6 +294,9 @@ impl<'a> Parser<'a> {
             if matches!(
                 name,
                 "rgb2gray"
+                    | "rot90"
+                    | "filter2"
+                    | "xcorr2"
                     | "mat2gray"
                     | "imcomplement"
                     | "graythresh"
@@ -346,7 +349,11 @@ impl<'a> Parser<'a> {
                 self.missing = Some(name.into());
                 return Err(format!("Nombre de sorties incorrect pour {name}"));
             }
-            let result = value::call(name, args);
+            let result = if matches!(name, "fft" | "ifft") {
+                self.cache.transform(name, args)
+            } else {
+                value::call(name, args)
+            };
             if let Err(e) = &result {
                 if e.starts_with("Fonction ou signature inconnue")
                     || e.starts_with("Arguments manquants")

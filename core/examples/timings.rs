@@ -23,6 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "singular",
         "response",
         "simulation",
+        "drift",
+        "sweep",
+        "solve",
+        "vector",
     ] {
         let mut session = Session::default();
         let mut sys = Value::Null;
@@ -35,11 +39,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut times = Vec::new();
         let mut result = Value::Null;
         for i in 0..36 {
+            let source = if matches!(case, "drift" | "sweep" | "solve") {
+                format!("pass={};\n{script}", i + 1)
+            } else {
+                script.clone()
+            };
             let start = Instant::now();
             let current = if case == "simulation" {
                 simulate(&sys, 2., 0.01, 1.)?
             } else {
-                session.run(&script)?
+                session.run(&source)?
             };
             let elapsed = start.elapsed().as_secs_f64() * 1000.;
             if i >= 5 {

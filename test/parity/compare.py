@@ -20,6 +20,11 @@ groups = {
     'spectrum': 'bins reconstruction response transfer frequencies impulses seconds bank delays part carry tail finalDelay',
     'control': 'openStep closedStep pulse Ad Bd Cd Dd outputs times states',
 }
+# Explicit opt-in only when replaying the previous 133-output reference set.
+if os.environ.get('MFV_BASELINE_032') != '1':
+    groups['imaging'] = ('filteredSame filteredFull filteredValid crossComplex autoComplex '
+                         'evenCircular evenConv fullSymmetric fullConv clockwise halfTurn rotatePages '
+                         'axesCross rowsCross')
 results = {}
 
 def compare(name, expected, actual):

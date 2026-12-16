@@ -4,6 +4,13 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.33.0
+
+- **Calculs en série.** Les extensions VS Code peuvent appeler `session.evaluateSequence(['x=6;', 'disp(x*7)'])` pour enchaîner des scripts en un seul échange. Une erreur annule toutes les affectations de la séquence.
+- **Réutilisation des calculs.** Pour certaines matrices de taille bornée, le moteur conserve en session le dernier produit, la dernière puissance ou la dernière résolution, ainsi que la dernière FFT ou FFT inverse. Les entrées doivent correspondre exactement.
+- **Images et vecteurs.** Essayez `cross([1 0 0],[0 1 0])`, `rot90`, `filter2` et `xcorr2`. Le filtrage d’image accepte aussi les noyaux pairs et la sortie complète.
+- **Oscilloscope.** Mesurez les écarts entre deux échantillons, à la souris ou au clavier.
+
 ## Version 0.32.0
 
 - **Choix du moteur.** Dans un VSIX natif, `matlabFree.engine` vaut `auto` par défaut. Un calcul simple comme `a=42` démarre en WebAssembly. Une nouvelle session qui commence par `svd(eye(64))` privilégie le natif. La commande **MATLAB: Afficher le moteur actif** indique le choix effectué.

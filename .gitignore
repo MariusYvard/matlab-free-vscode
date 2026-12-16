@@ -5,6 +5,7 @@ npm-debug.log*
 ## Build TypeScript
 extension/out/
 extension/*.vsix
+extension/debug.log
 
 ## Octave temporaires
 *.m~

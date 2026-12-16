@@ -13,3 +13,4 @@
 !out/viewer.js
 !out/mfv-worker
 !out/mfv-worker.exe
+**/*.log

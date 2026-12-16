@@ -2,6 +2,32 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.33.0
+
+### Transactions dans une session de l’API v1
+
+```js
+const api = await vscode.extensions.getExtension('MariusYvard.matlab-free-vscode').activate()
+const session = api.createSession()
+try {
+    const {steps, vars} = await session.evaluateSequence(['x=6;', 'disp(x*7)'])
+    console.log(steps[1].text, vars)
+    await session.evaluate('y=x+1;')
+} finally {
+    session.dispose()
+}
+```
+
+Les scripts partagent les variables dans l’ordre fourni. Chaque étape conserve sa portée de fonctions locales et renvoie `text` et `plots`. Le moteur sérialise `vars` une seule fois après la dernière étape. Une erreur de syntaxe, de résolution ou de calcul annule toutes les affectations du lot. Une interruption qui réinitialise entièrement le worker peut toujours faire perdre la session. Les fichiers externes restent résolus par `evaluate(code,files)`. L’API `evaluateBatch` conserve ses espaces indépendants.
+
+L’opération 26 lit entre 1 et 32 sources, chacune précédée de sa taille UTF-8 sur quatre octets non signés en petit-boutiste. Entrée totale de 1 Mio au plus, sortie JSON limitée à 8 Mio. Le fil Node transfère la propriété du tampon dédié au worker. Le tube natif ou la mémoire WASM impose encore une copie. Les entrées réussies restent dans le journal natif pour la reprise. En mode automatique, une nouvelle session examine les commandes du lot avant le choix initial. Le moteur reste fixé même si une étape contient `clear`. Utiliser `session.clear()` séparément pour libérer le choix.
+
+### Cache numérique
+
+Le [cache](../core/src/cache.rs) retient une paire d’opérandes et un résultat pour `*`, `^` ou `\` sur matrices denses. La matrice gauche doit avoir au moins 16 lignes et 16 colonnes, avec au moins 8 colonnes à droite pour un produit. Le budget estimé est de 196 608 coefficients complexes. Un second emplacement couvre `fft(x)` ou `ifft(x)` sur une matrice partagée de 256 à 65 536 coefficients. Les formes, types et valeurs binaires des deux composantes sont comparés, y compris les zéros signés. Un stockage partagé identique évite le parcours. Toute écriture détache le tampon. Les scripts sont toujours interprétés. Le cache de spectre SVD préexistant est conservé. Un effacement global ou un remplacement par chargement MAT vide ces caches.
+
+Voir le [périmètre des fonctions d’image](imaging.md), le [produit vectoriel](recherche-0.33.md) et les [mesures dans l’oscilloscope](scope.md).
+
 ## Ajouts de la 0.32.0
 
 Dans VS Code, `auto` diffère le premier choix jusqu’au calcul. Le worker privilégie le natif pour les simulations, les lots isolés, Excel, les entrées à partir de 65 536 octets ou unités UTF-16 et certains motifs de calcul matriciel, de filtrage ou de résolution. Sous Linux x64, les appels à `fft` et `ifft` privilégient aussi le natif. Sur le [premier banc de la 0.32](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49774700115), le script FFT à 8 192 points prend 0,244 ms en natif contre 0,417 ms en automatique avec WebAssembly. Cette mesure ne prédit pas le coût de toutes les tailles de FFT. Sous Windows x64, les produits détectés via un constructeur de matrice sont orientés vers le natif à partir d’une première dimension littérale de 192, seuil intermédiaire entre les essais 128 et 256. Les appels simples à `filter`, `filtfilt` et `step` restent en WebAssembly. La détection lexicale peut se tromper, notamment pour des noms surchargés ou des chaînes. Elle n’exécute aucun script d’essai. En dehors de VS Code, le worker sans option conserve son mode fixe pour les comparaisons.
@@ -36,7 +62,7 @@ Les fonctions ci-dessous manipulent des tableaux réels finis en double précisi
 | `mat2gray(A)`, `mat2gray(A,[min max])` | Normalisation et écrêtage |
 | `imcomplement(I)` | Complément à 1, conservation du type logique |
 | `graythresh(I)`, `imbinarize(I[,t])` | Seuil global d’Otsu sur 256 niveaux ou seuil explicite, masque logique pour les valeurs strictement supérieures |
-| `imfilter(I,h,...)` | Corrélation par défaut ou `conv`, sortie de même taille, noyau impair. Bord constant, `replicate`, `symmetric` ou `circular` |
+| `imfilter(I,h,...)` | Corrélation par défaut ou `conv`, sortie de même taille, noyau impair en 0.31. Depuis 0.33, [noyaux pairs et sortie complète](imaging.md). Bord constant, `replicate`, `symmetric` ou `circular` |
 | `imgaussfilt(I[,sigma])` | Gaussienne séparable, sigma par défaut 0,5 et rayon arrondi à l’entier supérieur de 2 sigma, bord répliqué |
 | `medfilt2(I,[m n])` | Fenêtre impaire de 1 à 31, par défaut 3 × 3, bord nul ou `symmetric` |
 | `imresize(I,[m n],méthode)` | `nearest` ou `bilinear` explicite, support élargi à la réduction pour le bilinéaire |

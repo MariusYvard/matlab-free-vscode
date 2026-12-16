@@ -143,7 +143,7 @@ struct Class<'a> {
 }
 
 struct Parser<'a> {
-    singular: &'a mut crate::linalg::LastSpectrum,
+    cache: &'a mut crate::cache::Cache,
     classes: BTreeMap<&'a str, Class<'a>>,
     loops: usize,
     flow: Option<LoopFlow>,
@@ -670,7 +670,7 @@ impl<'a> Parser<'a> {
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
                 a = V::Num(M::new(1, n, |_, j| x + j as f64 * step)?);
             } else {
-                a = a.binary(op, b)?
+                a = self.cache.binary(a, op, b)?
             }
         }
         self.depth -= 1;
@@ -997,6 +997,7 @@ impl<'a> Parser<'a> {
                 self.at = end + 1;
             } else if self.take("clear") {
                 if self.take("all") || !valid_name(self.peek()) {
+                    *self.cache = Default::default();
                     self.vars.clear()
                 } else {
                     while valid_name(self.peek()) {
@@ -1125,10 +1126,10 @@ pub(crate) fn run(
     src: &str,
     vars: &mut Workspace,
     files: &BTreeMap<String, String>,
-    singular: &mut crate::linalg::LastSpectrum,
+    cache: &mut crate::cache::Cache,
 ) -> Result<Output> {
     let mut p = Parser {
-        singular,
+        cache,
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
         classes: BTreeMap::new(),

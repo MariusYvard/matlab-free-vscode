@@ -1,5 +1,5 @@
-//! Finite real grayscale images in column order. All filters use the same
-//! border mapping, including repeated reflections on very small inputs.
+//! Column-major arrays. Grayscale filters share one border mapping. Complex
+//! correlation uses the same bounded convolution as MATLAB-style conv2.
 use crate::{
     matrix::{count, Matrix as M, MAX},
     value::Data as V,
@@ -87,19 +87,91 @@ fn otsu(x: &M) -> f64 {
         0.
     }
 }
-fn filter(x: &M, h: &M, border: Border, conv: bool) -> Result<M> {
-    check(h)?;
-    budget(x.data.len(), h.data.len())?;
-    if h.rows.is_multiple_of(2) || h.cols.is_multiple_of(2) {
-        return Err("Noyau de dimensions impaires attendu".into());
+fn rotate(input: V, turns: f64) -> Result<V> {
+    if turns.fract() != 0. {
+        return Err("Nombre entier de quarts de tour attendu".into());
     }
+    let mut dims = input.dims();
+    let mut x = match input {
+        V::Num(m) | V::Tensor(_, m) => m,
+        V::Empty => return Ok(V::Empty),
+        _ => return Err("Tableau numérique attendu".into()),
+    };
+    let (rows, cols) = (dims[0], dims[1]);
+    let k = turns.rem_euclid(4.) as u8;
+    match k {
+        0 => {}
+        2 => {
+            for page in x.data.chunks_exact_mut(rows * cols) {
+                page.reverse();
+            }
+        }
+        _ => {
+            dims.swap(0, 1);
+            x = M::new(cols, x.data.len() / cols, |i, j| {
+                let page = j / rows;
+                let col = j % rows;
+                if k == 1 {
+                    x.get(col, page * cols + cols - 1 - i)
+                } else {
+                    x.get(rows - 1 - col, page * cols + i)
+                }
+            })?
+            .typed(x.logical);
+        }
+    }
+    V::shaped(dims, x)
+}
+
+fn correlate(name: &str, input: V, mut args: Vec<V>) -> Result<V> {
+    let (x, mut h, shape) = match (name, args.len()) {
+        ("filter2", 1 | 2) => {
+            let x = args.remove(0).matrix()?;
+            let shape = args.pop().unwrap_or_else(|| V::Text("same".into()));
+            shape.text()?;
+            (x, input.matrix()?, shape)
+        }
+        ("xcorr2", 0 | 1) => {
+            let x = input.matrix()?;
+            let h = args
+                .pop()
+                .map(V::matrix)
+                .transpose()?
+                .unwrap_or_else(|| x.clone());
+            (x, h, V::Text("full".into()))
+        }
+        _ => return Err(format!("Signature non prise en charge pour {name}")),
+    };
+    // Reversing a complete column-major buffer rotates the kernel by 180°.
+    // Only xcorr2 conjugates the second argument. Aliases detach on write.
+    h.data.reverse();
+    if name == "xcorr2" {
+        for z in &mut h.data {
+            z.im = -z.im;
+        }
+    }
+    crate::signal::conv2(vec![V::Num(x), V::Num(h), shape])
+}
+
+fn filter(x: &M, h: &M, border: Border, conv: bool, full: bool) -> Result<M> {
+    check(h)?;
+    // The origin of an even correlation kernel is the first of its two
+    // middle samples. Convolution reverses the kernel about this origin.
+    let extent = |n: usize, k: usize| {
+        let out = if full { n + k - 1 } else { n };
+        let first = if full { 0 } else { k / 2 };
+        (out, if conv { first } else { k - 1 - first } as isize)
+    };
+    let (rows, dr) = extent(x.rows, h.rows);
+    let (cols, dc) = extent(x.cols, h.cols);
+    budget(rows.saturating_mul(cols), h.data.len())?;
     let sign = if conv { -1 } else { 1 };
-    M::new(x.rows, x.cols, |i, j| {
+    M::new(rows, cols, |i, j| {
         let mut y = 0.;
         for c in 0..h.cols {
             for r in 0..h.rows {
-                let u = i as isize + sign * (r as isize - (h.rows / 2) as isize);
-                let v = j as isize + sign * (c as isize - (h.cols / 2) as isize);
+                let u = i as isize + sign * (r as isize - dr);
+                let v = j as isize + sign * (c as isize - dc);
                 y += border.at(x, u, v) * h.get(r, c).re;
             }
         }
@@ -134,8 +206,8 @@ fn gaussian(x: &M, s: f64) -> Result<M> {
     let g = |k: usize| (-0.5 * ((k as f64 - r as f64) / s).powi(2)).exp();
     let norm = (0..=2 * r).map(g).sum::<f64>();
     let h = M::new(1, 2 * r + 1, |_, k| g(k) / norm)?;
-    let row = filter(x, &h, Border::Replicate, false)?;
-    filter(&row, &h.transpose()?, Border::Replicate, false)
+    let row = filter(x, &h, Border::Replicate, false, false)?;
+    filter(&row, &h.transpose()?, Border::Replicate, false, false)
 }
 fn resize(x: &M, (rows, cols): (usize, usize), method: &str) -> Result<M> {
     if rows > MAX / cols {
@@ -186,6 +258,13 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         return Err("Une image et une sortie attendues".into());
     }
     let input = args.remove(0);
+    if name == "rot90" && args.len() <= 1 {
+        let turns = args.pop().map(V::number).transpose()?.unwrap_or(1.);
+        return Ok(vec![rotate(input, turns)?]);
+    }
+    if matches!(name, "filter2" | "xcorr2") {
+        return Ok(vec![correlate(name, input, args)?]);
+    }
     if name == "rgb2gray" && args.is_empty() {
         let V::Tensor(d, m) = input else {
             return Err("Image RGB attendue".into());
@@ -241,11 +320,12 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             let method = args.pop().unwrap();
             resize(&x, pair(args.pop().unwrap())?, method.text()?)?
         }
-        ("imfilter", 1..=3) | ("medfilt2", 0..=2) => {
+        ("imfilter", 1..=4) | ("medfilt2", 0..=2) => {
             let med = name == "medfilt2";
             let mut size = (3, 3);
             let mut border = Border::Fill(0.);
             let mut conv = false;
+            let mut full = false;
             let h = if med {
                 if !args.is_empty() && !matches!(args[0], V::Text(_)) {
                     size = pair(args.remove(0))?;
@@ -263,6 +343,8 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                         "circular" if !med => border = Border::Circular,
                         "conv" if !med => conv = true,
                         "corr" if !med => conv = false,
+                        "same" if !med => full = false,
+                        "full" if !med => full = true,
                         _ => return Err("Option de filtrage inconnue".into()),
                     },
                     v if !med => {
@@ -276,7 +358,7 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                 }
             }
             if let Some(h) = h {
-                filter(&x, &h, border, conv)?
+                filter(&x, &h, border, conv, full)?
             } else {
                 median(&x, size, border)?
             }
@@ -310,7 +392,7 @@ mod tests {
         assert!(resize(&m, (MAX, MAX), "nearest").is_err());
         assert!(call(
             "imfilter",
-            vec![V::Num(m.clone()), V::Num(m), V::Text("full".into())],
+            vec![V::Num(m.clone()), V::Num(m), V::Text("valid".into())],
             1
         )
         .is_err());
@@ -320,14 +402,14 @@ mod tests {
         let m = M::new(1, 3, |_, i| (i + 1) as f64).unwrap();
         let k = M::new(1, 3, |_, i| u8::from(i == 0) as f64).unwrap();
         assert_eq!(
-            filter(&m, &k, Border::Circular, false)
+            filter(&m, &k, Border::Circular, false, false)
                 .unwrap()
                 .real_data()
                 .unwrap(),
             [3., 1., 2.]
         );
         assert_eq!(
-            filter(&m, &k, Border::Replicate, true)
+            filter(&m, &k, Border::Replicate, true, false)
                 .unwrap()
                 .real_data()
                 .unwrap(),
