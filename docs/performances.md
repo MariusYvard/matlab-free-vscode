@@ -1,5 +1,51 @@
 # Performances de MATLAB Free
 
+## Version 0.37.0 du 16 décembre 2026
+
+[Rapport interactif](performances-0.37.0.html) · [Données et échantillons](benchmark-0.37.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49853697382) · [Build 396a132](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49853697329)
+
+### Dessin dans le panneau
+
+Sur Windows x64, la [sonde Playwright](../extension/test/render.cjs) présente 36 fois la même géométrie à chaque visionneuse dans Chromium 160, à 1 300 × 820 pixels. Les cinq premiers passages sont exclus. Le chronomètre part du message déjà disponible dans la page et s’arrête au deuxième rappel de trame. Ce délai inclut la synchronisation du navigateur. Il ne mesure ni la fréquence d’animation ni le parcours complet dans VS Code.
+
+| Cas | Médiane 0.36 → 0.37 en ms | 95ᵉ percentile en ms |
+|---|---:|---:|
+| Hélice de 130 tours, 8 192 points | 250,5 → 72,1 | 272,25 → 93,95 |
+| Surface de 41 × 41 points | 115,2 → 73,0 | 138,1 → 102,2 |
+| [Vue mixte](../examples/trajectoire.m) | 37,5 → 34,3 | 52,8 → 50,4 |
+| Courbe 2D, 8 192 points | 33,4 → 33,3 | 34,35 → 34,0 |
+
+La durée synchrone de l’hélice passe de 9,1 à 8,1 ms. L’essentiel du gain observé intervient après le retour du gestionnaire. Les tracés pleins denses sont découpés sans retirer de points. Le banc utilise la visionneuse du premier candidat, dont les fichiers JavaScript ont les mêmes empreintes que ceux du VSIX final. Les essais de transport du rapport proviennent des deux profils VS Code 1.150.0 finaux. Ils comparent tableaux et binaire à l’intérieur de la 0.37 et excluent le dessin. D’autres tests tournaient sur le poste, ce qui limite l’interprétation des valeurs hautes.
+
+### Calculs et solveurs
+
+Cinq campagnes Linux x64 ([1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49855037426) · [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49855058702) · [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49855080813) · [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49855106049) · [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49855128201)) opposent chaque fois les VSIX [0.36.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49837394700) et 0.37.0 sur la même machine, en alternant l’ordre. Le tableau donne la médiane des cinq rapports de temps 0.36 / 0.37. Au-dessus de 1, la 0.37 est plus rapide. Les processeurs varient entre campagnes. Les rapports ne se déduisent donc pas de la division de deux médianes globales.
+
+| Scénario | Portable p50 | Portable p95 | Natif p50 | Natif p95 |
+|---|---:|---:|---:|---:|
+| Affectation scalaire | 1,193 | 1,079 | 1,024 | 1,178 |
+| Deux calculs et affichage | 1,154 | 1,447 | 1,172 | 1,144 |
+| Affectation avec 66 variables | 1,590 | 1,023 | 1,270 | 1,328 |
+| SVD sur deux matrices alternées | 5,269 | 4,364 | 2,765 | 2,198 |
+| SVD sur quatre matrices alternées | 5,265 | 4,638 | 2,624 | 2,318 |
+| SVD sur cinq matrices alternées | 0,991 | 1,002 | 0,994 | 0,976 |
+| SVD avec modification de A(63,64) | 1,000 | 1,000 | 1,008 | 1,009 |
+| Simulation avec 20 001 points | 2,150 | 2,117 | 1,967 | 1,818 |
+| Retour de la trajectoire 3D à l’hôte | 0,984 | 0,312 | 1,019 | 1,261 |
+| Démarrage du worker | 0,989 | 0,987 | 1,001 | 0,997 |
+
+Le [banc général](bench-037.cjs) vérifie 27 cas par moteur, avec 31 mesures par version. Le retour des figures à l’hôte précède le dessin. Pour la 3D portable, la médiane des cinq p95 monte de 1,23 à 3,94 ms. La courbe 2D portable ralentit dans les cinq campagnes au p50 (facteur 0,971). Sur la SVD à entrées variables du banc général, facteurs de 0,986 en portable et 1,022 en natif. La FFT portable appelée directement varie peu, avec des facteurs médians de 0,993 à 0,999 sur les cinq cas FFT. Le pic RSS médian sur 80 produits passe de 87 920 à 88 292 Kio en portable et de 70 492 à 70 268 Kio en natif.
+
+Les [premières mesures du cache](svd-037.md) sur aa8bacc ([1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49852902840) · [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49852921701) · [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49852940676) · [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49852964856) · [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49852982206)) ont révélé un surcoût systématique quand seul l’avant-dernier coefficient varie. Sur ce cas, facteurs de 0,967 en portable et 0,977 en natif, sans aucun gain sur les cinq campagnes. La [correction](https://github.com/MariusYvard/matlab-free-vscode/commit/396a1327b11e2f5558f7c76bdb8583885ca66943) vérifie d’abord le dernier indice différent. Les deux séries utilisent la même référence 0.36 et des machines distinctes. Le [banc dédié](bench-svd-cache.cjs) compare les empreintes des sauvegardes MAT hors chronométrage et recueille 200 mesures par cas. Au-delà des quatre entrées, les évictions annulent le bénéfice.
+
+En [WebAssembly direct](bench-rk4.cjs), chaque simulation comprend la compilation du système et la création de la trame binaire. Les 51 chronométrages par version sont précédés de 11 échauffements. Les trames sont identiques octet par octet. Sur le moteur, le facteur médian atteint 2,068 à pas fixe pour 20 001 points, 1,536 pour 201 points et 2,105 en adaptatif pour 2 001 points. L’écart absolu maximal à la solution analytique reste inférieur à 1,38 × 10⁻⁹. Sur la boucle avec rétroaction à pas fixe, le facteur tombe à 1,048 et le p95 à 0,988. Cette dernière mesure vérifie uniquement la stabilité par rapport à la version précédente.
+
+### Référence MATLAB et reproduction
+
+Les quatre configurations respectent les tolérances sur 203 sorties, soit 87 846 valeurs par configuration. Le [nouveau scénario](../test/parity/spectral_cycle.m) apporte 10 sorties et 84 valeurs. Les 16 chronométrages contrôlent séparément 149 800 valeurs. Sur les sept scripts historiques du Xeon 6975P-C, Rust seul devance MATLAB en médiane sur sept, le worker natif sur six et les workers automatique et portable sur cinq. En automatique, la puissance matricielle et la FFT répétée restent derrière MATLAB. Le démarrage médian du worker automatique prend 30,78 ms, contre 0,042 ms à chaud pour l’appel court. Le banc exclut l’interface de VS Code. La simulation hors score fournit un système déjà analysé aux workers et inclut la préparation du modèle côté Simulink.
+
+Pour reproduire le rapport, extraire l’artefact MATLAB dans `REFS`, y placer le numéro du run MATLAB dans `reference.txt` et les deux résultats de `node test/render.cjs CHEMIN_EXTENSION_OUT DESTINATION` depuis `extension` dans `render-old.json` et `render-new.json`. Construire `webview.json` avec les objets `MFV_WEBVIEW` des profils `portable` et `native`, chacun enrichi d’une propriété `figures` issue de `MFV_FIGURES`. Extraire chaque artefact de [comparaison](../.github/workflows/compare-vsix.yml) dans son propre répertoire et exécuter `python docs/report-037.py REFS ID1=DIR1 ID2=DIR2 ID3=DIR3 ID4=DIR4 ID5=DIR5`. Le JSON publié contient également les échantillons des deux visionneuses et des deux profils sous `render` et `webview`.
+
 ## Version 0.36.0 du 16 décembre 2026
 
 [Rapport interactif](performances-0.36.0.html) · [Données brutes](benchmark-0.36.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307846) · [Build du code mesuré](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49836307887)

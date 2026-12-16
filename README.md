@@ -18,6 +18,12 @@ Par **Marius Yvard**.
 - **Calcul matriciel** — [spectres alternés](examples/spectres_alternes.m) illustre la réutilisation de quatre spectres au maximum et les [nouvelles formes de norm et cond](docs/svd-037.md).
 - **Simulation** — le solveur RK4 réutilise ses espaces de travail. [Moteur CC en charge](docs/moteur-charge.md) montre comment appliquer un couple résistant. [Rayonnement](docs/rayonnement.md) décrit le profil thermique non linéaire expérimental.
 
+### Résultats de la 0.37.0
+
+Dans Chromium, l’hélice de 8 192 points passe de 250,5 à 72,1 ms jusqu’au deuxième rappel de trame. Sur cinq comparaisons Linux avec la 0.36, l’alternance de deux matrices accélère la SVD d’un facteur médian de 5,27 en portable et 2,77 en natif. Le gain disparaît avec cinq matrices. Le retour des figures 3D portables à l’hôte ralentit au 95ᵉ percentile.
+
+Les quatre configurations testées respectent les tolérances de MATLAB R2025b sur 203 sorties et 87 846 valeurs. [Mesures et limites](docs/performances.md) · [Rapport à ouvrir localement](docs/performances-0.37.0.html) · [Compatibilité](docs/compatibilite.md)
+
 ## Version 0.36.0
 
 - **Figures** — [Oscillation et trajectoire 3D](examples/trajectoire.m) illustre la transmission binaire des coordonnées et la réutilisation du panneau. La visionneuse garde le zoom, les sondes et la rotation.

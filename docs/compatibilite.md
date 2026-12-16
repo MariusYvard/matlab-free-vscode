@@ -33,7 +33,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Mesurer le dessin et la mémoire des webviews avec plusieurs courbes et réduire les copies restantes de MFP1.
-2. Réduire la latence haute des petits calculs et de la SVD sur matrices changeantes. Ajouter des systèmes mal conditionnés et des scripts multifichiers de robotique au banc.
+1. Isoler le p95 du retour des figures 3D portables, puis mesurer la rotation en continu, la mémoire et les copies MFP1 dans le panneau VS Code.
+2. Réduire les recherches infructueuses sur cinq spectres et les coûts à froid. Tester les solveurs WebAssembly sur boucles couplées et systèmes mal conditionnés.
 3. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
 4. Tester les bilans d’énergie sur des réseaux couplés et les événements hybrides sur des références indépendantes.
