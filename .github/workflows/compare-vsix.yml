@@ -1,0 +1,66 @@
+name: Compare verified VSIX pairs
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Successful Build & Release VSIX run number (database ID)
+        default: '49777616711'
+        required: true
+      candidate:
+        description: Successful candidate build (database ID)
+        default: '49782924922'
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch Linux x64 and portable packages from successful main pushes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          mkdir measurements
+          for pair in "old:$PREVIOUS" "new:$CANDIDATE"; do
+            dir=${pair%:*}
+            id=${pair#*:}
+            [[ "$id" =~ ^[0-9]+$ ]]
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
+              select(.head_branch=="main" and .event=="push"
+                     and .path==".github/workflows/build-vsix.yml") | .head_sha')
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '
+              .jobs[] | select(.name=="checks / build" and .conclusion=="success") | .head_sha' | grep -Fx "$sha"
+            gh run download "$id" -n "matlab-free-vscode-$sha" -D "$dir"
+            sha256sum "$dir"/*.vsix >> measurements/checksums.txt
+            unzip -q "$dir"/matlab-free-vscode-[0-9]*.vsix 'extension/out/*' -d "$dir/wasm"
+            unzip -q "$dir"/*linux-x64*.vsix 'extension/out/*' -d "$dir/native"
+          done
+      - name: Alternate execution order and check outputs
+        run: |
+          (cd extension && npm ci)
+          lscpu > measurements/cpu.txt
+          for mode in native wasm; do
+            node docs/bench-033.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" > "measurements/$mode.json"
+            for dir in old new; do
+              /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"
+            done
+            diff "measurements/old-$mode.sha" "measurements/new-$mode.sha"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comparison-${{ github.run_id }}
+          path: measurements/
+          retention-days: 30

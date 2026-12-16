@@ -74,7 +74,9 @@ async function importCheck(file){
 }
 async function main(){
     for(const f of ['../examples/assembly.mdl','../examples/moteur.mdl','../examples/triphase.mdl',...process.argv.slice(2)])await importCheck(f)
-    const browser=await chromium.launch({channel:'chrome',headless:true})
+    const browser=await chromium.launch(process.env.MFV_CHROMIUM
+        ? {executablePath:process.env.MFV_CHROMIUM,headless:true}
+        : {channel:'chrome',headless:true})
     try{
         page=await browser.newPage({viewport:{width:1250,height:940}})
         const errors=[]

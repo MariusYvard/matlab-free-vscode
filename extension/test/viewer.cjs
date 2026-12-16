@@ -23,7 +23,9 @@ new Function('module','require','__dirname',code)(mod, k=>k==='vscode'?host:requ
 const tools = new mod.exports.RustTools()
 async function main(){
     let pendingCleanup
-    const browser=await chromium.launch({channel:'chrome',headless:true})
+    const browser=await chromium.launch(process.env.MFV_CHROMIUM
+        ? {executablePath:process.env.MFV_CHROMIUM,headless:true}
+        : {channel:'chrome',headless:true})
     try{
         const page=await browser.newPage({viewport:{width:1180,height:940}})
         const errors=[]
