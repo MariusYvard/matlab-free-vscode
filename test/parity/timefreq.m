@@ -1,0 +1,10 @@
+chirpIndex=0:72;
+chirpReal=cos(0.01*chirpIndex.^2+0.2*chirpIndex);
+chirpComplex=chirpReal+1i*sin(0.01*chirpIndex.^2+0.2*chirpIndex);
+taper=tukeywin(16,0.6);
+bell=gausswin(15);
+flat=blackmanharris(16,'periodic');
+[shortReal,realHz,realTimes,realDensity]=spectrogram(chirpReal,taper,8,32,128);
+[shortComplex,complexHz,complexTimes,complexDensity]=spectrogram(chirpComplex,bell,5,21,128);
+[shortCenter,centerHz,centerTimes,centerDensity]=spectrogram(chirpComplex,flat,4,16,128,'centered');
+[shortOdd,oddHz,oddTimes,oddDensity]=spectrogram(chirpReal,16,6,25,128);

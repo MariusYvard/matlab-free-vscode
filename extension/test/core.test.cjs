@@ -342,7 +342,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,50)
+    assert.equal(Object.keys(catalog).length,56)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
     for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','triphase.mdl','decoupage.mdl']){
@@ -584,6 +584,7 @@ test('native crash recovers committed inputs, binary data and resolved source', 
     await call('project',JSON.stringify([code,{triple:'function y=triple(a)\ny=a*3;\nend'}]))
     const {sequenceFrame} = bundle('Core')
     await call('sequence', sequenceFrame(['d=z+1;', 'd=d+1;']))
+    await call('putMatrix',bundle('Binary').matrixFrame('binaryColumn',2,1,new Float64Array([5,12])))
     await assert.rejects(call('sequence',sequenceFrame(['d=999;', 'bad_var;'])), /Script 2/)
     await assert.rejects(call('run','a=90; a(0)'),/Ligne 1/)
     const stopped = new Promise(resolve => {
@@ -593,6 +594,7 @@ test('native crash recovers committed inputs, binary data and resolved source', 
     await stopped
     assert.equal((await call('run','disp(a+x(2,2)+z)')).text,'20\n')
     assert.equal((await call('run','disp(d)')).text,'14\n')
+    assert.equal((await call('run','disp(sum(binaryColumn))')).text,'17\n')
     assert.equal((await call('runtime')).engine, 'wasm')
 })
 
@@ -649,6 +651,39 @@ test('0.25 binary transfers, moving extrema and integer powers', async t=>{
     assert.equal((await run('disp(v(65536))')).text,'65536\n')
     assert.deepEqual(await s.call('save'),data)
     assert.equal((await s.runtime()).engine, process.env.MFV_EXPECT || 'wasm')
+})
+
+test('quantization, rounding and four stateful blocks survive editable copies', async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const {makeBlock,encode,decode}=bundle('BlockModel')
+    const {editableCopy}=bundle('ImportModel')
+    const source=readFileSync('../examples/quantification.mdl','utf8').replace(/\r\n/g,'\n')
+    const model=await decode(source,bytes=>s.call('diagram',bytes))
+    assert.equal(encode(model),source)
+    const run=async text=>{
+        const slx=await s.call('saveSlx',text)
+        const system=(await s.call('diagram',slx)).systems[0]
+        const copy=editableCopy(system)
+        const cloned=(await s.call('diagram',encode(copy))).systems[0]
+        return (await s.call('simulate',JSON.stringify([cloned,3,0.125,0]))).traces
+    }
+    const traces=await run(source)
+    assert.equal(traces.length,3)
+    for(let i=0;i<=24;i++){
+        const x=i/8-1.5
+        assert.ok(traces[0].values[i]===x)
+        assert.ok(traces[1].values[i]===Math.sign(x)*Math.round(Math.abs(x)*4)/4)
+        assert.ok(traces[2].values[i]===Math.trunc(x))
+    }
+    model.blocks[1].params.QuantizationInterval='0'
+    assert.throws(()=>encode(model),/quantification/)
+    for(const [kind,input,final] of [['Relay','2',1],['Backlash','2',1.5],['TransportDelay','2',2],['RateLimiter','2',2]]){
+        const blocks=['Constant',kind,'Scope'].map((k,i)=>makeBlock(k,i*180,40))
+        blocks[0].params.Value=input
+        const [trace]=await run(encode({blocks,wires:[[0,1,1],[1,2,1]]}))
+        assert.equal(trace.values.at(-1),final,kind)
+    }
 })
 
 test('fixed dead zone in editor, SLX and simulator', async t=>{
@@ -741,6 +776,62 @@ test('batch separates workspaces and reports errors in input order',async()=>{
     await assert.rejects(api.evaluateBatch([]),/32/)
     await assert.rejects(api.evaluateBatch(Array(33).fill('x=1;')),/32/)
     await assert.rejects(api.evaluateBatch(['x'.repeat(1048576)]),/Mio/)
+})
+
+test('typed matrix snapshots, column order, complex planes, isolation and bounds',async t=>{
+    const s=bundle('Addons',{}).extensionApi().createSession()
+    t.after(()=>s.dispose())
+    const real=new Float64Array([0,1,2,3,4,0]).subarray(1,5)
+    const imag=new Float64Array([0,-1,0,2])
+    const queued=s.setMatrix('A',2,2,real,imag)
+    real[0]=42
+    await queued
+    assert.equal((await s.evaluate('disp(real(A(1,2)))')).text,'3\n')
+    const a=await s.getMatrix('A')
+    assert.deepEqual(a,{rows:2,cols:2,real:new Float64Array([1,2,3,4]),imag})
+    a.real.fill(99)
+    assert.equal((await s.getMatrix('A')).real[0],1)
+    await assert.rejects(s.setMatrix('A',1,5,real))
+    await assert.rejects(s.setMatrix('bad name',2,2,real))
+    await assert.rejects(s.setMatrix('A',2,2,real,new Float64Array(1)))
+    assert.equal((await s.getMatrix('A')).real[0],1)
+    const large=Float64Array.from({length:65536},(_,i)=>i/17)
+    large.set([-0,NaN,Infinity,-Infinity])
+    await s.setMatrix('largeArray',256,256,large)
+    assert.deepEqual((await s.getMatrix('largeArray')).real,large)
+    await s.clear()
+    await assert.rejects(s.getMatrix('A'))
+})
+
+test('binary simulation preserves legacy arrays and owned typed views',async t=>{
+    const api=bundle('Addons',{}).extensionApi(), s=api.createSession()
+    t.after(()=>s.dispose())
+    const bytes=readFileSync('../examples/routage.mdl')
+    const system=(await api.readDiagram(bytes)).systems[0]
+    const old=await api.simulate(bytes,2,.0001)
+    const typed=await s.simulateTraces(system,2,.0001)
+    assert.ok(Array.isArray(old.time) && Array.isArray(old.traces[0].values))
+    assert.ok(typed.time instanceof Float64Array && typed.traces[0].values instanceof Float64Array)
+    assert.equal(typed.time.buffer,typed.traces[0].values.buffer)
+    assert.equal(typed.time.length,20001)
+    assert.deepEqual(Array.from(typed.time),old.time)
+    assert.deepEqual(Array.from(typed.traces[0].values),old.traces[0].values)
+    assert.ok(typed.traces[0].values.every(x=>x===21))
+    await s.simulateTraces(system,1,.1)
+    assert.equal(typed.time.at(-1),2)
+    const {decodeTraces,decodeMatrix,matrixFrame}=bundle('Binary')
+    for (const bad of [Buffer.alloc(1),Buffer.alloc(24),Buffer.from(typed.time.buffer).subarray(0,200)])
+        assert.throws(()=>decodeTraces(bad))
+    assert.throws(()=>decodeMatrix(matrixFrame('x',1,1,new Float64Array([3])),'y'))
+})
+
+test('trig cache checks unsampled elements, shape and mutable aliases', async t=>{
+    const s=bundle('Addons',{}).extensionApi().createSession()
+    t.after(()=>s.dispose())
+    await s.evaluate('x=1:512; y=sin(x); z=sin(x); u=sin(x); u(6)=0; x(7)=0; w=sin(x); q=sin(transpose(x));')
+    assert.equal((await s.getMatrix('w')).real[6],0)
+    assert.equal((await s.getMatrix('q')).rows,512)
+    assert.ok(Math.abs((await s.getMatrix('w')).real[5]-Math.sin(6))<1e-14)
 })
 
 test('ordered binary sequence, final workspace, UTF-8, rollback and limits',async t=>{

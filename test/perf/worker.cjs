@@ -32,6 +32,12 @@ async function session(file,run,workerData={auto},autoEngine='wasm'){
 }
 
 async function main(){
+    const adapter={}
+    const {buildSync}=require('../../extension/node_modules/esbuild')
+    new Function('module',buildSync({
+        entryPoints:[path.join(__dirname,'../../extension/src/Binary.ts')],
+        platform:'node',bundle:true,write:false
+    }).outputFiles[0].text)(adapter)
     const samples={cold:[],warm:[]}
     for(let i=0;i<11;i++){
         const start=performance.now()
@@ -60,7 +66,7 @@ async function main(){
             for(let i=0;i<36;i++){
                 const source = ['drift','sweep','solve'].includes(key) ? 'pass='+(i+1)+';\n'+data : data
                 const start=performance.now()
-                result=await call(sim?'simulate':'run',source)
+                result=sim ? adapter.exports.decodeTraces(await call('simulateBinary',source)) : await call('run',source)
                 if(i>=5)times.push(performance.now()-start)
             }
             samples[key]=times

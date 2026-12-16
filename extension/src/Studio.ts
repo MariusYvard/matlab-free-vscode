@@ -7,6 +7,11 @@ declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 const field=(id:string)=>document.getElementById(id) as HTMLInputElement
 const texts:Record<string,string>={Expr:'Expression de u',InputSignalNames:'Canaux',OutputSignals:'Canaux de sortie',Outputs:'Sorties',DelayLength:'Retard (pas)',Function:'Fonction',Operator:'Opérateur',const:'Seuil',relop:'Comparaison',Threshold:'Seuil',Criteria:'Critère',gainval:'Gain',X0:'État initial',Time:'Instant (s)',Before:'Avant',After:'Après',Value:'Valeur',Gain:'Gain',Inputs:'Signes',Numerator:'Numérateur',Denominator:'Dénominateur',InitialCondition:'État initial',NumInputPorts:'Entrées',SampleTime:'Période (s)',Amplitude:'Amplitude',Frequency:'Pulsation (rad/s)',Phase:'Phase (rad)',Bias:'Décalage',LowerValue:'Début de zone morte',UpperValue:'Fin de zone morte',LowerLimit:'Minimum',UpperLimit:'Maximum',P:'Proportionnel',I:'Intégral',D:'Dérivé',N:'Filtre N'}
 const esc=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
+Object.assign(texts,{
+    QuantizationInterval:'Pas de quantification',OnSwitchValue:'Seuil de montée',OffSwitchValue:'Seuil de descente',
+    OnOutputValue:'Sortie active',OffOutputValue:'Sortie inactive',BacklashWidth:'Largeur du jeu',
+    InitialOutput:'Sortie initiale',RisingSlewLimit:'Pente maximale',FallingSlewLimit:'Pente minimale',DelayTime:'Retard (s)'
+})
 const snap=(v:number)=>Math.max(0,Math.min(4000,Math.round(v/10)*10))
 export function studio(select:HTMLSelectElement){
     const api=acquireVsCodeApi()
@@ -206,6 +211,7 @@ export function studio(select:HTMLSelectElement){
             const spec=catalog[node.kind],count=ports(node)
             const label=({SubSystem:count+' → '+outputs(node)+' · Ouvrir ↗',Inport:'In '+(node.params.Port||1),Outport:'Out '+(node.params.Port||1),BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
                 Bias:'+ '+node.params.Bias,Product:node.params.Inputs,Delay:'z^−'+node.params.DelayLength,RelationalOperator:node.params.Operator,
+                Rounding:node.params.Operator+'(u)',Quantizer:'q = '+node.params.QuantizationInterval,TransportDelay:'τ = '+node.params.DelayTime+' s',
                 Fcn:node.params.Expr,Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
             const portLabel=(p:number,q:number)=>{
                 const channel=node.child?.blocks.find(b=>b.kind===(p?'Inport':'Outport')&&Number(b.params.Port||1)===(p||q))

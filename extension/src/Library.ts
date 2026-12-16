@@ -11,6 +11,12 @@ const paths:Record<string,string>={
     Product:'M6 4l16 16M6 20L22 4',Abs:'M3 3l11 17L25 3',Signum:'M3 18h11V6h11',
     Bias:'M3 12h12M9 6v12M19 4v15M19 14a3 3 0 1 0 0-.1',
     MinMax:'M3 18L9 6l6 12 6-12M3 3h22M3 21h22',
+    Quantizer:'M2 21H8V15H14V9H20V3H26',
+    Rounding:'M3 4v16h6M19 20h6V4M9 15h5V9h5',
+    Relay:'M2 19h17V5h7M19 5H9v14M6 9l3 3 3-3M16 15l3-3 3 3',
+    Backlash:'M2 20h7L26 4h-7ZM6 16l4-4M18 12l4-4',
+    RateLimiter:'M2 20h4L16 4h5l5 8M6 14V4h5',
+    TransportDelay:'M2 20h5V4h7M12 20h7V4h7M8 13h8l-3-3',
     Logic:'M3 7h5M3 17h5M8 3h5a9 9 0 0 1 0 18H8ZM22 12h4',
     RelationalOperator:'M21 4L6 10l15 6M6 20h15',CompareToConstant:'M4 19L23 4M2 12h4m4 0h4m4 0h4',
     Switch:'M3 4h5M3 20h5M3 12h5M8 4l13 8h4',
@@ -45,11 +51,11 @@ const paths:Record<string,string>={
 }
 const groups=[
     ['Sources','Step','Ramp','DiscretePulseGenerator','Constant','Sin','Clock'],
-    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic'],
-    ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
+    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Rounding','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
+    ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace','TransportDelay'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
     ['Électromécanique','DCMotor','AveragedHBridge','AveragedBuck','PMSM','PWMBuck','PWMBridge'],
-    ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
+    ['Décision','Switch','RelationalOperator','CompareToConstant','Logic','Relay'],
     ['Mesure','Scope','Terminator'],
     ['Routage','SubSystem','Mux','Demux','BusCreator','BusSelector']
 ]
@@ -57,6 +63,9 @@ const aliases:Record<string,string>={
     SubSystem:'sous systeme hierarchie groupe subsystem',Mux:'multiplexer vecteur',Demux:'demultiplexer separation vecteur',
     Product:'produit multiplication division quotient',Abs:'module absolute',Bias:'offset addition',
     Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
+    Quantizer:'quantification quantizer palier adc',Rounding:'rounding floor ceil fix round entier',
+    Relay:'relay hysteresis seuils',Backlash:'backlash jeu mecanique',
+    RateLimiter:'rate limiter slew vitesse variation',TransportDelay:'transport delay retard pur',
     Switch:'switch condition si sinon selection',RelationalOperator:'compare egal inferieur superieur',
     CompareToConstant:'compare constante seuil condition',Logic:'et ou non booleen logique and or xor',
     Step:'marche transition instant',DiscretePulseGenerator:'pulse generator impulsion creneau pwm periode rapport cyclique',Ramp:'ramp rampe pente lineaire depart',Constant:'valeur fixe',Sin:'sinus sine wave onde',

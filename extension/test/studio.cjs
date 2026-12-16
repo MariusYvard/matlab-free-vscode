@@ -165,6 +165,13 @@ async function main(){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }
+        for(const [query,kind] of [['quantification','Quantizer'],['arrondi','Rounding'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
+            await page.fill('#query',query)
+            await page.press('#query','Enter')
+            assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),kind)
+            if(kind==='Rounding')await page.selectOption('[data-key=Operator]','round')
+            await page.click('#remove-block')
+        }
         await page.fill('#query','sum')
         assert.equal(await page.locator('.tile:visible span').innerText(),'Somme')
         await page.fill('#query','constant')

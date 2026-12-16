@@ -327,6 +327,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("interp1", 3 | 4)
         | ("trapz" | "cumtrapz", 1..=3)
         | ("blackman" | "hann" | "hamming" | "cumsum" | "cumprod" | "rms", 1 | 2)
+        | ("tukeywin" | "gausswin" | "blackmanharris", 1 | 2)
         | ("diff", 1..=3)
         | ("movsum" | "movmean" | "movmin" | "movmax", 2..=6)
         | ("bartlett" | "rectwin", 1) => crate::signal::call(name, args),

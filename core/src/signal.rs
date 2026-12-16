@@ -4,28 +4,36 @@ use crate::{
     value::Data as V,
     Result,
 };
-/// One-sided density for real observations. Complete overlapping segments only.
+/// The three estimators share the same window and overlap validation.
+/// Only spectrogram keeps individual complex frames and accepts complex input.
 pub fn spectrum(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
-    let welch = name == "pwelch";
-    if args.len() != 4 + usize::from(welch) || !(1..=2).contains(&nout) {
+    let frames = name == "spectrogram";
+    let segmented = name != "periodogram";
+    let range = if frames && args.len() == 6 {
+        Some(args.pop().unwrap())
+    } else {
+        None
+    };
+    if args.len() != 4 + usize::from(segmented) || !(1..=if frames { 4 } else { 2 }).contains(&nout)
+    {
         return Err(
-            "Indiquez signal, fenêtre, recouvrement (pwelch), nfft et fréquence d’échantillonnage"
+            "Indiquez signal, fenêtre, recouvrement (sauf periodogram), nfft et fréquence d’échantillonnage"
                 .into(),
         );
     }
     let fs = args.pop().unwrap().number()?;
     let n = count(args.pop().unwrap().number()?)?;
-    let overlap = if welch {
+    let overlap = if segmented {
         args.pop().unwrap().number()?
     } else {
         0.
     };
     let x = args.remove(0).matrix()?;
     vector(&x)?;
-    let x = x.real_data()?;
+    let samples = x.data.len();
     let w = match args.pop().unwrap() {
-        V::Empty if !welch => vec![1.; x.len()],
-        V::Num(m) if welch && m.data.len() == 1 => {
+        V::Empty if !segmented => vec![1.; samples],
+        V::Num(m) if segmented && m.data.len() == 1 => {
             let len = count(m.number()?)?;
             if len > n {
                 return Err("Fenêtre supérieure à nfft".into());
@@ -41,20 +49,86 @@ pub fn spectrum(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let len = w.len();
     let norm = fs * w.iter().map(|a| a * a).sum::<f64>();
     if len == 0
-        || len > x.len()
-        || !welch && len != x.len()
+        || len > samples
+        || !segmented && len != samples
         || overlap.fract() != 0.
         || !(0. ..len as f64).contains(&overlap)
         || n < len
         || n > 65536
         || !norm.is_finite()
         || norm <= 0.
-        || x.iter().any(|a| !a.is_finite())
+        || x.data.iter().any(|a| !a.is_finite())
     {
         return Err("Taille, fenêtre, recouvrement ou fréquence invalide".into());
     }
     let stride = len - overlap as usize;
-    let segments = 1 + (x.len() - len) / stride;
+    let segments = 1 + (samples - len) / stride;
+    if frames {
+        let complex = x.complex();
+        let mode = range
+            .as_ref()
+            .map(V::text)
+            .transpose()?
+            .unwrap_or(if complex { "twosided" } else { "onesided" });
+        let (bins, negative) = match mode {
+            "onesided" if !complex => (n / 2 + 1, 0),
+            "twosided" => (n, 0),
+            "centered" => (n, (n - 1) / 2),
+            _ => return Err("Plage spectrale invalide pour ce signal".into()),
+        };
+        if segments > MAX / n {
+            return Err("Budget du spectrogramme dépassé".into());
+        }
+        // Pack frame columns directly, including zero padding. One batched
+        // transform also handles a single-sample window (explicit axis).
+        let data = M::new(n, segments, |i, j| {
+            if i < len {
+                x.data[j * stride + i] * w[i]
+            } else {
+                Z::default()
+            }
+        })?;
+        let mut s = crate::fourier::transform("fft", vec![V::Num(data), V::Empty, V::scalar(1.)])?
+            .matrix()?;
+        if s.data.iter().any(|z| !z.is_finite()) {
+            return Err("Spectre non fini".into());
+        }
+        if negative > 0 {
+            // MATLAB keeps the positive Nyquist bin for even lengths.
+            for column in s.data.chunks_exact_mut(n) {
+                column.rotate_right(negative);
+            }
+        } else if bins < n {
+            for j in 1..segments {
+                s.data.copy_within(j * n..j * n + bins, j * bins);
+            }
+            s.data.truncate(bins * segments);
+            s.rows = bins;
+        }
+        let mut out = vec![V::Num(s.clone())];
+        if nout >= 2 {
+            out.push(V::Num(M::new(bins, 1, |i, _| {
+                (i as f64 - negative as f64) / n as f64 * fs
+            })?));
+        }
+        if nout >= 3 {
+            out.push(V::Num(M::new(1, segments, |_, j| {
+                (j as f64 * stride as f64 + len as f64 / 2.) / fs
+            })?));
+        }
+        if nout == 4 {
+            let p = M::new(bins, segments, |i, j| {
+                let double = mode == "onesided" && i != 0 && 2 * i != n;
+                s.get(i, j).norm_sqr() / norm * if double { 2. } else { 1. }
+            })?;
+            if p.data.iter().any(|z| !z.is_finite()) {
+                return Err("Puissance non finie".into());
+            }
+            out.push(V::Num(p));
+        }
+        return Ok(out);
+    }
+    let x = x.real_data()?;
     if segments > 4_000_000 / n {
         return Err("Budget spectral dépassé".into());
     }
@@ -118,7 +192,32 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         return Ok(V::Num(a));
     }
     let m = match name {
-        "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" => {
+        "tukeywin" | "gausswin" => {
+            let size = count(a.number()?)?;
+            let gaussian = name == "gausswin";
+            let param = args
+                .pop()
+                .map(V::number)
+                .transpose()?
+                .unwrap_or(if gaussian { 2.5 } else { 0.5 });
+            if !param.is_finite() || gaussian && param <= 0. {
+                return Err("Paramètre de fenêtre invalide".into());
+            }
+            M::new(size, 1, |i, _| {
+                if size == 1 {
+                    return 1.;
+                }
+                let x = (2. * i as f64 / (size - 1) as f64 - 1.).abs();
+                if gaussian {
+                    (-0.5 * (param * x).powi(2)).exp()
+                } else if x <= 1. - param.min(1.) {
+                    1.
+                } else {
+                    0.5 - 0.5 * (std::f64::consts::PI * (1. - x) / param.min(1.)).cos()
+                }
+            })?
+        }
+        "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" | "blackmanharris" => {
             let size = count(a.number()?)?;
             let periodic = match args
                 .first()
@@ -139,6 +238,10 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                     let phi = std::f64::consts::TAU * x;
                     match name {
                         "blackman" => 0.42 - 0.5 * phi.cos() + 0.08 * (2. * phi).cos(),
+                        "blackmanharris" => {
+                            0.35875 - 0.48829 * phi.cos() + 0.14128 * (2. * phi).cos()
+                                - 0.01168 * (3. * phi).cos()
+                        }
                         "bartlett" => 1. - (2. * x - 1.).abs(),
                         _ => alpha - (1. - alpha) * phi.cos(),
                     }

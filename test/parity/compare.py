@@ -25,6 +25,11 @@ if os.environ.get('MFV_BASELINE_032') != '1':
     groups['imaging'] = ('filteredSame filteredFull filteredValid crossComplex autoComplex '
                          'evenCircular evenConv fullSymmetric fullConv clockwise halfTurn rotatePages '
                          'axesCross rowsCross')
+    if os.environ.get('MFV_BASELINE_033') != '1':
+        groups['timefreq'] = ('taper bell flat shortReal realHz realTimes realDensity '
+                              'shortComplex complexHz complexTimes complexDensity '
+                              'shortCenter centerHz centerTimes centerDensity '
+                              'shortOdd oddHz oddTimes oddDensity')
 results = {}
 
 def compare(name, expected, actual):

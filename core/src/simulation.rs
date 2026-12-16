@@ -306,6 +306,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         }
         for key in [
             "mass",
+            "inertia",
             "alpha",
             "T_ref",
             "sp_heat",
@@ -337,6 +338,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "slope",
             "start",
             "BacklashWidth",
+            "QuantizationInterval",
             "DelayLength",
             "UpperIntegratorSaturationLimit",
             "LowerIntegratorSaturationLimit",
@@ -539,6 +541,11 @@ fn parse(
             .unwrap_or("")
             .split_whitespace()
             .collect::<String>();
+        kind = match path.as_str() {
+            "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
+            "simulink/MathOperations/RoundingFunction" => "Rounding",
+            _ => kind,
+        };
         kind = match path.rsplit('/').next() {
             Some("PulseGenerator") => "DiscretePulseGenerator",
             Some("Ramp") => "Ramp",
@@ -957,7 +964,7 @@ fn parse(
         }
         "Trigonometry" | "Math" | "Sqrt" | "Fcn" | "Product" | "Abs" | "Signum" | "MinMax"
         | "SaturationDynamic" | "DeadZoneDynamic" | "Switch" | "RelationalOperator"
-        | "CompareToConstant" | "Logic" | "Bias" => {
+        | "CompareToConstant" | "Logic" | "Bias" | "Quantizer" | "Rounding" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)
         }
@@ -1765,6 +1772,16 @@ impl Network {
 }
 
 pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<Value> {
+    simulate_into(system, duration, step, input, None)
+}
+
+pub(crate) fn simulate_into(
+    system: &Value,
+    duration: f64,
+    step: f64,
+    input: f64,
+    mut columns: Option<&mut Vec<Vec<f64>>>,
+) -> Result<Value> {
     if !duration.is_finite()
         || !step.is_finite()
         || !input.is_finite()
@@ -1782,7 +1799,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         let mut flat = system["expanded"].clone();
         flat["bindings"] = system["bindings"].clone();
         flat["solver"] = system["solver"].clone();
-        return simulate(&flat, duration, step, input);
+        return simulate_into(&flat, duration, step, input, columns);
     }
     let mut time = vec![0.];
     for i in 1..(duration / step).ceil() as usize {
@@ -1799,7 +1816,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         return crate::electrical::simulate(system, &time, step, input);
     }
     if let Some(flat) = routes::expand(system)? {
-        return simulate(&flat, duration, step, input);
+        return simulate_into(&flat, duration, step, input, columns);
     }
     let mut x = vec![];
     let mut model = Network::new(system, &mut x, input, step)?;
@@ -1955,11 +1972,23 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         }
     }
     time.truncate(count);
+    // The binary path moves complete columns without constructing a JSON
+    // value per sample. Keep the public simulate() representation unchanged.
+    let time = if let Some(out) = &mut columns {
+        out.push(time);
+        Value::Null
+    } else {
+        json!(time)
+    };
     let traces: Vec<_> = signals
         .into_iter()
         .map(|(scope, port, i, values, var)| {
-            let mut tr =
-                json!({"scope":scope,"port":port,"source":model.blocks[i].name,"values":values});
+            let mut tr = json!({"scope":scope,"port":port,"source":model.blocks[i].name});
+            if let Some(out) = &mut columns {
+                out.push(values);
+            } else {
+                tr["values"] = json!(values);
+            }
             if let Some(name) = var {
                 tr["variable"] = json!(name);
                 tr["stride"] = json!(strides[&name.as_str()]);

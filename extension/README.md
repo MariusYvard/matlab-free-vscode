@@ -4,6 +4,14 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.34.0
+
+Utilisez `[S,f,t,P] = spectrogram(x,tukeywin(64,0.5),48,128,512)` pour examiner un signal échantillonné à 512 Hz. Le calcul accepte les signaux réels ou complexes. Les vecteurs de fréquences et de temps correspondent aux lignes et aux colonnes de S.
+
+Dans l’éditeur de modèles, recherchez **Quantificateur** ou **Arrondi**. La palette comprend aussi le relais à hystérésis, le jeu mécanique, le retard de transport et le limiteur de pente. Le simulateur reconnaît un sous-ensemble de réseaux mécaniques en rotation.
+
+Les traces passent par un format binaire interne. L’API de session propose `setMatrix`, `getMatrix` et `simulateTraces` aux extensions partenaires.
+
 ## Version 0.33.0
 
 Ouvrez un fichier contenant entre deux et 32 sections délimitées par `%%`. Dans la palette, choisissez **MATLAB: Enchaîner les sections dans la session**. Les sections se partagent les variables. Les figures et les sorties apparaissent après la dernière étape. Si un calcul échoue, aucune affectation du lot n’est conservée. Chaque section doit être complète. Pour résoudre des fonctions dans d’autres fichiers, utilisez **Exécuter le fichier**.

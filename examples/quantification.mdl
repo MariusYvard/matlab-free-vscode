@@ -1,0 +1,61 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Ramp
+      Name "Rampe"
+      Position [40, 140, 170, 204]
+      slope "1"
+      start "0"
+      InitialOutput "-1.5"
+    }
+    Block {
+      BlockType Quantizer
+      Name "Quantificateur"
+      Position [260, 50, 390, 114]
+      QuantizationInterval "0.25"
+    }
+    Block {
+      BlockType Rounding
+      Name "Arrondi"
+      Position [260, 235, 390, 299]
+      Operator "fix"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [490, 140, 620, 204]
+      NumInputPorts "3"
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Quantificateur"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Arrondi"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Quantificateur"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Arrondi"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 3
+    }
+  }
+}

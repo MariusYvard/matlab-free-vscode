@@ -261,7 +261,7 @@ impl<'a> Parser<'a> {
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank") {
                 return self.cache.singular.compute(name, args, nout);
             }
-            if matches!(name, "pwelch" | "periodogram") {
+            if matches!(name, "pwelch" | "periodogram" | "spectrogram") {
                 return crate::signal::spectrum(name, args, nout);
             }
             if matches!(
@@ -351,6 +351,8 @@ impl<'a> Parser<'a> {
             }
             let result = if matches!(name, "fft" | "ifft") {
                 self.cache.transform(name, args)
+            } else if matches!(name, "sin" | "cos") {
+                self.cache.trig(name, args)
             } else {
                 value::call(name, args)
             };

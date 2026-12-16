@@ -1,5 +1,12 @@
 # Historique
 
+## 0.34.0
+
+- Transport binaire des traces et API de matrices denses réelles ou complexes. Les anciennes commandes restent disponibles.
+- Réutilisation des vecteurs de sinus et cosinus identiques dans les calculs de spectres. Vérification intégrale des entrées avant réutilisation.
+- Spectrogrammes et fenêtres de Tukey, Gauss et Blackman-Harris.
+- Quantification et arrondi scalaires, six blocs supplémentaires dans la palette, simulation de réseaux linéaires en rotation et reconnaissance d’un profil d’amortisseur visqueux.
+
 ## 0.33.0
 
 - Commande **Enchaîner les sections dans la session** avec sorties numérotées et figures dans VS Code.

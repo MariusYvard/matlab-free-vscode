@@ -1,5 +1,5 @@
 //! At most one dense operation and one transform per session, in addition
-//! to the SVD. Never cache source, bindings, failures or mutable references.
+//! to the SVD and two trigonometric vectors. Never cache source or bindings.
 use crate::{
     linalg::LastSpectrum,
     matrix::Matrix,
@@ -12,6 +12,13 @@ pub(crate) struct Cache {
     pub singular: LastSpectrum,
     dense: Option<(String, Matrix, Matrix, Data)>,
     fft: Option<(bool, Matrix, Data)>,
+    trig: [Trig; 2],
+}
+
+#[derive(Default)]
+struct Trig {
+    hint: Option<[u64; 3]>,
+    entry: Option<(Matrix, Data)>,
 }
 
 fn same(a: &Matrix, b: &Matrix) -> bool {
@@ -24,6 +31,30 @@ fn same(a: &Matrix, b: &Matrix) -> bool {
 }
 
 impl Cache {
+    pub fn trig(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
+        if let [Data::Num(x)] = args.as_slice() {
+            let n = x.data.len();
+            if (256..=65536).contains(&n) && x.rows.min(x.cols) == 1 {
+                let slot = &mut self.trig[usize::from(name == "cos")];
+                // This hint controls admission only. Avoid a COW copy for
+                // changing grids. Every hit requires exact equality.
+                let hint = [1, n / 2, n - 1].map(|i| x.data[i].re.to_bits());
+                if slot.hint.replace(hint) == Some(hint) {
+                    if let Some((old, result)) = &slot.entry {
+                        if same(x, old) {
+                            return Ok(result.clone());
+                        }
+                    }
+                    let input = x.clone();
+                    let result = value::call(name, args)?;
+                    slot.entry = Some((input, result.clone()));
+                    return Ok(result);
+                }
+            }
+        }
+        value::call(name, args)
+    }
+
     pub fn binary(&mut self, a: Data, op: &str, b: Data) -> Result<Data> {
         if matches!(op, "*" | "^" | "\\") {
             if let (Data::Num(x), Data::Num(y)) = (&a, &b) {

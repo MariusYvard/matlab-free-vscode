@@ -1,7 +1,14 @@
-//! Linear translational and thermal networks. Across/through variables are
-//! velocity/force or temperature/heat flow. Reuse the nodal equations of the
+//! Linear mechanical and thermal networks. Across/through variables are
+//! speed/force, angular speed/torque or temperature/heat flow. Reuse the nodal equations of the
 //! electrical solver after validating the domain and translating units.
 use super::{endpoint, json, kind, scalar, BTreeMap, Result, Value};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Domain {
+    Thermal,
+    Translation,
+    Rotation,
+}
 
 pub(super) fn number(p: &Value, key: &str, unit: &str, bindings: &Value) -> Result<f64> {
     let s = p[key]
@@ -19,8 +26,15 @@ pub(super) fn simulate(
     h: f64,
     input: f64,
     pins: &BTreeMap<String, usize>,
-    thermal: bool,
+    domain: Domain,
 ) -> Result<Value> {
+    use Domain::*;
+    let (label, across, through) = match domain {
+        Thermal => ("Thermique", "K", "W"),
+        Translation => ("Translation", "m/s", "N"),
+        Rotation => ("Rotation", "rad/s", "N*m"),
+    };
+    let mut inertias = BTreeMap::new();
     let mut model = sys.clone();
     let mut links = vec![];
     let mut root = None;
@@ -48,12 +62,17 @@ pub(super) fn simulate(
         let signal = endpoint(&id, "rconn:1");
         let terminal = endpoint(&id, "lconn:1");
         let mut single = false;
-        let (target, params) = match (thermal, kind(b).as_str()) {
-            (true, "Thermal Reference") | (false, "Mechanical Translational Reference") => {
+        let (target, params) = match (domain, kind(b).as_str()) {
+            (Thermal, "Thermal Reference")
+            | (Translation, "Mechanical Translational Reference")
+            | (Rotation, "Mechanical Rotational Reference") => {
+                if domain == Rotation && !pins.contains_key(&terminal) {
+                    return Err("Référence mécanique de rotation non reliée".into());
+                }
                 root = Some(terminal.clone());
                 ("Electrical Reference", json!({}))
             }
-            (true, "Thermal Mass") => {
+            (Thermal, "Thermal Mass") => {
                 let cap = pos("mass", "kg")? * pos("sp_heat", "J/(kg*K)")?;
                 let temp = get("T", "K")?;
                 if temp < 0. {
@@ -65,57 +84,99 @@ pub(super) fn simulate(
                     json!({"c":cap.to_string(),"vc":temp.to_string()}),
                 )
             }
-            (true, "Thermal Resistance") => ("Resistor", json!({"R":pos("R","K/W")?.to_string()})),
-            (true, "Conductive Heat Transfer") => {
+            (Thermal, "Thermal Resistance") => {
+                ("Resistor", json!({"R":pos("R","K/W")?.to_string()}))
+            }
+            (Thermal, "Conductive Heat Transfer") => {
                 let r = pos("thickness", "m")? / (pos("area", "m^2")? * pos("th_cond", "W/(m*K)")?);
                 ("Resistor", json!({"R":r.to_string()}))
             }
-            (true, "Temperature Source") => {
+            (Thermal, "Temperature Source") => {
                 let t = get("temperature", "K")?;
                 if t < 0. {
                     return Err("Température absolue négative".into());
                 }
                 ("DC Voltage Source", json!({"v0":t.to_string()}))
             }
-            (true, "Heat Flow Rate Source") => (
+            (Thermal, "Heat Flow Rate Source") => (
                 "DC Current Source",
                 json!({"i0":get("heat_flow","W")?.to_string()}),
             ),
-            (true, "Controlled Heat Flow Rate Source") | (false, "Ideal Force Source") => {
-                ("Controlled Current Source", json!({}))
+            (Thermal, "Controlled Heat Flow Rate Source")
+            | (Translation, "Ideal Force Source")
+            | (Rotation, "Ideal Torque Source") => ("Controlled Current Source", json!({})),
+            (Rotation, "Inertia") => {
+                single = true;
+                let inertia = pos("inertia", "kg*m^2")?;
+                let speed = match p["InitialSpeed_unit"].as_str() {
+                    Some("rpm") => initial("InitialSpeed", "rpm")? * (std::f64::consts::TAU / 60.),
+                    _ => initial("InitialSpeed", "rad/s")?,
+                };
+                let node = pins.get(&terminal).ok_or("Inertie non reliée")?;
+                if let Some(previous) = inertias.insert(*node, speed) {
+                    if previous != speed {
+                        return Err("Vitesses initiales incompatibles sur le même arbre".into());
+                    }
+                    return Err(
+                        "Regrouper les inerties du même arbre en une inertie équivalente".into(),
+                    );
+                }
+                (
+                    "Capacitor",
+                    json!({"c":inertia.to_string(),"vc":speed.to_string()}),
+                )
             }
-            (false, "Mass") => {
+            (Rotation, "Rotational Damper") => (
+                "Resistor",
+                json!({"R":pos("D","N*m/(rad/s)")?.recip().to_string()}),
+            ),
+            (Rotation, "Rotational Spring") => {
+                let k = pos("spr_rate", "N*m/rad")?;
+                let angle = match p["InitialAngle_unit"].as_str() {
+                    Some("deg") => initial("InitialAngle", "deg")?.to_radians(),
+                    _ => initial("InitialAngle", "rad")?,
+                };
+                (
+                    "Inductor",
+                    json!({"l":k.recip().to_string(),"i_L":(k*angle).to_string()}),
+                )
+            }
+            (Translation, "Mass") => {
                 single = true;
                 (
                     "Capacitor",
                     json!({"c":pos("mass","kg")?.to_string(),"vc":initial("v","m/s")?.to_string()}),
                 )
             }
-            (false, "Translational Damper") => (
+            (Translation, "Translational Damper") => (
                 "Resistor",
                 json!({"R":pos("D","N*s/m")?.recip().to_string()}),
             ),
-            (false, "Translational Spring") => {
+            (Translation, "Translational Spring") => {
                 let k = pos("spr_rate", "N/m")?;
                 (
                     "Inductor",
                     json!({"l":k.recip().to_string(),"i_L":(k*initial("x","m")?).to_string()}),
                 )
             }
-            (true, "Temperature Sensor") | (false, "Ideal Translational Motion Sensor") => {
+            (Thermal, "Temperature Sensor")
+            | (Translation, "Ideal Translational Motion Sensor")
+            | (Rotation, "Ideal Rotational Motion Sensor") => {
                 if pins.contains_key(&endpoint(&id, "rconn:3")) {
                     return Err("Seule la sortie vitesse est prise en charge".into());
                 }
                 units.insert(
                     pins.get(&signal).ok_or("Sortie de capteur absente")?,
-                    if thermal { "K" } else { "m/s" },
+                    across,
                 );
                 ("Voltage Sensor", json!({}))
             }
-            (true, "Heat Flow Rate Sensor") | (false, "Ideal Force Sensor") => {
+            (Thermal, "Heat Flow Rate Sensor")
+            | (Translation, "Ideal Force Sensor")
+            | (Rotation, "Ideal Torque Sensor") => {
                 units.insert(
                     pins.get(&signal).ok_or("Sortie de capteur absente")?,
-                    if thermal { "W" } else { "N" },
+                    through,
                 );
                 ("Current Sensor", json!({}))
             }
@@ -135,7 +196,7 @@ pub(super) fn simulate(
         };
         if single {
             if pins.contains_key(&signal) {
-                return Err("Masse à un seul port attendue".into());
+                return Err("Masse ou inertie à un seul port attendue".into());
             }
             links.push(signal);
         }
@@ -146,13 +207,7 @@ pub(super) fn simulate(
     let root = root.ok_or("Référence du domaine physique manquante")?;
     for b in blocks {
         let expected = match kind(b).as_str() {
-            "Simulink-PS Converter" => {
-                if thermal {
-                    "W"
-                } else {
-                    "N"
-                }
-            }
+            "Simulink-PS Converter" => through,
             "PS-Simulink Converter" => {
                 let pin = pins
                     .get(&endpoint(b["id"].as_str().unwrap(), "lconn:1"))
@@ -173,21 +228,23 @@ pub(super) fn simulate(
             .unwrap()
             .push(json!({"from":pin,"to":root,"physical":true}))
     }
-    let mut result = super::simulate(&model, time, h, input)?;
-    let domain = if thermal { "Thermique" } else { "Translation" };
+    let mut result = super::simulate(&model, time, h, input).map_err(|error| {
+        if domain == Rotation {
+            error.replace("électrique", "mécanique en rotation")
+        } else {
+            error
+        }
+    })?;
     result["method"] = json!(result["method"]
         .as_str()
         .unwrap()
-        .replace("Électrique", domain));
+        .replace("Électrique", label));
     for trace in result["traces"].as_array_mut().unwrap() {
         let name = trace["source"].as_str().unwrap();
         let (label, unit) = if let Some(label) = name.strip_suffix(" (V)") {
-            (label, if thermal { "K" } else { "m/s" })
+            (label, across)
         } else {
-            (
-                name.trim_end_matches(" (A)"),
-                if thermal { "W" } else { "N" },
-            )
+            (name.trim_end_matches(" (A)"), through)
         };
         trace["source"] = json!(format!("{label} ({unit})"));
     }

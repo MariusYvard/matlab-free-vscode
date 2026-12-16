@@ -2,6 +2,7 @@ import { Worker } from 'worker_threads'
 import { join } from 'path'
 import type { Operation } from './Core'
 import { sequenceFrame } from './Core'
+import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
@@ -18,16 +19,35 @@ export class RustSession {
     private disposed = false
 
     call(operation: Operation, data: Uint8Array | string = '') {
-        const task = this.queue.then(() => this.execute(operation, data))
+        if (operation === 'simulate' || operation === 'simulateProject') {
+            const op = operation === 'simulate' ? 'simulateBinary' : 'projectBinary'
+            return this.enqueue(op,data).then(bytes => decodeTraces(bytes))
+        }
+        return this.enqueue(operation,data)
+    }
+
+    private enqueue(operation: Operation, data: Uint8Array | string, transfer=false) {
+        const task = this.queue.then(() => this.execute(operation, data, transfer))
         this.queue = task.then(() => {}, () => {})
         return task
     }
 
     async sequence(scripts: readonly string[]) {
-        const data = sequenceFrame(scripts)
-        const task = this.queue.then(() => this.execute('sequence', data, true))
-        this.queue = task.then(() => {}, () => {})
-        return task
+        return this.enqueue('sequence',sequenceFrame(scripts),true)
+    }
+
+    async setMatrix(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64Array) {
+        await this.enqueue('putMatrix',matrixFrame(name,rows,cols,real,imag),true)
+    }
+
+    async getMatrix(name:string) {
+        if(typeof name!=='string') throw Error('Nom de matrice incorrect')
+        return decodeMatrix(await this.enqueue('getMatrix',name),name)
+    }
+
+    async simulateTraces(system:object,duration:number,step:number,input=1) {
+        const frame=await this.enqueue('simulateBinary',JSON.stringify([system,duration,step,input]))
+        return decodeTraces(frame,true)
     }
 
     project(code: string, resolve: (name:string) => Promise<string | undefined>) {

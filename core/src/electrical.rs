@@ -323,16 +323,19 @@ pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> 
     {
         return joule::simulate(sys, time, &pins);
     }
-    if let Some(domain) = raw.iter().map(kind).find(|k| {
-        matches!(
-            k.as_str(),
-            "Thermal Reference" | "Mechanical Translational Reference"
-        )
-    }) {
-        return foundation::simulate(sys, time, h, input, &pins, domain == "Thermal Reference");
-    }
     if raw.iter().any(|b| kind(b) == "BLDC") {
         return bldc::simulate(sys, time, &pins, input);
+    }
+    if let Some(domain) = raw.iter().find_map(|b| match kind(b).as_str() {
+        "Thermal Reference" => Some(foundation::Domain::Thermal),
+        "Mechanical Translational Reference" => Some(foundation::Domain::Translation),
+        "Mechanical Rotational Reference"
+        | "Inertia"
+        | "Rotational Spring"
+        | "Rotational Damper" => Some(foundation::Domain::Rotation),
+        _ => None,
+    }) {
+        return foundation::simulate(sys, time, h, input, &pins, domain);
     }
     let net = |id: &str, port: &str| {
         pins.get(&endpoint(id, port))

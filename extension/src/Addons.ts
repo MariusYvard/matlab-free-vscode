@@ -217,6 +217,9 @@ export function extensionApi(lifetime?: {dispose():void}[]){
         return Object.freeze({
             evaluate:(code:string,files:Record<string,string>={})=>evaluate(s,code,files),
             evaluateSequence:(scripts:readonly string[])=>s.sequence(scripts),
+            setMatrix:s.setMatrix.bind(s),
+            getMatrix:s.getMatrix.bind(s),
+            simulateTraces:s.simulateTraces.bind(s),
             saveMat:()=>s.call('save'),
             loadMat:(bytes:Uint8Array)=>s.call('load',Uint8Array.from(bytes)),
             clear:()=>s.call('run','clear'),

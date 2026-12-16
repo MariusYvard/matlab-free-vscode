@@ -21,7 +21,10 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         let kind=type
         if(kind==='ModelReference'&&systems)kind='SubSystem'
         if(kind==='Reference'){
-            if(p.SourceBlock?.endsWith('/PID Controller')||p.SourceBlock?.endsWith('/Discrete PID Controller'))
+            const path=p.SourceBlock?.replace(/\s/g,'')
+            if(path==='simulink/Discontinuities/Quantizer'||path==='dspquant2/Quantizer')kind='Quantizer'
+            else if(path==='simulink/MathOperations/RoundingFunction')kind='Rounding'
+            else if(p.SourceBlock?.endsWith('/PID Controller')||p.SourceBlock?.endsWith('/Discrete PID Controller'))
                 kind=p.TimeDomain==='Discrete-time'||p.SourceBlock.includes('Discrete')?'DiscretePIDController':'PIDController'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/SaturationDynamic'))kind='SaturationDynamic'
             else if(p.SourceBlock?.replace(/\s/g,'').endsWith('/DeadZoneDynamic'))kind='DeadZoneDynamic'
@@ -52,7 +55,8 @@ export function editableCopy(source:Source,systems?:Source[],depth=0,budget={lef
         // Defaults for missing serialized properties must match Rust, not the palette presets.
         const defaults:Record<string,string>={Value:'1',Gain:'1',Time:'1',Before:'0',After:'1',Frequency:'1',Phase:'0',Bias:'0',Amplitude:'1',
             LowerValue:'-0.5',UpperValue:'0.5',LowerLimit:'-0.5',UpperLimit:'0.5',InitialCondition:'0',SampleTime:'-1',P:'1',I:'0',D:'0',N:'100',gainval:'1',
-            DelayLength:'1',A:'[1]',B:'[1]',C:'[1]',X0:'[0]',relop:'<=',Operator:kind==='Logic'?'AND':'<=',Inputs:kind==='Product'?'**':'++'}
+            OnSwitchValue:String(Number.EPSILON),OffSwitchValue:String(Number.EPSILON),
+            DelayLength:'1',A:'[1]',B:'[1]',C:'[1]',X0:'[0]',relop:'<=',Operator:kind==='Rounding'?'floor':kind==='Logic'?'AND':'<=',Inputs:kind==='Product'?'**':'++'}
         const accept:Record<string,string[]>={Commented:['off'],ExternalReset:['none'],InitialConditionSource:['internal'],LimitOutput:['off'],
             Form:['Parallel'],InitialConditionForIntegrator:['0','0.0'],InitialConditionForFilter:['0','0.0'],IntegratorMethod:['Forward Euler','Integration: Forward Euler'],
             FilterMethod:['Forward Euler'],PortDimensions:['1','-1'],SineType:['Time based'],TimeSource:['Use simulation time'],

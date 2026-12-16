@@ -16,6 +16,12 @@ export const catalog:Record<string,Spec>={
     Product:{label:'Produit',symbol:'×',inputs:2,params:{Inputs:'**'}},
     Bias:{label:'Décalage',symbol:'+ b',inputs:1,params:{Bias:'1'}},
     Abs:{label:'Valeur absolue',symbol:'|u|',inputs:1,params:{}},
+    Quantizer:{label:'Quantificateur',symbol:'Q(u)',inputs:1,params:{QuantizationInterval:'0.5'}},
+    Rounding:{label:'Arrondi',symbol:'⌊u⌋',inputs:1,params:{Operator:'floor'}},
+    Relay:{label:'Relais à hystérésis',symbol:'⇄',inputs:1,params:{OnSwitchValue:'1',OffSwitchValue:'0',OnOutputValue:'1',OffOutputValue:'0'}},
+    Backlash:{label:'Jeu mécanique',symbol:'↗ ↙',inputs:1,params:{BacklashWidth:'1',InitialOutput:'0'}},
+    RateLimiter:{label:'Limiteur de pente',symbol:'Δu / Δt',inputs:1,params:{RisingSlewLimit:'1',FallingSlewLimit:'-1'}},
+    TransportDelay:{label:'Retard de transport',symbol:'u(t − τ)',inputs:1,params:{DelayTime:'1',InitialOutput:'0'}},
     Signum:{label:'Signe',symbol:'sgn(u)',inputs:1,params:{}},
     MinMax:{label:'Minimum ou maximum',symbol:'min / max',inputs:2,params:{Function:'min'}},
     Logic:{label:'Porte logique',symbol:'∧',inputs:2,params:{Operator:'AND'}},
@@ -62,6 +68,7 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
     if(key==='MotorOutput')return kind==='PMSM'?['speed','angle','currentA','id','iq','torque']:['speed','current']
     if(key==='PulseType')return ['Time based','Sample based']
+    if(key==='Operator'&&kind==='Rounding')return ['floor','ceil','fix','round']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations
     if(key==='Criteria')return ['u2 > Threshold','u2 >= Threshold','u2 ~= 0']
@@ -185,6 +192,7 @@ export function encode(model:Model){
                 ['A','B','C','X0'].includes(key)?/^\[[-+0-9eE.,; ]+\]$/.test(value):
                 ['Numerator','Denominator'].includes(key)?/^\[[-+0-9eE., ]+\]$/.test(value):
                 /^[-+.\deE]+$/.test(value)&&Number.isFinite(Number(value))))throw Error(`${b.name} · valeur incorrecte pour ${key}`)
+            if(key==='QuantizationInterval'&&Number(value)<=0)throw Error(`${b.name} · pas de quantification strictement positif requis`)
             text+=`      ${key} "${value}"\n`
         }
         if(b.kind==='SubSystem'){

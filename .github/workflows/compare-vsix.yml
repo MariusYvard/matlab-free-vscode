@@ -4,11 +4,10 @@ on:
     inputs:
       previous:
         description: Successful Build & Release VSIX run number (database ID)
-        default: '49777616711'
+        default: '49785816689'
         required: true
       candidate:
         description: Successful candidate build (database ID)
-        default: '49782924922'
         required: true
 
 permissions:
@@ -52,8 +51,10 @@ jobs:
         run: |
           (cd extension && npm ci)
           lscpu > measurements/cpu.txt
+          previous=$(unzip -p old/matlab-free-vscode-[0-9]*.vsix extension/package.json | jq -r '.version')
+          node docs/fft-034.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
           for mode in native wasm; do
-            node docs/bench-033.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" > "measurements/$mode.json"
+            node docs/bench-034.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" > "measurements/$mode.json"
             for dir in old new; do
               /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"
             done

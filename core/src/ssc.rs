@@ -115,6 +115,17 @@ pub fn compile(text: &str) -> Result<Value> {
             "f==D*v",
             "Translational Damper",
         ),
+        (
+            "mechanical.rotational.rotational",
+            "w",
+            "t",
+            "rad/s",
+            "N*m",
+            "D",
+            "N*m/(rad/s)",
+            "t==D*w",
+            "Rotational Damper",
+        ),
     ] {
         if through_attr != through
             || !pair(

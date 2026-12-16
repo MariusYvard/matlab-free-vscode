@@ -1,7 +1,10 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch', 'sequence'] as const
+export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch', 'sequence', 'simulateBinary', 'projectBinary', 'putMatrix', 'getMatrix'] as const
+export function binaryReply(op:Operation) {
+    return op.startsWith('save') || op==='simulateBinary' || op==='projectBinary' || op==='getMatrix'
+}
 export function sequenceFrame(scripts: readonly string[]) {
     if (!Array.isArray(scripts) || !scripts.length || scripts.length > 32)
         throw Error('Séquence de 1 à 32 scripts attendue')
@@ -51,6 +54,6 @@ export class Core {
         const n = this.api.process(operations.indexOf(operation))
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
-        return operation.startsWith('save') ? Uint8Array.from(output) : JSON.parse(output.toString())
+        return binaryReply(operation) ? Uint8Array.from(output) : JSON.parse(output.toString())
     }
 }

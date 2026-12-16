@@ -9,7 +9,14 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.33.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.34.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.34.0
+
+- **Transferts binaires** — les traces de simulation passent par des colonnes de doubles. L’API de session propose aussi la lecture et l’écriture directe de matrices réelles et complexes.
+- **Analyse du signal** — exécutez [temps_frequence.m](examples/temps_frequence.m) pour suivre une fréquence croissante dans un [spectrogramme](docs/signal-034.md). Le moteur vérifie les entrées de sinus et cosinus répétés avant de réutiliser un résultat.
+- **Diagrammes blocs** — ouvrez [quantification.mdl](examples/quantification.mdl) et superposez la rampe et les deux sorties dans l’oscilloscope. La [palette de 56 blocs](docs/quantification.md) comprend six ajouts.
+- **Mécanique** — simulez [torsion.mdl](examples/torsion.mdl) pour suivre la vitesse d’un arbre amorti. Les [réseaux en rotation](docs/rotation.md) sont expérimentaux.
 
 ## Version 0.33.0
 

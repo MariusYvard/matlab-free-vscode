@@ -1,6 +1,7 @@
 //! Single-session API shared by the CLI and the WebAssembly worker.
 mod adaptive;
 mod arrays;
+mod binary;
 mod cache;
 mod control;
 mod dae;
@@ -180,7 +181,7 @@ pub fn frames(input: &str) -> Value {
 
 // Only the request and its final results cross the worker boundary. Each
 // request owns its workspace, including when a native request falls back to WASM.
-fn project_simulation(bytes: &[u8]) -> Result<Value> {
+fn project_simulation(bytes: &[u8], columns: Option<&mut Vec<Vec<f64>>>) -> Result<Value> {
     let cut = bytes
         .iter()
         .position(|&b| b == 0)
@@ -190,7 +191,7 @@ fn project_simulation(bytes: &[u8]) -> Result<Value> {
     let mut doc = diagram(&bytes[cut + 1..])?;
     let system = doc["systems"].get_mut(0).ok_or("Modèle absent")?;
     let Some(code) = code else {
-        return simulate(system, duration, step, input);
+        return simulation::simulate_into(system, duration, step, input, columns);
     };
     let mut local = Session::default();
     local.execute(&code, &BTreeMap::new(), false)?;
@@ -292,7 +293,14 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
 pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
     let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
     let reply = match op {
-        24 => project_simulation(bytes)?,
+        24 => project_simulation(bytes, None)?,
+        28 => {
+            let mut columns = vec![];
+            let report = project_simulation(bytes, Some(&mut columns))?;
+            return binary::traces(report, columns);
+        }
+        29 => return binary::put(session, bytes),
+        30 => return binary::get(session, text()?),
         25 => return isolated_batch(bytes),
         26 => return sequence(session, bytes),
         0 | 23 => {
@@ -334,9 +342,15 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
             json!(true)
         }
         13 => figure(bytes)?,
-        14 => {
+        14 | 27 => {
             let (system, duration, step, input): (Value, f64, f64, f64) =
                 serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            if op == 27 {
+                let mut columns = vec![];
+                let report =
+                    simulation::simulate_into(&system, duration, step, input, Some(&mut columns))?;
+                return binary::traces(report, columns);
+            }
             simulate(&system, duration, step, input)?
         }
         11 => script::analysis::analyze(text()?),

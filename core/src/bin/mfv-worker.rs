@@ -15,7 +15,7 @@ fn serve(mut input: impl Read, output: impl Write) -> io::Result<()> {
         let op = u32::from_le_bytes(header[..4].try_into().unwrap());
         let len = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
         let limit = if op == 17 { 128 } else { 32 };
-        if op > 26 || len > limit * 1024 * 1024 || (op == 26 && len > 1024 * 1024) {
+        if op > 30 || len > limit * 1024 * 1024 || (op == 26 && len > 1024 * 1024) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         buf.resize(len, 0);
@@ -69,7 +69,7 @@ mod tests {
             &[0][..],
             &[0, 0, 0, 0, 5, 0, 0, 0, 1],
             &[0, 0, 0, 0, 1, 0, 0, 2],
-            &[27, 0, 0, 0, 0, 0, 0, 0],
+            &[31, 0, 0, 0, 0, 0, 0, 0],
         ] {
             assert!(serve(input, io::sink()).is_err());
         }

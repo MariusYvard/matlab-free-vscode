@@ -6,7 +6,7 @@ type Request = { operation: Operation, data: Uint8Array | string }
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence'])
+const changes = new Set<Operation>(['run','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix'])
 const journal: Request[] = []
 let size = 0
 
@@ -63,9 +63,9 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
 // workspace. In particular inspect returns the current variable summary.
 const isolated = new Set<Operation>([
     'extract','frames','analyze','diagram','figure','simulate','models','saveSlx',
-    'toolbox','component','validateMex','simulateProject','evaluateBatch'
+    'toolbox','component','validateMex','simulateProject','evaluateBatch','simulateBinary','projectBinary'
 ])
-const intensive = new Set<Operation>(['simulate','simulateProject','evaluateBatch','loadXlsx','saveXlsx'])
+const intensive = new Set<Operation>(['simulate','simulateProject','simulateBinary','projectBinary','evaluateBatch','loadXlsx','saveXlsx'])
 type Engine = 'wasm' | 'native'
 let workspace: Engine | undefined
 let local: Core | undefined

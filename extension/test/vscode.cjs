@@ -56,6 +56,9 @@ exports.run = async function () {
     const chain = api.createSession()
     try {
         const result = await chain.evaluateSequence(['p=6;', 'disp(p*7)'])
+        await chain.setMatrix('samples',2,2,new Float64Array([1,2,3,4]))
+        await chain.evaluate('scaled = p*samples;')
+        assert.deepEqual(Array.from((await chain.getMatrix('scaled')).real),[6,12,18,24])
         assert.equal(result.steps[1].text,'42\n')
         assert.equal((await chain.evaluate('disp(p)')).text,'6\n')
         assert.equal((await api.evaluate('disp(cross([1 0 0],[0 1 0]))')).text,'0\t0\t1\n')

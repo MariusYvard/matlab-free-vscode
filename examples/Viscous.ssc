@@ -1,0 +1,20 @@
+component Viscous
+    nodes
+        rotor = foundation.mechanical.rotational.rotational;
+        base = foundation.mechanical.rotational.rotational;
+    end
+    parameters
+        D = {4, 'N*m/(rad/s)'};
+    end
+    variables
+        speed = {0, 'rad/s'};
+        torque = {0, 'N*m'};
+    end
+    branches
+        torque : rotor.t -> base.t;
+    end
+    equations
+        speed == rotor.w - base.w;
+        torque == D * speed;
+    end
+end

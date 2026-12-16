@@ -8,6 +8,8 @@ const signatures: Record<string,string> = {
     conv2:"conv2(A,B,'same')",hilbert:"hilbert(x,n)",conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
     trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',movmin:'movmin(x,k,dim)',movmax:'movmax(x,k,dim)',movmean:'movmean(x,k,dim)',movsum:'movsum(x,k,dim)',diff:'diff(x,n,dim)',cumsum:'cumsum(x,dim)',cumprod:'cumprod(x,dim)',
     pwelch:'[P,f] = pwelch(x,window,noverlap,nfft,fs)',periodogram:'[P,f] = periodogram(x,[],nfft,fs)',
+    spectrogram:'[S,f,t,P] = spectrogram(x,window,noverlap,nfft,fs)',
+    tukeywin:'tukeywin(n,0.5)',gausswin:'gausswin(n,2.5)',blackmanharris:"blackmanharris(n,'periodic')",
     quiver:'quiver(X,Y,U,V)',ode15i:'[t,y] = ode15i(F,tspan,y0,yp0)',
     rms:'rms(x)',hann:"hann(n,'periodic')",hamming:'hamming(n)',rectwin:'rectwin(n)',
     ss:'ss(A,B,C,D,Ts)',ssdata:'[A,B,C,D,Ts] = ssdata(sys)',pid:'pid(Kp,Ki,Kd,Tf,Ts)',

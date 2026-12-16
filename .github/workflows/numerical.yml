@@ -10,6 +10,7 @@ on:
       - 'core/examples/timings.rs'
       - 'extension/package-lock.json'
       - 'extension/src/Core.ts'
+      - 'extension/src/Binary.ts'
       - 'extension/src/worker.ts'
       - 'extension/src/Native.ts'
       - 'extension/src/RustSession.ts'

@@ -1,0 +1,103 @@
+Model {
+  Name "Oscillateur de torsion"
+  System {
+    Block {
+      BlockType Reference
+      Name "Ressort"
+      SID "1"
+      Position [50, 100, 180, 164]
+      SourceType "Rotational Spring"
+      spr_rate "8"
+      spr_rate_unit "N*m/rad"
+      InitialAngle "0"
+      InitialAngle_unit "rad"
+    }
+    Block {
+      BlockType Reference
+      Name "Amortisseur"
+      SID "2"
+      Position [260, 100, 390, 164]
+      SourceType "Rotational Damper"
+      D "4"
+      D_unit "N*m/(rad/s)"
+    }
+    Block {
+      BlockType Reference
+      Name "Volant"
+      SID "3"
+      Position [440, 30, 570, 94]
+      SourceType "Inertia"
+      inertia "2"
+      inertia_unit "kg*m^2"
+      InitialSpeed "60"
+      InitialSpeed_unit "rpm"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "4"
+      Position [250, 265, 380, 329]
+      SourceType "Mechanical Rotational Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Vitesse"
+      SID "5"
+      Position [465, 160, 595, 224]
+      SourceType "Ideal Rotational Motion Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Convertisseur"
+      SID "6"
+      Position [675, 160, 805, 224]
+      SourceType "PS-Simulink Converter"
+      Unit "rad/s"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "7"
+      Position [880, 160, 1010, 224]
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#lconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+  }
+}

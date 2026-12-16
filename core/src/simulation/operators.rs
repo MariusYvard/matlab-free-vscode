@@ -113,6 +113,7 @@ pub(super) enum Formula {
     DynamicLimits(bool),
     Abs,
     Sign,
+    Quantizer(f64),
     Bias(f64),
     Product(Vec<bool>),
     MinMax(bool),
@@ -131,14 +132,26 @@ impl Formula {
                 .ok_or("2 à 32 entrées attendues")
         };
         Ok(match kind {
-            "Math" | "Sqrt" | "Trigonometry" => {
+            "Quantizer" => {
+                let q = scalar(prop("QuantizationInterval").unwrap_or("0.5"), bindings)?;
+                if !q.is_finite() || q <= 0. {
+                    return Err("Pas de quantification strictement positif requis".into());
+                }
+                (Self::Quantizer(q), 1)
+            }
+            "Math" | "Sqrt" | "Trigonometry" | "Rounding" => {
                 let default = match kind {
                     "Math" => "exp",
                     "Sqrt" => "sqrt",
+                    "Rounding" => "floor",
                     _ => "sin",
                 };
                 let (fun, n): (fn(f64, f64) -> f64, usize) =
                     match (kind, prop("Operator").unwrap_or(default)) {
+                        ("Rounding", "floor") => (|x, _| x.floor(), 1),
+                        ("Rounding", "ceil") => (|x, _| x.ceil(), 1),
+                        ("Rounding", "fix") => (|x, _| x.trunc(), 1),
+                        ("Rounding", "round") => (|x, _| x.round(), 1),
                         ("Math", "square") => (|x, _| x * x, 1),
                         ("Math", "reciprocal") => (|x, _| x.recip(), 1),
                         ("Math", "exp") => (|x, _| x.exp(), 1),
@@ -259,6 +272,7 @@ impl Formula {
                 }
             }
             Self::Abs => a.abs(),
+            Self::Quantizer(q) => (a / q).round() * q,
             Self::Sign => {
                 if a == 0. {
                     0.
