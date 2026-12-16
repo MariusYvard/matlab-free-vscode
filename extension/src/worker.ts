@@ -78,8 +78,19 @@ function prefersNative({ operation, data }: Request) {
     const code = typeof data === 'string' ? data : Buffer.from(data).toString()
     // Bounded lexical hints only. No timing probes or speculative execution.
     const source = operation === 'project' ? code : code.replace(/%[^\r\n]*/g, '')
-    return /\\|\b(?:svd|eig|pinv|lu|qr|chol|ode\d+[a-z]*|integral|fsolve|lsqnonlin|filter|filtfilt|step|sim|mtimes|expm)\s*\(/i.test(source)
-        || (/\b(?:reshape|ones|zeros|randn?|eye)\s*\(/i.test(source) && /(?:^|[^.])[*^]/.test(source))
+    if (/\\|\b(?:svd|eig|pinv|lu|qr|chol|ode\d+[a-z]*|integral|fsolve|lsqnonlin|sim|mtimes|expm)\s*\(/i.test(source)) return true
+    if (MFV_TARGET === 'linux-x64' && /\b(?:fft|ifft)\s*\(/i.test(source)) return true
+    const windows = MFV_TARGET === 'win32-x64'
+    if (!windows && /\b(?:filter|filtfilt|step)\s*\(/i.test(source)) return true
+    if (!/(?:^|[^.])[*^]/.test(source)) return false
+    if (!windows) return /\b(?:reshape|ones|zeros|randn?|eye)\s*\(/i.test(source)
+    // On Windows IPC dominates smaller products. Match literal dimensions
+    // without parsing or evaluating the arguments of a constructor.
+    const sizes = /\b(?:reshape\s*\([^;\n]{1,256}?,|(?:ones|zeros|randn?|eye)\s*\()\s*(\d+)\s*[,)]/gi
+    for (const match of source.matchAll(sizes)) {
+        if (Number(match[1]) >= 192) return true
+    }
+    return false
 }
 
 async function automatic(request: Request | {operation:'runtime'}) {

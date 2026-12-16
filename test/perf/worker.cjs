@@ -47,6 +47,9 @@ async function main(){
             if(i>=5)samples.warm.push(performance.now()-start)
         }
     })
+    const portable = process.platform === 'win32'
+        ? ['matrix','power','fourier','filtering','response']
+        : process.platform === 'linux' && process.arch === 'x64' ? [] : ['fourier']
     for(const key of ['matrix','large','power','fourier','filtering','singular','response','simulation']){
         await session(file,async call=>{
             const sim=key==='simulation'
@@ -62,7 +65,7 @@ async function main(){
             samples[key]=times
             if(sim)fs.writeFileSync(path.join(out,backend+'-simulation.json'),JSON.stringify(result.traces[0].values))
             else fs.writeFileSync(path.join(out,backend+'-'+key+'.mat'),await call('save',''))
-        },undefined,key==='fourier'?'wasm':'native')
+        },undefined,portable.includes(key) ? 'wasm' : 'native')
     }
     fs.writeFileSync(path.join(out,backend+'.json'),JSON.stringify(samples))
 }

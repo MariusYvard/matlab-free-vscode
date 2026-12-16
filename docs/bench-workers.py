@@ -1,5 +1,6 @@
-"""Alternate the two trusted extracted 0.25 VSIX workers against MATLAB reference files."""
+"""Compare fixed and automatic modes of trusted extracted VSIX workers against MATLAB reference files."""
 from pathlib import Path
+from itertools import permutations
 import json
 import subprocess
 import sys
@@ -11,12 +12,12 @@ from scipy.io import loadmat
 here = Path(__file__).resolve().parents[1]/'test'/'perf'
 portable, native, references, destination = map(Path, sys.argv[1:])
 model = references/'parity'/'mfv_decay.slx'
-workers = {'vsix': portable, 'native': native}
+workers = {'vsix': portable, 'native': native, 'auto': native}
 keys = ['matrix', 'large', 'power', 'fourier', 'filtering', 'singular', 'response', 'simulation']
 samples = []
-for i in range(6):
+for i, order in enumerate(permutations(workers)):
     trial = {}
-    for key in (list(workers) if i % 2 == 0 else list(reversed(workers))):
+    for key in order:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             subprocess.run(['node', here/'worker.cjs', workers[key], out, model, key],
@@ -29,7 +30,7 @@ for i in range(6):
                 assert ref.shape == actual.shape and actual.size and np.isfinite(actual).all()
                 np.testing.assert_allclose(actual, ref, rtol=2e-7, atol=2e-9)
     samples.append(trial)
-    print('Pair', i+1, 'checked', flush=True)
+    print('Series', i+1, 'checked', flush=True)
 cases = {}
 for case in ['cold', 'warm', *keys]:
     timings = {}
