@@ -9,7 +9,15 @@
 
 Par **Marius Yvard**.
 
-**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.29.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+**Ouvrez des scripts MATLAB et des fichiers de données dans VS Code.** La version 0.30.0 propose un moteur Rust natif et une édition portable WebAssembly. Le VSIX peut exécuter un sous-ensemble de scripts sans installer de moteur externe.
+
+## Version 0.30.0
+
+- **Filtrage.** Essayez `examples/filtrage_zero_phase.m` pour comparer le signal brut et le résultat de `fir1` puis `filtfilt`. La FFT portable utilise SIMD128 pour reconstituer le spectre des signaux réels.
+- **Sous-systèmes.** Ouvrez `examples/activation.mdl` et simulez 8 secondes avec un pas de 1 seconde. Le retard avance seulement quand la commande est positive. Le moteur accepte aussi le déclenchement discret sur front montant, descendant ou les deux.
+- **Éditeur de diagrammes.** Dans la catégorie *Électromécanique*, reliez une constante à un pont en H moyenné, puis à un moteur CC et à un oscilloscope. `examples/moteur.mdl` fournit ce montage avec une alimentation de 24 V. Choisissez `speed` pour la vitesse en rad/s ou `current` pour le courant en A. Un abaisseur moyenné est également disponible.
+
+Les commandes sont échantillonnées sur la grille de simulation. Le moteur et les convertisseurs sont des blocs locaux à signaux scalaires. La commutation détaillée et l’import général des réseaux Simscape restent à développer.
 
 ## Version 0.29.0
 

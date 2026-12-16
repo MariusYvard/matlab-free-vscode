@@ -291,6 +291,9 @@ impl<'a> Parser<'a> {
             if name == "pcg" {
                 return crate::sparse::pcg(args, nout);
             }
+            if matches!(name, "fir1" | "filtfilt") {
+                return crate::dsp::call(name, args, nout);
+            }
             if name == "butter" {
                 return crate::signal::butter(args, nout);
             }

@@ -51,3 +51,6 @@ rotated=[1i 1;0 -1i]^13;
 bigA=reshape(sin(1:57599),239,241);
 bigB=reshape(cos(1:53743),241,223);
 largeProduct=bigA*bigB;
+
+zeroPhase=filtfilt([0.25 0.5 0.25],1,cos((0:63)*0.1));
+fftProbe=fft(sin(1:1024));

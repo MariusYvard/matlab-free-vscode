@@ -91,6 +91,40 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
     })
 }
 
+// The WASM worker already uses RustFFT's fixed-width SIMD kernels.
+// Keep the two components of a complex pair in one register during unpacking.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline(always)]
+fn recombine(x: &mut Z, y: &mut Z, w: Z) {
+    use std::arch::wasm32::*;
+    let a = f64x2(x.re, x.im);
+    let b = f64x2(y.re, -y.im);
+    let even = f64x2_mul(f64x2_add(a, b), f64x2_splat(0.5));
+    let delta = f64x2_sub(a, b);
+    let swapped = i64x2_shuffle::<1, 0>(delta, delta);
+    let odd = f64x2_add(
+        f64x2_mul(delta, f64x2_splat(w.re)),
+        f64x2_mul(swapped, f64x2(-w.im, w.im)),
+    );
+    let left = f64x2_add(even, odd);
+    let right = f64x2_sub(even, odd);
+    *x = Z::new(f64x2_extract_lane::<0>(left), f64x2_extract_lane::<1>(left));
+    *y = Z::new(
+        f64x2_extract_lane::<0>(right),
+        -f64x2_extract_lane::<1>(right),
+    );
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+#[inline(always)]
+fn recombine(x: &mut Z, y: &mut Z, w: Z) {
+    let v = y.conj();
+    let even = (*x + v) * 0.5;
+    let odd = (*x - v) * w;
+    *x = even + odd;
+    *y = (even - odd).conj();
+}
+
 // Work only on the independent half-spectrum, returning the Nyquist bin.
 // Combining symmetric pairs in disjoint slices avoids scattered mirror writes.
 fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
@@ -109,11 +143,7 @@ fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
     data[0] = Z::from(dc.re + dc.im);
     let (a, b) = data[1..].split_at_mut(pairs);
     for ((x, y), w) in a.iter_mut().zip(b.iter_mut().rev()).zip(&plan.twiddles) {
-        let v = y.conj();
-        let even = (*x + v) * 0.5;
-        let odd = (*x - v) * *w;
-        *x = even + odd;
-        *y = (even - odd).conj();
+        recombine(x, y, *w);
     }
     if half.is_multiple_of(2) {
         data[half / 2].im *= -1.;
@@ -134,7 +164,7 @@ fn real_fft(data: &mut [Z], mirror: bool) {
     }
 }
 
-// Fill a new buffer exactly once. Reuse one plan across all contiguous lanes.
+// Pack directly into the destination. Reuse one plan across all contiguous lanes.
 fn real_columns(src: &[Z], n: usize) -> Vec<Z> {
     let mut dst = Vec::with_capacity(src.len());
     with_plan(n / 2, false, |plan| {
@@ -148,8 +178,11 @@ fn real_columns(src: &[Z], n: usize) -> Vec<Z> {
             );
             let nyquist = packed(plan, &mut dst[base..]);
             dst.push(nyquist);
-            for j in (base + 1..base + n / 2).rev() {
-                dst.push(dst[j].conj());
+            // Reserve the entire lane up front, then mirror contiguous slices.
+            dst.resize(base + n, Z::default());
+            let (left, right) = dst[base..].split_at_mut(n / 2);
+            for (to, from) in right[1..].iter_mut().zip(left[1..].iter().rev()) {
+                *to = from.conj();
             }
         }
     });

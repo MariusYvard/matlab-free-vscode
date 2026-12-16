@@ -130,6 +130,7 @@ enum Op {
     Sine(f64, f64, f64, f64),
     Square(f64, f64),
     Gain(f64),
+    Converter(f64, f64),
     Saturate(f64, f64),
     DeadZone(f64, f64),
     Sum(Vec<f64>),
@@ -155,6 +156,7 @@ impl Block {
             | Op::Backlash { .. }
             | Op::Relay { .. }
             | Op::Slew { .. }
+            | Op::Converter(..)
             | Op::Gain(_)
             | Op::Sum(_)
             | Op::Saturate(..)
@@ -367,6 +369,14 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "nPolePairs",
             "pm_flux_linkage",
             "theta_constant",
+            "DCBus",
+            "ArmatureR",
+            "ArmatureL",
+            "Inertia",
+            "MotorK",
+            "Friction",
+            "InitialSpeed",
+            "InitialCurrent",
             "gainval",
             "R",
             "c",
@@ -1014,6 +1024,55 @@ fn parse(
             }
             (Op::Saturate(lo, hi), 1)
         }
+        "AveragedHBridge" | "AveragedBuck" => {
+            let bus = num("DCBus", 24.)?;
+            if !bus.is_finite() || bus <= 0. {
+                return Err("Tension de bus positive attendue".into());
+            }
+            (
+                Op::Converter(bus, if kind == "AveragedBuck" { 0. } else { -1. }),
+                1,
+            )
+        }
+        "DCMotor" => {
+            let r = num("ArmatureR", 1.)?;
+            let l = num("ArmatureL", 0.1)?;
+            let j = num("Inertia", 0.01)?;
+            let k = num("MotorK", 0.1)?;
+            let f = num("Friction", 0.01)?;
+            let x0 = [num("InitialCurrent", 0.)?, num("InitialSpeed", 0.)?];
+            if [r, l, j, k].iter().any(|&v| v <= 0. || !v.is_finite())
+                || f < 0.
+                || !f.is_finite()
+                || x0.iter().any(|v| !v.is_finite())
+            {
+                return Err("Paramètres du moteur CC invalides".into());
+            }
+            // SI, x = [armature current, angular velocity], no external load.
+            let output = match prop("MotorOutput").unwrap_or("speed") {
+                "current" => 0,
+                "speed" => 1,
+                _ => return Err("Sortie moteur inconnue".into()),
+            };
+            let a = [[-r / l, -k / l], [k / j, -f / j]];
+            let sys = State::from_matrices(
+                Matrix::new(2, 2, |i, j| a[i][j])?,
+                Matrix::new(2, 1, |i, _| if i == 0 { 1. / l } else { 0. })?,
+                Matrix::new(1, 2, |_, i| if i == output { 1. } else { 0. })?,
+                0.,
+            )?;
+            let start = state.len();
+            state.extend(x0);
+            (
+                Op::Dynamic {
+                    sys,
+                    start,
+                    stride: 0,
+                    held: 0.,
+                },
+                1,
+            )
+        }
         "Gain" => (Op::Gain(num("Gain", 1.)?), 1),
         "Sum" | "Add" => {
             let signs = prop("Inputs").unwrap_or("++").trim();
@@ -1205,7 +1264,9 @@ pub(crate) fn endpoint<'a>(s: &'a str, direction: &str) -> Result<(&'a str, usiz
     }
 }
 
+mod conditional;
 struct Network {
+    conditional: Option<conditional::Controls>,
     blocks: Vec<Block>,
     order: Vec<usize>,
     values: Vec<f64>,
@@ -1276,6 +1337,15 @@ impl Network {
                 degree[b] += 1
             }
         }
+        let conditional = conditional::Controls::compile(
+            raw,
+            &ids,
+            &blocks,
+            state,
+            &sys["bindings"],
+            &mut successors,
+            &mut degree,
+        )?;
         // Explicit sample periods are inherited by the first-order hold from its source.
         for i in 0..blocks.len() {
             if matches!(blocks[i].op, Op::LinearHold { .. }) {
@@ -1327,6 +1397,7 @@ impl Network {
             );
         }
         Ok(Self {
+            conditional,
             order,
             values: vec![0.; blocks.len()],
             blocks,
@@ -1336,6 +1407,23 @@ impl Network {
         let v = &mut self.values;
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
+            let mut x = x;
+            if let Some(c) = &self.conditional {
+                if let Some(k) = c.owner[i] {
+                    let gate = c.gates[k].as_ref().unwrap();
+                    if tick.is_none() || !gate.active {
+                        v[i] = if tick.is_some() && c.reset_output[i] {
+                            c.initial_output[i]
+                        } else {
+                            c.held[i]
+                        };
+                        continue;
+                    }
+                    if gate.restarting {
+                        x = &c.initial_state;
+                    }
+                }
+            }
             v[i] = match op {
                 Op::SampledSource(s, stride, held) => {
                     if tick.is_some_and(|k| k % stride == 0) {
@@ -1442,6 +1530,7 @@ impl Network {
                     u - u.clamp(*lo, *hi)
                 }
                 Op::Saturate(lo, hi) => v[inputs[0]].clamp(*lo, *hi),
+                Op::Converter(bus, min) => bus * v[inputs[0]].clamp(*min, 1.),
                 Op::Gain(g) => v[inputs[0]] * g,
                 Op::Sum(weights) => weights.iter().zip(inputs).map(|(s, &j)| s * v[j]).sum(),
                 Op::Dynamic {
@@ -1477,6 +1566,11 @@ impl Network {
                     ..
                 } => previous.map_or(*initial, |(at, y)| y + slope * (t - at)),
                 Op::Sink => 0.,
+            };
+            if let Some(c) = &mut self.conditional {
+                if let (Some(gate), Some(_)) = (&mut c.gates[i], tick) {
+                    gate.sample(v[i]);
+                }
             }
         }
     }
@@ -1484,6 +1578,24 @@ impl Network {
     fn latch(&mut self, x: &mut [f64], tick: usize, t: f64) {
         let mut next = [0.; 16];
         for (i, b) in self.blocks.iter_mut().enumerate() {
+            if let Some(c) = &mut self.conditional {
+                if let Some(gate) = &mut c.gates[i] {
+                    gate.commit(self.values[i]);
+                }
+                if let Some(k) = c.owner[i] {
+                    c.held[i] = self.values[i];
+                    let gate = c.gates[k].as_ref().unwrap();
+                    if !gate.active {
+                        continue;
+                    }
+                    if gate.restarting {
+                        if let Op::Dynamic { start, ref sys, .. } = b.op {
+                            let range = start..start + sys.order();
+                            x[range.clone()].copy_from_slice(&c.initial_state[range]);
+                        }
+                    }
+                }
+            }
             match &mut b.op {
                 Op::LinearHold {
                     previous,
@@ -1810,22 +1922,23 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
             tr
         })
         .collect();
-    let sampled = model.blocks.iter().any(|b| {
-        matches!(b.op,Op::Dynamic{stride,..} if stride>0)
-            || matches!(
-                b.op,
-                Op::Relay { .. }
-                    | Op::Slew { .. }
-                    | Op::Machine(_)
-                    | Op::Limited(_)
-                    | Op::Transport { .. }
-                    | Op::Backlash { .. }
-                    | Op::SampledSource(..)
-                    | Op::LinearHold { .. }
-                    | Op::DigitalClock(..)
-                    | Op::Delay(_)
-            )
-    });
+    let sampled = model.conditional.is_some()
+        || model.blocks.iter().any(|b| {
+            matches!(b.op,Op::Dynamic{stride,..} if stride>0)
+                || matches!(
+                    b.op,
+                    Op::Relay { .. }
+                        | Op::Slew { .. }
+                        | Op::Machine(_)
+                        | Op::Limited(_)
+                        | Op::Transport { .. }
+                        | Op::Backlash { .. }
+                        | Op::SampledSource(..)
+                        | Op::LinearHold { .. }
+                        | Op::DigitalClock(..)
+                        | Op::Delay(_)
+                )
+        });
     Ok(
         json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
     )

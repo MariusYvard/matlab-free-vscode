@@ -317,7 +317,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         const name=b.name.replace(/\s+/g,' ')
         const description=name===component?name:`${name} · ${component}`
         const short=Object.prototype.hasOwnProperty.call(symbols,component)?symbols[component]:component
-        const symbol=({ModelReference:'↗ modèle',RateTransition:'Ts',UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:compact?short:component,Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
+        const symbol=({EnablePort:'EN',TriggerPort:'↕',AveragedBuck:'DC ↓',AveragedHBridge:'± DC',DCMotor:p.MotorOutput==='current'?'M · A':'M · rad/s',ModelReference:'↗ modèle',RateTransition:'Ts',UnitDelay:'z⁻¹',ZeroOrderHold:'ZOH',DiscreteTransferFcn:'G(z)',StateSpace:'A B C D',DiscreteStateSpace:'SS(z)',PIDController:'PID',DiscretePIDController:'PID(z)',Reference:compact?short:component,Gain:'× '+(p.Gain||'1'),Sum:p.Inputs||'++',Integrator:'1/s',Inport:'IN',Outport:'OUT',Scope:'∿',Constant:p.Value||'1',SubSystem:'⊞',Step:'↱',TransferFcn:(p.Numerator||'[1]')+' / '+(p.Denominator||'[1 1]')} as Record<string,string>)[b.type]
         const glyph=typeof symbol==='string'?symbol:b.type
         const max=Math.max(1,Math.floor((b.w-4)/7))
         const text=glyph.length<=max?glyph:max<3?glyph[0]:glyph.slice(0,max-1)+'…'

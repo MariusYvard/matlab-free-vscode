@@ -273,3 +273,29 @@ with tempfile.TemporaryDirectory() as tmp:
         np.testing.assert_allclose(got['x'],np.linalg.solve(h,b[:,0:1]),rtol=1e-8,atol=1e-10)
         assert got['flag'].item()==0 and got['relres'].item()<=1e-10
 print('4 complex sparse systems checked in both directions and with PCG')
+
+with tempfile.TemporaryDirectory() as tmp:
+    from scipy import signal
+    script = Path(tmp) / 'filters.m'
+    dst = Path(tmp) / 'out.mat'
+    script.write_text("""
+lp=fir1(12,0.3);
+hp=fir1(11,0.3,'high');
+bp=fir1(15,[0.25 0.6]);
+bs=fir1(13,[0.25 0.6],'stop');
+x=cos((0:127)*0.13)+1i*sin((0:127)*0.47);
+y=filtfilt([0.3 0.1],[2 -1.2 0.3],x);
+z=filtfilt(lp,1,[real(x).' imag(x).']);
+""", encoding='utf-8')
+    cli('run', script, '--save', dst)
+    wave = io.loadmat(dst)
+    for var, taps, edge, mode in [
+            ('lp', 13, .3, 'lowpass'), ('hp', 13, .3, 'highpass'),
+            ('bp', 16, [.25, .6], 'bandpass'), ('bs', 15, [.25, .6], 'bandstop')]:
+        expected = signal.firwin(taps, edge, pass_zero=mode)
+        np.testing.assert_allclose(wave[var], expected[None, :], atol=2e-14)
+    x = wave['x']
+    np.testing.assert_allclose(wave['y'], signal.filtfilt([.3, .1], [2, -1.2, .3], x, padlen=6), atol=1e-13)
+    expected = signal.filtfilt(wave['lp'][0], [1], np.column_stack((x.real.T, x.imag.T)), axis=0, padlen=36)
+    np.testing.assert_allclose(wave['z'], expected, atol=1e-13)
+    print("fir1 and filtfilt: 4 FIR designs, complex IIR and two-column FIR checked against SciPy")

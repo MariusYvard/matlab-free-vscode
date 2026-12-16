@@ -22,6 +22,8 @@ const signatures: Record<string,string> = {
     lsqnonlin:'[x,resnorm,residual,exitflag,output] = lsqnonlin(fun,x0,lb,ub)',
     fsolve:'[x,fval,exitflag,output] = fsolve(fun,x0)',
     pcg:'[x,flag,relres,iter,resvec] = pcg(A,b,tol,maxit,M)',mldivide:'mldivide(A,B)',mrdivide:'mrdivide(B,A)',
+    fir1:"b = fir1(n,Wn,'low' | 'high' | 'bandpass' | 'stop')",
+    filtfilt:"y = filtfilt(b,a,x)",
     butter:"[b,a] = butter(n,[f1 f2],'bandpass')",
     sparse:'sparse(i,j,v,m,n)',speye:'speye(m,n)',full:'full(S)',issparse:'issparse(A)',
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',

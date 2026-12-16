@@ -108,6 +108,16 @@ pub fn save_slx(src: &[u8]) -> Result<Vec<u8>> {
             body += "</Block>";
         }
         let pin = |v: &Value, key: &str| -> Result<String> {
+            if key == "in:" {
+                if let Some((name, mode @ ("enable" | "trigger"))) =
+                    v.as_str().and_then(|p| p.rsplit_once("#in:"))
+                {
+                    return Ok(format!(
+                        "{}#{mode}:1",
+                        ids.get(name).ok_or("Commande inconnue")?
+                    ));
+                }
+            }
             let (id, number) = crate::simulation::endpoint(v.as_str().ok_or("Port absent")?, key)?;
             Ok(format!(
                 "{}#{key}{}",

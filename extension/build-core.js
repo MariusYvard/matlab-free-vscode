@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const root = path.join(__dirname, '..')
 const target = 'wasm32-unknown-unknown'
-execFileSync('cargo', ['build', '--locked', '--release', '--lib', '--target', target], {
+execFileSync('cargo', ['rustc', '--locked', '--release', '--lib', '--target', target, '--', '-C', 'target-feature=+simd128'], {
     cwd: path.join(root, 'core'), stdio: 'inherit'
 })
 fs.mkdirSync('out', { recursive: true })

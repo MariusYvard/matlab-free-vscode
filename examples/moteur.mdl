@@ -1,0 +1,51 @@
+Model {
+  Name "moteur"
+  System {
+    Block {
+      BlockType Constant
+      Name "Consigne"
+      Position [20, 40, 130, 95]
+      Value "0.5"
+    }
+    Block {
+      BlockType AveragedHBridge
+      Name "Pont"
+      Position [180, 40, 290, 95]
+      DCBus "24"
+    }
+    Block {
+      BlockType DCMotor
+      Name "Moteur"
+      Position [345, 40, 455, 95]
+      ArmatureR "1"
+      ArmatureL "1"
+      MotorK "1"
+      Inertia "1"
+      Friction "1"
+      MotorOutput "speed"
+    }
+    Block {
+      BlockType Scope
+      Name "Vitesse"
+      Position [520, 40, 630, 95]
+    }
+    Line {
+      SrcBlock "Consigne"
+      SrcPort 1
+      DstBlock "Pont"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Pont"
+      SrcPort 1
+      DstBlock "Moteur"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Moteur"
+      SrcPort 1
+      DstBlock "Vitesse"
+      DstPort 1
+    }
+  }
+}

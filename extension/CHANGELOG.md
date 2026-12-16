@@ -1,5 +1,12 @@
 # Historique
 
+## 0.30.0
+
+- Reconstitution SIMD128 des spectres réels en WebAssembly.
+- Conception de filtres FIR par fenêtre de Hamming et filtrage aller-retour sur vecteurs ou colonnes.
+- Simulation discrète des sous-systèmes activés ou déclenchés, avec maintien ou réinitialisation.
+- Trois blocs électromécaniques dans l’éditeur, avec sélection du courant ou de la vitesse moteur.
+
 ## 0.29.0
 
 - Ajustement non linéaire par moindres carrés avec bornes simples.

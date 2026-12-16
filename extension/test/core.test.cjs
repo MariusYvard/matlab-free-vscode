@@ -342,10 +342,10 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,44)
+    assert.equal(Object.keys(catalog).length,47)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
-    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl']){
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
     }
@@ -737,4 +737,14 @@ test('0.29 packaged API handles scoped routing, drain charge and nonlinear fit',
     const fit=await api.evaluate(readFileSync('../examples/ajustement.m','utf8'))
     assert.ok(Math.abs(parseFloat(fit.text)-3)<1e-7)
     assert.equal(fit.plots.length,1)
+})
+
+test('0.30 packaged API runs conditional delays, a DC drive and zero-phase filtering',async()=>{
+    const api=bundle('Addons',{}).extensionApi()
+    const gated=await api.simulate(readFileSync('../examples/activation.mdl'),8,1)
+    assert.deepEqual(Array.from(gated.traces[0].values),[-1,9,1,1,1,2,5,5,5])
+    const drive=await api.simulate(readFileSync('../examples/moteur.mdl'),2,.01)
+    assert.ok(Math.abs(drive.traces[0].values[200]-6*(1-Math.exp(-2)*(Math.cos(2)+Math.sin(2))))<1e-7)
+    const filtered=await api.evaluate(readFileSync('../examples/filtrage_zero_phase.m','utf8'))
+    assert.equal(filtered.plots.length,2)
 })

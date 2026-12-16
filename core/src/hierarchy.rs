@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Ports {
+    control: Option<(&'static str, usize)>,
     sources: BTreeMap<usize, usize>,
     sinks: BTreeMap<usize, usize>,
 }
@@ -29,6 +30,7 @@ impl Graph {
             return Err("Hiérarchie trop profonde ou cyclique".into());
         }
         let sys = &systems[idx];
+        let first = self.blocks.len();
         let mut map = BTreeMap::new();
         let mut interface = Ports::default();
         for b in sys["blocks"].as_array().unwrap() {
@@ -58,7 +60,13 @@ impl Graph {
                 // Use instance IDs, not user names (names may contain slashes).
                 // Referenced models and atomic subsystems start a fresh routing domain.
                 let instance = self.visits + 1;
-                let isolated = kind == "ModelReference" || b["params"]["TreatAsAtomicUnit"] == "on";
+                let isolated = kind == "ModelReference"
+                    || b["params"]["TreatAsAtomicUnit"] == "on"
+                    || systems[child]["blocks"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|b| matches!(b["type"].as_str(), Some("EnablePort" | "TriggerPort")));
                 let child_scope = if isolated {
                     String::new()
                 } else {
@@ -87,6 +95,22 @@ impl Graph {
                     block["tagDomain"] = json!(domain);
                 }
                 block["id"] = json!(index.to_string());
+                if depth > 0 && matches!(kind, "EnablePort" | "TriggerPort") {
+                    let mode = if kind == "EnablePort" {
+                        "enable"
+                    } else {
+                        "trigger"
+                    };
+                    if interface.control.replace((mode, index)).is_some() {
+                        return Err("Commande combinée non prise en charge".into());
+                    }
+                    block["type"] = json!("Gain");
+                    block["params"] = json!({"Gain":"1"});
+                    block["condition"] = json!({
+                        "mode":if mode=="enable"{"enable"}else{b["params"]["TriggerType"].as_str().unwrap_or("rising")},
+                        "reset":b["params"]["StatesWhenEnabling"]=="reset"
+                    });
+                }
                 if depth > 0 && matches!(kind, "Inport" | "Outport") {
                     let pin = b["params"]["Port"]
                         .as_str()
@@ -101,6 +125,11 @@ impl Graph {
                     if pin == 0 || target.insert(pin, index).is_some() {
                         return Err("Numéro de port nul ou dupliqué".into());
                     }
+                    if kind == "Outport" {
+                        block["disableMode"] =
+                            json!(b["params"]["OutputWhenDisabled"].as_str().unwrap_or("held"));
+                        block["disabledValue"] = b["params"]["InitialOutput"].clone();
+                    }
                     block["type"] = json!("Gain");
                     block["params"] = json!({"Gain":"1"});
                 }
@@ -112,8 +141,36 @@ impl Graph {
                 return Err("Identifiant de bloc dupliqué".into());
             }
         }
+        if let Some((_, control)) = interface.control {
+            for (i, b) in self.blocks.iter_mut().enumerate().skip(first) {
+                if i == control {
+                    continue;
+                }
+                if b["condition"].is_object() || b["conditionId"].is_string() {
+                    return Err("Commandes imbriquées non prises en charge".into());
+                }
+                b["conditionId"] = json!(control.to_string());
+            }
+        }
         let translate = |s: &Value, src: bool| -> Result<String> {
             let raw = s.as_str().ok_or("Extrémité absente")?;
+            if !src {
+                if let Some((id, suffix)) = raw.rsplit_once('#') {
+                    let mode = match suffix {
+                        "in:enable" | "enable:1" => Some("enable"),
+                        "in:trigger" | "trigger:1" => Some("trigger"),
+                        _ => None,
+                    };
+                    if let Some(mode) = mode {
+                        let (_, index) = map
+                            .get(id)
+                            .and_then(|b| b.control)
+                            .filter(|(k, _)| *k == mode)
+                            .ok_or("Commande sans port correspondant")?;
+                        return Ok(format!("{index}#in:1"));
+                    }
+                }
+            }
             let dir = if src { "out:" } else { "in:" };
             let (id, port) = crate::simulation::endpoint(raw, dir)?;
             let ports = map.get(id).ok_or("Bloc de sous-système inconnu")?;

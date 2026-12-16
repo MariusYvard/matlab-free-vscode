@@ -3,6 +3,7 @@ mod adaptive;
 mod arrays;
 mod control;
 mod dae;
+mod dsp;
 mod electrical;
 mod exchange;
 mod figures;

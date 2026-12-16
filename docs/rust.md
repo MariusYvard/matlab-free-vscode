@@ -2,6 +2,31 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.30.0
+
+### Traitement du signal
+
+`fir1(n,Wn[,mode])` renvoie les coefficients en ligne. L’ordre entier va de 1 à 512. Une fréquence normalisée donne un passe-bas (`low`) ou un passe-haut (`high`), deux fréquences croissantes donnent un passe-bande (`bandpass`) ou un coupe-bande (`stop`). Les bornes sont strictement comprises entre zéro et Nyquist (1). Le moteur applique une fenêtre de Hamming symétrique et normalise le gain au centre de la première bande passante, à zéro ou à Nyquist selon le cas. Un ordre impair devient pair pour `high` et `stop`. Les fenêtres personnalisées et les autres options restent hors périmètre.
+
+`filtfilt(b,a,x)` accepte des coefficients réels finis et traite un vecteur ligne ou chaque colonne d’une matrice réelle ou complexe. Le calcul prolonge chaque extrémité par réflexion impaire sur `3*(max(length(a),length(b))-1)` échantillons, initialise chaque passe à l’équilibre, filtre en forme II transposée puis retire le prolongement. Il faut un signal plus long que ce prolongement, `a(1)` non nul et un gain continu défini. Limites de 4 096 coefficients par vecteur et 32 millions de produits taille × longueur du filtre. Les sections du second ordre et la compensation de filtres instables restent hors périmètre.
+
+### Commandes de sous-systèmes
+
+Le lecteur identifie `EnablePort` ou `TriggerPort` et leur liaison de commande MDL ou SLX. À chaque instant de grille, une valeur strictement positive active le premier. Le second utilise `TriggerType` parmi `rising`, `falling` et `either`, avec une commande précédente initialisée à zéro. Un franchissement passant par zéro compte une seule fois. Les étapes internes du solveur ne consomment aucun front. `StatesWhenEnabling` règle la reprise des états, `OutputWhenDisabled` le comportement des sorties, avec `held` ou `reset` et la valeur `InitialOutput`.
+
+Ce profil vise les gains, sommes, constantes, saturations, zones mortes, expressions scalaires et états discrets au pas de grille. Les commandes imbriquées ou combinées et les états continus internes sont refusés. Les impulsions entièrement entre deux instants de grille peuvent être manquées. Dans [activation.mdl](../examples/activation.mdl), la trace attendue de 0 à 8 s par pas de 1 s est `[-1 9 1 1 1 2 5 5 5]`.
+
+### Entraînement à courant continu
+
+Les trois blocs de la palette utilisent des signaux scalaires en unités SI. `AveragedHBridge` et `AveragedBuck` multiplient `DCBus` par une consigne limitée respectivement à [−1, 1] et [0, 1]. `DCMotor` reçoit cette tension et intègre deux états couplés à vide.
+
+```text
+ArmatureL · di/dt = V − ArmatureR · i − MotorK · ω
+Inertia · dω/dt = MotorK · i − Friction · ω
+```
+
+`InitialCurrent` et `InitialSpeed` valent zéro par défaut. `MotorOutput` sélectionne `speed` (rad/s) ou `current` (A). Les essais comparent la solution du [montage](../examples/moteur.mdl) à la réponse analytique pour des coefficients unitaires et une entrée de 12 V. Ces blocs n’émulent ni le format des composants physiques propriétaires ni les pertes de commutation, le couple résistant externe ou les ports mécaniques conservatifs.
+
 ## Ajouts de la 0.29.0
 
 ### Ajustement de données

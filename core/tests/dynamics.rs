@@ -642,3 +642,58 @@ fn scoped_routing_respects_subsystem_boundaries() {
         .unwrap_err()
         .contains("GotoTagVisibility"));
 }
+
+#[test]
+fn gated_delays_keep_their_own_clock() {
+    let source = include_str!("../../examples/activation.mdl");
+    let run = |m: &str| {
+        let doc = diagram(m.as_bytes()).unwrap();
+        simulate(&doc["systems"][0], 8., 1., 0.).unwrap()["traces"][0]["values"].clone()
+    };
+    assert_eq!(run(source), json!([-1., 9., 1., 1., 1., 2., 5., 5., 5.]));
+    assert_eq!(
+        run(&source.replace("held", "reset")),
+        json!([-1., 9., 1., -1., -1., 9., 5., -1., -1.])
+    );
+    let canonical = source
+        .replace("\r\n", "\n")
+        .replace("\"activation\"", "\"MATLABFreeDiagram\"");
+    let slx = mfv_core::save_slx(canonical.as_bytes()).unwrap();
+    let doc = diagram(&slx).unwrap();
+    assert_eq!(
+        simulate(&doc["systems"][0], 8., 1., 0.).unwrap()["traces"][0]["values"],
+        run(source)
+    );
+    let triggered = source
+        .replace("EnablePort", "TriggerPort")
+        .replace("enable", "trigger")
+        .replace("StatesWhenEnabling", "TriggerType");
+    let edge = |mode: &str| {
+        run(&triggered.replace("TriggerType \"held\"", &format!("TriggerType \"{mode}\"")))
+    };
+    assert_eq!(edge("rising"), json!([-1., 9., 9., 9., 9., 1., 1., 1., 1.]));
+    assert_eq!(
+        edge("falling"),
+        json!([-1., -1., -1., 9., 9., 9., 9., 3., 3.])
+    );
+    assert_eq!(edge("either"), json!([-1., 9., 9., 1., 1., 3., 3., 5., 5.]));
+}
+#[test]
+fn averaged_drive_matches_coupled_analytic_solution() {
+    let src = include_str!("../../examples/moteur.mdl");
+    let run = |m: &str| {
+        simulate(&diagram(m.as_bytes()).unwrap()["systems"][0], 2., 0.01, 0.).unwrap()["traces"][0]
+            ["values"][200]
+            .as_f64()
+            .unwrap()
+    };
+    let t = 2_f64;
+    let speed = 6. * (1. - (-t).exp() * (t.cos() + t.sin()));
+    let current = 6. * (1. - (-t).exp() * (t.cos() - t.sin()));
+    assert!((run(src) - speed).abs() < 1e-7);
+    assert!((run(&src.replace("speed", "current")) - current).abs() < 1e-7);
+    let reverse = src.replace("0.5", "-2");
+    assert!((run(&reverse) + 2. * speed).abs() < 1e-7);
+    assert_eq!(run(&reverse.replace("AveragedHBridge", "AveragedBuck")), 0.);
+    assert!(simulate(&chain("DCMotor", json!({"Inertia":"0"})), 1., 0.01, 0.).is_err());
+}

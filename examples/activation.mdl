@@ -1,0 +1,85 @@
+Model {
+  Name "activation"
+  System {
+    Block {
+      BlockType Clock
+      Name "Temps"
+      Position [20, 40, 130, 95]
+    }
+    Block {
+      BlockType PulseGenerator
+      Name "Commande"
+      Position [20, 145, 130, 200]
+      Period "4"
+      PulseWidth "50"
+      PhaseDelay "1"
+      Amplitude "1"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Boucle"
+      Position [210, 40, 320, 95]
+      System {
+        Block {
+          BlockType Inport
+          Name "Entree"
+          Position [20, 40, 130, 95]
+        }
+        Block {
+          BlockType EnablePort
+          Name "Activation"
+          Position [180, 145, 290, 200]
+          StatesWhenEnabling "held"
+        }
+        Block {
+          BlockType UnitDelay
+          Name "Retard"
+          Position [180, 40, 290, 95]
+          InitialCondition "9"
+        }
+        Block {
+          BlockType Outport
+          Name "Sortie"
+          Position [345, 40, 455, 95]
+          InitialOutput "-1"
+          OutputWhenDisabled "held"
+        }
+        Line {
+          SrcBlock "Entree"
+          SrcPort 1
+          DstBlock "Retard"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Retard"
+          SrcPort 1
+          DstBlock "Sortie"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Scope
+      Name "Valeur"
+      Position [410, 40, 520, 95]
+    }
+    Line {
+      SrcBlock "Temps"
+      SrcPort 1
+      DstBlock "Boucle"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Commande"
+      SrcPort 1
+      DstBlock "Boucle"
+      DstPort "enable"
+    }
+    Line {
+      SrcBlock "Boucle"
+      SrcPort 1
+      DstBlock "Valeur"
+      DstPort 1
+    }
+  }
+}

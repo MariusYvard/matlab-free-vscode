@@ -29,6 +29,9 @@ const paths:Record<string,string>={
     DeadZone:'M2 21L10 12H18L26 3',
     DeadZoneDynamic:'M2 21L10 12H18L26 3M10 9V15M18 9V15',
     Saturate:'M2 19H8L20 5H26',
+    DCMotor:'M2 12h3M23 12h3M23 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M10 16V8l4 6 4-6v8',
+    AveragedHBridge:'M3 3h22M3 21h22M7 3v3l3 3M7 10v4l3 3M7 18v3M21 3v3l-3 3M21 10v4l-3 3M21 18v3M7 12h14',
+    AveragedBuck:'M2 5h4l6-3M12 5h14M4 19h21M14 7v9l-4-4M14 16l4-4',
     UnitDelay:'M4 10H13L4 20H13M15 6H19M21 5L23 3V9',
     ZeroOrderHold:'M2 19H10V12H18V5H26',
     DiscreteIntegrator:'M20 5H8L15 12L8 19H20',
@@ -42,6 +45,7 @@ const groups=[
     ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic'],
     ['Temps continu','Integrator','TransferFcn','PIDController','StateSpace'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscretePIDController','DiscreteStateSpace'],
+    ['Électromécanique','DCMotor','AveragedHBridge','AveragedBuck'],
     ['Décision','Switch','RelationalOperator','CompareToConstant','Logic'],
     ['Mesure','Scope','Terminator'],
     ['Routage','SubSystem','Mux','Demux','BusCreator','BusSelector']
@@ -55,6 +59,9 @@ const aliases:Record<string,string>={
     Step:'marche transition instant',DiscretePulseGenerator:'pulse generator impulsion creneau pwm periode rapport cyclique',Ramp:'ramp rampe pente lineaire depart',Constant:'valeur fixe',Sin:'sinus sine wave onde',
     Fcn:'expression calcul personnalise function fcn',Gain:'multiplication multiplier scale',Sum:'add addition soustraction difference erreur',Saturate:'limite ecretage',SaturationDynamic:'saturation dynamic borne haute entree basse',DeadZone:'dead zone fixe seuils insensibilite',DeadZoneDynamic:'dead zone dynamic borne haute entree basse',
     Integrator:'integration 1/s',TransferFcn:'fonction de transfert filtre 1/s',PIDController:'controleur regulateur correcteur',
+    DCMotor:'courant continu dc motor machine couple vitesse',
+    AveragedHBridge:'h bridge convertisseur puissance tension bipolaire',
+    AveragedBuck:'buck convertisseur puissance tension hacheur',
     UnitDelay:'retard délai mémoire z-1',ZeroOrderHold:'échantillonneur zoh maintien',
     StateSpace:'representation matrices ss espace etat', Scope:'sortie afficher courbe graphe signal oscillo mesure'
 }
