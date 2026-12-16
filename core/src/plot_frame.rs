@@ -83,8 +83,8 @@ mod tests {
         assert_eq!(meta["plots"][1]["z"], 2);
         let data = &bytes[(8 + n).next_multiple_of(8)..];
         assert_eq!(data.len(), 80);
-        for (i, d) in data.chunks_exact(8).enumerate() {
-            assert_eq!(f64::from_le_bytes(d.try_into().unwrap()), (i + 1) as f64);
+        for (i, &bytes) in data.as_chunks::<8>().0.iter().enumerate() {
+            assert_eq!(f64::from_le_bytes(bytes), (i + 1) as f64);
         }
     }
 }

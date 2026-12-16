@@ -46,7 +46,9 @@ async function main(){
             })
             await page.setContent(panel.webview.html)
             if(panel.webview.html.includes('id="plot-region"')){
-                assert.ok(!panel.webview.html.includes('<section class="plot'))
+                const initialBody=panel.webview.html.split('<script nonce=')[0]
+                assert.ok(!initialBody.includes('<section class="plot'))
+                assert.ok(!initialBody.includes('data-spectrum=')&&!initialBody.includes('data-plot='))
                 await page.locator('#plot-region .plot').first().waitFor({timeout:10000})
                 assert.equal(await page.locator('canvas[data-plot*="{"]').count(),0)
                 assert.equal(await page.locator('svg[data-spectrum*="{"]').count(),0)
