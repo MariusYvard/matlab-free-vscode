@@ -6,6 +6,8 @@ Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récup�
 
 ## Version 0.33.0
 
+Ouvrez un fichier contenant entre deux et 32 sections délimitées par `%%`. Dans la palette, choisissez **MATLAB: Enchaîner les sections dans la session**. Les sections se partagent les variables. Les figures et les sorties apparaissent après la dernière étape. Si un calcul échoue, aucune affectation du lot n’est conservée. Chaque section doit être complète. Pour résoudre des fonctions dans d’autres fichiers, utilisez **Exécuter le fichier**.
+
 - **Calculs en série.** Les extensions VS Code peuvent appeler `session.evaluateSequence(['x=6;', 'disp(x*7)'])` pour enchaîner des scripts en un seul échange. Une erreur annule toutes les affectations de la séquence.
 - **Réutilisation des calculs.** Pour certaines matrices de taille bornée, le moteur conserve en session le dernier produit, la dernière puissance ou la dernière résolution, ainsi que la dernière FFT ou FFT inverse. Les entrées doivent correspondre exactement.
 - **Images et vecteurs.** Essayez `cross([1 0 0],[0 1 0])`, `rot90`, `filter2` et `xcorr2`. Le filtrage d’image accepte aussi les noyaux pairs et la sortie complète.

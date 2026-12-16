@@ -48,6 +48,11 @@ export async function activate(context: vscode.ExtensionContext) {
         return info
     })
 
+    register('sequenceSections',()=>{
+        const doc=window.activeTextEditor?.document
+        if(doc?.languageId==='matlab')return rust.sequenceSections(doc.getText(),doc.uri)
+    })
+
     register('parallelSections',()=>{
         const doc=window.activeTextEditor?.document
         if(doc?.languageId==='matlab')return rust.parallelSections(doc.getText())

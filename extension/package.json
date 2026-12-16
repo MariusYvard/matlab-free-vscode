@@ -96,6 +96,11 @@
         "icon": "$(play)"
       },
       {
+        "command": "matlab-free.sequenceSections",
+        "title": "MATLAB: Enchaîner les sections dans la session",
+        "enablement": "editorLangId == matlab"
+      },
+      {
         "command": "matlab-free.parallelSections",
         "title": "MATLAB: Exécuter les sections indépendantes en parallèle",
         "enablement": "editorLangId == matlab"

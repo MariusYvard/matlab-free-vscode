@@ -2,6 +2,8 @@
 
 ## 0.33.0
 
+- Commande **Enchaîner les sections dans la session** avec sorties numérotées et figures dans VS Code.
+
 - API de session avec séquences atomiques de 1 à 32 scripts. Les commandes dépendantes partagent leurs variables et un seul échange binaire.
 - Cache par session pour certains produits, puissances, résolutions linéaires et transformées de Fourier. Les données modifiées déclenchent un nouveau calcul.
 - Mesures dans l’oscilloscope par deux curseurs, au clavier ou à la souris.

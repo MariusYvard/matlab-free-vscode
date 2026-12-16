@@ -1,0 +1,42 @@
+"""Build the offline report from the extracted MATLAB and paired CI artifacts."""
+import json
+import sys
+from pathlib import Path
+
+root = Path(__file__).parent
+refs = Path(sys.argv[1])
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+timing = read(refs / "test/perf/timings.json")
+validation = {}
+for name in ["comparison", "worker", "native-worker", "auto-worker"]:
+    results = read(refs / f"{name}.json")
+    assert len(results) == 147 and all(r["passed"] for r in results.values())
+    assert sum(r["count"] for r in results.values()) == 86532
+    validation[name] = results
+assert sum(case["count"] for case in timing["cases"].values()) == 140530
+campaigns = []
+for arg in sys.argv[2:]:
+    run, folder = arg.split("=", 1)
+    path = Path(folder)
+    cpu = next(s.split(":", 1)[1].strip() for s in (path/"cpu.txt").read_text().splitlines()
+               if s.startswith("Model name:"))
+    campaign = dict(run=run, cpu=cpu, checksums=(path/"checksums.txt").read_text().splitlines())
+    for mode in ["wasm", "native"]:
+        data = read(path/f"{mode}.json")
+        for case in data["cases"].values():
+            assert all(len(case[k]["raw"]) == 31 and min(case[k]["raw"]) > 0 for k in ("old","current"))
+        assert (path/f"old-{mode}.sha").read_bytes() == (path/f"new-{mode}.sha").read_bytes()
+        data["rssKiB"] = [int((path/f"{version}-{mode}.rss").read_text()) for version in ["old","new"]]
+        campaign[mode] = data
+    campaigns.append(campaign)
+assert campaigns
+report = dict(version="0.33.0", reference=49782924896, linux=timing, parity=validation, pairs=campaigns)
+encoded = json.dumps(report, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+(root/"benchmark-0.33.0.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+template = (root/"report-033.template.html").read_text(encoding="utf-8")
+(root/"performances-0.33.0.html").write_text(template.replace("<!--DATA-->",encoded.replace("<",r"\u003c")), encoding="utf-8")

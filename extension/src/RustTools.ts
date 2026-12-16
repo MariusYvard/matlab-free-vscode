@@ -144,6 +144,39 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.jobs.clear()
     }
 
+    async sequenceSections(source: string, uri?: vscode.Uri) {
+        const blocks = source.split(/^[ \t]*%%[^\r\n]*/m).map(code=>code.trim()).filter(Boolean)
+        if (blocks.length < 2 || blocks.length > 32)
+            throw Error('Délimitez 2 à 32 sections non vides avec %% dans le fichier actif.')
+        this.output.show(true)
+        try {
+            const result = await this.engine.sequence(blocks)
+            const text = result.steps.map((s:{text:string},i:number) =>
+                'Section ' + (i+1) + '\n' + s.text).join('\n')
+            const plots = result.steps.flatMap((s:{plots:unknown[]}) => s.plots)
+            this.present({vars:result.vars, text, plots},uri)
+            return result
+        } catch(e) {
+            this.output.appendLine((e as Error).message)
+            throw e
+        }
+    }
+
+    private present(report: {vars: WorkspaceVar[],text:string,plots:Parameters<typeof charts>[0]}, uri?: vscode.Uri) {
+        this.vars = report.vars
+        VariableExplorerPanel.update(this.vars)
+        this.output.append(report.text || `Rust · ${this.vars.length} variable(s)\n`)
+        if (report.plots.length) {
+            if (!this.figure) {
+                this.figure = window.createWebviewPanel('mfvRustPlot', 'Figures · Rust',
+                    {viewColumn: vscode.ViewColumn.Beside, preserveFocus:true}, {localResourceRoots:[]})
+                this.figure.onDidDispose(() => { this.figure = undefined })
+            }
+            showInteractive(this.figure,charts(report.plots,uri && basename(uri.path)))
+            this.figure.reveal(undefined, true)
+        }
+    }
+
     async run(source: string, uri?: vscode.Uri) {
         this.output.show(true)
         try {
@@ -170,18 +203,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     return resolve()
                 }
             })
-            this.vars = report.vars
-            VariableExplorerPanel.update(this.vars)
-            this.output.append(report.text || `Rust · ${this.vars.length} variable(s)\n`)
-            if (report.plots.length) {
-                if (!this.figure) {
-                    this.figure = window.createWebviewPanel('mfvRustPlot', 'Figures · Rust',
-                        {viewColumn: vscode.ViewColumn.Beside, preserveFocus:true}, {localResourceRoots:[]})
-                    this.figure.onDidDispose(() => { this.figure = undefined })
-                }
-                showInteractive(this.figure,charts(report.plots,uri && basename(uri.path)))
-                this.figure.reveal(undefined, true)
-            }
+            this.present(report,uri)
             return report
         } catch (e) {
             this.output.appendLine((e as Error).message)

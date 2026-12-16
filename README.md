@@ -13,6 +13,8 @@ Par **Marius Yvard**.
 
 ## Version 0.33.0
 
+Ouvrez [sections_liees.m](examples/sections_liees.m) et choisissez **MATLAB: Enchaîner les sections dans la session**. Les trois sections construisent un signal, affichent 42 et tracent la courbe. Pour les sections indépendantes, la commande parallèle reste disponible.
+
 - **Calculs en série.** L’[API de session](docs/rust.md) permet d’enchaîner jusqu’à 32 scripts dépendants en une requête binaire et d’annuler leurs affectations si une étape échoue.
 - **Calculs répétés.** La session réutilise le dernier résultat de certaines opérations d’algèbre linéaire et de Fourier lorsque les entrées sont identiques. Les essais sur données changeantes figurent séparément dans le [protocole](docs/performances.md).
 - **Mesures.** Ouvrez [feedback.mdl](examples/feedback.mdl), simulez le modèle et activez **Mesurer**. Les [deux curseurs](docs/scope.md) donnent les écarts de temps et de signal.
@@ -20,6 +22,14 @@ Par **Marius Yvard**.
 - **Robotique.** La fonction `cross` calcule le produit vectoriel sur un axe de longueur trois. Voir les [cas du projet Modern Robotics](docs/recherche-0.33.md).
 
 La compatibilité MATLAB, Simulink et Simscape reste partielle. Consultez la [matrice de compatibilité](docs/compatibilite.md) avant de travailler sur une copie de votre projet.
+
+### Résultats de la 0.33.0
+
+Sur [Linux x64 avec MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49782924896), **147 sorties sur 86 532 valeurs** respectent les tolérances. Les 12 scénarios chronométrés contrôlent séparément 140 530 valeurs. Sur les sept scripts historiques, Rust seul obtient une médiane inférieure à MATLAB dans 7 cas et le worker automatique dans 2 cas. Ces résultats incluent la réutilisation de calculs identiques. Ils excluent l’affichage dans VS Code.
+
+Sur trois serveurs Linux, le passage de 16 appels séparés à une seule séquence dépendante réduit la durée médiane d’un facteur **6,47 à 7,54 en natif** et **4,35 à 6,10 en portable**. Le gain varie selon les données. La FFT portable sur signal modifié a ralenti de 3 à 10 % sur ces essais.
+
+[Installer un VSIX depuis GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml) · [Mesures et réserves](docs/performances.md) · [Rapport interactif hors ligne](docs/performances-0.33.0.html) · [Résultats bruts](docs/benchmark-0.33.0.json)
 
 ## Version 0.32.0
 

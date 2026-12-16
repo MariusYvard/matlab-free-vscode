@@ -12,6 +12,8 @@ Les neuf fonctions originales proviennent du [dossier MATLAB de NxRLab/ModernRob
 | Rotations et changements de repère | `RotInv`, `TransInv`, `TransToRp`, `RpToTrans`, `Adjoint` | 5 sur 5 |
 | Axe hélicoïdal | `ScrewToAxis` | Arrêt à la résolution de `cross` |
 
+Après ajout de `cross`, les **9 cas sur 9** réussissent sur les deux moteurs du [VSIX Windows x64 0.33.0 extrait](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49782924922). Le test porte sur les résidus affichés pour ces neuf entrées.
+
 Pour rejouer, disposer du dossier externe de cette révision et du contenu extrait du VSIX natif de l’hôte. Depuis la racine du dépôt, exécuter la commande suivante avec les deux chemins adaptés.
 
 ```sh

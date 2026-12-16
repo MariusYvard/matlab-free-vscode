@@ -38,12 +38,13 @@ async function main() {
     const sessions=[open(before),open(after)]
     try {
         for(const [name,code] of Object.entries({
-            sequence:Array.from({length:16},(_,i)=>i?'x=x+'+i+'; disp(x)':'x=0;'),
             scalar:'x=7;',matrix:source('matrix'),large:source('large'),power:source('power'),
             fourier:source('fourier'),filtering:source('filtering'),singular:source('singular'),
             response:source('response'),drift:source('drift'),sweep:source('sweep'),solve:source('solve'),
             repeatedSolve:'pass=36;\n'+source('solve'),
-            reduction:'x=1:4096; answer=sum(x.*x);'
+            reduction:'x=1:4096; answer=sum(x.*x);',
+            // Last: separate calls warm the old adapter 16 times more often.
+            sequence:Array.from({length:16},(_,i)=>i?'x=x+'+i+'; disp(x)':'x=0;')
         })) {
             const times=[[],[]]
             for(const s of sessions) await s.clear()

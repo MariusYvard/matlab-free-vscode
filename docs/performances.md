@@ -1,5 +1,58 @@
 # Performances de MATLAB Free
 
+## Version 0.33.0 du 16 décembre 2026
+
+[Rapport interactif hors ligne](performances-0.33.0.html) · [Mesures et écarts numériques](benchmark-0.33.0.json) · [Références MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49782924896)
+
+### Même serveur Linux x64, MATLAB R2025b Update 7 et workers des VSIX
+
+Médianes en millisecondes sur Intel Xeon Platinum 8573C, cinq passages de chauffe puis 31 mesures par scénario et par moteur. Sérialisation et transport inclus pour le worker, affichage et activation de VS Code exclus. Le rapport donne aussi le 95ᵉ percentile, les échantillons, les résultats des contrôles et les durées à froid.
+
+| Calcul | MATLAB | Rust seul | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|
+| Produit 128² | 0,454 | 0,320 | 0,519 | 0,562 | 0,524 |
+| Produit 256² | 2,009 | 1,185 | 1,818 | 1,670 | 1,693 |
+| Puissance 32 | 0,097 | 0,043 | 0,192 | 0,151 | 0,159 |
+| FFT | 0,248 | 0,162 | 0,458 | 0,304 | 0,344 |
+| Filtrage | 0,502 | 0,344 | 0,637 | 0,520 | 0,539 |
+| SVD | 0,144 | 0,030 | 0,194 | 0,167 | 0,184 |
+| Échelon | 1,896 | 0,209 | 0,428 | 0,318 | 0,423 |
+| Simulation | 77,923 | 0,047 | 0,377 | 0,222 | 0,266 |
+| Produit modifié | 1,034 | 0,401 | 0,942 | 0,753 | 0,753 |
+| FFT modifiée | 0,860 | 0,186 | 0,578 | 0,367 | 0,435 |
+| Second membre modifié | 0,593 | 0,500 | 0,800 | 0,683 | 0,657 |
+| 1 024 produits vectoriels | 0,065 | 0,040 | 0,231 | 0,189 | 0,264 |
+
+Sur les sept premiers scripts, Rust seul devance MATLAB dans sept cas et le mode automatique dans deux. Sur les quatre nouveaux scripts, les scores sont respectivement de quatre et deux. La simulation reste hors classement car Simulink prépare le modèle et le worker reçoit un système déjà analysé. La campagne de la 0.32 utilisait un autre processeur. Il faut comparer les versions sur une même machine pour estimer un gain.
+
+La répétition profite au cache sur les deux produits, la puissance, la FFT et la SVD. Pour les trois essais modifiés, le texte du script incorpore à chaque tour une affectation différente. Le coût de réinterprétation peut varier entre MATLAB et Rust. Ces mesures renseignent sur la commande entière, pas sur le seul noyau numérique. La référence MATLAB contrôle le résultat final de chaque scénario avec la forme attendue, des valeurs finies et une tolérance de `2e-9 + 2e-7 × abs(référence)`. Les 112 834 valeurs antérieures sont conservées et 27 696 sont ajoutées. Les 147 sorties de parité sont vérifiées séparément sur 86 532 valeurs par la CLI et les trois modes du worker.
+
+Le premier calcul scalaire automatique prend 47,381 ms en médiane sur 11 lancements, contre 0,061 ms à chaud. En natif forcé, 33,858 et 0,105 ms. En portable, 46,903 et 0,046 ms. Le mode auto choisit une voie appropriée pour de nombreux cas mais le choix reste heuristique, notamment sur le produit vectoriel.
+
+### Comparaison directe 0.32.0 et 0.33.0
+
+Les [première](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49784065856), [deuxième](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49784600994) et [troisième](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49784619232) campagnes alternent l’ordre des versions à chaque itération sur un même serveur. Les trois serveurs utilisent deux modèles de processeur. Les deux workers extraits sont appelés avec le même adaptateur TypeScript. Les sorties et résumés sont comparés à chaque passage. L’empreinte des fichiers MAT est comparée au dernier passage, et à chaque passage pour les trois scripts modifiés. Les comparaisons portent sur des moteurs fixes. Le facteur est la médiane 0.32 divisée par celle de la 0.33.
+
+| Scénario | Natif, min à max | Portable, min à max |
+|---|---:|---:|
+| 16 commandes dépendantes, une séquence en 0.33 | 6,47 à 7,54 | 4,35 à 6,10 |
+| Produit 256² répété | 1,16 à 1,54 | 2,27 à 2,42 |
+| Puissance répétée | 1,16 à 1,69 | 3,03 à 3,59 |
+| Résolution répétée | 2,53 à 5,01 | 3,40 à 4,67 |
+| Produit modifié | 0,93 à 1,00 | 0,96 à 1,02 |
+| FFT modifiée | 0,94 à 0,98 | 0,91 à 0,97 |
+| Second membre modifié | 0,96 à 0,99 | 0,99 à 1,05 |
+
+Les essais défavorables restent dans le rapport. La SVD native donne 0,73 à 0,89 et le scalaire natif 0,71 à 0,92. Le lot initial entraîne davantage l’adaptateur de la 0.32, qui reçoit 16 requêtes par passage. Pour contrôler cet effet, le [banc actuel](bench-033.cjs) place la séquence à la fin. Pour reproduire exactement les trois campagnes, utiliser le [script d’origine](https://github.com/MariusYvard/matlab-free-vscode/blob/c660434/docs/bench-033.cjs). Le manifeste de chaque campagne donne les empreintes des paquets. Les distributions sont conservées sans retrait des valeurs extrêmes.
+
+Le pic RSS est mesuré séparément avec GNU time sur Node et 80 produits répétés. Sur le premier serveur, le test natif passe de 69 048 à 68 980 Kio et le portable de 86 364 à 86 592 Kio. Ce maximum ne somme pas les mémoires simultanées du processus Node et du processus Rust. Aucune économie mémoire générale n’est établie.
+
+### Rejouer
+
+Le [workflow de comparaison](../.github/workflows/compare-vsix.yml) demande les identifiants de deux builds de main dont l’étape Linux a réussi. Le téléchargement reste possible pendant la rétention des artefacts. Après extraction manuelle, exécuter `node docs/bench-033.cjs ancien/extension/out nouveau/extension/out native` ou remplacer `native` par `wasm` pour deux VSIX portables. Installer les dépendances de développement avec `npm ci` dans extension au préalable. Pour le rapport, exécuter `python docs/report-033.py references 49784065856=campagne1 49784600994=campagne2 49784619232=campagne3` avec les dossiers d’artefacts extraits.
+
+Les binaires du banc proviennent de la révision moteur `91f1d72`. La commande de palette ajoutée ensuite appelle la même API de séquence. Le temps de rendu de ses figures n’entre dans aucune des mesures.
+
 ## Version 0.32.0 du 16 décembre 2026
 
 [Références MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49777616548) · [Rapport interactif](performances-0.32.0.html) · [Données](benchmark-0.32.0.json)
