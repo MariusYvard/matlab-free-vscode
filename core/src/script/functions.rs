@@ -291,6 +291,20 @@ impl<'a> Parser<'a> {
             if name == "pcg" {
                 return crate::sparse::pcg(args, nout);
             }
+            if matches!(
+                name,
+                "rgb2gray"
+                    | "mat2gray"
+                    | "imcomplement"
+                    | "graythresh"
+                    | "imbinarize"
+                    | "imfilter"
+                    | "imgaussfilt"
+                    | "medfilt2"
+                    | "imresize"
+            ) {
+                return crate::imaging::call(name, args, nout);
+            }
             if matches!(name, "fir1" | "filtfilt") {
                 return crate::dsp::call(name, args, nout);
             }

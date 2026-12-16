@@ -1,0 +1,35 @@
+Model {
+  Name "decoupage"
+  System {
+    Block {
+      BlockType Constant
+      Name "Rapport"
+      Position [20, 40, 130, 95]
+      Value "0.25"
+    }
+    Block {
+      BlockType PWMBuck
+      Name "Abaisseur"
+      Position [190, 40, 300, 95]
+      DCBus "24"
+      SwitchingFrequency "100"
+    }
+    Block {
+      BlockType Scope
+      Name "Tension"
+      Position [370, 40, 480, 95]
+    }
+    Line {
+      SrcBlock "Rapport"
+      SrcPort 1
+      DstBlock "Abaisseur"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Abaisseur"
+      SrcPort 1
+      DstBlock "Tension"
+      DstPort 1
+    }
+  }
+}

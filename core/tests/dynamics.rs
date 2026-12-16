@@ -697,3 +697,83 @@ fn averaged_drive_matches_coupled_analytic_solution() {
     assert_eq!(run(&reverse.replace("AveragedHBridge", "AveragedBuck")), 0.);
     assert!(simulate(&chain("DCMotor", json!({"Inertia":"0"})), 1., 0.01, 0.).is_err());
 }
+
+#[test]
+fn nested_gates_sample_edges_only_when_parent_runs() {
+    let src = include_str!("../../examples/cascade_active.mdl").replace("\r\n", "\n");
+    let run = |bytes: &[u8]| {
+        let doc = diagram(bytes).unwrap();
+        simulate(&doc["systems"][0], 12., 1., 0.).unwrap()["traces"][0]["values"].clone()
+    };
+    // Parent runs at 0,1,2 then 6,7,8. The pulse at 4 must not latch.
+    let expected = json!([-1., 9., 9., 9., 9., 9., 9., 1., 1., 1., 1., 1., 1.]);
+    assert_eq!(run(src.as_bytes()), expected);
+    let slx = mfv_core::save_slx(
+        src.replace("cascade_active", "MATLABFreeDiagram")
+            .as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(run(&slx), expected);
+    let reset = src.replace(
+        "StatesWhenEnabling \"held\"",
+        "StatesWhenEnabling \"reset\"",
+    );
+    assert_eq!(
+        run(reset.as_bytes()),
+        json!([-1., 9., 9., 9., 9., 9., -1., 9., 9., 9., 9., 9., -1.])
+    );
+    // Keeping the trigger high across a pause must not create another edge.
+    let constant = src.replacen("PulseWidth \"50\"", "PulseWidth \"100\"", 1);
+    assert_eq!(run(constant.as_bytes())[7], 9.);
+}
+
+#[test]
+fn pwm_samples_duty_once_per_period_and_holds_during_internal_steps() {
+    let mut m = chain("PWMBuck", json!({"DCBus":"12","SwitchingFrequency":"10"}));
+    m["blocks"][0]["params"] = json!({"Time":"0.02","Before":"0.4","After":"0.2"});
+    let out = simulate(&m, 0.15, 0.01, 0.).unwrap();
+    assert_eq!(
+        out["traces"][0]["values"],
+        json!([12., 12., 12., 12., 0., 0., 0., 0., 0., 0., 12., 12., 0., 0., 0., 0.])
+    );
+    assert!(simulate(&m, 0.15, 0.03, 0.).is_err());
+    m["blocks"][1]["type"] = json!("PWMBridge");
+    m["blocks"][0]["params"] = json!({"Time":"0","After":"0"});
+    m["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"int","name":"area","type":"Integrator"}));
+    m["links"][1]["to"] = json!("int");
+    m["links"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"from":"int","to":"out"}));
+    for solver in ["adaptive", "fixed"] {
+        m["solver"] = json!(solver);
+        let y = simulate(&m, 0.2, 0.01, 0.).unwrap();
+        let data = &y["traces"][0]["values"];
+        assert!((data[5].as_f64().unwrap() - 0.6).abs() < 1e-10);
+        assert!(data[20].as_f64().unwrap().abs() < 1e-10);
+    }
+}
+
+#[test]
+fn three_phase_drive_rejects_bad_parameters_and_cancels_common_mode() {
+    let src = include_str!("../../examples/triphase.mdl");
+    let run = |s: &str| {
+        simulate(
+            &diagram(s.as_bytes()).unwrap()["systems"][0],
+            0.1,
+            0.0005,
+            0.,
+        )
+    };
+    let report = run(src).unwrap();
+    assert_eq!(report["states"], 4);
+    let common = src.replace("BlockType Sin", "BlockType Constant");
+    assert_eq!(run(&common).unwrap()["traces"][0]["values"][200], 0.);
+    assert!(
+        run(&src.replace("BlockType PMSM", "BlockType PMSM\n      PolePairs \"1.5\"")).is_err()
+    );
+    assert!(run(&src.replace("BlockType PMSM", "BlockType PMSM\n      StatorL \"0\"")).is_err());
+}

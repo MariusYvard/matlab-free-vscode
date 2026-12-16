@@ -1,4 +1,6 @@
 mod buffer;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod tiles;
 use crate::Result;
 pub(crate) use buffer::Buffer;
 pub use rustfft::num_complex::Complex64 as Z;
@@ -45,7 +47,11 @@ pub fn count(n: f64) -> Result<usize> {
 
 // Split only large products along complete columns. Each thread writes a
 // disjoint output view, with the original inner dimension and no reduction.
-fn real_product(a: nalgebra::DMatrix<f64>, b: nalgebra::DMatrix<f64>) -> nalgebra::DMatrix<f64> {
+fn real_product(a: &nalgebra::DMatrix<f64>, b: &nalgebra::DMatrix<f64>) -> nalgebra::DMatrix<f64> {
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if a.nrows().is_multiple_of(4) && b.ncols().is_multiple_of(4) && a.ncols() >= 16 {
+        return tiles::multiply(a, b);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if a.len() * b.ncols()
         >= (if cfg!(windows) {
@@ -66,7 +72,7 @@ fn real_product(a: nalgebra::DMatrix<f64>, b: nalgebra::DMatrix<f64>) -> nalgebr
                 let fill = |(i, dst): (usize, &mut [f64])| {
                     let n = dst.len() / rows;
                     let view = b.columns(i * cols, n);
-                    nalgebra::DMatrixViewMut::from_slice(dst, rows, n).gemm(1., &a, &view, 0.);
+                    nalgebra::DMatrixViewMut::from_slice(dst, rows, n).gemm(1., a, &view, 0.);
                 };
                 let mut groups = out.as_mut_slice().chunks_mut(rows * cols).enumerate();
                 let first = groups.next().unwrap();
@@ -85,7 +91,7 @@ impl Matrix {
     pub fn new<T: Into<Z>>(
         rows: usize,
         cols: usize,
-        f: impl Fn(usize, usize) -> T,
+        mut f: impl FnMut(usize, usize) -> T,
     ) -> Result<Self> {
         if rows == 0 || cols == 0 || rows > MAX / cols {
             return Err("Dimensions vides ou trop grandes".into());
@@ -219,6 +225,43 @@ impl Matrix {
         }
         Ok(b)
     }
+    fn packed(&self) -> nalgebra::DMatrix<f64> {
+        nalgebra::DMatrix::from_iterator(self.rows, self.cols, self.data.iter().map(|z| z.re))
+    }
+    fn unpack(m: nalgebra::DMatrix<f64>) -> Self {
+        Self {
+            rows: m.nrows(),
+            cols: m.ncols(),
+            data: m.iter().copied().map(Z::from).collect(),
+            logical: false,
+        }
+    }
+    // Keep repeated squarings in real storage. If an intermediate overflows,
+    // start over with the ordinary complex-aware path for Inf/NaN propagation.
+    fn real_power(&self, mut n: usize) -> Option<Self> {
+        let mut a = self.packed();
+        let mut result: Option<nalgebra::DMatrix<f64>> = None;
+        loop {
+            if n & 1 != 0 {
+                result = Some(match result {
+                    Some(m) => real_product(&m, &a),
+                    None if n == 1 => return Some(Self::unpack(a)),
+                    None => a.clone(),
+                });
+                if !result.as_ref()?.iter().all(|v| v.is_finite()) {
+                    return None;
+                }
+            }
+            n >>= 1;
+            if n == 0 {
+                return result.map(Self::unpack);
+            }
+            a = real_product(&a, &a);
+            if !a.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+        }
+    }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
         let a = self.typed(false);
         let b = b.typed(false);
@@ -252,20 +295,14 @@ impl Matrix {
                         .chain(&b.data)
                         .all(|z| z.im == 0. && z.re.is_finite())
                 {
-                    let real = |m: &Self| {
-                        nalgebra::DMatrix::from_iterator(
-                            m.rows,
-                            m.cols,
-                            m.data.iter().map(|z| z.re),
-                        )
-                    };
-                    let product = real_product(real(&a), real(&b));
-                    return Ok(Self {
-                        rows: a.rows,
-                        cols: b.cols,
-                        data: product.iter().copied().map(Z::from).collect(),
-                        logical: false,
-                    });
+                    let left = a.packed();
+                    let product =
+                        if std::ptr::eq(a.data.as_ptr(), b.data.as_ptr()) && a.rows == b.rows {
+                            real_product(&left, &left)
+                        } else {
+                            real_product(&left, &b.packed())
+                        };
+                    return Ok(Self::unpack(product));
                 }
                 // Accumulate in column order for contiguous reads, including
                 // complex matrices. Preserve the dot-product summation order.
@@ -306,6 +343,15 @@ impl Matrix {
                 }
                 let mut base = if p < 0. { a.solve(identity()?)? } else { a };
                 let mut power = p.abs() as usize;
+                if power > 1
+                    && n >= 16
+                    && n * n <= 50_000_000 / n
+                    && base.data.iter().all(|z| z.im == 0. && z.re.is_finite())
+                {
+                    if let Some(result) = base.real_power(power) {
+                        return Ok(result);
+                    }
+                }
                 let mut product: Option<Self> = None;
                 loop {
                     if power & 1 != 0 {

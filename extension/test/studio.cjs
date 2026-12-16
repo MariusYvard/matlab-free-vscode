@@ -73,7 +73,7 @@ async function importCheck(file){
     }
 }
 async function main(){
-    for(const f of ['../examples/assembly.mdl','../examples/moteur.mdl',...process.argv.slice(2)])await importCheck(f)
+    for(const f of ['../examples/assembly.mdl','../examples/moteur.mdl','../examples/triphase.mdl',...process.argv.slice(2)])await importCheck(f)
     const browser=await chromium.launch({channel:'chrome',headless:true})
     try{
         page=await browser.newPage({viewport:{width:1250,height:940}})
@@ -159,7 +159,7 @@ async function main(){
         await page.selectOption('[data-key=Operator]','NOT')
         assert.equal(await page.locator('.chosen .in').count(),1)
         await page.click('#remove-block')
-        for(const [query,kind] of [['moteur','DCMotor'],['pont en h','AveragedHBridge'],['buck','AveragedBuck']]){
+        for(const [query,kind] of [['moteur cc','DCMotor'],['pont en h','AveragedHBridge'],['buck moyenné','AveragedBuck'],['triphasé','PMSM'],['pont pwm','PWMBridge'],['abaisseur pwm','PWMBuck']]){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }

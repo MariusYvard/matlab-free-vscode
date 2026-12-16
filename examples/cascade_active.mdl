@@ -1,0 +1,146 @@
+Model {
+  Name "cascade_active"
+  System {
+    Block {
+      BlockType Clock
+      Name "Temps"
+      Position [20, 40, 130, 95]
+    }
+    Block {
+      BlockType PulseGenerator
+      Name "Horloge"
+      Position [20, 135, 130, 190]
+      Period "3"
+      PulseWidth "50"
+      PhaseDelay "1"
+    }
+    Block {
+      BlockType PulseGenerator
+      Name "Validation"
+      Position [20, 230, 130, 285]
+      Period "6"
+      PulseWidth "50"
+      PhaseDelay "0"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Controle"
+      Position [225, 40, 335, 95]
+      System {
+        Block {
+          BlockType Inport
+          Name "Temps"
+          Position [20, 40, 130, 95]
+        }
+        Block {
+          BlockType Inport
+          Name "Horloge"
+          Position [20, 135, 130, 190]
+          Port "2"
+        }
+        Block {
+          BlockType EnablePort
+          Name "Validation"
+          Position [180, 190, 290, 245]
+          StatesWhenEnabling "held"
+        }
+        Block {
+          BlockType SubSystem
+          Name "Detecteur"
+          Position [190, 40, 300, 95]
+          System {
+            Block {
+              BlockType Inport
+              Name "Entree"
+              Position [20, 40, 130, 95]
+            }
+            Block {
+              BlockType TriggerPort
+              Name "Activation"
+              Position [180, 145, 290, 200]
+              TriggerType "rising"
+            }
+            Block {
+              BlockType UnitDelay
+              Name "Retard"
+              Position [180, 40, 290, 95]
+              InitialCondition "9"
+            }
+            Block {
+              BlockType Outport
+              Name "Sortie"
+              Position [345, 40, 455, 95]
+              InitialOutput "-1"
+              OutputWhenDisabled "held"
+            }
+            Line {
+              SrcBlock "Entree"
+              SrcPort 1
+              DstBlock "Retard"
+              DstPort 1
+            }
+            Line {
+              SrcBlock "Retard"
+              SrcPort 1
+              DstBlock "Sortie"
+              DstPort 1
+            }
+          }
+        }
+        Block {
+          BlockType Outport
+          Name "Valeur"
+          Position [360, 40, 470, 95]
+          InitialOutput "-2"
+        }
+        Line {
+          SrcBlock "Temps"
+          SrcPort 1
+          DstBlock "Detecteur"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Horloge"
+          SrcPort 1
+          DstBlock "Detecteur"
+          DstPort "trigger"
+        }
+        Line {
+          SrcBlock "Detecteur"
+          SrcPort 1
+          DstBlock "Valeur"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Scope
+      Name "Sortie"
+      Position [425, 40, 535, 95]
+    }
+    Line {
+      SrcBlock "Temps"
+      SrcPort 1
+      DstBlock "Controle"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Horloge"
+      SrcPort 1
+      DstBlock "Controle"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Validation"
+      SrcPort 1
+      DstBlock "Controle"
+      DstPort "enable"
+    }
+    Line {
+      SrcBlock "Controle"
+      SrcPort 1
+      DstBlock "Sortie"
+      DstPort 1
+    }
+  }
+}

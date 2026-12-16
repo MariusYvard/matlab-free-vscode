@@ -146,8 +146,10 @@ impl Graph {
                 if i == control {
                     continue;
                 }
-                if b["condition"].is_object() || b["conditionId"].is_string() {
-                    return Err("Commandes imbriquées non prises en charge".into());
+                // Keep the nearest owner. An inner gate itself belongs to
+                // this parent and orders the complete descendant subtree.
+                if b["conditionId"].is_string() {
+                    continue;
                 }
                 b["conditionId"] = json!(control.to_string());
             }

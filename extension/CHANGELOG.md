@@ -1,5 +1,12 @@
 # Historique
 
+## 0.31.0
+
+- Produits matriciels SIMD en WebAssembly et réutilisation des matrices réelles dans les puissances.
+- Imbrication des commandes discrètes et propagation des réinitialisations aux descendants.
+- Éditeur enrichi d’une machine synchrone triphasée et de deux convertisseurs PWM.
+- Neuf fonctions de traitement d’image et exemple de segmentation en quatre vues.
+
 ## 0.30.0
 
 - Reconstitution SIMD128 des spectres réels en WebAssembly.

@@ -332,7 +332,7 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
     const s=new RustSession()
     t.after(()=>s.dispose())
     const read=data=>s.call('diagram',data)
-    const run=sys=>s.call('simulate',JSON.stringify([sys,2,0.01,1]))
+    const run=sys=>s.call('simulate',JSON.stringify([sys,2,sys.blocks.some(b=>b.type==='PWMBuck') ? 0.0005 : 0.01,1]))
     const compare=async sys=>{
         const copy=editableCopy(sys)
         const text=encode(copy)
@@ -342,10 +342,10 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,47)
+    assert.equal(Object.keys(catalog).length,50)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
-    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl']){
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','triphase.mdl','decoupage.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
     }
@@ -747,4 +747,19 @@ test('0.30 packaged API runs conditional delays, a DC drive and zero-phase filte
     assert.ok(Math.abs(drive.traces[0].values[200]-6*(1-Math.exp(-2)*(Math.cos(2)+Math.sin(2))))<1e-7)
     const filtered=await api.evaluate(readFileSync('../examples/filtrage_zero_phase.m','utf8'))
     assert.equal(filtered.plots.length,2)
+})
+
+test('0.31 packaged API runs PWM, a three-phase motor, nested gates and image processing',async()=>{
+    const api=bundle('Addons',{}).extensionApi()
+    const trace=async(file,duration,step)=>(await api.simulate(readFileSync('../examples/'+file+'.mdl'),duration,step)).traces[0].values
+    const enabled=await trace('cascade_active',12,1)
+    assert.deepEqual(Array.from(enabled),[-1,9,9,9,9,9,9,1,1,1,1,1,1])
+    const motor=await trace('triphase',.5,.0005)
+    assert.ok(Math.abs(motor[1000]-6.57289884278)<1e-7)
+    const voltage=await trace('decoupage',.02,.0005)
+    assert.equal(voltage.slice(0,20).reduce((a,b)=>a+b)/20,6)
+    const filtered=await api.evaluate(readFileSync('../examples/segmentation.m','utf8'))
+    assert.deepEqual(Array.from(filtered.plots,p=>p.kind),Array(4).fill('imagesc'))
+    assert.equal(filtered.plots[3].z.length,576)
+    await assert.rejects(api.evaluate('imresize(ones(2),[4000 4000],\'bilinear\')'))
 })

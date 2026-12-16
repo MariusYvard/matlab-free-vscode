@@ -54,3 +54,15 @@ largeProduct=bigA*bigB;
 
 zeroPhase=filtfilt([0.25 0.5 0.25],1,cos((0:63)*0.1));
 fftProbe=fft(sin(1:1024));
+
+tileProduct=reshape(sin(1:640),32,20)*reshape(cos(1:560),20,28);
+packedPower=(reshape(sin(1:1024),32,32)/8)^13;
+pixels=mat2gray(reshape(1:48,6,8));
+edgesImage=imfilter(pixels,[0 0 0;-1 0 1;0 0 0],'symmetric');
+smoothImage=imgaussfilt(pixels,1);
+medianImage=medfilt2(pixels,[3 3],'symmetric');
+maskImage=imbinarize(pixels,0.5);
+resizedImage=imresize(pixels,[4 5],'bilinear');
+levelImage=graythresh([0 0 1 1]);
+grayImage=rgb2gray(reshape((0:35)/35,3,4,3));
+negativeImage=imcomplement(grayImage);

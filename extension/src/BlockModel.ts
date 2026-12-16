@@ -40,6 +40,9 @@ export const catalog:Record<string,Spec>={
     DiscreteTransferFcn:{label:'Transfert discret',symbol:'G(z)',inputs:1,params:{Numerator:'[0.2]',Denominator:'[1 -0.8]',SampleTime:'0.05'}},
     StateSpace:{label:'État continu',symbol:'A B C D',inputs:1,params:{A:'[-1]',B:'[1]',C:'[1]',D:'0',X0:'[0]'}},
     DiscreteStateSpace:{label:'État discret',symbol:'A B C D',inputs:1,params:{A:'[0.8]',B:'[0.2]',C:'[1]',D:'0',X0:'[0]',SampleTime:'0.05'}},
+    PMSM:{label:'Machine synchrone triphasée',symbol:'M 3~',inputs:3,params:{PolePairs:'2',StatorR:'1',StatorL:'0.05',MagnetFlux:'0.1',Inertia:'0.01',Friction:'0.01',LoadTorque:'0',InitialD:'0',InitialQ:'0',InitialSpeed:'0',InitialAngle:'0',MotorOutput:'speed'}},
+    PWMBridge:{label:'Pont bipolaire PWM',symbol:'± PWM',inputs:1,params:{DCBus:'24',SwitchingFrequency:'10'}},
+    PWMBuck:{label:'Abaisseur PWM',symbol:'PWM ↓',inputs:1,params:{DCBus:'24',SwitchingFrequency:'10'}},
     DCMotor:{label:'Moteur CC',symbol:'M',inputs:1,params:{ArmatureR:'1',ArmatureL:'0.1',MotorK:'0.1',Inertia:'0.01',Friction:'0.01',InitialCurrent:'0',InitialSpeed:'0',MotorOutput:'speed'}},
     AveragedHBridge:{label:'Pont en H moyenné',symbol:'± DC',inputs:1,params:{DCBus:'24'}},
     AveragedBuck:{label:'Abaisseur moyenné',symbol:'DC ↓',inputs:1,params:{DCBus:'24'}},
@@ -57,7 +60,7 @@ export function options(kind:string,key:string):string[]|undefined {
 
     if((key==='Inputs'&&['Mux','BusCreator'].includes(kind))||key==='Outputs')return ['2']
     if(key==='Inputs')return kind==='Product'?['**','*/','/*','//']:['++','+-','-+','--','+++','++-','+-+','+--','-++','-+-','--+','---']
-    if(key==='MotorOutput')return ['speed','current']
+    if(key==='MotorOutput')return kind==='PMSM'?['speed','angle','currentA','id','iq','torque']:['speed','current']
     if(key==='PulseType')return ['Time based','Sample based']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations

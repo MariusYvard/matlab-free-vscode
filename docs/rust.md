@@ -2,6 +2,39 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Ajouts de la 0.31.0
+
+### Algèbre linéaire
+
+Pour des matrices réelles finies, le chemin SIMD128 de WebAssembly multiplie les blocs de quatre lignes et quatre colonnes quand les dimensions extérieures sont divisibles par quatre et la dimension commune vaut au moins 16. Les autres formes gardent le chemin général. Une puissance entière sur matrice réelle de taille suffisante conserve les résultats intermédiaires réels lors des élévations au carré. Un dépassement numérique intermédiaire ramène le calcul sur le chemin habituel pour propager Inf et NaN. Le plafond de 50 millions de multiplications par produit reste actif.
+
+### Sous-systèmes imbriqués
+
+Chaque bloc dépend de la commande englobante la plus proche. Un port de commande interne dépend lui-même de la commande de son parent. Quand le parent se met en pause, les descendants conservent leur mémoire de front et leurs états. Quand il redémarre avec `StatesWhenEnabling="reset"`, les états, sorties initiales et mémoires de front de ses descendants sont réinitialisés avant le prochain calcul. Un seul port de commande est accepté par niveau. Les états continus internes restent exclus. Dans [cascade_active.mdl](../examples/cascade_active.mdl), la trace de 0 à 12 s au pas de 1 s est `[-1 9 9 9 9 9 9 1 1 1 1 1 1]`. La liaison de commande est lue en MDL et SLX. L’éditeur ne crée pas les ports de commande.
+
+### Machine triphasée et modulation de largeur d’impulsion
+
+Le bloc local `PMSM` reçoit trois tensions de phase A, B et C en volts. Le modèle suppose un neutre flottant, une inductance identique sur les axes d et q et un flux sinusoïdal. L’axe d coïncide avec A pour un angle mécanique nul. Les paramètres sont `PolePairs`, `StatorR` (Ω), `StatorL` (H), `MagnetFlux` (Wb), `Inertia` (kg·m²), `Friction` (N·m·s/rad) et `LoadTorque` (N·m). `InitialD`, `InitialQ`, `InitialSpeed` et `InitialAngle` règlent les états. `MotorOutput` sélectionne `speed` (rad/s), `angle` (rad), `currentA`, `id` ou `iq` (A), ou `torque` (N·m). Le solveur intègre le modèle tournant et les essais le comparent à une intégration indépendante dans le repère statorique. Les pertes fer, la saturation magnétique et les machines saillantes restent hors périmètre.
+
+`PWMBuck` applique 0 ou `DCBus` pour une consigne comprise entre 0 et 1. `PWMBridge` commute entre les deux polarités du bus avec une commande comprise entre −1 et 1, convertie en rapport cyclique par `(u+1)/2`. La consigne est limitée à son intervalle et prélevée au début de chaque période. La largeur haute est arrondie au nombre de pas le plus proche. `1/SwitchingFrequency` doit être un multiple entier du pas de base avec au moins deux pas par période. Les sous-pas du solveur gardent la tension constante. Pour [decoupage.mdl](../examples/decoupage.mdl), 24 V, 100 Hz et 25 % donnent cinq pas hauts sur vingt et 6 V en moyenne au pas de 0,5 ms. Aucun temps mort ni réseau de composants conservatifs n’est simulé.
+
+### Traitement des images
+
+Les fonctions ci-dessous manipulent des tableaux réels finis en double précision dans le moteur Rust. Les intensités de référence vont de 0 à 1. Elles n’ouvrent pas directement de fichiers PNG ou JPEG.
+
+| Appel | Périmètre |
+|---|---|
+| `rgb2gray(rgb)` | Tenseur de trois plans couleur vers une matrice de luminance |
+| `mat2gray(A)`, `mat2gray(A,[min max])` | Normalisation et écrêtage |
+| `imcomplement(I)` | Complément à 1, conservation du type logique |
+| `graythresh(I)`, `imbinarize(I[,t])` | Seuil global d’Otsu sur 256 niveaux ou seuil explicite, masque logique pour les valeurs strictement supérieures |
+| `imfilter(I,h,...)` | Corrélation par défaut ou `conv`, sortie de même taille, noyau impair. Bord constant, `replicate`, `symmetric` ou `circular` |
+| `imgaussfilt(I[,sigma])` | Gaussienne séparable, sigma par défaut 0,5 et rayon arrondi à l’entier supérieur de 2 sigma, bord répliqué |
+| `medfilt2(I,[m n])` | Fenêtre impaire de 1 à 31, par défaut 3 × 3, bord nul ou `symmetric` |
+| `imresize(I,[m n],méthode)` | `nearest` ou `bilinear` explicite, support élargi à la réduction pour le bilinéaire |
+
+Le plafond est d’un million d’éléments et de 32 millions de contributions par passe. Les vues `imagesc` sont limitées à 10 000 pixels chacune. Les contrôles portent sur les formes utilisées dans [segmentation.m](../examples/segmentation.m) et les jeux de référence. Les images entières typées, les options adaptatives et les traitements de volumes ne sont pas couverts.
+
 ## Ajouts de la 0.30.0
 
 ### Traitement du signal

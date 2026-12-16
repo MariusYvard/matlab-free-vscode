@@ -1,0 +1,64 @@
+Model {
+  Name "triphase"
+  System {
+    Block {
+      BlockType Sin
+      Name "Phase A"
+      Position [20, 40, 130, 95]
+      Amplitude "6"
+      Frequency "20"
+      Phase "0"
+    }
+    Block {
+      BlockType Sin
+      Name "Phase B"
+      Position [20, 150, 130, 205]
+      Amplitude "6"
+      Frequency "20"
+      Phase "-2.0943951023931953"
+    }
+    Block {
+      BlockType Sin
+      Name "Phase C"
+      Position [20, 260, 130, 315]
+      Amplitude "6"
+      Frequency "20"
+      Phase "2.0943951023931953"
+    }
+    Block {
+      BlockType PMSM
+      Name "Machine"
+      Position [250, 150, 360, 205]
+      MotorOutput "speed"
+    }
+    Block {
+      BlockType Scope
+      Name "Vitesse"
+      Position [450, 150, 560, 205]
+    }
+    Line {
+      SrcBlock "Phase A"
+      SrcPort 1
+      DstBlock "Machine"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Phase B"
+      SrcPort 1
+      DstBlock "Machine"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Phase C"
+      SrcPort 1
+      DstBlock "Machine"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Machine"
+      SrcPort 1
+      DstBlock "Vitesse"
+      DstPort 1
+    }
+  }
+}

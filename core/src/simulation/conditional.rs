@@ -13,9 +13,19 @@ pub(super) struct Gate {
     zero_edge: i8,
     reset: bool,
     pub active: bool,
+    pub frozen: bool,
     pub restarting: bool,
 }
 impl Gate {
+    pub fn prepare(&mut self, frozen: bool, restart: bool) {
+        self.frozen = frozen;
+        self.restarting = restart;
+        self.active = false;
+        if restart {
+            self.previous = 0.;
+            self.zero_edge = 0;
+        }
+    }
     pub fn sample(&mut self, v: f64) {
         let p = self.previous;
         let up = (p < 0. && v >= 0.) || (p == 0. && v > 0. && self.zero_edge != 1);
@@ -26,9 +36,13 @@ impl Gate {
             Mode::Falling => down,
             Mode::Either => up || down,
         };
-        self.restarting = self.reset && matches!(self.mode, Mode::Enable) && self.active && p <= 0.;
+        self.restarting |=
+            self.reset && matches!(self.mode, Mode::Enable) && self.active && p <= 0.;
     }
     pub fn commit(&mut self, v: f64) {
+        if self.frozen {
+            return;
+        }
         if v != 0. {
             self.zero_edge = 0;
         } else if self.previous != 0. {
@@ -86,6 +100,7 @@ impl Controls {
                     zero_edge: 0,
                     reset: spec["reset"] == true,
                     active: false,
+                    frozen: false,
                     restarting: false,
                 });
             }
@@ -95,7 +110,10 @@ impl Controls {
                 continue;
             };
             let k = *ids.get(id).ok_or("Commande absente")?;
-            if c.gates[k].is_none() || c.gates[i].is_some() {
+            if c.gates[k].is_none()
+                || k == i
+                || (c.gates[i].is_some() && !matches!(blocks[i].op, Op::Gain(_)))
+            {
                 return Err("Commande invalide".into());
             }
             match blocks[i].op {

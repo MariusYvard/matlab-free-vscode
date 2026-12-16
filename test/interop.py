@@ -299,3 +299,59 @@ z=filtfilt(lp,1,[real(x).' imag(x).']);
     expected = signal.filtfilt(wave['lp'][0], [1], np.column_stack((x.real.T, x.imag.T)), axis=0, padlen=36)
     np.testing.assert_allclose(wave['z'], expected, atol=1e-13)
     print("fir1 and filtfilt: 4 FIR designs, complex IIR and two-column FIR checked against SciPy")
+
+# Compare the rotating-frame solver with an independent stationary-frame model.
+with tempfile.TemporaryDirectory() as tmp:
+    from scipy.integrate import solve_ivp
+    def stationary(t, x):
+        alpha, beta, omega, theta = x
+        sn, cs = np.sin(2*theta), np.cos(2*theta)
+        return [(6*np.sin(20*t)-alpha+.2*omega*sn)/.05,
+                (-6*np.cos(20*t)-beta-.2*omega*cs)/.05,
+                (.3*(-alpha*sn+beta*cs)-.01*omega)/.01, omega]
+    grid = np.linspace(0, .5, 1001)
+    sol = solve_ivp(stationary, (0, .5), np.zeros(4), t_eval=grid, atol=1e-13, rtol=1e-12)
+    alpha, beta, speed, angle = sol.y
+    iq = -alpha*np.sin(2*angle)+beta*np.cos(2*angle)
+    src = (root/'examples/triphase.mdl').read_text(encoding='utf-8')
+    path = Path(tmp)/'drive.mdl'
+    for channel, expected in [('speed', speed), ('currentA', alpha), ('angle', angle), ('torque', .3*iq),
+                              ('id', alpha*np.cos(2*angle)+beta*np.sin(2*angle)), ('iq', iq)]:
+        path.write_text(src.replace('"speed"', '"'+channel+'"'), encoding='utf-8')
+        result = json.loads(cli('simulate', path, '0.5', '0.0005'))
+        np.testing.assert_allclose(result['traces'][0]['values'], expected, rtol=2e-8, atol=1e-8)
+    print("PMSM: 6 channels at 1001 instants checked against stationary-frame SciPy integration")
+
+with tempfile.TemporaryDirectory() as tmp:
+    from scipy import ndimage
+    folder = Path(tmp)
+    script = folder/'pixels.m'
+    script.write_text("""
+I=mat2gray(A);
+C=imfilter(I,H,'circular','conv');
+D=imfilter(I,H,'replicate');
+G=imgaussfilt(I,1.3);
+M=medfilt2(I,[5 3],'symmetric');
+N=imresize(I,[13 21],'nearest');
+B=imresize(I,[26 34],'bilinear');
+W=imbinarize(I,0.47);
+""", encoding='utf-8')
+    rng = np.random.default_rng(310)
+    for k in range(5):
+        a, h = rng.normal(size=(11,15)), rng.normal(size=(3,5))
+        src, dst = folder/f'in{k}.mat', folder/f'out{k}.mat'
+        io.savemat(src, {'A': a, 'H': h})
+        cli('run', script, '--load', src, '--save', dst)
+        got = io.loadmat(dst)
+        pixels = (a-a.min())/np.ptp(a)
+        for key, ref in [
+            ('I', pixels), ('C', ndimage.convolve(pixels, h, mode='wrap')),
+            ('D', ndimage.correlate(pixels, h, mode='nearest')),
+            ('G', ndimage.gaussian_filter(pixels, 1.3, mode='nearest', radius=3)),
+            ('M', ndimage.median_filter(pixels, (5,3), mode='reflect')),
+            ('N', ndimage.zoom(pixels, (13/11,21/15), order=0, grid_mode=True, mode='nearest')),
+            ('B', ndimage.zoom(pixels, (26/11,34/15), order=1, grid_mode=True, mode='nearest')),
+            ('W', pixels>.47),
+        ]:
+            np.testing.assert_allclose(got[key], ref, atol=3e-14)
+    print("40 grayscale operations checked against SciPy and NumPy")

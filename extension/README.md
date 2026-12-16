@@ -4,6 +4,15 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.31.0
+
+- **Calcul matriciel.** Les produits réels compatibles utilisent des blocs SIMD de 4 × 4 en WebAssembly. Les puissances entières peuvent conserver leurs matrices intermédiaires au format réel.
+- **Sous-systèmes imbriqués.** Dans `examples/cascade_active.mdl`, un parent activable contient un retard déclenché sur front montant. Simulez 12 s par pas de 1 s. Le front de la quatrième seconde est ignoré pendant la pause.
+- **Électromécanique.** La bibliothèque propose une machine synchrone triphasée à aimants permanents et deux convertisseurs PWM idéaux. Ouvrez `examples/triphase.mdl` sur 0,5 s ou `examples/decoupage.mdl` sur 0,02 s avec un pas de 0,0005 s.
+- **Traitement d’image.** Exécutez `examples/segmentation.m` pour afficher quatre vues dans VS Code. L’exemple normalise les intensités, lisse le bruit, calcule un masque par seuillage automatique et réduit l’image.
+
+La machine et les deux convertisseurs sont des blocs locaux à signaux scalaires. Les fonctions d’image traitent des tableaux en mémoire. La compatibilité avec les bibliothèques MATLAB, Simulink et Simscape reste partielle.
+
 ## Version 0.30.0
 
 - **Filtrage.** Essayez `examples/filtrage_zero_phase.m` pour comparer le signal brut et le résultat de `fir1` puis `filtfilt`. La FFT portable utilise SIMD128 pour reconstituer le spectre des signaux réels.

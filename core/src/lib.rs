@@ -9,6 +9,7 @@ mod exchange;
 mod figures;
 mod fourier;
 mod hierarchy;
+mod imaging;
 mod kernel;
 mod linalg;
 mod linear;

@@ -131,6 +131,8 @@ enum Op {
     Square(f64, f64),
     Gain(f64),
     Converter(f64, f64),
+    Pwm(drives::Pwm),
+    Motor(drives::Motor),
     Saturate(f64, f64),
     DeadZone(f64, f64),
     Sum(Vec<f64>),
@@ -156,6 +158,7 @@ impl Block {
             | Op::Backlash { .. }
             | Op::Relay { .. }
             | Op::Slew { .. }
+            | Op::Pwm(_)
             | Op::Converter(..)
             | Op::Gain(_)
             | Op::Sum(_)
@@ -369,6 +372,15 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "nPolePairs",
             "pm_flux_linkage",
             "theta_constant",
+            "SwitchingFrequency",
+            "PolePairs",
+            "StatorR",
+            "StatorL",
+            "MagnetFlux",
+            "LoadTorque",
+            "InitialAngle",
+            "InitialD",
+            "InitialQ",
             "DCBus",
             "ArmatureR",
             "ArmatureL",
@@ -1034,6 +1046,23 @@ fn parse(
                 1,
             )
         }
+        "PWMBridge" | "PWMBuck" => (
+            Op::Pwm(drives::Pwm::new(
+                num("DCBus", 24.)?,
+                num("SwitchingFrequency", 10.)?,
+                step,
+                kind == "PWMBridge",
+            )?),
+            1,
+        ),
+        "PMSM" => (
+            Op::Motor(drives::Motor::new(
+                num,
+                prop("MotorOutput").unwrap_or("speed"),
+                state,
+            )?),
+            3,
+        ),
         "DCMotor" => {
             let r = num("ArmatureR", 1.)?;
             let l = num("ArmatureL", 0.1)?;
@@ -1265,6 +1294,7 @@ pub(crate) fn endpoint<'a>(s: &'a str, direction: &str) -> Result<(&'a str, usiz
 }
 
 mod conditional;
+mod drives;
 struct Network {
     conditional: Option<conditional::Controls>,
     blocks: Vec<Block>,
@@ -1408,18 +1438,29 @@ impl Network {
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             let mut x = x;
-            if let Some(c) = &self.conditional {
-                if let Some(k) = c.owner[i] {
-                    let gate = c.gates[k].as_ref().unwrap();
-                    if tick.is_none() || !gate.active {
-                        v[i] = if tick.is_some() && c.reset_output[i] {
+            if let Some(c) = &mut self.conditional {
+                if tick.is_none() && c.owner[i].is_some() {
+                    v[i] = c.held[i];
+                    continue;
+                }
+                if tick.is_some() {
+                    let (active, frozen, restart) = c.owner[i].map_or((true, false, false), |k| {
+                        let g = c.gates[k].as_ref().unwrap();
+                        (g.active, g.frozen, g.restarting)
+                    });
+                    if let Some(gate) = &mut c.gates[i] {
+                        gate.prepare(!active, restart);
+                    }
+                    if !active {
+                        // During an ancestor pause the local clock does not run.
+                        v[i] = if restart || (!frozen && c.reset_output[i]) {
                             c.initial_output[i]
                         } else {
                             c.held[i]
                         };
                         continue;
                     }
-                    if gate.restarting {
+                    if restart {
                         x = &c.initial_state;
                     }
                 }
@@ -1530,6 +1571,8 @@ impl Network {
                     u - u.clamp(*lo, *hi)
                 }
                 Op::Saturate(lo, hi) => v[inputs[0]].clamp(*lo, *hi),
+                Op::Pwm(pwm) => pwm.output(tick, v[inputs[0]]),
+                Op::Motor(motor) => motor.output(x),
                 Op::Converter(bus, min) => bus * v[inputs[0]].clamp(*min, 1.),
                 Op::Gain(g) => v[inputs[0]] * g,
                 Op::Sum(weights) => weights.iter().zip(inputs).map(|(s, &j)| s * v[j]).sum(),
@@ -1585,14 +1628,14 @@ impl Network {
                 if let Some(k) = c.owner[i] {
                     c.held[i] = self.values[i];
                     let gate = c.gates[k].as_ref().unwrap();
-                    if !gate.active {
-                        continue;
-                    }
                     if gate.restarting {
                         if let Op::Dynamic { start, ref sys, .. } = b.op {
                             let range = start..start + sys.order();
                             x[range.clone()].copy_from_slice(&c.initial_state[range]);
                         }
+                    }
+                    if !gate.active {
+                        continue;
                     }
                 }
             }
@@ -1624,6 +1667,7 @@ impl Network {
                     *active = u >= *on || (*active && u > *off)
                 }
                 Op::Slew { previous, .. } => *previous = Some((t, self.values[i])),
+                Op::Pwm(pwm) => pwm.commit(tick, self.values[b.inputs[0]], self.values[i]),
                 Op::Machine(m) => m.latch(self.values[b.inputs[0]], tick),
                 Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
                     pi.update(&b.inputs, &self.values, x, self.values[i])
@@ -1666,6 +1710,8 @@ impl Network {
                 } = &b.op
                 {
                     tf.derivative(&state[*k..], self.values[b.inputs[0]], &mut dx[*k..]);
+                } else if let Op::Motor(motor) = &b.op {
+                    motor.derivative(state, [0, 1, 2].map(|i| self.values[b.inputs[i]]), dx);
                 } else if let Op::Bounded { start, .. } = b.op {
                     dx[start] = self.values[b.inputs[0]];
                 } else if let Op::ContinuousPi {
@@ -1841,7 +1887,7 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         for (i, b) in model.blocks.iter().enumerate() {
             if matches!(
                 b.op,
-                Op::Dynamic { .. } | Op::Bounded { .. } | Op::ContinuousPi { .. }
+                Op::Motor(_) | Op::Dynamic { .. } | Op::Bounded { .. } | Op::ContinuousPi { .. }
             ) {
                 signals.push(("Sonde".to_owned(), signals.len() + 1, i, Vec::new(), None));
             }
@@ -1924,7 +1970,8 @@ pub fn simulate(system: &Value, duration: f64, step: f64, input: f64) -> Result<
         .collect();
     let sampled = model.conditional.is_some()
         || model.blocks.iter().any(|b| {
-            matches!(b.op,Op::Dynamic{stride,..} if stride>0)
+            matches!(b.op, Op::Pwm(_))
+                || matches!(b.op,Op::Dynamic{stride,..} if stride>0)
                 || matches!(
                     b.op,
                     Op::Relay { .. }
