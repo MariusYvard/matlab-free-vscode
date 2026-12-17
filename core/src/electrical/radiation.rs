@@ -60,7 +60,7 @@ impl Radiation {
                 let flux = match &r.exchange {
                     // Avoid subtracting nearly equal fourth powers at equilibrium.
                     Exchange::Radiation(gain) => gain * (a - b) * (a + b) * (a * a + b * b),
-                    Exchange::Wall(table) => table.value_slope(0.5 * a + 0.5 * b).0 * (a - b),
+                    Exchange::Wall(table) => table.value_slope(table.mean(a, b)).0 * (a - b),
                 };
                 flux - x[r.flow]
             }),
@@ -94,8 +94,8 @@ impl Radiation {
                 let derivative = match &r.exchange {
                     Exchange::Radiation(gain) => 4. * gain * (a.powi(3) * da - b.powi(3) * db),
                     Exchange::Wall(table) => {
-                        let (g, slope) = table.value_slope(0.5 * a + 0.5 * b);
-                        g * (da - db) + 0.5 * slope * (a - b) * (da + db)
+                        let (g, slope) = table.value_slope(table.mean(a, b));
+                        g * (da - db) + slope * (a - b) * table.mean(da, db)
                     }
                 };
                 derivative - self.basis[(r.flow, j)]

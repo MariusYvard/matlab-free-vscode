@@ -37,7 +37,10 @@ pub(super) fn tabulated(p: &Value) -> bool {
 
 // Constant outside the table, linear between adjacent knots. Store W/K directly.
 #[derive(Clone)]
-pub(super) struct Table(std::sync::Arc<[(f64, f64)]>);
+pub(super) struct Table {
+    points: std::sync::Arc<[(f64, f64)]>,
+    outer_weight: f64,
+}
 
 impl Table {
     pub(super) fn read(
@@ -46,18 +49,13 @@ impl Table {
         bind: &Value,
         pins: &BTreeMap<String, usize>,
     ) -> Result<Self> {
-        if extra_port(id, pins)
-            || !matches!(
-                p["wall_geometry"].as_str().unwrap_or("Planar"),
-                "Planar" | "foundation.enum.ConductionWallGeometry.Planar"
-            )
-        {
-            return Err("La conduction tabulée exige une paroi plane à deux bornes, utiliser une conductivité constante pour le cylindre".into());
+        if extra_port(id, pins) {
+            return Err("La conduction tabulée exige une paroi à deux bornes".into());
         }
         let axis = crate::simulation::vector(
             p["temp_TLU"]
                 .as_str()
-                .ok_or("Températures temp_TLU attendues")?,
+                .ok_or("Températures temp_TLU attendues pour une conductivité non constante")?,
         )?;
         let conductivities = crate::simulation::vector(
             p["th_cond_TLU"]
@@ -73,7 +71,27 @@ impl Table {
         ) {
             return Err("Conductivités tabulées attendues en W/(m*K)".into());
         }
-        let factor = area(p, bind)? / length(p, "thickness", bind)?;
+        let (factor, outer_weight) = match p["wall_geometry"].as_str().unwrap_or("Planar") {
+            "Planar" | "foundation.enum.ConductionWallGeometry.Planar" => {
+                (area(p, bind)? / length(p, "thickness", bind)?, 0.5)
+            }
+            "Cylindrical" | "foundation.enum.ConductionWallGeometry.Cylindrical" => {
+                let inner = length(p, "d_in", bind)?;
+                let outer = length(p, "d_out", bind)?;
+                if outer <= inner {
+                    return Err("Diamètre extérieur supérieur au diamètre intérieur requis".into());
+                }
+                let s = ((outer - inner) / inner).ln_1p();
+                // 1/(1-exp(-s)) - 1/s loses all precision for thin walls.
+                let weight = if s < 0.01 {
+                    0.5 + s * (1. / 12. - s * s / 720.)
+                } else {
+                    outer / (outer - inner) - s.recip()
+                };
+                (std::f64::consts::TAU * length(p, "L", bind)? / s, weight)
+            }
+            _ => return Err("Géométrie de paroi inconnue".into()),
+        };
         let mut points: Vec<(f64, f64)> = Vec::with_capacity(axis.len());
         for (t, k) in axis.into_iter().zip(conductivities) {
             let t = match p["temp_TLU_unit"].as_str().unwrap_or("K") {
@@ -95,11 +113,23 @@ impl Table {
             }
             points.push((t, g));
         }
-        Ok(Self(points.into()))
+        Ok(Self {
+            points: points.into(),
+            outer_weight,
+        })
+    }
+
+    // Joule networks store the hot body first, regardless of component orientation.
+    pub(super) fn reverse(&mut self) {
+        self.outer_weight = 1. - self.outer_weight;
+    }
+
+    pub(super) fn mean(&self, a: f64, b: f64) -> f64 {
+        self.outer_weight * a + (1. - self.outer_weight) * b
     }
 
     pub(super) fn value_slope(&self, t: f64) -> (f64, f64) {
-        let points = &self.0;
+        let points = &self.points;
         let i = points.partition_point(|&(x, _)| x <= t);
         if i == 0 || i == points.len() {
             return (points[i.saturating_sub(1)].1, 0.);

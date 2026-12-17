@@ -5,9 +5,11 @@ import { Native } from './Native'
 type Request = { operation: Operation, data: Uint8Array | string }
 const compact=workerData?.scriptText===true
 const shortSource=workerData?.shortSource===true
+const compactSequence=workerData?.compactSequence===true
 type Message=Request|{operation:'runtime',data?:string}
 function unpack(message:Message|string):Message{
     if(typeof message!=='string')return message
+    if(compactSequence&&message[0]==='s')return {operation:'sequence',data:message.slice(1)}
     if(!shortSource||!['r','p','c'].includes(message[0]))throw Error('Commande texte inconnue')
     return {operation:message[0]==='r'?'run':message[0]==='p'?'projectSource':'chartSource',data:message.slice(1)}
 }
@@ -22,7 +24,7 @@ let size = 0
 // Only committed, self-contained requests are replayable. Project requests include
 // the resolved source files. No editor callbacks or disk reads during recovery.
 function recover(why: string) {
-    const next = new Core(compact,splitFigures)
+    const next = new Core(compact,splitFigures,compactSequence)
     for (const item of journal) {
         if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
     }
@@ -48,7 +50,7 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             recover('Limite du journal de session atteinte')
         } else {
             try {
-                const reply = await native.request(operation, input,compact)
+                const reply = await native.request(operation, input,compact,compactSequence)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
                     const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(typeof data==='string'?data:Buffer.from(input).toString())
                     if (clear || operation === 'load') journal.length = size = 0
@@ -85,8 +87,8 @@ function prefersNative({ operation, data }: Request) {
     if(operation==='chartSource')operation='projectSource'
     if(operation==='chartProject')operation='project'
     if (intensive.has(operation) || data.length >= 65536) return true
-    if (operation === 'sequence' && typeof data !== 'string') {
-        const bytes = Buffer.from(data.buffer,data.byteOffset,data.length)
+    if (operation === 'sequence') {
+        const bytes = typeof data==='string'?Buffer.from(data):Buffer.from(data.buffer,data.byteOffset,data.length)
         let offset = 0
         while (offset + 4 <= bytes.length) {
             const length = bytes.readUInt32LE(offset)
@@ -161,7 +163,7 @@ async function automatic(request: Request | {operation:'runtime'}) {
     // workspace, even if an independent simulation loses its native process.
     const reply = engine === 'native'
         ? await executeNative(request)
-        : {result: (local ??= new Core(compact,splitFigures)).call(operation, data)}
+        : {result: (local ??= new Core(compact,splitFigures,compactSequence)).call(operation, data)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
         const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
@@ -195,7 +197,7 @@ function respond(reply: { result?: unknown, error?: string }) {
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
-    const core = new Core(compact,splitFigures)
+    const core = new Core(compact,splitFigures,compactSequence)
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
     parentPort!.on('message', message => {
         try {

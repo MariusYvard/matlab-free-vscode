@@ -6,20 +6,72 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Clone, Debug, Default)]
-pub struct Buffer(Arc<Vec<Z>>, std::sync::OnceLock<bool>);
+#[derive(Clone, Debug)]
+pub enum Buffer {
+    // Arithmetic on a scalar never needs a Vec allocation or a refcount.
+    Scalar(Z),
+    Dense(Arc<Vec<Z>>, std::sync::OnceLock<bool>),
+}
+impl Default for Buffer {
+    fn default() -> Self {
+        Vec::new().into()
+    }
+}
 impl Buffer {
     pub(crate) fn shared(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
+        matches!(self, Self::Dense(values, _) if Arc::strong_count(values) > 1)
     }
     pub fn complex(&self) -> bool {
-        *self.1.get_or_init(|| self.0.iter().any(|z| z.im != 0.))
+        match self {
+            Self::Scalar(z) => z.im != 0.,
+            Self::Dense(values, flag) => *flag.get_or_init(|| values.iter().any(|z| z.im != 0.)),
+        }
+    }
+    pub fn as_slice(&self) -> &[Z] {
+        self
+    }
+    pub fn as_mut_slice(&mut self) -> &mut [Z] {
+        self
+    }
+    pub fn capacity(&self) -> usize {
+        match self {
+            Self::Scalar(_) => 1,
+            Self::Dense(values, _) => values.capacity(),
+        }
+    }
+    fn growable(&mut self) -> &mut Vec<Z> {
+        if let Self::Scalar(z) = self {
+            *self = Self::Dense(Arc::new(vec![*z]), Default::default());
+        }
+        let Self::Dense(values, flag) = self else {
+            unreachable!()
+        };
+        flag.take();
+        Arc::make_mut(values)
+    }
+    pub fn resize(&mut self, len: usize, value: Z) {
+        if self.len() != len {
+            self.growable().resize(len, value)
+        }
+    }
+    pub fn truncate(&mut self, len: usize) {
+        if self.len() > len {
+            self.growable().truncate(len)
+        }
+    }
+    #[cfg(test)]
+    pub fn reserve(&mut self, additional: usize) {
+        self.growable().reserve(additional)
     }
 }
 
 impl From<Vec<Z>> for Buffer {
     fn from(values: Vec<Z>) -> Self {
-        Self(Arc::new(values), Default::default())
+        if let [z] = values.as_slice() {
+            Self::Scalar(*z)
+        } else {
+            Self::Dense(Arc::new(values), Default::default())
+        }
     }
 }
 impl FromIterator<Z> for Buffer {
@@ -28,22 +80,34 @@ impl FromIterator<Z> for Buffer {
     }
 }
 impl Deref for Buffer {
-    type Target = Vec<Z>;
+    type Target = [Z];
     fn deref(&self) -> &Self::Target {
-        &self.0
+        match self {
+            Self::Scalar(z) => std::slice::from_ref(z),
+            Self::Dense(values, _) => values,
+        }
     }
 }
 impl DerefMut for Buffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.1.take();
-        Arc::make_mut(&mut self.0)
+        match self {
+            Self::Scalar(z) => std::slice::from_mut(z),
+            Self::Dense(values, flag) => {
+                flag.take();
+                Arc::make_mut(values).as_mut_slice()
+            }
+        }
     }
 }
 impl IntoIterator for Buffer {
     type Item = Z;
     type IntoIter = std::vec::IntoIter<Z>;
     fn into_iter(self) -> Self::IntoIter {
-        Arc::unwrap_or_clone(self.0).into_iter()
+        match self {
+            Self::Scalar(z) => vec![z],
+            Self::Dense(values, _) => Arc::unwrap_or_clone(values),
+        }
+        .into_iter()
     }
 }
 impl<'a> IntoIterator for &'a Buffer {
@@ -69,10 +133,23 @@ mod tests {
         let a = Buffer::from(vec![Z::from(2.); 1024]);
         assert!(!a.complex());
         let mut b = a.clone();
-        assert!(Arc::ptr_eq(&a.0, &b.0));
+        assert_eq!(a.as_ptr(), b.as_ptr());
         b[0] = Z::new(3., 1.);
         assert!(b.complex() && !a.complex());
-        assert!(!Arc::ptr_eq(&a.0, &b.0));
+        assert_ne!(a.as_ptr(), b.as_ptr());
         assert_eq!(a[0], Z::from(2.));
+    }
+    #[test]
+    fn inline_complex_scalar_promotes_without_aliasing() {
+        let a = Buffer::Scalar(Z::new(-0., 3.));
+        let mut b = a.clone();
+        b[0].im = 0.;
+        assert!(!b.complex() && a.complex());
+        b.resize(8, Z::from(4.));
+        assert_eq!(b[0].re.to_bits(), (-0.0f64).to_bits());
+        assert_eq!(b[7].re, 4.);
+        b.truncate(0);
+        assert!(b.is_empty());
+        assert_eq!(a.into_iter().next().unwrap().im, 3.);
     }
 }

@@ -21,7 +21,7 @@ import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
 import { chordEnd, clipCodes } from './Projection'
-import { createGpuScatter, type GpuScatter } from './GpuScatter'
+import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
 else if (systems) {
@@ -152,7 +152,7 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuScatter;fallback?:()=>void}
+type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
@@ -212,7 +212,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const radius=Math.min(4,2.4*Math.sqrt(zoom))
     let rendered=false
     if(geometry.gpu){
-        try{rendered=geometry.gpu.draw(c,{w,h,cx,cy,unit,radius,co,si,cp,sp,zScale})}
+        try{rendered=geometry.gpu.draw(c,{w,h,cx,cy,unit,radius,co,si,cp,sp,zScale,paper:css('paper')})}
         catch{rendered=false}
         if(!rendered)geometry.fallback?.()
     }
@@ -251,7 +251,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         if(points.length===1){
             c.beginPath();c.arc(points[0].x,points[0].y,3,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill()
         }
-    }else{
+    }else if(!rendered){
         const {faces,visible}=geometry
         const r=model.rows!,cols=model.cols!
         const mesh=model.kind==='mesh',paper=css('paper')
@@ -363,7 +363,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     if(canvas){
         const toggle=host.querySelector<HTMLButtonElement>('[data-action=webgl]')
-        if(toggle&&model?.kind==='scatter3'){
+        if(toggle&&model){
             const status=host.querySelector<HTMLElement>('.gpu-status')!
             const caption=()=>{
                 toggle.setAttribute('aria-pressed',String(!!geometry.gpu))
@@ -384,7 +384,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             toggle.onclick=()=>{
                 if(geometry.gpu)close()
                 else{
-                    geometry.gpu=createGpuScatter(xyz,()=>{geometry.fallback!();request()})
+                    geometry.gpu=createGpuLayer(model,xyz,()=>{geometry.fallback!();request()})
                     if(!geometry.gpu){geometry.fallback!();return}
                 }
                 caption()

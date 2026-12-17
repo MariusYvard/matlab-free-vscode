@@ -112,7 +112,7 @@ impl Matrix {
             logical: false,
             rows: 1,
             cols: 1,
-            data: vec![x.into()].into(),
+            data: Buffer::Scalar(x.into()),
         }
     }
     pub fn typed(mut self, logical: bool) -> Self {
@@ -264,6 +264,17 @@ impl Matrix {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if let (Buffer::Scalar(x), Buffer::Scalar(y)) = (&self.data, &b.data) {
+            match op {
+                "+" => return Ok(Self::scalar(*x + *y)),
+                "-" => return Ok(Self::scalar(*x - *y)),
+                "*" | ".*" => return Ok(Self::scalar(*x * *y)),
+                "/" | "./" => return Ok(Self::scalar(divide(*x, *y))),
+                "\\" | ".\\" => return Ok(Self::scalar(divide(*y, *x))),
+                "^" | ".^" => return Ok(Self::scalar(power(*x, *y))),
+                _ => {}
+            }
+        }
         let a = self.typed(false);
         let b = b.typed(false);
         let scalar = a.data.len() == 1 || b.data.len() == 1;

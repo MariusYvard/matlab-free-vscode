@@ -4,6 +4,12 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.42.0
+
+Essayez le bouton **WebGL 2** au-dessus des figures `surf`, `mesh` et `scatter3`. La profondeur et l’anticrénelage peuvent différer de Canvas, qui reste le rendu initial. Les tracés `plot3` et `scatter3` acceptent désormais jusqu’à 32 768 points chacun.
+
+Le moteur stocke les scalaires sans allouer un vecteur pour chaque nombre. Les petites séquences utilisent un message compact. Pour résoudre des systèmes linéaires, ouvrez [resolution.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/resolution.m). Les modèles [asservissement_rampe.mdl](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/asservissement_rampe.mdl) et [tube_table.mdl](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tube_table.mdl) illustrent les extensions du solveur et du profil thermique.
+
 ## Version 0.41.0
 
 Essayez les conversions de coordonnées de [coordonnees.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/coordonnees.m). Sur les nuages de points 3D compatibles, le bouton **WebGL 2** active un rendu expérimental. Canvas reste disponible sans accélération graphique. Les axes et la lecture des coordonnées utilisent toujours les données originales.

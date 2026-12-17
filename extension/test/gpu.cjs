@@ -1,6 +1,6 @@
 // Run from extension/: node test/gpu.cjs PATH_TO_EXTRACTED_OUT [results.json]
-// The isolated test browser explicitly selects software WebGL. Never pass
-// these launch options to the extension host or to an everyday browser.
+// The isolated test browser defaults to software WebGL. MFV_GPU_DEVICE=hardware
+// selects Direct3D 11 on Windows. Do not pass these options to VS Code.
 const {chromium}=require('playwright')
 const {buildSync}=require('esbuild')
 const assert=require('node:assert/strict')
@@ -12,8 +12,10 @@ const [out,dest]=process.argv.slice(2)
 const script=fs.readFileSync(path.join(out,'viewer.js'),'utf8')
 
 async function main(){
+    const hardware=process.env.MFV_GPU_DEVICE==='hardware'
     const browser=await chromium.launch({executablePath:process.env.MFV_CHROMIUM,headless:true,
-        args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
+        args:hardware?['--use-angle=d3d11','--disable-software-rasterizer','--enable-gpu']:
+            ['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
     try{
         const page=await browser.newPage({viewport:{width:640,height:720}})
         const errors=[]
@@ -100,6 +102,10 @@ async function main(){
                 const info=gl.getExtension('WEBGL_debug_renderer_info')
                 return info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)
             })
+            if(hardware){
+                assert.match(results.renderer,/Direct3D11|D3D11/i)
+                assert.doesNotMatch(results.renderer,/SwiftShader|WARP|Basic Render|software/i)
+            }
             record.webgl=await page.evaluate(()=>turns())
             assert.equal(await toggle.getAttribute('aria-pressed'),'true')
             console.log(count,results.renderer,record.webgl.readback.p50,record.webgl.readback.p95)
@@ -182,6 +188,7 @@ async function main(){
             assert.equal(await toggle.count(),0)
             assert.ok(await page.evaluate(()=>gl.isContextLost()))
             console.log('Probe, PNG, pan/zoom, reset, no WebGL, context loss, retry, narrow panel and cleanup OK')
+            if(process.env.MFV_GPU_GRIDS==='1')results.grids=await require('./gpu-grid.cjs')(page)
         }
         assert.deepEqual(errors,[])
         if(dest)fs.writeFileSync(dest,JSON.stringify(results,null,2))

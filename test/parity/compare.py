@@ -55,6 +55,9 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 41)):
                              'inverseSin inverseCos inverseSinDegrees inverseCosDegrees quadrants directions radii '
                              'polarAngles polarRadii polarHeights planeX planeY planeZ azimuths elevations '
                              'distances volumeX volumeY volumeZ')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 42)):
+    groups['systems'] = ('directX complexX lowerX upperX adjointX lowOffset highOffset lowerA upperA flags '
+                         'tallMin wideMin dependentMin complexMin limitedMin tallX tallRank')
 results = {}
 
 def compare(name, expected, actual):

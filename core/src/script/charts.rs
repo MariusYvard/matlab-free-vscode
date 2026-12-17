@@ -87,12 +87,14 @@ impl Parser<'_> {
                     args.remove(0).matrix()?,
                     args.remove(0).matrix()?,
                 );
-                if x.data.len() > 20000
-                    || x.data.len() != y.data.len()
+                if x.data.len() != y.data.len()
                     || x.data.len() != z.data.len()
                     || [&x, &y, &z].iter().any(|m| m.rows.min(m.cols) != 1)
                 {
                     return Err("Trois vecteurs de même longueur attendus".into());
+                }
+                if x.data.len() > 32_768 {
+                    return Err(format!("{cmd} : maximum de 32 768 points par tracé"));
                 }
                 coordinates = vec![finite(&x)?, finite(&y)?, finite(&z)?];
                 json!({"kind":cmd})
@@ -147,7 +149,11 @@ impl Parser<'_> {
             ("surf" | "mesh" | "imagesc" | "heatmap" | "contour", 1 | 3) => {
                 let z = args.pop().unwrap().matrix()?;
                 let (r, c) = (z.rows, z.cols);
-                if r < 2 || c < 2 || r * c > 10000 {
+                if matches!(cmd, "mesh" | "surf") {
+                    if r < 2 || c < 2 || r * c > 32_768 {
+                        return Err("Grille de 2 × 2 à 32 768 points attendue".into());
+                    }
+                } else if r < 2 || c < 2 || r * c > 10000 {
                     return Err("Grille de 2 × 2 à 10 000 points attendue".into());
                 }
                 let mut coord = |is_x: bool| -> Result<Vec<f64>> {

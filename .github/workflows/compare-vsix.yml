@@ -4,7 +4,7 @@ on:
     inputs:
       previous:
         description: Successful Build & Release VSIX run number (database ID)
-        default: '50021925410'
+        default: '50031453668'
         required: true
       candidate:
         description: Successful candidate build (database ID)
@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 24cb501cac7b57c0befb4b331f1b6dbef32284d7
-          path: host-040
+          ref: 4fc17d952b957eed006d81c19759afd47ed62e51
+          path: host-041
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -59,10 +59,12 @@ jobs:
           previous=$(unzip -p old/matlab-free-vscode-[0-9]*.vsix extension/package.json | jq -r '.version')
           node docs/bench-rk4.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/rk4.jsonl
           node docs/fft-036.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
-          node docs/bench-figures-038.cjs old/wasm/extension/out new/wasm/extension/out host-040 > measurements/figures.json
+          node docs/bench-figures-038.cjs old/wasm/extension/out new/wasm/extension/out host-041 > measurements/figures.json
           node docs/bench-stiff.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/stiff.jsonl
+          node docs/bench-forced-042.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/forced.jsonl
           for mode in native wasm; do
-            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-040 > "measurements/$mode.json"
+            node docs/bench-small-042.cjs "old/$mode/extension/out" "new/$mode/extension/out" host-041 > "measurements/small-$mode.json"
+            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-041 > "measurements/$mode.json"
             node docs/bench-svd-cache.cjs "$mode" "old/$mode/extension/out/worker.js" "new/$mode/extension/out/worker.js" > "measurements/cache-$mode.json"
             for dir in old new; do
               /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"

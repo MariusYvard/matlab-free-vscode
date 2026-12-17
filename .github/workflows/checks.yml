@@ -49,6 +49,7 @@ jobs:
           python ../test/parity/check_norm_scale.py
           python ../test/parity/check_derivatives.py
           python ../test/parity/check_coordinates.py
+          python ../test/parity/check_systems.py
 
       - name: Compile extension and exercise WebAssembly
         run: |

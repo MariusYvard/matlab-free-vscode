@@ -4,6 +4,8 @@ import { RustSession } from './RustSession'
 import { formatMatlab } from './MatlabFormat'
 
 const signatures: Record<string,string> = {
+    linsolve:'linsolve(A,B,opts)',lsqminnorm:'lsqminnorm(A,B,tol)',
+    tril:'tril(A,k)',triu:'triu(A,k)',istril:'istril(A)',istriu:'istriu(A)',
     gradient:'[Fx,Fy,Fz] = gradient(F,h)',polyder:'p = polyder(a)',polyint:'p = polyint(a,k)',
     normalize:'[N,C,S] = normalize(A,dim,method)',vecnorm:'vecnorm(A,p,dim)',assert:'assert(condition,message)',
     freqz:'[h,f] = freqz(b,a,n,fs)',impz:'[h,t] = impz(b,a,n,fs)',blackman:"blackman(n,'periodic')",bartlett:'bartlett(n)',

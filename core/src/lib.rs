@@ -253,7 +253,10 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
         return Err("Séquence vide ou supérieure à 1 Mio".into());
     }
     let mut next = session.vars.clone();
-    let mut out = br#"{"steps":["#.to_vec();
+    // Reserve enough for the step headers in a short batch, without
+    // retaining a second megabyte when the source contains long comments.
+    let mut out = Vec::with_capacity(128 + frame.len().min(2048) * 2);
+    out.extend_from_slice(br#"{"steps":["#);
     let mut count = 0;
     let files = BTreeMap::new();
     while !frame.is_empty() {

@@ -1,15 +1,17 @@
 import { Worker } from 'worker_threads'
 import { join } from 'path'
 import type { Operation } from './Core'
-import { sequenceFrame } from './Core'
+import { sequenceSource } from './Core'
 import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
 // Only scalar expressions closed over numeric literals. Keep identifiers,
 // ranges, strings, calls, comments and continuations on the interpreter path.
 // The first execution always goes through Rust (including syntax validation).
 function constantSettings(source:string){
-    if(source.length>512||!source.trimEnd().endsWith(';')||source.includes('...'))return false
-    const lines=source.trimEnd().slice(0,-1).split(';')
+    if(source.length>512)return false
+    source=source.trimEnd()
+    if(!source.endsWith(';')||source.includes('...'))return false
+    const lines=source.slice(0,-1).split(';')
     return lines.every(line=>/^\s*[a-zA-Z]\w{0,62}\s*=\s*[\d.+*/^()\s-]+$/.test(line) ||
         /^\s*[a-zA-Z]\w{0,62}\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+\s*$/.test(line))
 }
@@ -47,7 +49,7 @@ export class RustSession {
     }
 
     async sequence(scripts: readonly string[]) {
-        return this.enqueue('sequence',sequenceFrame(scripts),true)
+        return this.enqueue('sequence',sequenceSource(scripts),true)
     }
 
     async setMatrix(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64Array) {
@@ -144,7 +146,7 @@ export class RustSession {
 
     private start(){
         const worker=new Worker(join(__dirname,'worker.js'),{
-            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true}
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true,compactSequence:true}
         })
         worker.on('error',error=>this.fail(worker,error))
         worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))
@@ -162,7 +164,7 @@ export class RustSession {
             clearTimeout(request.timer)
             if(error)return request.reject(Error(error))
             const op=request.operation
-            if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource')){
+            if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource'||op==='sequence')){
                 try{
                     const reply=JSON.parse(result)
                     if(request.literal && result.length<=8192 && reply.text==='' && reply.plots?.length===0)
@@ -190,7 +192,9 @@ export class RustSession {
         return new Promise((resolve,reject)=>{
             this.pending={operation,resolve,reject,timer:this.timeout(worker,starting)}
             try{
-                if(typeof data==='string' && data.length<=4096 &&
+                if(operation==='sequence'&&transfer&&typeof data==='string'){
+                    worker.postMessage('s'+data)
+                }else if(typeof data==='string' && data.length<=4096 &&
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
                     if(constantSettings(data))
                         this.pending.literal=data

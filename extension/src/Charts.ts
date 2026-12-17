@@ -80,6 +80,14 @@ const titles:Record<Chart['kind'],string>={
 }
 const is3D=(p:Chart)=>['plot3','scatter3','mesh','surf'].includes(p.kind)
 
+// Bound the extra CPU/GL allocation for the 52-byte cell instances.
+export function webglEligible(p:Chart){
+    if(p.kind==='scatter3')return p.x.length>0&&p.x.length===p.y.length&&p.x.length===p.z?.length
+    const r=p.rows??0,c=p.cols??0
+    return (p.kind==='mesh'||p.kind==='surf')&&Number.isInteger(r)&&Number.isInteger(c)&&r>1&&c>1&&
+        r*c===p.x.length&&r*c===p.y.length&&r*c===p.z?.length&&(r-1)*(c-1)<=262144
+}
+
 function bind(data:unknown,refs?:unknown[]){
     return refs?String(refs.push(data)-1):html(JSON.stringify(data))
 }
@@ -228,7 +236,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         return `<section class="plot${is3D(p)?' interactive':''}" style="${pos}" aria-labelledby="name${i}">
         <header><span class="mark ${mark}">${icon(mark)}</span><h2 id="name${i}" title="${title}">${title}</h2>
         <small>${count.toLocaleString('fr-FR')} ${p.kind==='histogram'?'classe':'point'}${count>1?'s':''}</small><div class="actions">
-        ${p.kind==='scatter3'?'<button data-action="webgl" aria-pressed="false" aria-label="Rendu WebGL 2 expérimental" title="Activer le rendu WebGL 2 expérimental">WebGL 2</button><span class="gpu-status" role="status"></span>':''}
+        ${webglEligible(p)?'<button data-action="webgl" aria-pressed="false" aria-label="Rendu WebGL 2 expérimental" title="Activer le rendu WebGL 2 expérimental">WebGL 2</button><span class="gpu-status" role="status"></span>':''}
         ${is3D(p)?button('reset','Réinitialiser la vue (0)'):''}
         ${plots.length>1?button('expand','Agrandir la figure')+button('shrink','Revenir à la galerie (Échap)'):''}</div></header>
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}

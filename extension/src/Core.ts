@@ -27,6 +27,20 @@ export function sequenceFrame(scripts: readonly string[]) {
     return frame
 }
 export type Operation = typeof operations[number]
+// A one-byte UTF-8 length plus three NULs is exactly the existing u32 LE
+// header. Pack short sequences into a single string for the message port.
+// Fall back to the transferable binary frame for longer scripts.
+export function sequenceSource(scripts:readonly string[]){
+    if(!Array.isArray(scripts)||!scripts.length||scripts.length>32)return sequenceFrame(scripts)
+    let frame=''
+    for(const script of scripts){
+        if(typeof script!=='string'||script.length>=128)return sequenceFrame(scripts)
+        const n=Buffer.byteLength(script)
+        if(n>=128)return sequenceFrame(scripts)
+        frame+=String.fromCharCode(n,0,0,0)+script
+    }
+    return frame
+}
 // Only negotiated with RustSession. Forward a complete script reply as text
 // instead of building a variable tree in the worker and cloning it to the host.
 // Missing dependencies, errors, binary frames and older workers keep their ABI.
@@ -53,7 +67,7 @@ interface Exports {
 let compiled: WebAssembly.Module | undefined
 export class Core {
     private api: Exports
-    constructor(private compact=false,private splitFigures=false) {
+    constructor(private compact=false,private splitFigures=false,private compactSequence=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
@@ -73,6 +87,7 @@ export class Core {
         const n = this.api.process(index)
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
+        if(this.compactSequence&&operation==='sequence'&&output.length<=65536)return output.toString()
         if(this.compact&&scriptText(operation,output))return output.toString()
         if(this.splitFigures&&(operation==='chartSource'||operation==='chartProject'||operation==='chartFile')&&binaryReply(operation,output)){
             // WASM owns the frame until the next call. Copy only coordinates

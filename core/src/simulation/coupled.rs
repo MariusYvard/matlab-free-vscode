@@ -6,6 +6,9 @@ use super::{linear_rhs, Block, Op};
 enum Signal {
     Constant(f64),
     Step(f64, f64, f64),
+    Ramp(f64, f64, f64),
+    Sine(f64, f64, f64, f64),
+    Bias(usize, f64),
     Gain(usize, f64),
     Sum2(usize, usize, f64, f64),
     Sum3(usize, usize, usize, f64, f64, f64),
@@ -32,6 +35,11 @@ impl Plan {
             let signal = match &b.op {
                 Op::Constant(n) => Signal::Constant(*n),
                 Op::Step(t, lo, hi) => Signal::Step(*t, *lo, *hi),
+                Op::Ramp(t, slope, start) => Signal::Ramp(*t, *slope, *start),
+                Op::Sine(a, w, p, b) => Signal::Sine(*a, *w, *p, *b),
+                Op::Formula(super::operators::Formula::Bias(value)) => {
+                    Signal::Bias(b.inputs[0], *value)
+                }
                 Op::Gain(g) => Signal::Gain(b.inputs[0], *g),
                 Op::Sum(weights) => match (b.inputs.as_slice(), weights.as_slice()) {
                     (&[a, b], &[p, q]) => Signal::Sum2(a, b, p, q),
@@ -74,7 +82,7 @@ impl Plan {
         let mut v = vec![0.; blocks.len()];
         for i in 0..n {
             x[i] = 1.;
-            self.signals::<true>(blocks, &mut v, &x, 0.);
+            self.signals::<true>(blocks, &mut v, &x, 0., 0.);
             self.rhs(blocks, &v, &x, a.column_mut(i).as_mut_slice());
             x[i] = 0.;
         }
@@ -83,8 +91,8 @@ impl Plan {
             .then(|| crate::stiff::Linear::new(a))
     }
 
-    pub(super) fn eval(&self, blocks: &[Block], v: &mut [f64], x: &[f64], event: f64) {
-        self.signals::<false>(blocks, v, x, event);
+    pub(super) fn eval(&self, blocks: &[Block], v: &mut [f64], x: &[f64], t: f64, event: f64) {
+        self.signals::<false>(blocks, v, x, t, event);
     }
 
     fn signals<const HOMOGENEOUS: bool>(
@@ -92,11 +100,25 @@ impl Plan {
         blocks: &[Block],
         v: &mut [f64],
         x: &[f64],
+        t: f64,
         event: f64,
     ) {
         for &(i, ref signal) in &self.outputs {
             v[i] = match *signal {
-                Signal::Constant(_) | Signal::Step(..) if HOMOGENEOUS => 0.,
+                Signal::Constant(_) | Signal::Step(..) | Signal::Ramp(..) | Signal::Sine(..)
+                    if HOMOGENEOUS =>
+                {
+                    0.
+                }
+                Signal::Bias(src, bias) => {
+                    if HOMOGENEOUS {
+                        v[src]
+                    } else {
+                        v[src] + bias
+                    }
+                }
+                Signal::Ramp(start, slope, initial) => initial + slope * (t - start).max(0.),
+                Signal::Sine(a, w, p, b) => a * (w * t + p).sin() + b,
                 Signal::Constant(value) => value,
                 Signal::Step(t, lo, hi) => {
                     if event < t {

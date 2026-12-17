@@ -1628,7 +1628,7 @@ impl Network {
     fn eval(&mut self, t: f64, event_time: f64, x: &[f64], tick: Option<usize>) {
         let v = &mut self.values;
         if let Some(plan) = &self.coupled {
-            return plan.eval(&self.blocks, v, x, event_time);
+            return plan.eval(&self.blocks, v, x, t, event_time);
         }
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
@@ -1898,16 +1898,23 @@ impl Network {
         let h = end - t;
         if let (Some(plan), Some(solver)) = (&self.coupled, &mut self.implicit) {
             let event = t + h / 2.;
-            return solver.step(x, h, |state, dx| {
-                plan.eval(&self.blocks, &mut self.values, state, event);
+            return solver.step(x, t, end, |at, state, dx| {
+                plan.eval(&self.blocks, &mut self.values, state, at, event);
                 plan.rhs(&self.blocks, &self.values, state, dx);
+                Ok(())
             });
         }
         if !stiff {
             if let Some(plan) = &self.coupled {
                 let event = t + h / 2.;
-                return advance(x, h, |_, state, dx| {
-                    plan.eval(&self.blocks, &mut self.values, state, event);
+                return advance(x, h, |fraction, state, dx| {
+                    plan.eval(
+                        &self.blocks,
+                        &mut self.values,
+                        state,
+                        t + fraction * h,
+                        event,
+                    );
                     plan.rhs(&self.blocks, &self.values, state, dx);
                 });
             }

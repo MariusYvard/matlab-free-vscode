@@ -5,7 +5,7 @@ use nalgebra::{DMatrix, DVector};
 type Factors = nalgebra::LU<f64, nalgebra::Dyn, nalgebra::Dyn>;
 type Rhs<'a> = dyn FnMut(f64, &[f64]) -> Result<Vec<f64>> + 'a;
 
-/// Per-simulation storage for x' = A x + b, with b fixed between events.
+/// Per-simulation storage for x' = A x + b(t), with a fixed state matrix.
 /// The generic Newton path below is retained for all other systems.
 pub(crate) struct Linear {
     a: DMatrix<f64>,
@@ -30,9 +30,11 @@ impl Linear {
     pub(crate) fn step(
         &mut self,
         x: &mut [f64],
-        h: f64,
-        mut rhs: impl FnMut(&[f64], &mut [f64]),
+        t: f64,
+        end: f64,
+        mut rhs: impl FnMut(f64, &[f64], &mut [f64]) -> Result<()>,
     ) -> Result<()> {
+        let h = end - t;
         let n = x.len();
         let g = 2. - std::f64::consts::SQRT_2;
         let alpha = g * h / 2.;
@@ -55,12 +57,13 @@ impl Linear {
             });
         let lu = &self.factors[pos].1;
         let (base, guess, change) = (&mut self.base, &mut self.guess, &mut self.change);
-        rhs(x, base);
+        rhs(t, x, base)?;
         for i in 0..n {
             base[i] = x[i] + alpha * base[i];
         }
         guess.copy_from_slice(x);
         for stage in 0..2 {
+            let at = if stage == 0 { t + g * h } else { end };
             if stage == 1 {
                 for i in 0..n {
                     base[i] = x[i] + (guess[i] - x[i]) / (g * (2. - g));
@@ -69,7 +72,7 @@ impl Linear {
             // Use the full graph for the residual, including constant and
             // step inputs. Refine if needed under the original Newton bound.
             for attempt in 0..10 {
-                rhs(guess, change.as_mut_slice());
+                rhs(at, guess, change.as_mut_slice())?;
                 let mut converged = true;
                 for i in 0..n {
                     change[i] = base[i] + alpha * change[i] - guess[i];

@@ -34,6 +34,10 @@ module.exports=async function(api,root){
         assert.ok(await editor.edit(b=>selected.forEach(e=>b.replace(e.range,e.newText))))
         assert.equal(doc.getText(),raw.replace('y=[1 -2;3 4];',formatted.split('\r\n')[1]))
         const undo=async()=>{
+            // A just-opened webview may still own keyboard focus.
+            await window.showTextDocument(doc,{preserveFocus:false})
+            await commands.executeCommand('workbench.action.focusActiveEditorGroup')
+            assert.equal(window.activeTextEditor?.document,doc)
             await commands.executeCommand('undo')
             for(let i=0;i<50&&doc.getText()!==raw;i++)await new Promise(r=>setTimeout(r,50))
             assert.equal(doc.getText(),raw)

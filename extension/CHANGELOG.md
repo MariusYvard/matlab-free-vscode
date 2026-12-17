@@ -1,5 +1,12 @@
 # Historique
 
+## 0.42.0
+
+- Stockage direct des scalaires réels et complexes, transfert compact des séquences courtes et récupération des résultats en une seule analyse JSON.
+- Rendu WebGL 2 expérimental pour les maillages et surfaces, avec retour à Canvas. Les nuages de points et les lignes 3D peuvent atteindre 32 768 points par tracé.
+- Résolution de systèmes denses avec `linsolve` et `lsqminnorm`, extraction et détection de matrices triangulaires.
+- Extension du solveur TR-BDF2 pour les systèmes couplés et les entrées variables, conduction cylindrique à conductivité tabulée.
+
 ## 0.41.0
 
 - Écriture UTF-8 directe des petites sources dans WebAssembly, réutilisation des grilles et des affectations arithmétiques constantes consécutives.

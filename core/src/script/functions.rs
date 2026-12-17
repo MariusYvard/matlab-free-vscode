@@ -265,6 +265,12 @@ impl<'a> Parser<'a> {
             if name == "normalize" {
                 return crate::linalg::normalize(args, nout);
             }
+            if matches!(name, "linsolve" | "lsqminnorm") {
+                return crate::linalg::systems::solve(name, args, nout);
+            }
+            if matches!(name, "tril" | "triu" | "istril" | "istriu") {
+                return crate::linalg::systems::triangle(name, args, nout);
+            }
             if name == "gradient" {
                 return crate::signal::calculus::gradient(args, nout);
             }

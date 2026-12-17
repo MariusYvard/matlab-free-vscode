@@ -6,6 +6,48 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.42 sequence wire matches binary frames at UTF-8 boundaries and survives rollback',async t=>{
+    const {sequenceSource,sequenceFrame}=bundle('Core')
+    for (const n of [0,1,63,64,126,127,128,4096]){
+        for(const text of ['x','λ','🚀']){
+            const scripts=['','a=1;',text.repeat(n),'% \0\na=a+1;']
+            const wire=sequenceSource(scripts)
+            assert.equal(typeof wire,Buffer.byteLength(scripts[2])<128?'string':'object')
+            assert.deepEqual(Buffer.from(wire),Buffer.from(sequenceFrame(scripts)))
+        }
+    }
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const init=await s.sequence(['a=1;',"disp('résultat 🚀')",'a=a+2; disp(a)'])
+    assert.deepEqual(init.steps.map(v=>v.text),['','résultat 🚀\n','3\n'])
+    await assert.rejects(s.sequence(['a=98;','bad_name;']),/Script 2/)
+    const large=await s.sequence(['% '+'x'.repeat(130)+'\nplot(1:15000);','disp(a)'])
+    assert.equal(large.steps[0].plots[0].y.length,15000)
+    assert.equal(large.steps[1].text,'3\n')
+    const values=await Promise.all(Array.from({length:12},(_,i)=>s.sequence(['a=a+'+i+';','disp(a)'])))
+    assert.equal(values.at(-1).steps[1].text,'69\n')
+})
+
+test('0.42 dense scatter and curve limit is distinct from shape errors',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    for(const kind of ['scatter3','plot3']){
+        const run=n=>s.call('run','t=1:'+n+'; '+kind+'(t,t,t);')
+        const chart=(await run(32768)).plots[0]
+        assert.equal(chart.z.length,32768)
+        assert.equal(chart.x[32767],32768)
+        await assert.rejects(run(32769),/32 768/)
+        assert.equal((await s.call('run','disp(length(t))')).text,'32768\n')
+        await assert.rejects(s.call('run',kind+'(1:2,1:3,1:2)'),/longueur/)
+    }
+    for(const kind of ['mesh','surf']){
+        const chart=(await s.call('run',kind+'(reshape(1:32768,128,256));')).plots[0]
+        assert.deepEqual([chart.rows,chart.cols,chart.z[32767]],[128,256,32768])
+        await assert.rejects(s.call('run',kind+'(ones(129,256))'),/32 768/)
+    }
+    await assert.rejects(s.call('run','imagesc(ones(101,100))'),/10 000/)
+})
+
 test('0.41 closed arithmetic, UTF-8 input, grid reuse and rollback',async t=>{
     const s=new (bundle('RustSession').RustSession)(true)
     t.after(()=>s.dispose())

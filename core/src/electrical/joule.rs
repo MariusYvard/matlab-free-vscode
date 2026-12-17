@@ -11,6 +11,10 @@ struct Cooling {
 }
 
 impl Cooling {
+    fn linear(&self) -> bool {
+        self.tables.is_empty() && self.radiation == 0.
+    }
+
     fn active(&self) -> bool {
         !self.tables.is_empty()
             || self.conductance > 0.
@@ -27,7 +31,7 @@ impl Cooling {
         };
         let mut g = self.conductance;
         for table in &self.tables {
-            g += table.value_slope(0.5 * t + 0.5 * ambient).0;
+            g += table.value_slope(table.mean(t, ambient)).0;
         }
         [g * delta, self.convection * delta, emitted]
     }
@@ -259,8 +263,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                 path.conductance += r.recip();
             }
             "Conductive Heat Transfer" if thermal::tabulated(params) => {
-                path.tables
-                    .push(thermal::Table::read(id, params, bind, pins)?);
+                let mut table = thermal::Table::read(id, params, bind, pins)?;
+                if a == air || b == body {
+                    table.reverse();
+                }
+                path.tables.push(table);
             }
             "Conductive Heat Transfer" => {
                 path.conductance += thermal::conduction(id, params, bind, pins)?.recip()
@@ -369,7 +376,37 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             internal,
         })
     };
-    let evolve = |state: &mut [f64], a, b| {
+    // Constant DC power and passive linear paths give a constant thermal Jacobian.
+    // Retain full rate and physical-domain checks at both implicit stages.
+    let mut implicit =
+        if alpha == 0. && cooling.linear() && case_cooling.linear() && coupling.linear() {
+            let g = coupling.conductance + coupling.convection;
+            let c = body_mass.capacity;
+            let first = -(cooling.conductance + cooling.convection + g) / c;
+            let matrix = if let Some(m) = &case_mass {
+                let second = -(case_cooling.conductance + case_cooling.convection + g) / m.capacity;
+                nalgebra::DMatrix::from_row_slice(2, 2, &[first, g / c, g / m.capacity, second])
+            } else {
+                nalgebra::DMatrix::from_element(1, 1, first)
+            };
+            matrix
+                .iter()
+                .all(|v| v.is_finite())
+                .then(|| crate::stiff::Linear::new(matrix))
+        } else {
+            None
+        };
+    let mut evolve = |state: &mut [f64], a, b| {
+        if let Some(solver) = &mut implicit {
+            return solver.step(state, a, b, |_, y, dx| {
+                let q = rates(y)?;
+                dx[0] = (q.power - q.direct.iter().sum::<f64>() - q.internal) / body_mass.capacity;
+                if let Some(m) = &case_mass {
+                    dx[1] = (q.internal - q.housing.iter().sum::<f64>()) / m.capacity;
+                }
+                Ok(())
+            });
+        }
         crate::stiff::step(state, a, b, &mut |_, y| {
             let q = rates(y)?;
             let body = (q.power - q.direct.iter().sum::<f64>() - q.internal) / body_mass.capacity;
@@ -416,7 +453,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     record(time[0], &state)?;
     for pair in time.windows(2) {
         if adaptive {
-            integrator.advance(&mut state, pair[0], pair[1], evolve, |x| *x)?
+            integrator.advance(&mut state, pair[0], pair[1], &mut evolve, |x| *x)?
         } else {
             evolve(&mut state, pair[0], pair[1])?
         }

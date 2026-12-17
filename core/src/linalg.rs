@@ -10,6 +10,7 @@ use nalgebra::{
 
 #[cfg(not(target_arch = "wasm32"))]
 mod real;
+pub(crate) mod systems;
 
 // Each pair owns a copy-on-write snapshot. Bound both the number of entries
 // and the total coefficient storage, including singular values.

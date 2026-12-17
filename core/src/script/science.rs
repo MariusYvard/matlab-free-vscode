@@ -184,7 +184,7 @@ impl Parser<'_> {
         let mut h = span / 20.;
         let mut y = initial.data;
         let mut ts = vec![t];
-        let mut ys = y.clone();
+        let mut ys = y.to_vec();
         let mut steps = 0;
         // Dormand-Prince 5(4). Bound steps to the next requested output time.
         for &goal in &times[1..] {
