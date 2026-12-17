@@ -19,7 +19,7 @@ lower, upper = np.tril(coeff), np.triu(coeff)
 tall, _, rank, _ = linalg.lstsq(design, readings)
 expected = {
     "directX": linalg.solve(coeff, loads),
-    "complexX": linalg.solve([[2+1j, 3], [-1j, 4-2j]], [[1, 2j], [-3, 2]]),
+    "complexX": linalg.solve(np.array([[2+1j, 3], [-1j, 4-2j]]), np.array([[1, 2j], [-3, 2]])),
     "lowerX": linalg.solve_triangular(lower, loads, lower=True),
     "upperX": linalg.solve_triangular(upper, loads),
     "adjointX": linalg.solve((coeff + 1j*np.eye(3)).conj().T, loads),
@@ -29,9 +29,9 @@ expected = {
     "upperA": upper,
     "flags": [[1, 1, 0, 0]],
     "tallMin": tall,
-    "wideMin": linalg.lstsq([[1, 0, 1], [0, 1, 1]], [[1, 3], [2, 4]])[0],
-    "dependentMin": linalg.lstsq([[1, 0, 1], [0, 1, 1], [1, 1, 2]], [[1], [2], [4]], cond=1e-13)[0],
-    "complexMin": linalg.lstsq([[1, 2j, 1], [-1j, 1, 2]], [[2+1j], [-3]])[0],
+    "wideMin": linalg.lstsq(np.array([[1, 0, 1], [0, 1, 1]]), np.array([[1, 3], [2, 4]]))[0],
+    "dependentMin": linalg.lstsq(np.array([[1, 0, 1], [0, 1, 1], [1, 1, 2]]), np.array([[1], [2], [4]]), cond=1e-13)[0],
+    "complexMin": linalg.lstsq(np.array([[1, 2j, 1], [-1j, 1, 2]]), np.array([[2+1j], [-3]]))[0],
     "limitedMin": [[2], [0], [2]],
     "tallX": tall,
     "tallRank": [[rank]],
