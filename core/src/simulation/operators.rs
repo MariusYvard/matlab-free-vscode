@@ -256,7 +256,9 @@ impl Formula {
             "Signum" => (Self::Sign, 1),
             "Product" => {
                 let pattern = prop("Inputs").unwrap_or("2");
-                let div = if pattern.contains(['*', '/']) {
+                let div = if pattern == "1" {
+                    vec![false]
+                } else if pattern.contains(['*', '/']) {
                     if pattern.len() > 32 || !pattern.chars().all(|c| matches!(c, '*' | '/')) {
                         return Err("Produit incorrect".into());
                     }

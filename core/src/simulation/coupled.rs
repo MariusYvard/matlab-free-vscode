@@ -9,6 +9,7 @@ enum Signal {
     Ramp(f64, f64, f64),
     Sine(f64, f64, f64, f64),
     Bias(usize, f64),
+    Nonlinear,
     Gain(usize, f64),
     Sum2(usize, usize, f64, f64),
     Sum3(usize, usize, usize, f64, f64, f64),
@@ -24,12 +25,14 @@ enum Rate {
 pub(super) struct Plan {
     outputs: Vec<(usize, Signal)>,
     rates: Vec<Rate>,
+    nonlinear: bool,
 }
 
 impl Plan {
     pub(super) fn compile(blocks: &[Block], order: &[usize]) -> Option<Self> {
         let mut outputs = Vec::with_capacity(order.len());
         let mut rates = Vec::new();
+        let mut nonlinear = false;
         for &i in order {
             let b = &blocks[i];
             let signal = match &b.op {
@@ -39,6 +42,10 @@ impl Plan {
                 Op::Sine(a, w, p, b) => Signal::Sine(*a, *w, *p, *b),
                 Op::Formula(super::operators::Formula::Bias(value)) => {
                     Signal::Bias(b.inputs[0], *value)
+                }
+                Op::Formula(_) | Op::Saturate(..) | Op::DeadZone(..) => {
+                    nonlinear = true;
+                    Signal::Nonlinear
                 }
                 Op::Gain(g) => Signal::Gain(b.inputs[0], *g),
                 Op::Sum(weights) => match (b.inputs.as_slice(), weights.as_slice()) {
@@ -68,13 +75,17 @@ impl Plan {
             };
             outputs.push((i, signal));
         }
-        (!rates.is_empty()).then_some(Self { outputs, rates })
+        (!rates.is_empty()).then_some(Self {
+            outputs,
+            rates,
+            nonlinear,
+        })
     }
 
     /// With every exogenous input set to zero, the response to each unit
     /// state vector gives one column of A without finite differences.
     pub(super) fn linear_solver(&self, blocks: &[Block], n: usize) -> Option<crate::stiff::Linear> {
-        if !(1..=32).contains(&n) {
+        if self.nonlinear || !(1..=32).contains(&n) {
             return None;
         }
         let mut a = nalgebra::DMatrix::zeros(n, n);
@@ -128,6 +139,18 @@ impl Plan {
                     }
                 }
                 Signal::Gain(src, g) => v[src] * g,
+                Signal::Nonlinear => {
+                    let b = &blocks[i];
+                    match &b.op {
+                        Op::Formula(formula) => formula.apply(&b.inputs, v),
+                        Op::Saturate(lo, hi) => v[b.inputs[0]].clamp(*lo, *hi),
+                        Op::DeadZone(lo, hi) => {
+                            let u = v[b.inputs[0]];
+                            u - u.clamp(*lo, *hi)
+                        }
+                        _ => unreachable!(),
+                    }
+                }
                 Signal::Sum2(a, b, p, q) => p * v[a] + q * v[b],
                 Signal::Sum3(a, b, c, p, q, r) => p * v[a] + q * v[b] + r * v[c],
                 Signal::Scalar(k, u, c, d) => {

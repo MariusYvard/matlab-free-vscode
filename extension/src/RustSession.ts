@@ -1,7 +1,9 @@
 import { Worker } from 'worker_threads'
 import { join } from 'path'
 import type { Operation } from './Core'
-import { sequenceSource } from './Core'
+import { Core, sequenceSource } from './Core'
+import { existsSync } from 'node:fs'
+import { ScalarSession, acceptsScalars } from './ScalarSession'
 import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
 // Only scalar expressions closed over numeric literals. Keep identifiers,
@@ -28,6 +30,9 @@ export class RustSession {
     }
 
     private worker?: Worker
+    private local?: ScalarSession
+    private empty=true
+    private allowLocal?:boolean
     // Reapplying the same literal settings cannot change the workspace.
     // Only the last confirmed assignment is eligible. Keep immutable JSON.
     private literals?:{operation:string;source:string;json:string}
@@ -183,6 +188,58 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
+        const source=typeof data==='string' && (operation==='run'||operation==='projectSource'||operation==='chartSource')
+            ?data:undefined
+        if(source!==undefined && source.length<=64 && /^\s*clear\s*;?\s*$/.test(source)){
+            return this.send(operation,data).then(reply=>{
+                this.empty=true
+                this.local=undefined
+                return reply
+            })
+        }
+        if(this.local){
+            const last=this.literals
+            if(last && last.operation===operation && last.source===source)
+                return Promise.resolve(JSON.parse(last.json))
+            this.literals=undefined
+            if(operation==='runtime')return Promise.resolve({engine:'wasm',last:'wasm',reason:'WebAssembly · scalaires locaux'})
+            if(operation==='save')return Promise.resolve(this.local.save())
+            if(operation==='getMatrix' && typeof data==='string')return Promise.resolve(this.local.matrix(data))
+        }
+        if((this.empty||this.local)&&source!==undefined&&acceptsScalars(source,this.local?.names)){
+            this.allowLocal ??= RustSession.preferWasm() || RustSession.automatic() ||
+                !existsSync(join(__dirname,process.platform==='win32'?'mfv-worker.exe':'mfv-worker'))
+            if(this.allowLocal){
+                if(this.local){
+                    const reply=this.local.run(source)
+                    if(!reply.text && constantSettings(source))
+                        this.literals={operation,source,json:JSON.stringify(reply)}
+                    return Promise.resolve(reply)
+                }
+                return Core.prepare().then(()=>{
+                    if(this.disposed)throw Error('Session fermée')
+                    const lane=new ScalarSession()
+                    const reply=lane.run(source)
+                    this.local=lane
+                    this.empty=false
+                    return reply
+                })
+            }
+        }
+        // A single MAT snapshot hands off the complete bounded workspace.
+        // Keep the original until the worker has acknowledged the import.
+        if(this.local){
+            return this.send('load',this.local.save(),true).then(()=>{
+                this.local=undefined
+                return this.send(operation,data,transfer)
+            })
+        }
+        if(operation!=='runtime')this.empty=false
+        return this.send(operation,data,transfer)
+    }
+
+    private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
+        if(this.disposed)throw Error('Session fermée')
         const last=this.literals
         if(last&&this.worker&&operation===last.operation&&data===last.source)
             return Promise.resolve(JSON.parse(last.json))
@@ -212,6 +269,7 @@ export class RustSession {
 
     dispose() {
         this.disposed = true
+        this.local=undefined
         this.literals=undefined
         void this.worker?.terminate()
     }

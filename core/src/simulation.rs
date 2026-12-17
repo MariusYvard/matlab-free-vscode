@@ -1964,10 +1964,9 @@ impl Network {
             }
         };
         if stiff {
-            crate::stiff::step(x, t, end, &mut |at, state| {
-                let mut dx = vec![0.; state.len()];
-                derivative(at, state, &mut dx);
-                Ok(dx)
+            crate::stiff::step_into(x, t, end, &mut |at, state, dx| {
+                derivative(at, state, dx);
+                Ok(())
             })
         } else {
             advance(x, h, |fraction, state, dx| {

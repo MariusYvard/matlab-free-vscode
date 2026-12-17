@@ -1,10 +1,18 @@
 import { swatchRGB, webglEligible, type Chart, type Series } from './Charts'
 
-// One static buffer per opted-in scatter plot. Only the camera and marker
-// diameter change on subsequent frames. The source and probe stay in doubles.
+// One byte indexes the same palette as Canvas. Group entries by four to
+// stay below WebGL 2's minimum vertex uniform limit even on small devices.
+const palette=Uint32Array.from(swatchRGB,([r,g,b])=>r<<16|g<<8|b)
+const lookup=`
+uniform highp uvec4 swatches[64];
+vec3 rgb(uint index){
+    uint c=swatches[index>>2u][index&3u];
+    return vec3(c>>16u,(c>>8u)&255u,c&255u)/255.0;
+}`
 const vertex=`#version 300 es
+${lookup}
 layout(location=0) in vec3 position;
-layout(location=1) in vec3 color;
+layout(location=1) in uint color;
 uniform vec4 horizontal;
 uniform vec4 vertical;
 uniform vec3 depth;
@@ -14,7 +22,7 @@ void main(){
     vec4 p = vec4(position,1.0);
     gl_Position = vec4(dot(horizontal,p),dot(vertical,p),dot(depth,position),1.0);
     gl_PointSize = diameter;
-    tint = color;
+    tint = rgb(color);
 }`
 const fragment=`#version 300 es
 precision highp float;
@@ -26,16 +34,18 @@ void main(){
     pixel = vec4(tint,1.0);
 }`
 
-// One instance per grid cell. The triangle strip has a shared diagonal,
+// One visible instance per grid cell. The triangle strip has a shared diagonal,
 // but grid lines use only the four original edges. Position and depth use
 // the same orthographic transform as the CPU probe.
 const gridVertex=`#version 300 es
+${lookup}
 layout(location=0) in vec3 a;
 layout(location=1) in vec3 b;
 layout(location=2) in vec3 d;
 layout(location=3) in vec3 e;
-layout(location=4) in vec3 color;
+layout(location=4) in uint color;
 layout(location=5) in vec2 corner;
+uniform int rows;
 uniform vec4 horizontal;
 uniform vec4 vertical;
 uniform vec3 depth;
@@ -44,9 +54,12 @@ out vec2 uv;
 void main(){
     int i=gl_VertexID;
     vec4 p=vec4(i==0?a:i==1?b:i==2?d:e,1.0);
-    gl_Position=vec4(dot(horizontal,p),dot(vertical,p),dot(depth,p.xyz),1.0);
+    // Four offset views share the same positions. Skip the strip at each
+    // column boundary rather than joining the last row to the first.
+    gl_Position=(gl_InstanceID+1)%rows==0?vec4(2.0,2.0,2.0,1.0):
+        vec4(dot(horizontal,p),dot(vertical,p),dot(depth,p.xyz),1.0);
     uv=corner;
-    tint=color;
+    tint=rgb(color);
 }`
 const gridFragment=`#version 300 es
 precision highp float;
@@ -66,24 +79,29 @@ void main(){
     pixel=vec4(mix(fill,line,coverage*(mesh?1.0:0.32)),1.0);
 }`
 
-function packCells(xyz:Series[],rows:number,cols:number){
-    const data=new Float32Array(13*(rows-1)*(cols-1)+2),bytes=new Uint8Array(data.buffer)
-    const z=xyz[2]
-    let offset=0
-    for(let j=0;j<cols-1;j++)for(let i=0;i<rows-1;i++){
-        const k=i+j*rows
-        for(let v=0;v<4;v++){
-            const index=k+(v&1)+(v>>1)*rows
-            data[offset++]=xyz[0][index]
-            data[offset++]=xyz[1][index]
-            data[offset++]=z[index]
-        }
-        const height=(z[k]+z[k+1]+z[k+rows+1]+z[k+rows])/4
-        bytes.set(swatchRGB[Math.round((height+.5)*255)],4*offset++)
+function packVertices([x,y,z]:Series[],rows:number){
+    const n=x.length
+    const bytes=new Uint8Array(13*n+(rows?8:0))
+    const data=new Float32Array(bytes.buffer,0,n*3)
+    for(let i=0;i<n;i++){
+        data[i*3]=x[i]
+        data[i*3+1]=y[i]
+        data[i*3+2]=z[i]
     }
-    // WebGL requires an enabled per-vertex attribute for instanced draws.
-    bytes.set([0,0,1,0,0,1,1,1],4*offset)
-    return data
+    // Compute the palette index from the original doubles before rounding.
+    if(rows){
+        for(let start=0;start<n-rows;start+=rows){
+            for(let k=start;k<start+rows-1;k++){
+                const height=(z[k]+z[k+1]+z[k+rows+1]+z[k+rows])/4
+                bytes[12*n+k]=Math.round((height+.5)*255)
+            }
+        }
+        // WebGL requires an enabled per-vertex attribute for instanced draws.
+        bytes.set([0,0,1,0,0,1,1,1],13*n)
+    }else{
+        for(let i=0;i<n;i++)bytes[12*n+i]=Math.round((z[i]+.5)*255)
+    }
+    return bytes
 }
 
 interface CameraUniforms {
@@ -139,28 +157,26 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         if(grid)gl.uniform1i(gl.getUniformLocation(program,'mesh'),mesh?1:0)
         const maxSize=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]
         const n=xyz[0].length
-        const packed=grid?packCells(xyz,model.rows!,model.cols!):new Float32Array(4*n)
-        const bytes=new Uint8Array(packed.buffer)
-        if(!grid)for(let i=0;i<n;i++){
-            packed[i*4]=xyz[0][i]
-            packed[i*4+1]=xyz[1][i]
-            packed[i*4+2]=xyz[2][i]
-            bytes.set(swatchRGB[Math.round((xyz[2][i]+.5)*255)],16*i+12)
-        }
+        const rows=grid?model.rows!:0
+        const packed=packVertices(xyz,rows)
+        gl.uniform4uiv(gl.getUniformLocation(program,'swatches[0]'),palette)
         buffer=gl.createBuffer()
         if(!buffer)throw Error('buffer')
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
         gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW)
-        const corners=grid?4:1,stride=12*corners+4
-        const cells=grid?(model.rows!-1)*(model.cols!-1):0
-        for(let i=0;i<=corners;i++){
+        const corners=grid?4:1
+        for(let i=0;i<corners;i++){
             gl.enableVertexAttribArray(i)
-            gl.vertexAttribPointer(i,3,i===corners?gl.UNSIGNED_BYTE:gl.FLOAT,i===corners,stride,12*i)
+            gl.vertexAttribPointer(i,3,gl.FLOAT,false,12,12*((i&1)+(i>>1)*rows))
             if(grid)gl.vertexAttribDivisor(i,1)
         }
+        gl.enableVertexAttribArray(corners)
+        gl.vertexAttribIPointer(corners,1,gl.UNSIGNED_BYTE,1,12*n)
         if(grid){
+            gl.vertexAttribDivisor(corners,1)
+            gl.uniform1i(gl.getUniformLocation(program,'rows'),rows)
             gl.enableVertexAttribArray(5)
-            gl.vertexAttribPointer(5,2,gl.UNSIGNED_BYTE,false,2,cells*stride)
+            gl.vertexAttribPointer(5,2,gl.UNSIGNED_BYTE,false,2,13*n)
         }
         gl.enable(gl.DEPTH_TEST)
         gl.depthFunc(gl.LEQUAL)
@@ -190,7 +206,7 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
                     gl.uniform3f(background,(rgb>>16)/255,(rgb>>8&255)/255,(rgb&255)/255)
                 }
                 gl.uniform1f(density,width/w)
-                gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,cells)
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n-rows-1)
             }else{
                 gl.uniform1f(diameter,size)
                 gl.drawArrays(gl.POINTS,0,n)

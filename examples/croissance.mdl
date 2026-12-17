@@ -1,0 +1,83 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Integrator
+      Name "Population"
+      Position [40, 40, 180, 104]
+      InitialCondition "0.125"
+    }
+    Block {
+      BlockType Gain
+      Name "Opposé"
+      Position [235, 160, 375, 224]
+      Gain "-1"
+    }
+    Block {
+      BlockType Bias
+      Name "Ressource"
+      Position [425, 160, 565, 224]
+      Bias "1"
+    }
+    Block {
+      BlockType Product
+      Name "Produit"
+      Position [620, 160, 760, 224]
+      Inputs "2"
+    }
+    Block {
+      BlockType Gain
+      Name "Croissance"
+      Position [620, 300, 760, 364]
+      Gain "2"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [620, 40, 760, 104]
+      NumInputPorts "1"
+    }
+    Line {
+      SrcBlock "Population"
+      SrcPort 1
+      DstBlock "Opposé"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Opposé"
+      SrcPort 1
+      DstBlock "Ressource"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Population"
+      SrcPort 1
+      DstBlock "Produit"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Ressource"
+      SrcPort 1
+      DstBlock "Produit"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Produit"
+      SrcPort 1
+      DstBlock "Croissance"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Croissance"
+      SrcPort 1
+      DstBlock "Population"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Population"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+  }
+}

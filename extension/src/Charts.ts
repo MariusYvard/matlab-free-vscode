@@ -80,7 +80,7 @@ const titles:Record<Chart['kind'],string>={
 }
 const is3D=(p:Chart)=>['plot3','scatter3','mesh','surf'].includes(p.kind)
 
-// Bound the extra CPU/GL allocation for the 52-byte cell instances.
+// Keep a bound on the grid workload even with shared vertex attributes.
 export function webglEligible(p:Chart){
     if(p.kind==='scatter3')return p.x.length>0&&p.x.length===p.y.length&&p.x.length===p.z?.length
     const r=p.rows??0,c=p.cols??0

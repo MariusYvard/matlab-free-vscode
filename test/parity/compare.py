@@ -58,6 +58,11 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 41)):
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 42)):
     groups['systems'] = ('directX complexX lowerX upperX adjointX lowOffset highOffset lowerA upperA flags '
                          'tallMin wideMin dependentMin complexMin limitedMin tallX tallRank')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 43)):
+    groups['orientations'] = ('mirrorLR mirrorUD flipDefault rowAuto rowNoop columnNoop pageReverse '
+                              'singletonReverse secondAxis complexReverse rotatedComplex rollRows rollBoth '
+                              'rollVector rollPage rollThird permutedPages restoredPages expandedAxes '
+                              'permuteComplex logicalMirror logicalOrder')
 results = {}
 
 def compare(name, expected, actual):

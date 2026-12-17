@@ -10,7 +10,9 @@ use std::{
 pub enum Buffer {
     // Arithmetic on a scalar never needs a Vec allocation or a refcount.
     Scalar(Z),
-    Dense(Arc<Vec<Z>>, std::sync::OnceLock<bool>),
+    // Aliases share the classification as well as the coefficients. On a
+    // write, detach before invalidating it so snapshots keep their answer.
+    Dense(Arc<(Vec<Z>, std::sync::OnceLock<bool>)>),
 }
 impl Default for Buffer {
     fn default() -> Self {
@@ -19,12 +21,12 @@ impl Default for Buffer {
 }
 impl Buffer {
     pub(crate) fn shared(&self) -> bool {
-        matches!(self, Self::Dense(values, _) if Arc::strong_count(values) > 1)
+        matches!(self, Self::Dense(values) if Arc::strong_count(values) > 1)
     }
     pub fn complex(&self) -> bool {
         match self {
             Self::Scalar(z) => z.im != 0.,
-            Self::Dense(values, flag) => *flag.get_or_init(|| values.iter().any(|z| z.im != 0.)),
+            Self::Dense(v) => *v.1.get_or_init(|| v.0.iter().any(|z| z.im != 0.)),
         }
     }
     pub fn as_slice(&self) -> &[Z] {
@@ -36,18 +38,17 @@ impl Buffer {
     pub fn capacity(&self) -> usize {
         match self {
             Self::Scalar(_) => 1,
-            Self::Dense(values, _) => values.capacity(),
+            Self::Dense(v) => v.0.capacity(),
         }
     }
     fn growable(&mut self) -> &mut Vec<Z> {
         if let Self::Scalar(z) = self {
-            *self = Self::Dense(Arc::new(vec![*z]), Default::default());
+            *self = Self::Dense(Arc::new((vec![*z], Default::default())));
         }
-        let Self::Dense(values, flag) = self else {
-            unreachable!()
-        };
+        let Self::Dense(v) = self else { unreachable!() };
+        let (values, flag) = Arc::make_mut(v);
         flag.take();
-        Arc::make_mut(values)
+        values
     }
     pub fn resize(&mut self, len: usize, value: Z) {
         if self.len() != len {
@@ -70,7 +71,7 @@ impl From<Vec<Z>> for Buffer {
         if let [z] = values.as_slice() {
             Self::Scalar(*z)
         } else {
-            Self::Dense(Arc::new(values), Default::default())
+            Self::Dense(Arc::new((values, Default::default())))
         }
     }
 }
@@ -84,7 +85,7 @@ impl Deref for Buffer {
     fn deref(&self) -> &Self::Target {
         match self {
             Self::Scalar(z) => std::slice::from_ref(z),
-            Self::Dense(values, _) => values,
+            Self::Dense(v) => &v.0,
         }
     }
 }
@@ -92,9 +93,10 @@ impl DerefMut for Buffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         match self {
             Self::Scalar(z) => std::slice::from_mut(z),
-            Self::Dense(values, flag) => {
+            Self::Dense(v) => {
+                let (values, flag) = Arc::make_mut(v);
                 flag.take();
-                Arc::make_mut(values).as_mut_slice()
+                values.as_mut_slice()
             }
         }
     }
@@ -105,7 +107,7 @@ impl IntoIterator for Buffer {
     fn into_iter(self) -> Self::IntoIter {
         match self {
             Self::Scalar(z) => vec![z],
-            Self::Dense(values, _) => Arc::unwrap_or_clone(values),
+            Self::Dense(values) => Arc::unwrap_or_clone(values).0,
         }
         .into_iter()
     }

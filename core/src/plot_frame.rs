@@ -72,10 +72,15 @@ fn encode<T: serde::Serialize>(report: T, columns: Vec<Vec<f64>>) -> Result<Vec<
     out.resize(out.len().next_multiple_of(8), 0);
     out.reserve_exact(8 * count);
     for column in columns {
-        let start = out.len();
-        out.resize(start + 8 * column.len(), 0);
-        for (dst, v) in out[start..].as_chunks_mut::<8>().0.iter_mut().zip(column) {
-            dst.copy_from_slice(&v.to_le_bytes());
+        #[cfg(target_endian = "little")]
+        out.extend_from_slice(bytemuck::cast_slice(&column));
+        #[cfg(target_endian = "big")]
+        {
+            let start = out.len();
+            out.resize(start + 8 * column.len(), 0);
+            for (dst, v) in out[start..].as_chunks_mut::<8>().0.iter_mut().zip(column) {
+                dst.copy_from_slice(&v.to_le_bytes());
+            }
         }
     }
     Ok(out)

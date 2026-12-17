@@ -45,15 +45,7 @@ struct Mass {
 impl Mass {
     fn read(b: &Value, bind: &Value) -> Result<Self> {
         let p = &b["params"];
-        let mass = number(p, "mass", "kg", bind)?;
-        let specific = number(p, "sp_heat", "J/(kg*K)", bind)?;
-        let capacity = mass * specific;
-        if [mass, specific, capacity]
-            .iter()
-            .any(|x| *x <= 0. || !x.is_finite())
-        {
-            return Err("Propriétés électrothermiques non physiques".into());
-        }
+        let capacity = thermal::capacity(p, bind)?;
         Ok(Self {
             capacity,
             initial: thermal::absolute(p, "T", bind)?,
@@ -407,17 +399,13 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                 Ok(())
             });
         }
-        crate::stiff::step(state, a, b, &mut |_, y| {
+        crate::stiff::step_into(state, a, b, &mut |_, y, dx| {
             let q = rates(y)?;
-            let body = (q.power - q.direct.iter().sum::<f64>() - q.internal) / body_mass.capacity;
-            Ok(if let Some(m) = &case_mass {
-                vec![
-                    body,
-                    (q.internal - q.housing.iter().sum::<f64>()) / m.capacity,
-                ]
-            } else {
-                vec![body]
-            })
+            dx[0] = (q.power - q.direct.iter().sum::<f64>() - q.internal) / body_mass.capacity;
+            if let Some(m) = &case_mass {
+                dx[1] = (q.internal - q.housing.iter().sum::<f64>()) / m.capacity;
+            }
+            Ok(())
         })
     };
     let adaptive = sys["solver"] == "adaptive";

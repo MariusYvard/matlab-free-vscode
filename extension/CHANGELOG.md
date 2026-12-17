@@ -1,5 +1,13 @@
 # Historique
 
+## 0.43.0
+
+- Partage de la classification réelle ou complexe des matrices et réemploi du dernier produit élément par élément lorsque les deux tampons restent identiques.
+- Exécution directe des expressions scalaires bornées en WebAssembly et transfert de session vers le worker pour les autres calculs.
+- Sommets partagés et couleurs indexées sur GPU pour les maillages et surfaces. Réduction des octets transférés pour les nuages de points.
+- Six fonctions de réorganisation des tableaux et rotation des cellules et structures 2D.
+- Newton amorti, systèmes non linéaires à un ou deux états et conversions d’unités thermiques supplémentaires.
+
 ## 0.42.0
 
 - Stockage direct des scalaires réels et complexes, transfert compact des séquences courtes et récupération des résultats en une seule analyse JSON.

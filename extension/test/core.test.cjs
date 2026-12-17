@@ -6,6 +6,58 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.43 scalar execution admits only bounded expressions over known names',()=>{
+    const {acceptsScalars}=bundle('ScalarSession')
+    assert.ok(acceptsScalars('a=3; b=a^2+2*a; disp(b)'))
+    assert.ok(acceptsScalars('a=a+1;',new Set(['a'])))
+    for(const source of ['a=a+1;', 'if=1;', 'a=1:1e9;', 'A=ones(10);', 'b=x(0);',
+        'x=1;\nclear','a=1; disp(a(1))','x=rand;', 'a=1;'.repeat(7), 'x=1; % note',
+        'x=1; x=1...','x='+ '1'.repeat(200), 'x=1; while 1; end', 'x=[1 2];'])
+        assert.equal(acceptsScalars(source),false,source)
+    assert.equal(acceptsScalars('z=1;',new Set(Array.from({length:16},(_,i)=>'x'+i))),false)
+})
+
+test('0.43 scalar handoff preserves committed variables, isolation and rollback',async t=>{
+    const {RustSession}=bundle('RustSession')
+    RustSession.preferWasm=()=>true
+    const s=new RustSession(), u=new RustSession()
+    t.after(()=>{s.dispose();u.dispose()})
+    const run=code=>s.project(code,async()=>undefined)
+    const replies=await Promise.all([run('a=3;'),run('a=a+2; b=a/4; disp(b)')])
+    assert.equal(replies[1].text,'1.25\n')
+    assert.match((await s.runtime()).reason,/scalaires/)
+    assert.equal((await s.getMatrix('b')).real[0],1.25)
+    const saved=await s.call('save')
+    await assert.rejects(run('a=20; c=a(0);'),/Ligne 1/)
+    assert.deepEqual(await s.call('save'),saved)
+    assert.doesNotMatch((await s.runtime()).reason,/scalaires/)
+    assert.equal((await run('disp(a+b)')).text,'6.25\n')
+    await u.call('load',saved)
+    assert.equal((await u.call('run','disp(a)')).text,'5\n')
+    await run('clear')
+    await run('x=2;')
+    assert.equal((await s.sequence(['x=x+2;','disp(x)'])).steps[1].text,'4\n')
+    await run('clear;')
+    await run('x=5;')
+    await run('clear')
+    await assert.rejects(run('disp(x)'))
+})
+
+test('0.43 fixed spectrum pipeline invalidates a single changed coefficient',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=code=>s.call('run',code)
+    await run('x=1:1024; y=x;')
+    const code='A=reshape(sin(x.*y),32,32); s=svd(A);'
+    for(let i=0;i<4;i++)await run(code)
+    const old=(await s.getMatrix('s')).real
+    await run('y(411)=0;'+code)
+    assert.notDeepEqual((await s.getMatrix('s')).real,old)
+    assert.equal((await s.getMatrix('A')).real[410],0)
+    await run('y=x;'+code)
+    assert.deepEqual((await s.getMatrix('s')).real,old)
+})
+
 test('0.42 sequence wire matches binary frames at UTF-8 boundaries and survives rollback',async t=>{
     const {sequenceSource,sequenceFrame}=bundle('Core')
     for (const n of [0,1,63,64,126,127,128,4096]){

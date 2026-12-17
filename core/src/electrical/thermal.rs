@@ -1,6 +1,23 @@
 //! Unit conversions stay at the boundary. All nodal temperatures are kelvins.
 use super::{foundation::number, BTreeMap, Result, Value};
 
+pub(super) fn capacity(p: &Value, bind: &Value) -> Result<f64> {
+    let m = match p["mass_unit"].as_str() {
+        Some("g") => number(p, "mass", "g", bind)? * 1e-3,
+        Some("mg") => number(p, "mass", "mg", bind)? * 1e-6,
+        _ => number(p, "mass", "kg", bind)?,
+    };
+    let c = match p["sp_heat_unit"].as_str() {
+        Some(unit @ ("kJ/(kg*K)" | "J/(g*K)")) => number(p, "sp_heat", unit, bind)? * 1e3,
+        _ => number(p, "sp_heat", "J/(kg*K)", bind)?,
+    };
+    let cap = m * c;
+    if m <= 0. || c <= 0. || cap <= 0. || !cap.is_finite() {
+        return Err("Masse et capacité thermique positives et finies requises".into());
+    }
+    Ok(cap)
+}
+
 pub(super) fn absolute(p: &Value, key: &str, bindings: &Value) -> Result<f64> {
     let temp = match p[format!("{key}_unit")].as_str() {
         Some("degC") => number(p, key, "degC", bindings)? + 273.15,

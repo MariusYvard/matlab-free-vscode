@@ -65,7 +65,15 @@ interface Exports {
 }
 
 let compiled: WebAssembly.Module | undefined
+let preparing: Promise<WebAssembly.Module> | undefined
 export class Core {
+    // The extension host must not synchronously read or compile the module.
+    static async prepare(){
+        if(compiled)return
+        preparing ??= require('node:fs/promises').readFile(join(__dirname,'mfv_core.wasm'))
+            .then((bytes:Uint8Array)=>WebAssembly.compile(bytes as Uint8Array<ArrayBuffer>))
+        try { compiled=await preparing } finally { preparing=undefined }
+    }
     private api: Exports
     constructor(private compact=false,private splitFigures=false,private compactSequence=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))

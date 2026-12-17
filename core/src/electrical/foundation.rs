@@ -83,7 +83,7 @@ pub(super) fn simulate(
                 ("Electrical Reference", json!({}))
             }
             (Thermal, "Thermal Mass") => {
-                let cap = pos("mass", "kg")? * pos("sp_heat", "J/(kg*K)")?;
+                let cap = thermal::capacity(p, bind)?;
                 let temp = thermal::absolute(p, "T", bind)?;
                 single = true;
                 (

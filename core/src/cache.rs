@@ -1,4 +1,4 @@
-//! At most one dense operation and one transform per session, in addition
+//! At most one dense operation, one elementwise product and one transform per session, in addition
 //! to the bounded SVD cache, two regular grids and two trigonometric vectors. Never cache source
 //! or bindings.
 use crate::{
@@ -12,6 +12,7 @@ use crate::{
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
+    product: Option<(Matrix, Matrix, Data)>,
     fft: Option<(bool, Matrix, Data)>,
     trig: [Trig; 2],
     grids: [Grid; 2],
@@ -90,6 +91,35 @@ impl Cache {
     }
 
     pub fn binary(&mut self, a: Data, op: &str, b: Data) -> Result<Data> {
+        // A shared product often feeds reshape, sin and then a decomposition.
+        // Compare live COW snapshots, never addresses of released allocations.
+        // Unique temporaries still take the in-place path.
+        if op == ".*" {
+            if let (Data::Num(x), Data::Num(y)) = (&a, &b) {
+                if (256..=65536).contains(&x.data.len())
+                    && (x.rows, x.cols) == (y.rows, y.cols)
+                    && x.data.shared()
+                    && y.data.shared()
+                    && x.data.capacity() <= 65536
+                    && y.data.capacity() <= 65536
+                {
+                    if let Some((left, right, result)) = &self.product {
+                        let identical = |lhs: &Matrix, rhs: &Matrix| {
+                            std::ptr::eq(lhs.data.as_slice(), rhs.data.as_slice())
+                                && (lhs.rows, lhs.cols, lhs.logical)
+                                    == (rhs.rows, rhs.cols, rhs.logical)
+                        };
+                        if identical(x, left) && identical(y, right) {
+                            return Ok(result.clone());
+                        }
+                    }
+                    let pair = (x.clone(), y.clone());
+                    let result = a.binary(op, b)?;
+                    self.product = Some((pair.0, pair.1, result.clone()));
+                    return Ok(result);
+                }
+            }
+        }
         if matches!(op, "*" | "^" | "\\") {
             if let (Data::Num(x), Data::Num(y)) = (&a, &b) {
                 let width = if op == "^" { x.cols } else { y.cols };
@@ -150,6 +180,45 @@ mod tests {
             assert!(!same(&first, &cache.grid(start, step, n).unwrap()));
         }
         assert!(!cache.grid(1., 1., 255).unwrap().data.shared());
+    }
+
+    #[test]
+    fn product_hit_requires_both_snapshots_and_shape() {
+        let mut cache = Cache::default();
+        let mut x = Matrix::new(1, 256, |_, j| j as f64).unwrap();
+        let mut y = Matrix::new(1, 256, |_, _| 2.).unwrap();
+        let mut mul = |l: &Matrix, r: &Matrix| {
+            cache
+                .binary(Data::Num(l.clone()), ".*", Data::Num(r.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        let mut first = mul(&x, &y);
+        assert_eq!(mul(&x, &y).data.as_ptr(), first.data.as_ptr());
+        first.data[19].re = -1.;
+        assert_eq!(mul(&x, &y).data[19].re, 38.);
+        y.data[19].re = 3.;
+        assert_eq!(mul(&x, &y).data[19].re, 57.);
+        x.data[19].re = -5.;
+        assert_eq!(mul(&x, &y).data[19].re, -15.);
+        x.rows = 16;
+        x.cols = 16;
+        y.rows = 16;
+        y.cols = 16;
+        assert_eq!(mul(&x, &y).rows, 16);
+    }
+
+    #[test]
+    fn classification_is_invalidated_only_for_the_detached_writer() {
+        let a = Matrix::new(1, 512, |_, i| i as f64).unwrap();
+        let mut b = a.clone();
+        assert!(!a.complex());
+        b.data[333].im = 2.;
+        assert!(b.complex() && !a.complex());
+        let c = b.clone();
+        b.data.truncate(128);
+        assert!(!b.complex() && c.complex());
     }
 
     #[test]

@@ -2,6 +2,7 @@ pub(crate) mod analysis;
 mod charts;
 mod functions;
 mod handles;
+mod reorder;
 mod science;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},

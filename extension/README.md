@@ -4,6 +4,12 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.43.0
+
+Retournez et réorganisez vos matrices avec `fliplr`, `flipud`, `flip`, `circshift`, `permute` et `ipermute`. [Exemple MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/orientation.m).
+
+Les petits calculs scalaires compatibles peuvent utiliser directement le moteur WebAssembly. Le rendu WebGL 2 réutilise les sommets des surfaces. Canvas reste le choix initial. Essayez aussi les simulations de [croissance logistique](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/croissance.mdl) et de [résistance à température variable](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/joule_variable.mdl).
+
 ## Version 0.42.0
 
 Essayez le bouton **WebGL 2** au-dessus des figures `surf`, `mesh` et `scatter3`. La profondeur et l’anticrénelage peuvent différer de Canvas, qui reste le rendu initial. Les tracés `plot3` et `scatter3` acceptent désormais jusqu’à 32 768 points chacun.

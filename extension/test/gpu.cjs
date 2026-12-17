@@ -25,11 +25,25 @@ async function main(){
             let rev=0
             window.acquireVsCodeApi=()=>({postMessage:m=>window.ready=m.type})
             const get=HTMLCanvasElement.prototype.getContext
+            // Count bytes handed to WebGL. Exclude the camera uniforms,
+            // driver-internal copies and browser compositor traffic.
+            const proto=WebGL2RenderingContext.prototype
+            for(const f of ['bufferData','bufferSubData','uniform4uiv']){
+                const original=proto[f]
+                proto[f]=function(...args){
+                    const input=args[f==='bufferSubData'?2:1]
+                    const key=f==='uniform4uiv'?'palette':'geometry'
+                    window.upload[key]+=input.byteLength??input
+                    window.upload.calls++
+                    return original.apply(this,args)
+                }
+            }
             window.contexts=0
             HTMLCanvasElement.prototype.getContext=function(type,...args){
                 if(type!=='webgl2')return get.call(this,type,...args)
                 window.contexts++
                 if(window.blocked)return null
+                window.upload={calls:0,geometry:0,palette:0}
                 return window.gl=get.call(this,type,...args)
             }
             window.scene=(n,kind='scatter3')=>{
@@ -106,7 +120,11 @@ async function main(){
                 assert.match(results.renderer,/Direct3D11|D3D11/i)
                 assert.doesNotMatch(results.renderer,/SwiftShader|WARP|Basic Render|software/i)
             }
+            record.upload=await page.evaluate(()=>window.upload)
             record.webgl=await page.evaluate(()=>turns())
+            assert.deepEqual(await page.evaluate(()=>window.upload),record.upload)
+            if(process.env.MFV_GPU_COMPACT==='1')assert.deepEqual(record.upload,{calls:2,geometry:13*count,palette:1024})
+            console.log(count,'scatter3 transfer',record.upload)
             assert.equal(await toggle.getAttribute('aria-pressed'),'true')
             console.log(count,results.renderer,record.webgl.readback.p50,record.webgl.readback.p95)
         }

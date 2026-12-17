@@ -152,9 +152,10 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void}
+type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
+    geometry.projectProbe=undefined
     if(!w||!h)return []
     const ratio=Math.min(Math.max(1,window.devicePixelRatio),4096/Math.max(w,h))
     const width=Math.round(w*ratio),height=Math.round(h*ratio)
@@ -203,8 +204,6 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         }
     }
     c.globalAlpha=1
-    // Keep every sample for inspection. Reuse coordinates between camera updates.
-    for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
     // At home the whole bounding box fits. While zoomed/panned allow for
     // the largest marker radius (4 CSS px) and a rasterization fringe.
     // Keep continuous paths intact: even offscreen joins can affect the
@@ -216,6 +215,14 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         catch{rendered=false}
         if(!rendered)geometry.fallback?.()
     }
+    // WebGL already projects all vertices. Only repeat that work on the CPU
+    // when the pointer first requests a probe for this camera. Use the
+    // original doubles for both the probe and the immediate Canvas fallback.
+    const projectAll=()=>{
+        for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
+    }
+    if(rendered)geometry.projectProbe=projectAll
+    else projectAll()
     const codes=!rendered&&model.kind!=='plot3'&&(zoom>1||tx||ty)
         ?clipCodes(points,w,h,4+2/ratio,geometry.codes??=new Uint8Array(points.length))
         :undefined
@@ -409,6 +416,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     })
     function inspect(x:number,y:number){
         if(!probe||!model||!canvas)return
+        geometry.projectProbe?.()
+        geometry.projectProbe=undefined
         let distance=12**2,index=-1
         points.forEach((p,i)=>{
             const d=(p.x-x)**2+(p.y-y)**2

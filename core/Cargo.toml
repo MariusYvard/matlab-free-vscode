@@ -9,6 +9,7 @@ license = "MIT"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bytemuck = "1.25"
 flate2 = "1"
 quick-xml = "0.38"
 zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }

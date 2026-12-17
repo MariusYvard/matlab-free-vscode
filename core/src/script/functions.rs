@@ -336,6 +336,17 @@ impl<'a> Parser<'a> {
             }
             if matches!(
                 name,
+                "flip" | "fliplr" | "flipud" | "circshift" | "permute" | "ipermute"
+            ) || name == "rot90"
+                && matches!(
+                    args.first(),
+                    Some(V::Cells(..) | V::Records(..) | V::Record(_))
+                )
+            {
+                return super::reorder::call(name, args, nout);
+            }
+            if matches!(
+                name,
                 "rgb2gray"
                     | "rot90"
                     | "filter2"
