@@ -148,6 +148,50 @@ if(figures){
 }
 
 type Point={x:number;y:number;depth:number;z:number}
+// A 24 CSS pixel grid covers the probe diameter. Build it on demand
+// for dense scenes, never on a camera change without pointer inspection.
+const probeRadius=12
+const cellSize=2*probeRadius
+type ProbeGrid={heads:Int32Array;next:Int32Array;cols:number;rows:number}
+function indexPoints(points:Point[],w:number,h:number,previous?:ProbeGrid):ProbeGrid|undefined{
+    const cols=Math.floor(w/cellSize)+3,rows=Math.floor(h/cellSize)+3
+    if(points.length<2048||rows*cols>points.length*2)return
+    const heads=previous?.heads.length===cols*rows?previous.heads:new Int32Array(cols*rows)
+    const next=previous?.next.length===points.length?previous.next:new Int32Array(points.length)
+    heads.fill(-1)
+    // Keep an extra cell at each edge for centres just outside the canvas.
+    for(let i=points.length-1;i>=0;i--){
+        const p=points[i],x=Math.floor(p.x/cellSize)+1,y=Math.floor(p.y/cellSize)+1
+        if(!(x>=0&&x<cols&&y>=0&&y<rows))continue
+        const key=y*cols+x
+        next[i]=heads[key]
+        heads[key]=i
+    }
+    return {heads,next,cols,rows}
+}
+function nearestPoint(points:Point[],x:number,y:number,grid?:ProbeGrid){
+    let distance=probeRadius**2,index=-1
+    const visit=(i:number)=>{
+        const p=points[i],d=(p.x-x)**2+(p.y-y)**2
+        if(d<distance||(d===distance&&index>=0&&(p.depth<points[index].depth||
+            (p.depth===points[index].depth&&i<index)))){
+            index=i;distance=d
+        }
+    }
+    if(!grid){
+        for(let i=0;i<points.length;i++)visit(i)
+    }else{
+        const {heads,next,cols,rows}=grid
+        const lowX=Math.max(0,Math.floor((x-probeRadius)/cellSize)+1)
+        const highX=Math.min(cols-1,Math.floor((x+probeRadius)/cellSize)+1)
+        const lowY=Math.max(0,Math.floor((y-probeRadius)/cellSize)+1)
+        const highY=Math.min(rows-1,Math.floor((y+probeRadius)/cellSize)+1)
+        for(let r=lowY;r<=highY;r++)for(let c=lowX;c<=highX;c++){
+            for(let i=heads[r*cols+c];i!==-1;i=next[i])visit(i)
+        }
+    }
+    return index
+}
 const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
@@ -339,8 +383,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const xyz=model? [model.x,model.y,model.z!].map(normalize):[]
     const geometry:Geometry={faces:[],visible:[]},range=model?limits(model.z!):[]
     const probe=host.querySelector<HTMLElement>('.probe')
+    const marker=host.querySelector<HTMLElement>('.marker')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
+    let probeGrid:ProbeGrid|undefined,probeCount=0,lastProbe=-1
     let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
     function request(){
         if(probe)probe.hidden=true
@@ -362,6 +408,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             const x=view.x+view.width/2,y=view.y+view.height/2
             diagram.setAttribute('transform',`translate(${x+tx} ${y+ty}) scale(${zoom}) translate(${-x} ${-y})`)
         }else if(ctx&&model){
+            probeCount=0
+            lastProbe=-1
             points=render(ctx,model,xyz,camera,points,geometry,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
@@ -418,20 +466,21 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(!probe||!model||!canvas)return
         geometry.projectProbe?.()
         geometry.projectProbe=undefined
-        let distance=12**2,index=-1
-        points.forEach((p,i)=>{
-            const d=(p.x-x)**2+(p.y-y)**2
-            if(d<distance||(d===distance&&index>=0&&p.depth<points[index].depth)){index=i;distance=d}
-        })
+        // A single hover never needs to pay for a spatial index.
+        if(++probeCount===2)probeGrid=indexPoints(points,drawnWidth,drawnHeight,probeGrid)
+        const index=nearestPoint(points,x,y,probeCount>1?probeGrid:undefined)
+        if(index===lastProbe&&!probe.hidden)return
+        lastProbe=index
         probe.hidden=index<0
         if(index<0)return
         const p=points[index]
         probe.textContent=['X','Y','Z'].map((name,i)=>name+'   '+fmt([model.x,model.y,model.z!][i][index],6)).join('\n')
-        host.style.setProperty('--point-x',p.x+'px')
-        host.style.setProperty('--point-y',p.y+'px')
-        const left=p.x+16+probe.offsetWidth>canvas.clientWidth?p.x-16-probe.offsetWidth:p.x+16
+        // Read both dimensions together before moving the tooltip and dot.
+        const width=probe.offsetWidth,height=probe.offsetHeight
+        const left=p.x+16+width>drawnWidth?p.x-16-width:p.x+16
         probe.style.left=Math.max(2,left)+'px'
-        probe.style.top=Math.max(2,Math.min(canvas.clientHeight-probe.offsetHeight-2,p.y-25))+'px'
+        probe.style.top=Math.max(2,Math.min(drawnHeight-height-2,p.y-25))+'px'
+        if(marker){marker.style.left=p.x+'px';marker.style.top=p.y+'px'}
     }
     function pan(dx:number,dy:number){
         const scale=view?Math.max(view.width/el.clientWidth,view.height/el.clientHeight):1

@@ -552,8 +552,31 @@ fn simulate_inner(
                 if c <= 0. || r < 0. || g < 0. {
                     return Err("Capacité ou pertes invalides".into());
                 }
+                let initial = get("vc", 0.)?;
+                if observation == Observation::Thermal {
+                    // Co-located masses share one temperature. Stamping
+                    // multiple ideal initial voltages makes MNA singular.
+                    let node = pin(id, pos)?.ok_or("Masse thermique sur la référence")?;
+                    if let Some(branch) = branches.iter_mut().find(|branch| {
+                        branch.p == Some(node) && matches!(branch.kind, Element::Capacitor { .. })
+                    }) {
+                        if (branch.state - initial).abs() > 1e-10 {
+                            return Err(
+                                "Températures initiales incompatibles sur le même nœud thermique"
+                                    .into(),
+                            );
+                        }
+                        if let Element::Capacitor { c: total, .. } = &mut branch.kind {
+                            *total += c;
+                            if !total.is_finite() {
+                                return Err("Capacité thermique totale non finie".into());
+                            }
+                        }
+                        continue;
+                    }
+                }
                 states += 1;
-                (Element::Capacitor { c, r, g }, get("vc", 0.)?)
+                (Element::Capacitor { c, r, g }, initial)
             }
             "Inductor" => {
                 let l = if p["l"].is_string() {

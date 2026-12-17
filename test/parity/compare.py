@@ -68,6 +68,11 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 44)):
                             'backProduct pageHigh pageLow pageSum pageProduct middleHigh autoSum '
                             'complexHigh complexLow logicalHigh logicalLow lineHigh unchanged '
                             'missingHigh missingLow missingSum missingProduct')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 45)):
+    groups['reductions'] = ('sumDefault meanMiddle productPages sumPages meanPairs productPairs '
+                            'sumMiddlePages sumAll meanAll productAll outside singleton '
+                            'complexSum complexMean complexProduct maskCount maskAny maskAll '
+                            'globalAny globalAll missingSum missingProduct missingMean missingAll')
 results = {}
 
 def compare(name, expected, actual):

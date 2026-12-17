@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATLAB Free · Mesures 0.45.0</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6fa;--card:white;--ink:#172e47;--muted:#47617a;--line:#d6e0ea;--accent:#007363;--bad:#9b421a;--bar:#d0f0ea;--neutral:#e1e9fa}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1828;--card:#15253a;--ink:#edf5ff;--muted:#b1c6dc;--line:#364c65;--accent:#68e0c3;--bad:#ffbd8b;--bar:#154c48;--neutral:#263e62}}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui;margin:auto;max-width:1180px;padding:4vw}
+header,section,footer{margin:0 0 24px}header b,a,.good{color:var(--accent)}header b{letter-spacing:.11em;font-size:.82rem}h1{font-size:clamp(2rem,4vw,3rem);line-height:1.13;margin:14px 0}
+h2{font-size:1.2rem;margin:0 0 10px}p,footer{color:var(--muted);max-width:86ch}section{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:clamp(12px,2.4vw,28px)}
+nav,.stats{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0}label{min-width:0;max-width:100%;font-size:.88rem;color:var(--muted)}
+@media(max-width:600px){nav label,nav select{width:100%}p,small,footer,summary{overflow-wrap:anywhere}}
+select{display:block;color:var(--ink);background:var(--card);border:1px solid var(--muted);padding:9px;border-radius:6px;font:inherit;max-width:100%}
+.stats div{flex:1;min-width:170px;padding:12px 0;border-top:3px solid var(--accent)}.stats strong{display:block;font-size:1.8rem}
+.scroll{overflow:auto}table{width:100%;font-size:.92rem;font-variant-numeric:tabular-nums;border-collapse:collapse;white-space:nowrap}th,td{padding:10px;text-align:right;border-bottom:1px solid var(--line)}th:first-child{text-align:left}th{font-weight:550}
+td{background:linear-gradient(to right,var(--color,var(--neutral)) var(--w,0%),transparent 0)}.bad{color:var(--bad)}summary{cursor:pointer}small{color:var(--muted)}[hidden]{display:none}
+</style>
+<header><b>MATLAB FREE &nbsp; / &nbsp; 0.45.0</b><h1>Solveurs, SVD et transferts 3D</h1>
+<p>Mesures sous Windows et Linux x64 du 17 décembre 2026. Les temps des workers incluent les échanges avec le moteur. Le banc des petits appels utilise aussi le chemin direct pour les expressions scalaires admissibles. Ils excluent l’ouverture de VS Code et le dessin des figures.</p>
+<div class="stats" id="stats"></div></header>
+<section><h2>Comparer les latences</h2>
+<nav><label>Banc<select id="bank"><option value="ref">MATLAB R2025b et moteurs</option><option value="native">Versions · Natif</option><option value="wasm">Versions · Portable</option><option value="fft">FFT portable · sans worker</option></select></label>
+<label>Indicateur<select id="stat"><option value="p50">Médiane</option><option value="p95">95ᵉ percentile</option></select></label>
+<label id="pick" hidden>Campagne<select id="run"></select></label></nav>
+<p id="machine"></p><div class="scroll" tabindex="0"><table id="cases"></table></div>
+<p id="note" aria-live="polite"></p><small>Les barres sont proportionnelles à la durée sur une même ligne. Un temps plus court est préférable. Le facteur est le temps de la version de référence divisé par celui de la 0.45.</small></section>
+<section><h2>SVD sur des matrices variables de 64 × 64</h2>
+<p>Les colonnes d’une base de cosinus orthonormée sont pondérées différemment à chaque essai. Les 64 valeurs singulières sont vérifiées à chaque appel. Temps du worker en ms, hors chargement de la matrice et lecture du résultat. Cinq campagnes de 101 mesures, après 10 appels de chauffe. Le cas dense sert de témoin.</p>
+<div class="scroll" tabindex="0"><table id="spectrum"></table></div>
+<p>Dans les autres tableaux, la SVD constante dans une session de l’extension peut réutiliser une réponse validée. Les chronométrages du worker et ceux de Rust seul excluent cette optimisation de l’hôte.</p></section>
+<section><h2>Des scalaires à la première matrice</h2>
+<p>Temps en ms dans la session portable. Chaque série commence après un effacement et se termine par la somme d’un vecteur. La durée totale inclut les affectations et le premier calcul matriciel. La ligne suivante isole ce calcul avec le transfert des variables. Les médianes de chaque indicateur portent sur cinq campagnes de 101 mesures chacune.</p>
+<div class="scroll" tabindex="0"><table id="handoff"></table></div></section>
+<section><h2>Petits calculs variables et systèmes couplés</h2>
+<p>Les calculs changent à chaque appel. Pour les séquences de 3 à 32 scripts, le banc vérifie aussi chaque résultat intermédiaire. Les quatre simulations appellent directement WebAssembly. Le tableau donne la médiane des cinq campagnes en ms, au percentile sélectionné.</p>
+<div class="scroll" tabindex="0"><table id="small"></table></div></section>
+<section><h2>Rotation sur GPU physique</h2>
+<p id="device"></p>
+<p>Durées sous Chromium en ms. La sonde mesure un survol après initialisation, sur 31 séries de 20 déplacements. Les rotations comprennent la lecture d’un pixel. Chaque ligne compare deux versions en WebGL 2.</p>
+<div class="scroll" tabindex="0"><table id="pointer"></table></div>
+<h3>Comparaison des modes en 0.45.0</h3>
+<div class="scroll" tabindex="0"><table id="hardware"></table></div>
+<p>Rendu expérimental dans Chromium sous Windows. Chaque série comporte 31 rotations, lecture d’un pixel comprise. Les deux modes utilisent le même VSIX. La profondeur et l’anticrénelage diffèrent selon le mode. Les mesures de la webview VS Code sont séparées.</p></section>
+<section><h2>Octets envoyés à WebGL</h2>
+<p>Premier envoi de géométrie et de palette, en octets. Les rotations réutilisent les tampons. Le transport des coordonnées doubles vers la webview est mesuré séparément.</p>
+<div class="scroll" tabindex="0"><table id="uploads"></table></div></section>
+<section><h2>Rendu avec WebGL logiciel</h2>
+<p>Rendu expérimental de scatter3, mesh et surf dans Chromium sous Windows. Chaque série comporte 31 rotations, lecture d’un pixel comprise. Les deux modes utilisent le même VSIX 0.45.0. SwiftShader exécute WebGL 2 sur le processeur. Ces mesures ne permettent pas de conclure sur une carte graphique physique.</p>
+<div class="scroll" tabindex="0"><table id="gpu"></table></div></section>
+<section><h2>Zoom 3D et panoramique dans Chromium</h2>
+<p id="zoomInfo"></p>
+<div class="scroll" tabindex="0"><table id="zoom"></table></div>
+<p>À fort zoom, le moteur écarte les points et faces entièrement hors du canevas. Le contrôle compare les pixels avant et après zoom, sur plusieurs angles et après retour à la vue initiale. La courbe plot3 conserve son chemin. Les temps correspondent au dessin JavaScript, hors attente d’affichage.</p></section>
+<section><h2>Formatage des scripts MATLAB</h2>
+<p>Création des modifications de texte sous Windows, hors ouverture de fichier et application des éditions par VS Code. Chaque cas est vérifié sur deux passages. Le formateur a été introduit en 0.40.0.</p>
+<div class="scroll" tabindex="0"><table id="formatting"></table></div></section>
+<section><h2>Rotation dans une webview VS Code</h2>
+<p id="turnInfo"></p><div class="scroll" tabindex="0"><table id="turns"></table></div>
+<p>Chaque profil charge les deux visionneuses sur les mêmes données. Une flèche du clavier tourne la scène à chaque rappel d’affichage. La mesure inclut l’attente du rappel et le dessin JavaScript, sans chronométrer la présentation physique de l’image. VS Code fonctionne ici sans accélération graphique. Les dimensions en pixels CSS restent identiques. Les deux versions utilisent la même densité. Ces rotations gardent le cadrage initial.</p></section>
+<section><h2>Du calcul portable au panneau 3D</h2>
+<p id="figInfo"></p>
+<div class="scroll" tabindex="0"><table id="figures"></table></div>
+<p>Chaque version utilise son propre adaptateur TypeScript. Le total inclut le calcul et le décodage de la réponse par l’hôte. Le décodage seul est inclus dans ce total. Le transfert à la webview et le dessin sont mesurés séparément. Chaque appel vérifie les métadonnées et tous les octets des coordonnées hors chronométrage.</p></section>
+<section><h2>Rendu des figures dans Chromium</h2>
+<p id="browser"></p>
+<div class="scroll" tabindex="0"><table id="drawing"></table></div>
+<p>Le chronomètre part du message déjà disponible dans la page. La première mesure s’arrête au retour du gestionnaire. La seconde comprend l’attente de deux rappels d’affichage. La charge de la machine et la synchronisation du navigateur influencent ces délais. Les mesures ne représentent pas la fréquence d’affichage dans VS Code.</p></section>
+<section><h2>Spectres en cache et solveurs</h2>
+<p id="special"></p>
+<div class="scroll" tabindex="0"><table id="solver"></table></div>
+<p>Chaque matrice réelle de 64 × 64 change de rôle selon le scénario. À cette taille, le cache accepte 32 matrices dans les deux versions. Les mesures RK4 et TR-BDF2 appellent le module WebAssembly directement et vérifient chaque trame de sortie.</p></section>
+<section><h2>La 0.45 est-elle plus rapide que la 0.44 ?</h2>
+<p id="trend"></p>
+<div class="scroll" tabindex="0"><table id="across"></table></div>
+<p>Un facteur supérieur à 1 correspond à une accélération. Le décompte indique combien de campagnes ont une durée inférieure en 0.45. Les différences proches de 1 peuvent varier avec la machine et la charge.</p></section>
+<section><h2>Aller-retour dans une webview VS Code</h2>
+<p id="channel"></p>
+<div class="scroll" tabindex="0"><table id="transport"></table></div>
+<p>Chaque profil reçoit une simulation de 20 001 points et deux figures de 8 192 points. Les envois alternent entre tableaux JavaScript et tampons binaires. Cette sonde compare les représentations dans la même version. La webview lit chaque valeur et renvoie la somme de contrôle. Le calcul du modèle, la préparation des messages et le dessin sont exclus. Les durées de ce tableau ne s’additionnent pas aux mesures Linux.</p></section>
+<section><h2>Démarrage et session chaude</h2><p>Première affectation scalaire avec création du worker sur 11 essais, puis affectation en session ouverte sur 31 essais. Temps en millisecondes.</p>
+<div class="scroll" tabindex="0"><table id="startup"></table></div></section>
+<section><h2>Contrôles numériques</h2><p>Les quatre configurations respectent les tolérances sur 354 sorties. Les chronométrages vérifient séparément les résultats finaux des seize scénarios, soit 149 800 valeurs par configuration.</p>
+<details><summary>Voir les écarts absolus maximaux des 354 sorties</summary><div class="scroll" tabindex="0"><table id="errors"></table></div></details></section>
+<footer>Les scores historiques excluent la simulation et les huit ajouts. La simulation reçoit un modèle déjà analysé dans les workers. MATLAB prépare le modèle Simulink et collecte les résultats. Ces mesures ne démontrent aucune parité générale.<br>
+<a href="https://github.com/MariusYvard/matlab-free-vscode/actions/runs/REFERENCE_ID">Références MATLAB</a> · <a href="benchmark-0.45.0.json">Échantillons JSON</a> · <a href="https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/performances.md">Protocole</a></footer>
+<script type="application/json" id="raw"><!--DATA--></script>
+<script>
+const $=id=>document.getElementById(id), d=JSON.parse($('raw').textContent), t=d.linux
+const names={varyScalar:'Affectation scalaire variable',tiny:'Deux calculs et affichage',summary:'Affectation avec 66 variables',curve:'Courbe 2D · 8 192 points',space:'Trajectoire 3D · 8 192 points',gallery:'Galerie de figures',startup:'Premier appel du worker',matrix:'Produit 128²',large:'Produit 256²',power:'Puissance 32',fourier:'FFT · 8 192',filtering:'Filtrage',singular:'SVD',response:'Échelon',simulation:'Simulation¹',drift:'Produit modifié',sweep:'FFT modifiée',solve:'Système modifié',vector:'Produit vectoriel',scalar:'Même affectation littérale',repeatedSolve:'Système répété',reduction:'Somme de carrés',sequence:'16 scripts dépendants',inputs:'Création du signal',increment:'FFT · un élément modifié',repeated:'FFT · même vecteur',changing:'FFT · deux fréquences modifiées',shortTrace:'Simulation · 201 points',longTrace:'Simulation · 20 001 points',workspace:'Import · 60 003 valeurs',primefft:'FFT · 997 points variables',varysvd:'SVD · matrice modifiée',rankpair:'SVD et rang · matrice modifiée'}
+const fmt=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:3,maximumFractionDigits:3})
+const engines=['matlab','rust','vsix','native','auto']
+const score=k=>Object.entries(t.cases).slice(0,7).filter(([,v])=>v.timings[k].p50<v.timings.matlab.p50).length
+$('stats').innerHTML='<div><strong>89 289</strong>valeurs de référence</div><div><strong>'+score('rust')+' / 7</strong>Rust seul devant MATLAB</div><div><strong>'+score('auto')+' / 7</strong>Auto devant MATLAB</div>'
+d.pairs.forEach((v,i)=>$('run').add(new Option(v.wasm.previous+' → 0.45 · '+v.cpu+' · '+v.run,i)))
+function header(list){return '<thead><tr>'+list.map(x=>'<th scope="col">'+x+'</th>').join('')+'</tr></thead>'}
+function row(label,a,factor=false){
+    const min=Math.min(...a),max=Math.max(...a),f=a[0]/a[1]
+    return '<tr><th scope="row">'+label+'</th>'+a.map(x=>'<td style="--w:'+100*x/max+'%;--color:var(--'+(x===min?'bar':'neutral')+')">'+fmt(x)+'</td>').join('')+(factor?'<td class="'+(f>=1?'good':'bad')+'">'+f.toFixed(2).replace('.',',')+' ×</td>':'')+'</tr>'
+}
+function draw(){
+    const k=$('bank').value,ref=k==='ref',s=$('stat').value,pair=d.pairs[+$('run').value],b=ref?t:pair[k]
+    const legend=s==='p50'?'médiane':'95ᵉ percentile'
+    const labels={curve:'Courbe 2D',space:'Hélice dense',mixed:'Deux vues',surface:'Surface 41 × 41'}
+    $('zoomInfo').textContent='Chromium '+d.zoom.browser+' · agrandissement × 7,29 · 31 rotations appariées · '+legend+' en ms'
+    $('device').textContent=d.hardware.renderer
+    const midpoint=list=>list.sort((a,b)=>a-b)[2]
+    const compare=(label,get)=>row(label,[0,1].map(i=>midpoint(d.pairs.map(p=>get(p)[i][s]))),true)
+    $('handoff').innerHTML=header(['Affectations et mesure','0.44.0','0.45.0','Facteur'])+[1,3,8,16].flatMap(n=>['total','matrix'].map(k=>compare(n+(n===1?' affectation':' affectations')+(k==='total'?' · total':' · matrice seule'),p=>p.handoff[n][k]))).join('')
+    $('small').innerHTML=header(['Scénario','0.44.0','0.45.0','Facteur'])+['wasm','native'].flatMap(mode=>[1,3,16,32].map(n=>compare((mode==='wasm'?'Portable':'Natif')+' · '+n+(n===1?' calcul':' scripts'),p=>p.small[mode][n]))).join('')+d.pairs[0].forced.map((item,k)=>compare(item.file,p=>p.forced[k].stats)).join('')
+    const scenesGPU={...d.hardware.scenes,...d.hardware.grids}
+    $('spectrum').innerHTML=header(['Matrice','0.44.0','0.45.0','Facteur'])+['wasm','native'].flatMap(mode=>[8,32,64].map(w=>compare((mode==='wasm'?'Portable':'Natif')+' · '+(w===64?'dense':(64/w)+' blocs de '+w),p=>p.spectrum[mode][w]))).join('')
+    $('pointer').innerHTML=header(['WebGL 2','0.44.0','0.45.0','Facteur'])+Object.entries(scenesGPU).map(([name,v])=>row('Rotation · '+name,[v.previousRotation[s],v.webgl.readback[s]],true)+(v.probe?row('Sonde · '+name,[v.previousProbe[s],v.probe[s]],true):'')).join('')
+    $('hardware').innerHTML=header(['Scène','Canvas','WebGL 2','Facteur'])+Object.entries(scenesGPU).map(([name,v])=>row(v.rows?name+' · '+v.rows+' × '+v.cols:'scatter3 · '+name,[v.canvas.readback[s],v.webgl.readback[s]],true)).join('')
+    const volume=transfer=>transfer.geometry+transfer.palette
+    const titleGPU=(name,v)=>v.rows?name+' · '+v.rows+' × '+v.cols:'scatter3 · '+name
+    $('uploads').innerHTML=header(['Scène','0.44.0','0.45.0','Facteur'])+Object.entries(scenesGPU).map(([name,v])=>row(titleGPU(name,v),[volume(v.previousUpload),volume(v.upload)],true)).join('')
+    $('gpu').innerHTML=header(['Scène','Canvas','WebGL 2','Facteur'])+Object.entries({...d.gpu.scenes,...d.gpu.grids}).map(([name,v])=>row(titleGPU(name,v),[v.canvas.readback[s],v.webgl.readback[s]],true)).join('')
+    $('zoom').innerHTML=header(['Scène','0.44.0','0.45.0','Facteur'])+Object.entries(d.zoom.scenes).map(([name,v])=>row(name+' · '+v.n+' points',v.stats.map(stat=>stat[s]),true)).join('')
+    const corpora={examples:'Exemples',parity:'Scripts de référence',generated:'Script généré'}
+    $('formatting').innerHTML=header(['Corpus','Lignes','Lignes modifiées','Durée en ms · '+legend])+Object.entries(d.formatting.cases).map(([name,v])=>'<tr><th scope="row">'+corpora[name]+'</th><td>'+v.lines+'</td><td>'+v.edits+'</td><td>'+fmt(v[s])+'</td></tr>').join('')
+    $('turnInfo').textContent='Windows x64 · VS Code '+d.webview.portable.version+' · 31 rotations après 5 essais · '+legend+' en ms'
+    $('turns').innerHTML=header(['Profil · scène · pixels CSS','0.44.0','0.45.0','Facteur'])+Object.entries(d.webview).flatMap(([mode,v])=>['space','surface'].map(key=>{
+        const pair=v.rotation[key]
+        return row((mode==='native'?'Natif':'Portable')+' · '+labels[key]+' · '+pair.current.css.join(' × '),[pair.old[s],pair.current[s]],true)
+    })).join('')
+    $('browser').textContent='Windows · Chromium '+d.render[0].browser+' · 1 300 × 820 px · 31 mesures en ms · '+legend
+    $('drawing').innerHTML=header(['Scène','0.44.0','0.45.0','Facteur'])+Object.entries(labels).flatMap(([key,label])=>['sync','twoFrames'].map(field=>row(label+(field==='sync'?' · traitement':' · deux trames'),d.render.map(v=>v.stats[key][field][s]),true))).join('')
+    const sets={repeated:'Une matrice',alternatingTwo:'Deux matrices',alternatingFour:'Quatre matrices',evictionFive:'Cinq matrices',cycle8:'Huit matrices',cycle16:'Seize matrices',cycle32:'Trente-deux matrices',changing:'Matrice modifiée'}
+    const mid=a=>a.sort((x,y)=>x-y)[2]
+    const factor=(label,series)=>{
+        const ratios=series.map(a=>a[0]/a[1])
+        const f=mid(ratios)
+        return '<tr><th scope="row">'+label+'</th><td class="'+(f>=1?'good':'bad')+'">'+fmt(f)+' ×</td><td>'+ratios.filter(v=>v>1).length+' / 5</td></tr>'
+    }
+    const scenes={dense:'Hélice · 8 192',moving:'Hélice variable · 8 192',cloud:'Nuage variable · 16 000',surface:'Surface variable · 81 × 81'}
+    $('figInfo').textContent='Médiane des cinq campagnes de '+legend+' par version en ms. Les facteurs sont les médianes des rapports appariés. Chaque campagne utilise 10 passages de chauffe et 101 mesures par scène.'
+    $('figures').innerHTML=header(['Scène','0.44.0','0.45.0','Facteur','Gains'])+Object.entries(scenes).flatMap(([key,title])=>['total','decode'].map(phase=>{
+        const values=d.pairs.map(v=>v.figures.results[key][phase].map(r=>r[s]))
+        const times=[0,1].map(i=>mid(values.map(v=>v[i])))
+        const ratios=values.map(v=>v[0]/v[1])
+        const f=mid(ratios)
+        return '<tr><th scope="row">'+title+(phase==='total'?' · total':' · décodage')+'</th>'+times.map(v=>'<td>'+fmt(v)+'</td>').join('')+'<td class="'+(f>=1?'good':'bad')+'">'+fmt(f)+' ×</td><td>'+ratios.filter(v=>v>1).length+' / 5</td></tr>'
+    })).join('')
+    $('special').textContent='Facteur médian des cinq campagnes selon la '+(s==='p50'?'médiane':'valeur au 95ᵉ percentile')+'. Chaque série inclut 200 mesures pour la SVD et 51 par simulation.'
+    $('solver').innerHTML=header(['Cas','Facteur','Gains'])+['wasm','native'].flatMap(mode=>Object.entries(sets).map(([key,title])=>factor((mode==='wasm'?'Portable':'Natif')+' · '+title,d.pairs.map(v=>['old','current'].map(tag=>v.cache[mode].cases[key][tag][s==='p50'?'median':s]))))).join('')+[...pair.rk4,...pair.stiff].map((item,i)=>factor((item.solver==='stiff'?'TR-BDF2':'RK4')+' · '+item.file+' · '+(item.n+1)+' · '+(item.solver!=='adaptive'?'fixe':'adaptatif'),d.pairs.map(v=>[...v.rk4,...v.stiff][i].stats.map(a=>a[s])))).join('')
+    $('channel').textContent='Windows x64 · VS Code '+d.webview.portable.version+' · 5 passages de chauffe et 31 mesures en ms'
+    $('transport').innerHTML=header(['Profil · '+(s==='p50'?'médiane':'95ᵉ percentile'),'Tableaux','Binaire','Facteur'])+Object.entries(d.webview).flatMap(([label,v])=>[["Simulation",v],["Courbe 2D",v.figures.curve],["Trajectoire 3D",v.figures.space]].map(([caseName,series])=>row((label==='portable'?'Portable':'Natif')+' · '+caseName+' · '+(series.bytes/1024).toLocaleString("fr-FR",{maximumFractionDigits:2})+' Kio',[series.stats.arrays[s],series.stats.binary[s]],true))).join('')
+    $('trend').textContent='Médiane des rapports 0.44 / 0.45 sur '+d.pairs.length+' campagnes Linux x64, selon '+(s==='p50'?'la médiane':'le 95ᵉ percentile')+' de chaque série.'
+    $('across').innerHTML=header(['Scénario','Portable','Gains','Natif','Gains'])+Object.keys(pair.wasm.cases).map(key=>{
+        return '<tr><th scope="row">'+names[key]+'</th>'+['wasm','native'].map(engine=>{
+            const ratios=d.pairs.map(v=>v[engine].cases[key]).map(c=>c.old[s]/c.current[s]).sort((a,b)=>a-b)
+            const f=(ratios[(ratios.length-1)>>1]+ratios[ratios.length>>1])/2
+            return '<td class="'+(f>=1?'good':'bad')+'">'+fmt(f)+' ×</td><td>'+ratios.filter(v=>v>1).length+' / '+ratios.length+'</td>'
+        }).join('')+'</tr>'
+    }).join('')
+    $('pick').hidden=ref
+    $('machine').textContent=(ref?t.cpu:pair.cpu)+(k==='fft'?' · millisecondes par appel · 40 moyennes de 32 appels':' · millisecondes · 5 passages de chauffe et 31 mesures')
+    $('cases').innerHTML=header(ref?['Scénario','MATLAB','Rust seul','Portable','Natif','Auto']:['Scénario',pair.wasm.previous,'0.45.0','Facteur'])+'<tbody>'+Object.entries(b.cases).map(([key,v])=>row(names[key],ref?engines.map(e=>v.timings[e][s]):[v.old[s],v.current[s]],!ref)).join('')+'</tbody>'
+    $('note').innerHTML=ref?'Les produits, puissances, FFT et SVD répétés peuvent utiliser le cache. Pour les entrées modifiées, la valeur du passage est injectée dans le texte du script avant chaque mesure. Le coût d’interprétation est inclus. ¹ Voir la réserve sur la simulation en pied de page.':(k==='fft'?'Appels directs au module WebAssembly. Deux ordres de chargement, dix lots de chauffe par ordre. Contrôle du fichier MAT à la fin de chaque lot. Le scénario à deux fréquences change également la seconde composante du signal.':'Les figures incluent le calcul et le retour au processus hôte, avec lecture de la trame dans les deux versions. Les simulations utilisent déjà un retour binaire dans les deux versions. Le rendu et le canal VS Code sont exclus. L’affectation littérale identique bénéficie du cache de la session. Les petits scripts scalaires admissibles peuvent fonctionner dans le module Rust local au processus hôte. Le test variable change de valeur à chaque appel et contrôle la matrice en dehors du chronomètre. L’import compare deux messages déjà préparés. Pic RSS du banc séparé de 80 produits en Kio&ensp;'+b.rssKiB.join(' → '))+' · <a href="https://github.com/MariusYvard/matlab-free-vscode/actions/runs/'+pair.run+'">Exécution GitHub</a>'
+}
+document.querySelectorAll('select').forEach(el=>el.onchange=draw)
+$('startup').innerHTML=header(['Moteur','Démarrage p50','Démarrage p95','Chaud p50','Chaud p95'])+[['Portable',t.cold,t.warm],['Natif',t.nativeCold,t.nativeWarm],['Auto',t.autoCold,t.autoWarm]].map(([label,c,w])=>'<tr><th>'+label+'</th>'+[c.p50,c.p95,w.p50,w.p95].map(x=>'<td>'+fmt(x)+'</td>').join('')+'</tr>').join('')
+$('errors').innerHTML=header(['Sortie','Valeurs','CLI','Portable','Natif','Auto'])+Object.entries(d.parity.comparison).map(([key,v])=>'<tr><th>'+key+'</th><td>'+v.count+'</td>'+Object.values(d.parity).map(r=>'<td>'+r[key].maxAbs.toExponential(2)+'</td>').join('')+'</tr>').join('')
+draw()
+</script></html>

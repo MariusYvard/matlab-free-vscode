@@ -1,0 +1,41 @@
+Model {
+  Name "Oscillateur à relais"
+  System {
+    Block {
+      BlockType Integrator
+      Name "État"
+      SID "1"
+      Position [50, 50, 190, 110]
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Relay
+      Name "Relais"
+      SID "2"
+      Position [255, 185, 395, 245]
+      OnSwitchValue "0.3735"
+      OffSwitchValue "0"
+      OnOutputValue "-1"
+      OffOutputValue "1"
+      ZeroCross "on"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscillation"
+      SID "3"
+      Position [475, 50, 615, 110]
+    }
+    Line {
+      Src "1#out:1"
+      Dst "2#in:1"
+    }
+    Line {
+      Src "2#out:1"
+      Dst "1#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "3#in:1"
+    }
+  }
+}

@@ -19,6 +19,8 @@ const signatures: Record<string,string> = {
     trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',movmin:'movmin(x,k,dim)',movmax:'movmax(x,k,dim)',movmean:'movmean(x,k,dim)',movsum:'movsum(x,k,dim)',diff:'diff(x,n,dim)',
     cummin:'cummin(A,dim,direction,nanflag)',cummax:'cummax(A,dim,direction,nanflag)',
     cumsum:'cumsum(A,dim,direction,nanflag)',cumprod:'cumprod(A,dim,direction,nanflag)',
+    sum:'sum(A,vecdim,missingflag)',mean:'mean(A,vecdim,missingflag)',prod:'prod(A,vecdim,missingflag)',
+    any:'any(A,vecdim)',all:'all(A,vecdim)',
     pwelch:'[P,f] = pwelch(x,window,noverlap,nfft,fs)',periodogram:'[P,f] = periodogram(x,[],nfft,fs)',
     spectrogram:'[S,f,t,P] = spectrogram(x,window,noverlap,nfft,fs)',
     tukeywin:'tukeywin(n,0.5)',gausswin:'gausswin(n,2.5)',blackmanharris:"blackmanharris(n,'periodic')",
@@ -58,7 +60,7 @@ const signatures: Record<string,string> = {
 }
 const functions = new Set([...Object.keys(signatures), ...(
     'plot3 scatter3 histogram bar stairs stem errorbar classdef properties methods class isa isobject area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
-    'sum mean std prod min max fft2 ifft2 fftn ifftn fftshift ifftshift any all nnz isfinite isnan isinf logical islogical isreal isnumeric '+
+    'std min max fft2 ifft2 fftn ifftn fftshift ifftshift nnz isfinite isnan isinf logical islogical isreal isnumeric '+
     'isempty iscell isfield isstruct fieldnames cell cell2mat feval disp transpose round ceil floor'
 ).split(' ')])
 

@@ -153,6 +153,7 @@ const PARAMETERS: &[&str] = &[
     "PadeOrder",
     "OnSwitchValue",
     "OffSwitchValue",
+    "ZeroCross",
     "OnOutputValue",
     "OffOutputValue",
     "RisingSlewLimit",

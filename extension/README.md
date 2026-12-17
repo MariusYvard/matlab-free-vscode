@@ -4,6 +4,14 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.45.0
+
+Essayez les [réductions de tableaux](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/reductions.m) avec plusieurs axes et des données manquantes. La SVD à une sortie sait traiter séparément certains blocs indépendants. Une session peut éviter un nouvel appel au moteur pour un calcul identique dont toutes les entrées sont définies par le script.
+
+Ouvrez [l’oscillateur à relais et le réseau thermique](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/physique-045.md) avec TR-BDF2, une durée de 2 s et un pas de 0,001 s. Le premier modèle permet de suivre des changements de pente entre deux échantillons. Le second présente quatre masses thermiques réparties sur trois nœuds.
+
+Sur les grands nuages de points, déplacez le pointeur pour lire les coordonnées d’origine. La sonde réutilise un index des points projetés. WebGL 2 reste expérimental et Canvas est sélectionné par défaut.
+
 ## Version 0.44.0
 
 Suivez les extrema d’une série de mesures avec `cummax` et `cummin`. Le [script de démonstration](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/cumuls.m) illustre aussi les cumuls en sens inverse.

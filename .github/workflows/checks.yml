@@ -52,6 +52,7 @@ jobs:
           python ../test/parity/check_systems.py
           python ../test/parity/check_orientations.py
           python ../test/parity/check_cumulative.py
+          python ../test/parity/check_reductions.py
 
       - name: Compile extension and exercise WebAssembly
         run: |

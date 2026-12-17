@@ -1,0 +1,216 @@
+Model {
+  Name "Chaîne thermique"
+  System {
+    Block {
+      BlockType Reference
+      Name "Corps chaud"
+      SID "1"
+      Position [40, 40, 180, 100]
+      SourceType "Thermal Mass"
+      mass "2"
+      mass_unit "kg"
+      sp_heat "1"
+      sp_heat_unit "J/(kg*K)"
+      T "320"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Centre A"
+      SID "2"
+      Position [395, 40, 535, 100]
+      SourceType "Thermal Mass"
+      mass "0.5"
+      mass_unit "kg"
+      sp_heat "1"
+      sp_heat_unit "J/(kg*K)"
+      T "300"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Centre B"
+      SID "3"
+      Position [575, 40, 715, 100]
+      SourceType "Thermal Mass"
+      mass "1.5"
+      mass_unit "kg"
+      sp_heat "1"
+      sp_heat_unit "J/(kg*K)"
+      T "300"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Corps froid"
+      SID "4"
+      Position [920, 40, 1060, 100]
+      SourceType "Thermal Mass"
+      mass "2"
+      mass_unit "kg"
+      sp_heat "1"
+      sp_heat_unit "J/(kg*K)"
+      T "280"
+      T_unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance 1"
+      SID "5"
+      Position [220, 140, 360, 200]
+      SourceType "Thermal Resistance"
+      R "1"
+      R_unit "K/W"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance 2"
+      SID "6"
+      Position [745, 140, 885, 200]
+      SourceType "Thermal Resistance"
+      R "1"
+      R_unit "K/W"
+    }
+    Block {
+      BlockType Reference
+      Name "Référence"
+      SID "7"
+      Position [270, 250, 410, 310]
+      SourceType "Thermal Reference"
+    }
+    Block {
+      BlockType Reference
+      Name "Capteur 1"
+      SID "8"
+      Position [40, 250, 180, 310]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Capteur 2"
+      SID "9"
+      Position [480, 250, 620, 310]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Capteur 3"
+      SID "10"
+      Position [920, 250, 1060, 310]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Mesure 1"
+      SID "11"
+      Position [40, 365, 180, 425]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Mesure 2"
+      SID "12"
+      Position [480, 365, 620, 425]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Reference
+      Name "Mesure 3"
+      SID "13"
+      Position [920, 365, 1060, 425]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Scope
+      Name "Températures"
+      SID "14"
+      Position [480, 480, 620, 540]
+      NumInputPorts "3"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#lconn:1"
+      Dst "3#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "6#rconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "8#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#lconn:1"
+      Dst "9#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:2"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:1"
+      Dst "11#lconn:1"
+    }
+    Line {
+      Src "11#out:1"
+      Dst "14#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#rconn:2"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#rconn:1"
+      Dst "12#lconn:1"
+    }
+    Line {
+      Src "12#out:1"
+      Dst "14#in:2"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:1"
+      Dst "13#lconn:1"
+    }
+    Line {
+      Src "13#out:1"
+      Dst "14#in:3"
+    }
+  }
+}

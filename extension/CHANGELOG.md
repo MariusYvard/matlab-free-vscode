@@ -1,5 +1,13 @@
 # Historique
 
+## 0.45.0
+
+- Calcul des valeurs singulières de matrices carrées par blocs diagonaux indépendants, avec prise en charge des coefficients complexes.
+- Réutilisation de la réponse des affectations numériques autonomes et silencieuses. Une écriture dans la session invalide la réponse.
+- Réemploi des axes divisés par un scalaire et des tableaux trigonométriques. Indexation des sondes 3D et réduction des synchronisations WebGL 2.
+- Localisation des seuils du bloc Relay entre deux sorties avec RK4, RK4 adaptatif et TR-BDF2. Prise en charge de plusieurs masses thermiques compatibles sur un même nœud.
+- Réductions multidimensionnelles avec `sum`, `prod`, `mean`, `any` et `all`.
+
 ## 0.44.0
 
 - Réutilisation des pivots et des coefficients d’élimination pour un système carré dont seul le second membre change.

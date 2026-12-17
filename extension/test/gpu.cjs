@@ -39,6 +39,9 @@ async function main(){
                     return original.apply(this,args)
                 }
             }
+            const getError=proto.getError
+            window.errorChecks=0
+            proto.getError=function(){window.errorChecks++;return getError.call(this)}
             window.contexts=0
             HTMLCanvasElement.prototype.getContext=function(type,...args){
                 if(type!=='webgl2')return get.call(this,type,...args)
@@ -167,7 +170,14 @@ async function main(){
                 assert.doesNotMatch(results.renderer,/SwiftShader|WARP|Basic Render|software/i)
             }
             record.upload=await page.evaluate(()=>window.upload)
+            const checks=await page.evaluate(()=>window.errorChecks)
             record.webgl=await page.evaluate(()=>turns())
+            record.errorChecks=await page.evaluate(()=>window.errorChecks)-checks
+            if(process.env.MFV_GPU_ASYNC==='1')assert.equal(record.errorChecks,0)
+            if(process.env.MFV_GPU_PROBE==='1'){
+                record.probe=await require('./gpu-probe.cjs')(page,count)
+                console.log(count,'probe',record.probe.first,record.probe.p50,record.probe.p95)
+            }
             assert.deepEqual(await page.evaluate(()=>window.upload),record.upload)
             if(process.env.MFV_GPU_COMPACT==='1'){
                 const stride=process.env.MFV_GPU_FORMAT==='float32'?12:6
@@ -251,6 +261,16 @@ async function main(){
             await toggle.click()
             await page.evaluate(()=>settle())
             await compare(gpu,'retry')
+            if(process.env.MFV_GPU_ASYNC==='1'){
+                // The first draw after resize must still catch allocation errors.
+                await page.evaluate(()=>{gl.getError=()=>gl.OUT_OF_MEMORY})
+                await page.setViewportSize({width:560,height:720})
+                await page.waitForFunction(()=>document.querySelector('[data-action=webgl]').getAttribute('aria-pressed')==='false')
+                assert.match(await page.locator('.gpu-status').textContent(),/indisponible/)
+                await page.setViewportSize({width:640,height:720})
+                await page.evaluate(()=>settle())
+                await compare(original,'resize failure')
+            }
             // These coordinates round to zero on the 16-bit GPU copy.
             // The probe must still display all three original measurements.
             await page.evaluate(async()=>{scene(3,'scatter3',1e-6);await settle()})
@@ -267,6 +287,12 @@ async function main(){
             assert.equal(await toggle.count(),0)
             assert.ok(await page.evaluate(()=>gl.isContextLost()))
             console.log('Probe, PNG, pan/zoom, reset, no WebGL, context loss, retry, narrow panel and cleanup OK')
+            if(process.env.MFV_GPU_PROBE==='1'){
+                await page.setViewportSize({width:640,height:720})
+                await page.evaluate(async()=>{scene(4096,'plot3');await settle()})
+                assert.equal(await toggle.count(),0)
+                results.plot3Probe=await require('./gpu-probe.cjs')(page,4096)
+            }
             if(process.env.MFV_GPU_GRIDS==='1')results.grids=await require('./gpu-grid.cjs')(page)
         }
         assert.deepEqual(errors,[])

@@ -1,5 +1,5 @@
 //! At most one dense operation, one elementwise product and one transform per session, in addition
-//! to the bounded SVD cache, two regular grids and two trigonometric vectors. Never cache source
+//! to the bounded SVD cache, two regular grids, one scaled axis and two trigonometric arrays. Never cache source
 //! or bindings.
 use crate::{
     linalg::SpectrumCache,
@@ -14,6 +14,7 @@ pub(crate) struct Cache {
     dense: Option<(String, Matrix, Matrix, Data)>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
     product: Option<(Matrix, Matrix, Data)>,
+    axis: Option<(Matrix, [u64; 2], Data)>,
     fft: Option<(bool, Matrix, Data)>,
     trig: [Trig; 2],
     grids: [Grid; 2],
@@ -70,7 +71,7 @@ impl Cache {
     pub fn trig(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
         if let [Data::Num(x)] = args.as_slice() {
             let n = x.data.len();
-            if (256..=65536).contains(&n) && x.rows.min(x.cols) == 1 {
+            if (256..=65536).contains(&n) && x.data.capacity() <= 65536 {
                 let slot = &mut self.trig[usize::from(name == "cos")];
                 // This hint controls admission only. Avoid a COW copy for
                 // changing grids. Every hit requires exact equality.
@@ -92,6 +93,32 @@ impl Cache {
     }
 
     pub fn binary(&mut self, a: Data, op: &str, b: Data) -> Result<Data> {
+        // A parametric plot often scales the same time base for both axes.
+        // Keep the actual result of division, never a reciprocal approximation.
+        if matches!(op, "/" | "./") {
+            if let (Data::Num(x), Data::Num(y)) = (&a, &b) {
+                if y.data.len() == 1
+                    && x.rows.min(x.cols) == 1
+                    && x.data.shared()
+                    && x.data.len() >= 256
+                    && x.data.capacity() <= 65536
+                {
+                    let divisor = [y.data[0].re.to_bits(), y.data[0].im.to_bits()];
+                    if let Some((old, den, result)) = &self.axis {
+                        if divisor == *den
+                            && std::ptr::eq(old.data.as_slice(), x.data.as_slice())
+                            && (x.rows, x.cols, x.logical) == (old.rows, old.cols, old.logical)
+                        {
+                            return Ok(result.clone());
+                        }
+                    }
+                    let input = x.clone();
+                    let result = a.binary(op, b)?;
+                    self.axis = Some((input, divisor, result.clone()));
+                    return Ok(result);
+                }
+            }
+        }
         // A shared product often feeds reshape, sin and then a decomposition.
         // Compare live COW snapshots, never addresses of released allocations.
         // Unique temporaries still take the in-place path.
@@ -187,6 +214,45 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_axis_keeps_division_and_detaches_writers() {
+        let mut cache = Cache::default();
+        let mut x = Matrix::new(1, 512, |_, j| j as f64).unwrap();
+        let mut divide = |m: &Matrix, d: f64| {
+            cache
+                .binary(Data::Num(m.clone()), "/", Data::scalar(d))
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        let mut a = divide(&x, 10.);
+        assert_eq!(a.data.as_ptr(), divide(&x, 10.).data.as_ptr());
+        a.data[3].re = 100.;
+        assert_eq!(divide(&x, 10.).data[3].re, 0.3);
+        assert_eq!(divide(&x, 20.).data[3].re, 0.15);
+        x.data[3].re = 50.;
+        assert_eq!(divide(&x, 20.).data[3].re, 2.5);
+        std::mem::swap(&mut x.rows, &mut x.cols);
+        assert_eq!(divide(&x, 20.).rows, 512);
+    }
+
+    #[test]
+    fn matching_surface_samples_are_not_a_cache_key() {
+        let mut cache = Cache::default();
+        let mut x = Matrix::new(16, 16, |i, j| (i + j) as f64).unwrap();
+        let mut sin = |m: &Matrix| {
+            cache
+                .trig("sin", vec![Data::Num(m.clone())])
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        sin(&x);
+        let a = sin(&x);
+        assert_eq!(a.data.as_ptr(), sin(&x).data.as_ptr());
+        x.data[19].re = 0.;
+        assert_ne!(a.data[19], sin(&x).data[19]);
+    }
     #[test]
     fn pivot_reuse_tracks_matrix_contents_and_multiple_complex_rhs() {
         use crate::matrix::Z;

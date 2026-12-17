@@ -41,6 +41,30 @@ pub(super) fn simulate(
     let mut root = None;
     let bind = &sys["bindings"];
     let mut units = BTreeMap::new();
+    // Both graphical terminals of a constant Thermal Mass are the same
+    // physical node. Reserve rconn:1 for the equivalent capacitor's ground.
+    if domain == Thermal {
+        let mut aliases = BTreeMap::new();
+        for b in model["blocks"].as_array().ok_or("Blocs absents")? {
+            if kind(b) != "Thermal Mass" {
+                continue;
+            }
+            let id = b["id"].as_str().ok_or("Identifiant absent")?;
+            if thermal::extra_port(id, pins) {
+                return Err("Masse thermique variable non prise en charge".into());
+            }
+            aliases.insert(endpoint(id, "rconn:1"), endpoint(id, "lconn:1"));
+        }
+        for link in model["links"].as_array_mut().ok_or("Connexions absentes")? {
+            if link["physical"] == true {
+                for key in ["from", "to"] {
+                    if let Some(pin) = link[key].as_str().and_then(|pin| aliases.get(pin)) {
+                        link[key] = json!(pin);
+                    }
+                }
+            }
+        }
+    }
     let blocks = model["blocks"].as_array_mut().ok_or("Blocs absents")?;
     for b in blocks.iter_mut() {
         let id = b["id"].as_str().ok_or("Identifiant absent")?.to_owned();
@@ -117,6 +141,10 @@ pub(super) fn simulate(
             (Thermal, "Controlled Heat Flow Rate Source")
             | (Translation, "Ideal Force Source")
             | (Rotation, "Ideal Torque Source") => ("Controlled Current Source", json!({})),
+            (
+                Thermal,
+                "Ramp" | "SineWave" | "Sin" | "PulseGenerator" | "DiscretePulseGenerator",
+            ) => continue,
             (Rotation, "Inertia") => {
                 single = true;
                 let inertia = pos("inertia", "kg*m^2")?;
@@ -207,7 +235,7 @@ pub(super) fn simulate(
             (_, other) => return Err(format!("Composant incompatible avec ce domaine · {other}")),
         };
         if single {
-            if pins.contains_key(&signal) {
+            if pins.contains_key(&signal) && domain != Thermal {
                 return Err("Masse ou inertie à un seul port attendue".into());
             }
             links.push(signal);

@@ -407,6 +407,8 @@ impl<'a> Parser<'a> {
                 self.cache.transform(name, args)
             } else if matches!(name, "sin" | "cos") {
                 self.cache.trig(name, args)
+            } else if matches!(name, "sum" | "prod" | "mean" | "any" | "all") {
+                super::reductions::call(name, args)
             } else {
                 value::call(name, args)
             };

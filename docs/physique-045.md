@@ -1,0 +1,27 @@
+# Relais et réseaux thermiques dans MATLAB Free 0.45.0
+
+Dans VS Code, ouvrir le modèle MDL, choisir le solveur raide TR-BDF2, une durée de 2 s et un pas de sortie de 0,001 s. Les deux exemples utilisent des paramètres constants et ne demandent aucun script d’initialisation.
+
+## Oscillateur à relais
+
+Le [modèle à hystérésis](../examples/relais_hysteresis.mdl) intègre une pente de +1 jusqu’au seuil haut de 0,3735, puis de −1 jusqu’au seuil bas de 0. Le cycle se répète toutes les 0,747 s. Les changements de pente ont lieu à 0,3735, 0,747, 1,1205, 1,494 et 1,8675 s. Avec r = t modulo 0,747, on attend x(t) = min(r, 0,747 − r), donc x(2) = 0,241.
+
+Les trois solveurs de diagrammes (RK4, RK4 adaptatif et TR-BDF2) [localisent les commutations](../core/src/simulation/relay.rs) du bloc [Relay](https://www.mathworks.com/help/simulink/slref/relay.html) scalaire. Le paramètre `ZeroCross` vaut `on` par défaut. La branche reste fixe pendant les essais, y compris les perturbations de Newton. Lorsque l’entrée atteint le seuil de changement entre les deux extrémités d’un intervalle, une bissection repart du dernier état accepté. Le solveur reprend sur la nouvelle branche jusqu’à la prochaine rupture. La grille de sortie et les instants des mises à jour discrètes restent inchangés.
+
+Le bloc accepte aussi la référence `simulink/Discontinuities/Relay` et les seuils écrits `eps`. Un signal sinusoïdal directement relié au relais est découpé à ses extrema et les ruptures programmées des sources restent prises en compte. Les seuils de montée et de descente utilisent les conventions de MATLAB Free, respectivement ≥ et ≤, avec priorité à la montée en cas d’égalité des seuils. `ZeroCross=off` et les graphes avec sous-systèmes conditionnels conservent le fonctionnement antérieur où la mémoire du relais est mise à jour aux instants d’échantillonnage.
+
+Une tangence ou plusieurs franchissements non encadrés par les extrémités d’un pas peuvent échapper à la détection sur une entrée composite. Réduire le pas dans ce cas. Le moteur arrête la simulation au-delà de 256 commutations par intervalle entre ruptures, de 200 000 sondages de bissection sur le modèle ou du budget propre au solveur adaptatif. Cette fonction ne couvre pas les événements généraux de tous les blocs Simulink.
+
+## Quatre masses, trois températures
+
+La [chaîne thermique isolée](../examples/chaine_thermique.mdl) comprend deux résistances de 1 K/W et trois nœuds de 2 J/K chacun. Au centre, deux masses de 0,5 et 1,5 kg partagent la même température et la même chaleur massique de 1 J/(kg·K). Le moteur [additionne leurs capacités thermiques](../core/src/electrical.rs) avant la résolution nodale. Cela élimine la contrainte de température redondante qui rendait le système singulier. Les masses à un ou deux ports graphiques sont prises en compte sur une copie du modèle. Deux températures initiales imposées au même nœud qui diffèrent de plus de 10⁻¹⁰ K produisent un diagnostic.
+
+| Trace | Loi en K | À 0 s | À 2 s |
+|---|---|---:|---:|
+| Corps chaud | 300 + 20 exp(−t/2) | 320 | 307,357589 |
+| Centre | 300 | 300 | 300 |
+| Corps froid | 300 − 20 exp(−t/2) | 280 | 292,642411 |
+
+Le bilan thermique 2(T₁ + T₂ + T₃) reste égal à 1 800 J. Les [tests Rust](../core/tests/relay_thermal.rs) contrôlent les trois températures et l’énergie sur chaque échantillon. Ils couvrent aussi la commande d’une [source de flux thermique](https://www.mathworks.com/help/simscape/ref/controlledheatflowratesource.html) par rampe, sinusoïde temporelle ou impulsions, via un convertisseur Simulink-PS en watts. Une impulsion de 8 W pendant 0,25 s extrait 2 J d’une capacité de 2 J/K orientée en sortie, soit une baisse de 1 K.
+
+Le regroupement concerne les [masses thermiques](https://www.mathworks.com/help/simscape/ref/thermalmass.html) constantes des réseaux thermiques purs. Il ne couvre ni les masses variables avec transport de matière, ni tous les modèles électrothermiques. La limite du réseau reste de 64 inconnues après regroupement. Ces références analytiques sont indépendantes de la comparaison avec MATLAB et ne prouvent pas de parité générale avec Simulink ou Simscape.

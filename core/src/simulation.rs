@@ -78,6 +78,7 @@ pub(crate) fn advance(
 mod lookup;
 mod machine;
 mod operators;
+mod relay;
 mod routes;
 use operators::{Formula, LimitedPi};
 
@@ -114,6 +115,7 @@ enum Op {
     },
     SampledSource(operators::Signal, usize, f64),
     Relay {
+        locate: bool,
         on: f64,
         off: f64,
         high: f64,
@@ -507,6 +509,9 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
                 continue;
             }
             if let Some(s) = b["params"][key].as_str() {
+                if matches!(key, "OnSwitchValue" | "OffSwitchValue") && s == "eps" {
+                    continue;
+                }
                 let s = if key == "Gain"
                     && matches!(b["type"].as_str(), Some("ZeroPole" | "DiscreteZeroPole"))
                 {
@@ -638,6 +643,7 @@ fn parse(
             .collect::<String>();
         kind = match path.as_str() {
             "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
+            "simulink/Discontinuities/Relay" => "Relay",
             "simulink/MathOperations/RoundingFunction" => "Rounding",
             "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
             "simulink/MathOperations/MathFunction" => "Math",
@@ -867,13 +873,22 @@ fn parse(
             )
         }
         "Relay" => {
-            let on = num("OnSwitchValue", f64::EPSILON)?;
-            let off = num("OffSwitchValue", f64::EPSILON)?;
+            let threshold = |key| match prop(key) {
+                Some("eps") => Ok(f64::EPSILON),
+                _ => num(key, f64::EPSILON),
+            };
+            let on = threshold("OnSwitchValue")?;
+            let off = threshold("OffSwitchValue")?;
             if off > on {
                 return Err("Seuils de relais inversés".into());
             }
             (
                 Op::Relay {
+                    locate: match prop("ZeroCross") {
+                        None | Some("on") => true,
+                        Some("off") => false,
+                        _ => return Err("ZeroCross attend on ou off".into()),
+                    },
                     on,
                     off,
                     low: num("OffOutputValue", 0.)?,
@@ -1703,6 +1718,7 @@ impl Network {
                     }
                 }
                 Op::Relay {
+                    locate,
                     on,
                     off,
                     low,
@@ -1710,7 +1726,15 @@ impl Network {
                     active,
                 } => {
                     let u = v[inputs[0]];
-                    if u >= *on || (*active && u > *off) {
+                    // A trial stage must see a single branch, even for the
+                    // perturbed states used to evaluate a Newton Jacobian.
+                    let locked = *locate && tick.is_none() && self.conditional.is_none();
+                    let enabled = if locked {
+                        *active
+                    } else {
+                        relay::next(u, *active, *on, *off)
+                    };
+                    if enabled {
                         *high
                     } else {
                         *low
@@ -1864,7 +1888,7 @@ impl Network {
                     active, on, off, ..
                 } => {
                     let u = self.values[b.inputs[0]];
-                    *active = u >= *on || (*active && u > *off)
+                    *active = relay::next(u, *active, *on, *off)
                 }
                 Op::Slew { previous, .. } => *previous = Some((t, self.values[i])),
                 Op::Pwm(pwm) => pwm.commit(tick, self.values[b.inputs[0]], self.values[i]),
@@ -2140,6 +2164,8 @@ pub(crate) fn simulate_into(
     for (_, _, _, values, _) in &mut signals {
         values.reserve_exact(time.len());
     }
+    let mut relays =
+        relay::Locator::new(&model, x.len(), duration, &mut events, &system["solver"])?;
     events.sort_by(f64::total_cmp);
     events.dedup();
     let mut event = 0;
@@ -2153,7 +2179,9 @@ pub(crate) fn simulate_into(
     let mut count = 0;
     for (sample, &t) in time.iter().enumerate() {
         let mut integrate = |from, to| {
-            if adaptive && !x.is_empty() {
+            if let Some(locator) = &mut relays {
+                locator.advance(&mut model, &mut x, from, to, &mut solver)
+            } else if adaptive && !x.is_empty() {
                 solver.advance(
                     &mut x,
                     from,
@@ -2165,7 +2193,7 @@ pub(crate) fn simulate_into(
                 model.step(&mut x, from, to, stiff)
             }
         };
-        // Split each RK4 interval at discontinuities, sample the right limit.
+        // Split each interval at discontinuities, sample the right limit.
         while event < events.len() && events[event] <= t {
             let at = events[event];
             if start < at {

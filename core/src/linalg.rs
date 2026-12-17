@@ -132,22 +132,11 @@ impl SpectrumCache {
                 .all(|(i, z)| i == j || *z == Z::default())
         }) {
             (0..p).map(|i| m.get(i, i).norm()).collect::<Vec<_>>()
-        } else if m.complex() {
-            SVD::try_new_unordered(
-                Dense::from_column_slice(r, c, &m.data),
-                false,
-                false,
-                4. * f64::EPSILON,
-                10_000,
-            )
-            .ok_or("SVD non convergente")?
-            .singular_values
-            .data
-            .into()
         } else {
-            // Collect the contiguous real column data without per-entry
-            // indexing. Do not construct or permute complex singular vectors.
-            real_values(&m)?
+            match independent_blocks(&m) {
+                Some(blocks) => blocks?,
+                None => dense_values(&m)?,
+            }
         };
         if values.iter().any(|v| !v.is_finite()) {
             return Err("Valeurs singulières non finies".into());
@@ -495,6 +484,71 @@ fn standard_norm(m: &M, order: f64) -> Result<f64> {
     }
 }
 
+// A simultaneous row/column partition is valid iff no nonzero coefficient
+// crosses a cut, in either direction. A single corner usually rules it out.
+// Each block is scaled independently, including blocks of very different norms.
+fn independent_blocks(m: &M) -> Option<Result<Vec<f64>>> {
+    let n = m.rows;
+    if n < 16
+        || n != m.cols
+        || n > 256
+        || m.get(n - 1, 0) != Z::default()
+        || m.get(0, n - 1) != Z::default()
+    {
+        return None;
+    }
+    let mut reach = [0usize; 256];
+    for (j, col) in m.data.chunks_exact(n).enumerate() {
+        for (i, &v) in col.iter().enumerate() {
+            if v != Z::default() {
+                let edge = &mut reach[i.min(j)];
+                *edge = (*edge).max(i.max(j));
+            }
+        }
+    }
+    let mut end = 0;
+    let mut start = 0;
+    let mut s = Vec::new();
+    for (i, &last) in reach[..n].iter().enumerate() {
+        end = end.max(last);
+        if end > i {
+            continue;
+        }
+        let len = i + 1 - start;
+        if len == n {
+            return None;
+        }
+        if len == 1 {
+            s.push(m.get(i, i).norm());
+        } else {
+            let block = M::new(len, len, |r, c| m.get(start + r, start + c));
+            match block.and_then(|a| dense_values(&a)) {
+                Ok(values) => s.extend(values),
+                Err(error) => return Some(Err(error)),
+            }
+        }
+        start = i + 1;
+    }
+    Some(Ok(s))
+}
+
+fn dense_values(m: &M) -> Result<Vec<f64>> {
+    if m.complex() {
+        return Ok(SVD::try_new_unordered(
+            Dense::from_column_slice(m.rows, m.cols, &m.data),
+            false,
+            false,
+            4. * f64::EPSILON,
+            10_000,
+        )
+        .ok_or("SVD non convergente")?
+        .singular_values
+        .data
+        .into());
+    }
+    real_values(m)
+}
+
 fn real_values(m: &M) -> Result<Vec<f64>> {
     if m.rows.min(m.cols) >= 12 {
         if let Some(s) = real::spectrum(m) {
@@ -698,6 +752,48 @@ mod tests_spectrum {
     use super::*;
     fn diagonal_input(n: usize, level: f64) -> M {
         M::new(n, n, |i, j| if i == j { level } else { 0. }).unwrap()
+    }
+
+    #[test]
+    fn block_spectrum_tracks_both_coupling_directions_and_complex_changes() {
+        let mut cache = SpectrumCache::default();
+        let mut m = M::new(32, 32, |i, j| {
+            if i / 8 == j / 8 {
+                ((i * 17 + j * j) as f64).sin() + if i == j { 3. } else { 0. }
+            } else {
+                0.
+            }
+        })
+        .unwrap();
+        for (i, j, z) in [
+            (0, 2, Z::new(1., -2.)),
+            (19, 1, Z::from(2.)),
+            (14, 26, Z::from(4.)),
+        ] {
+            m.data[i + 32 * j] = z;
+            assert_eq!(independent_blocks(&m).is_some(), j != 26);
+            let actual = cache.values(m.clone()).unwrap();
+            let mut reference = dense_values(&m).unwrap();
+            reference.sort_unstable_by(|a, b| b.total_cmp(a));
+            for (a, b) in actual.data.iter().zip(reference) {
+                assert!((a.re - b).abs() < 2e-12);
+            }
+        }
+        m.data[0] = Z::from(f64::NAN);
+        assert!(cache.values(m).is_err());
+    }
+
+    #[test]
+    fn blocks_with_distinct_scales_keep_small_values() {
+        let mut m = diagonal_input(16, 1.);
+        m.data[0] = Z::from(3e150);
+        m.data[1] = Z::from(4e150);
+        m.data[17] = Z::from(0.);
+        m.data[255] = Z::from(1e-150);
+        let s = SpectrumCache::default().values(m).unwrap();
+        assert!((s.data[0].re / 5e150 - 1.).abs() < 1e-14);
+        assert_eq!(s.data[14].re, 1e-150);
+        assert_eq!(s.data[15].re, 0.);
     }
 
     #[test]

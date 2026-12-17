@@ -210,6 +210,7 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         gl.enable(gl.DEPTH_TEST)
         gl.depthFunc(gl.LEQUAL)
         if(gl.getError()!==gl.NO_ERROR)throw Error('upload')
+        let validated=false
         const draw=(ctx:CanvasRenderingContext2D,{w,h,cx,cy,unit,radius,co,si,cp,sp,zScale,paper}:CameraUniforms)=>{
             const {width,height}=ctx.canvas
             const size=2*radius*width/w
@@ -217,11 +218,13 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
             // Point sprites are clipped by their centre. Pad the viewport to
             // retain visible arcs when a marker straddles the canvas boundary.
             const pad=grid?0:Math.ceil(4*width/w)+1
-            if(canvas.width!==width+pad*2)canvas.width=width+pad*2
-            if(canvas.height!==height+pad*2)canvas.height=height+pad*2
-            if(gl.drawingBufferWidth!==canvas.width||gl.drawingBufferHeight!==canvas.height)return false
+            if(canvas.width!==width+pad*2){canvas.width=width+pad*2;validated=false}
+            if(canvas.height!==height+pad*2){canvas.height=height+pad*2;validated=false}
+            if(!validated){
+                if(gl.drawingBufferWidth!==canvas.width||gl.drawingBufferHeight!==canvas.height)return false
+                gl.viewport(0,0,canvas.width,canvas.height)
+            }
             const x=2*width/w/canvas.width,y=2*height/h/canvas.height
-            gl.viewport(0,0,canvas.width,canvas.height)
             gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
             gl.uniform4f(horizontal,x*co*unit,-x*si*unit,0,x*(cx-w/2))
             gl.uniform4f(vertical,y*sp*si*unit,y*sp*co*unit,y*cp*zScale*unit,y*(h/2-cy))
@@ -240,7 +243,11 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
                 gl.uniform1f(diameter,size)
                 gl.drawArrays(gl.POINTS,0,n)
             }
-            if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())return false
+            // Validate a real draw after allocation or resize. Camera changes
+            // only update uniforms, so avoid a blocking GPU round-trip per turn.
+            if(!validated&&gl.getError()!==gl.NO_ERROR)return false
+            if(gl.isContextLost())return false
+            validated=true
             ctx.drawImage(canvas,pad,pad,width,height,0,0,w,h)
             return true
         }

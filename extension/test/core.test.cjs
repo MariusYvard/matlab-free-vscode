@@ -6,6 +6,60 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.45 repeatable matrix assignments survive reads but never mask a write',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=source=>s.project(source,async()=>undefined)
+    await run('clear')
+    const worker=s.worker, post=worker.postMessage.bind(worker)
+    let packets=0
+    worker.postMessage=(...args)=>{packets++;return post(...args)}
+    const code='k=1:256;\nM=reshape(cos(k.*k),16,16);\ns=svd(M);'
+    const reply=await run(code)
+    reply.vars.length=0
+    const original=await s.call('save')
+    const spectrum=(await s.getMatrix('s')).real
+    spectrum.fill(0)
+    const count=packets
+    assert.equal((await run(code)).vars.length,3)
+    assert.equal(packets,count)
+    assert.ok((await s.getMatrix('s')).real[0]>0)
+    await s.setMatrix('M',1,1,Float64Array.of(0))
+    await run(code)
+    assert.deepEqual(await s.call('save'),original)
+    await s.sequence(['s=1;','s=s+3;'])
+    await run(code)
+    assert.deepEqual(await s.call('save'),original)
+    await run('clear')
+    await run(code)
+    assert.deepEqual(await s.call('save'),original)
+    await s.call('run','M=0;')
+    await run(code)
+    assert.deepEqual(await s.call('save'),original)
+})
+
+test('0.45 read-before-write, shadowing, indexing and project dependencies execute every time',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=source=>s.call('run',source)
+    await run('x=1:4;')
+    for(const src of ['y=x; x=y+1;', 'x(1)=x(1)+1;', 'x=x+1; % suite']){
+        await run(src)
+        const x=(await s.getMatrix('x')).real[0]
+        await run(src)
+        assert.equal((await s.getMatrix('x')).real[0],x+1)
+    }
+    await run('sin=1:4;')
+    const src='v=sin(1); sin=sin+1;'
+    await run(src)
+    await run(src)
+    assert.equal((await s.getMatrix('v')).real[0],2)
+    for(const n of [2,3]){
+        await s.project('q=scale(2);',async()=> 'function y=scale(x)\ny=x*'+n+';\nend')
+        assert.equal((await s.getMatrix('q')).real[0],2*n)
+    }
+})
+
 test('0.44 scalar instance reuse and a single worker request for the first matrix',async t=>{
     for(const automatic of [false,true]){
         const {RustSession}=bundle('RustSession')

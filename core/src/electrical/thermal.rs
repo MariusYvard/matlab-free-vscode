@@ -62,7 +62,7 @@ fn area(p: &Value, bindings: &Value) -> Result<f64> {
     }
 }
 
-fn extra_port(id: &str, pins: &BTreeMap<String, usize>) -> bool {
+pub(super) fn extra_port(id: &str, pins: &BTreeMap<String, usize>) -> bool {
     let prefix = format!("{id}#");
     pins.keys()
         .filter_map(|pin| pin.strip_prefix(&prefix))
