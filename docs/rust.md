@@ -1,5 +1,23 @@
 # Moteur Rust de MATLAB Free
 
+## Calculs répétés et transferts en 0.43.0
+
+### Décomposition et préparation des entrées
+
+Le [script de SVD répétée](../test/perf/singular.m) reconstruit sa matrice avant la décomposition. Le [cache Rust](../core/src/cache.rs) retient désormais le dernier produit `.*` de matrices de même taille lorsque les deux tampons sont partagés, contiennent de 256 à 65 536 coefficients et ont une capacité d’au plus 65 536 coefficients chacun. Une réutilisation exige les deux mêmes allocations, les mêmes dimensions et les mêmes attributs logiques. La conservation des deux entrées empêche la réutilisation de leur adresse par une allocation ultérieure.
+
+Les alias d’un [tableau dense](../core/src/matrix/buffer.rs) partagent également le résultat du test de présence de valeurs complexes. Une écriture invalide ce résultat sur le tampon modifié. La copie à la première écriture protège les instantanés. Cette optimisation porte sur la préparation de la SVD. Le [test à entrée variable](../test/perf/varysvd.m) exerce séparément la décomposition.
+
+### Commandes courtes
+
+Au début d’une session ou après un `clear` isolé, [RustSession](../extension/src/RustSession.ts) peut appeler le moteur WebAssembly dans le processus hôte. Le module compilé est partagé et chaque session a sa propre instance. Ce chemin est disponible en automatique et en portable. Avec le natif forcé et le binaire présent, la session utilise le worker.
+
+Le [filtre](../extension/src/ScalarSession.ts) accepte au plus 192 caractères ASCII, six segments séparés par des points-virgules, segment terminal vide compris, et 16 noms. Il reconnaît les affectations et `disp` sur des nombres décimaux et des variables connues, avec les opérateurs arithmétiques simples. Rust conserve l’analyse et l’évaluation. La lecture d’une variable et la sauvegarde restent locales. À la première opération qui nécessite le worker, la session envoie un instantané MAT et le conserve jusqu’à l’accusé de réception de l’import. Les opérations suivantes restent sur le worker jusqu’à effacement. Ce passage a un coût, à distinguer du temps d’une commande scalaire à chaud.
+
+### Figures
+
+Pour les positions en double précision, le [producteur MFP1](../core/src/plot_frame.rs) copie les octets contigus sur les cibles petit-boutistes avec `bytemuck`. La conversion explicite reste disponible sur les autres cibles. La [compression des attributs WebGL](gpu-043.md) intervient ensuite dans le panneau. Le compteur WebGL ne mesure donc ni la taille de MFP1 ni la consommation totale de la carte graphique.
+
 ## Latence des commandes et solveurs en 0.42.0
 
 Le [tampon matriciel](../core/src/matrix/buffer.rs) conserve une valeur réelle ou complexe directement dans la matrice. Une opération qui agrandit ce tampon le convertit en tableau. Les tableaux denses gardent le partage avec copie à la première écriture. Les calculs entre scalaires évitent la création d’un tableau intermédiaire et réutilisent les opérations complexes du moteur.

@@ -11,6 +11,16 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.43.0
+
+**Remettez des mesures dans le bon ordre.** Ouvrez [orientation.m](examples/orientation.m) et exécutez le fichier. Les deux courbes montrent le signal avant et après correction. Le script vérifie que les 24 mesures ont retrouvé leur place. [Inversions, décalages circulaires et permutations](docs/matlab-043.md).
+
+**Essayez les deux nouveaux modèles.** Choisissez le solveur raide TR-BDF2 avec un pas de 0,001 s pendant 2 s. La [population](examples/croissance.mdl) atteint environ 0,88636 et la [résistance chauffante](examples/joule_variable.mdl) atteint 303,18 K. Les [équations et limites](docs/physique-043.md) permettent de contrôler chaque résultat.
+
+**Faites pivoter une grille.** Dans [grille_gpu.m](examples/grille_gpu.m), activez **WebGL 2** pour essayer le [rendu expérimental](docs/gpu-043.md). La grille de test utilise 74,55 % d’octets en moins lors du premier envoi à WebGL. La fluidité dépend du pilote. Canvas reste disponible par défaut.
+
+Les expressions scalaires simples peuvent s’exécuter directement dans le moteur WebAssembly. Le [rapport interactif](docs/performances-0.43.0.html) distingue les calculs répétés, les entrées variables et le coût des transferts. Voir aussi la [matrice de compatibilité](docs/compatibilite.md).
+
 ## Version 0.42.0
 
 **Comparez deux rendus d’une même surface.** Ouvrez [grille_gpu.m](examples/grille_gpu.m), exécutez le fichier et faites pivoter le maillage. Cliquez sur **WebGL 2** pour essayer le rendu accéléré. Canvas reste le choix par défaut. Si le navigateur utilise un rendu logiciel, WebGL peut ralentir la rotation. [Essais sur Intel et SwiftShader](docs/gpu-042.md).

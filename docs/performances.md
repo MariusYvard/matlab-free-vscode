@@ -1,5 +1,86 @@
 # Performances de MATLAB Free
 
+## Version 0.43.0 du 17 décembre 2026
+
+[Rapport interactif](performances-0.43.0.html) · [Données complètes](benchmark-0.43.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50053604604) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50053604621)
+
+### Contrôle des résultats
+
+Les quatre configurations Linux x64 (Rust, worker portable, natif et automatique) passent chacune 306 contrôles sur 88 892 valeurs. Le [scénario de réorganisation](../test/parity/orientations.m) ajoute 22 sorties et 320 valeurs sans écart avec MATLAB. [NumPy](../test/parity/check_orientations.py) vérifie séparément leurs valeurs et dimensions. Les 16 scénarios de performance contrôlent en plus 149 800 valeurs finales par configuration.
+
+Sous Windows, les trois modes des VSIX passent le même corpus sur les sources originales et formatées avec des rapports identiques. Les 284 sorties communes à la 0.42.0 conservent leurs dimensions et écarts maximaux. Les essais du ZIP comprennent aussi 423 commandes et 18 instantanés MAT comparés avec la 0.42.0, y compris au-delà de 16 variables et lors du passage aux matrices. Les comparaisons SciPy et NumPy couvrent notamment 48 matrices avant et après perturbation, soit 5 120 valeurs par moteur pour les spectres et les normes.
+
+### Comparaison avec la 0.42.0
+
+[Paire 1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50054945842) · [Paire 2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50054964593) · [Paire 3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50054981575) · [Paire 4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50055001361) · [Paire 5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50055022598)
+
+Les deux VSIX de chaque paire partagent le même hôte Linux. Le [banc général](bench-037.cjs) alterne leur ordre et contrôle les résultats. Le [banc des petits appels](bench-small-042.cjs) varie les entrées, contrôle les résultats intermédiaires et vérifie le MAT final. Il mesure 301 appels par cas après 40 appels de chauffe. La colonne des gains compte les campagnes où la médiane de la 0.43.0 est plus basse. Chaque durée est la médiane des cinq médianes en millisecondes. Les facteurs sont les médianes des cinq rapports 0.42.0 / 0.43.0 au percentile indiqué. Au-dessus de 1, la 0.43.0 est plus rapide. Les rapports et les durées sont agrégés séparément.
+
+| Calcul | 0.42.0 (ms) | 0.43.0 (ms) | Facteur p50 | Facteur p95 | Gains |
+|---|---:|---:|---:|---:|---:|
+| WASM · 1 calcul | 0,0424 | 0,0180 | 2,493 | 2,273 | 5/5 |
+| WASM · 3 scripts | 0,0412 | 0,0419 | 0,972 | 0,944 | 1/5 |
+| WASM · 16 scripts | 0,0550 | 0,0555 | 0,992 | 0,996 | 2/5 |
+| WASM · 32 scripts | 0,0692 | 0,0728 | 1,004 | 0,978 | 3/5 |
+| WASM · Constante identique | 0,0029 | 0,0043 | 0,780 | 1,048 | 0/5 |
+| WASM · Affectation variable | 0,0469 | 0,0156 | 2,742 | 2,410 | 5/5 |
+| WASM · Trajectoire 3D | 0,3564 | 0,2945 | 1,435 | 1,402 | 5/5 |
+| WASM · Deux calculs et affichage | 0,0635 | 0,0510 | 1,111 | 1,057 | 5/5 |
+| WASM · Résolution 48 × 48 | 0,1179 | 0,1310 | 0,899 | 1,091 | 1/5 |
+| WASM · SVD constante | 0,0731 | 0,0647 | 1,103 | 1,297 | 5/5 |
+| WASM · SVD variable | 0,2470 | 0,2404 | 1,038 | 0,859 | 4/5 |
+| WASM · FFT 8 192 | 0,1664 | 0,1685 | 1,003 | 1,105 | 3/5 |
+| WASM · FFT première | 0,1336 | 0,1368 | 1,011 | 1,975 | 3/5 |
+| WASM · Trace courte | 0,1928 | 0,1614 | 1,035 | 0,500 | 4/5 |
+| WASM · Démarrage | 23,0240 | 23,1087 | 1,001 | 1,005 | 3/5 |
+| Natif · 1 calcul | 0,0849 | 0,0857 | 0,991 | 1,016 | 2/5 |
+| Natif · 3 scripts | 0,0784 | 0,0792 | 0,972 | 1,047 | 2/5 |
+| Natif · 16 scripts | 0,0829 | 0,0849 | 0,976 | 0,961 | 1/5 |
+| Natif · 32 scripts | 0,0790 | 0,0815 | 0,972 | 0,963 | 2/5 |
+| Natif · Constante identique | 0,0024 | 0,0027 | 0,862 | 0,648 | 0/5 |
+| Natif · Affectation variable | 0,1046 | 0,0983 | 1,023 | 1,066 | 3/5 |
+| Natif · Trajectoire 3D | 0,5814 | 0,5428 | 1,061 | 0,252 | 3/5 |
+| Natif · Deux calculs et affichage | 0,0860 | 0,0940 | 1,038 | 1,084 | 3/5 |
+| Natif · Résolution 48 × 48 | 0,1442 | 0,1507 | 0,957 | 0,971 | 2/5 |
+| Natif · SVD constante | 0,1054 | 0,0968 | 1,086 | 1,251 | 4/5 |
+| Natif · SVD variable | 0,1854 | 0,1992 | 1,035 | 0,918 | 3/5 |
+| Natif · FFT 8 192 | 0,1805 | 0,1770 | 1,022 | 1,081 | 5/5 |
+| Natif · FFT première | 0,1207 | 0,1167 | 1,040 | 0,951 | 4/5 |
+| Natif · Trace courte | 0,1477 | 0,1499 | 0,978 | 1,039 | 1/5 |
+| Natif · Démarrage | 29,8029 | 29,6907 | 1,001 | 1,008 | 3/5 |
+| WASM direct · Rampe | 0,7188 | 0,6115 | 1,020 | 1,007 | 3/5 |
+| WASM direct · Boîtier | 2,1101 | 2,1510 | 0,988 | 0,985 | 2/5 |
+| WASM direct · Croissance | 2,3256 | 0,8861 | 2,710 | 2,351 | 5/5 |
+| WASM direct · Joule variable | 1,1624 | 0,4604 | 2,558 | 2,416 | 5/5 |
+
+Le tableau des petits calculs du rapport divise les durées affichées. Le tableau ci-dessus agrège les rapports par paire. Sur les 28 scénarios généraux, 23 facteurs médians dépassent 1 en portable et 20 en natif. Certains écarts sont minimes. Le maximum de mémoire résidente médian du processus de test passe de 89 432 à 89 052 Kio en portable et de 70 352 à 70 436 Kio en natif.
+
+**SVD.** Les cinq paires portables confirment le redressement du cas constant. La [préparation des entrées](rust.md) réutilise le produit élément par élément sous condition d’identité des deux opérandes. Le script variable change une phase à chaque appel et son p95 augmente malgré une amélioration modeste de la médiane des rapports. Le banc direct Windows du ZIP (`mesures/kernel.cjs` et `kernel.json`) alterne les modules portables de trois versions pendant 60 passages de chauffe et 501 mesures, avec comparaison des réponses et de la sauvegarde MAT. Sur le cas constant, la médiane passe de 0,0354 ms en 0.41.0 à 0,0366 en 0.42.0 puis 0,0256 en 0.43.0. Sur le cas variable elle passe de 0,3361 à 0,3366 puis 0,3327 ms. Ces mesures excluent le worker.
+
+**Petits calculs.** Le calcul isolé `x=i/8` avec affichage, où le banc injecte une nouvelle valeur à chaque passage, gagne en médiane et au p95 en portable sur cinq paires. Les lots de 3 à 32 scripts passent toujours par le worker. L’affectation identique `x=7;` déjà mise en cache recule sur toutes les paires dans les deux modes. Sur Windows, le test local `latency.json` a été exécuté pendant les tests d’interface. Son cas `tiny` passe de 0,2932 à 0,0621 ms, avec un p95 de 2,0856 puis 0,2827 ms. La forte dispersion interdit d’extrapoler ce rapport aux autres machines.
+
+**Passage aux matrices.** Sur Windows, le test complémentaire `mesures/handoff.cjs` du ZIP vide la session, exécute 1, 3, 8 ou 16 affectations puis crée et additionne un vecteur de 16 valeurs. Il alterne les deux versions sur 12 passages de chauffe et 101 mesures, vérifie la somme et compare les MAT après chaque paire. Le chronomètre exclut l’effacement et la vérification. Avec une seule affectation, le temps total médian passe de 0,3179 à 1,1856 ms. Avec 16, il passe de 1,2941 à 0,9818 ms, mais le p95 augmente de 2,7538 à 4,6577 ms. Le premier appel après effacement instancie le moteur local et la première matrice entraîne le transfert de session. Ces coûts peuvent annuler le gain sur les scalaires.
+
+Quand les commandes sont déjà connues, les extensions clientes peuvent les grouper avec `evaluateSequence`. Le test Windows distinct `mesures/mixed.cjs` compare ce chemin et les appels successifs en 0.43.0. Pour une affectation suivie du vecteur, la médiane passe de 1,0218 à 0,1259 ms et le p95 de 6,1990 à 1,0929 ms. Le test vérifie les mêmes sommes et les mêmes MAT. Ces chiffres locaux sont sensibles à la charge de la machine.
+
+**Exemples.** Le contrôle avant et après formatage donne 42 succès et cinq erreurs identiques sur les 47 fichiers lus isolément. L’exécution avec dépendances vérifie séparément `measure.m`, `calibration.m` avec la classe `Capteur`, `portable.m` et `Amplifier.m`. La comparaison isolée ne suffit donc pas pour évaluer un projet multifichier.
+
+**Solveurs.** Le [banc non linéaire](bench-nonlinear-043.cjs) contrôle la croissance logistique contre la solution exacte et la température contre une intégration RK4 indépendante. Les 4 002 sorties précèdent les 51 chronométrages par modèle, après 11 passages de chauffe. Les deux modèles progressent sur les cinq paires. Sur Windows, les moteurs portable et natif ont donné des erreurs absolues maximales respectives de 1,69 × 10⁻⁸ ou moins pour la croissance et 4,30 × 10⁻⁸ ou moins pour la température. Ces contrôles s’ajoutent aux 48 013 valeurs du [banc à entrées variables](bench-forced-042.cjs). Ils ne valident pas la parité générale avec Simscape.
+
+**Autres reculs.** La résolution 48 × 48 perd en médiane sur quatre paires portables. La mesure directe Windows donne pourtant 0,1651 puis 0,1610 ms. Il reste à isoler l’origine de cet écart Linux. Le cas raide historique `raide` perd dans les cinq campagnes directes (facteur médian 0,980). Le p95 de la trajectoire 3D progresse en portable, mais augmente fortement en natif (facteur 0,252), hors dessin. Les [mesures GPU](gpu-043.md) isolent l’envoi à WebGL et la rotation.
+
+### Comparaison à MATLAB R2025b
+
+Sur l’hôte AMD EPYC 7763 de ce seul essai, Rust seul obtient une médiane inférieure à MATLAB dans 16 cas sur 16 et le worker automatique dans 14 cas sur 16. Les exceptions en automatique sont la SVD constante et le scénario vectoriel. Sur le sous-ensemble historique de sept cas, les comptes sont 7 et 6. Au p95, l’automatique est devant dans 12 des 16 cas. Les chronométrages incluent le coût du script et peuvent bénéficier du cache. Les tests de worker excluent l’ouverture de VS Code et l’affichage des figures.
+
+| Worker Linux | À froid p50 / p95 (ms) | À chaud p50 / p95 (ms) |
+|---|---:|---:|
+| Portable | 46,32 / 57,76 | 0,097 / 0,133 |
+| Natif | 34,72 / 37,79 | 0,173 / 0,372 |
+| Automatique | 43,99 / 56,22 | 0,103 / 0,137 |
+
+Le démarrage inclut la création du worker et le premier calcul, sur 11 essais. Les appels à chaud utilisent 31 mesures après cinq passages. Le [protocole worker](../test/perf/worker.cjs) contourne le chemin scalaire de l’hôte, évalué séparément ci-dessus. Le [générateur du rapport](report-043.py) utilise le dossier des références et des relevés locaux puis les cinq arguments `identifiant=dossier` dans l’ordre des paires.
+
 ## Version 0.42.0 du 17 décembre 2026
 
 [Rapport interactif](performances-0.42.0.html) · [Données complètes](benchmark-0.42.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099317) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099319)
