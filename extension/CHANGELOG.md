@@ -1,5 +1,10 @@
 # Historique
 
+## 0.45.2
+
+- English and French Marketplace guide. VS Code now localizes the extension description, command titles, engine setting and block editor name. The computation engine is unchanged.
+- Guide Marketplace en anglais et en français. VS Code adapte la description, les titres des commandes, le réglage du moteur et le nom de l’éditeur de blocs à la langue choisie. Le moteur de calcul reste inchangé.
+
 ## 0.45.1
 
 - Nouvelle icône de MATLAB Free avec une surface 3D orange et une bulle « FREE » sur le Marketplace et dans VS Code. Les six éditions partagent la même icône.

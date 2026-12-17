@@ -1,14 +1,72 @@
 # MATLAB Free
 
+[English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
+
+**Run and format MATLAB scripts in VS Code, even offline.** Open a `.m` file, run a section and inspect variables and plots in the editor. The built-in Rust engine runs a [subset of MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md) without a separate MATLAB, Python or Rust installation.
+
+**Exécutez et formatez des scripts MATLAB hors ligne dans VS Code.** Le moteur Rust est inclus. [Accéder au guide en français](#guide-fr)
+
+![Interactive MATLAB Free plots in VS Code / Figures interactives dans VS Code](https://raw.githubusercontent.com/MariusYvard/matlab-free-vscode/main/docs/figures.png)
+
+## English
+
+### Plot a damped oscillation
+
+Create `oscillation.m` in a trusted folder and paste these five lines.
+
+```matlab
+t = 0:0.01:2;
+signal = exp(-t).*cos(2*pi*3*t);
+plot(t, signal)
+title('Damped oscillation')
+disp(numel(signal))
+```
+
+Press **Ctrl+Shift+Enter** on Windows or Linux, or **Cmd+Shift+Enter** on macOS. Expect six oscillations and the number `201`. Change `3` to `6` in the cosine and rerun the file to double the frequency.
+
+| Run | Windows and Linux | macOS |
+|---|---|---|
+| Line or selection | Ctrl+Enter | Cmd+Enter |
+| Current `%%` section | Ctrl+Alt+Enter | Cmd+Option+Enter |
+| File | Ctrl+Shift+Enter | Cmd+Shift+Enter |
+
+Choose **MATLAB: Show Rust Variables** in the Command Palette to inspect `t` and `signal`. Commands share a session. If VS Code opens your file in another language, select **MATLAB** in the status bar.
+
+### Work with code, data and models
+
+- **Write and format** — Use **Format Document** or **Format Selection** for MATLAB code. Check block boundaries, delimiters and function signatures as you edit.
+- **Compute** — Work with real and complex matrices, FFT, SVD, linear systems and differential equations. Try the [multidimensional reductions](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/reductions.m) example.
+- **Plot** — Run [figures.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/figures.m). Hover for coordinates, drag to rotate a surface, scroll to zoom and Shift-drag to pan.
+- **Simulate** — Use **MATLAB: New Block Diagram** to connect a source, gain and scope. Try the [relay model](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/relais_hysteresis.mdl) to explore threshold crossings.
+
+| Files | What you can do |
+|---|---|
+| `.m`, `.ssc` | Edit with syntax highlighting. Run supported MATLAB scripts. |
+| `.mat`, CSV, XLSX | Inspect and exchange numeric data. MAT v7.3 reading is partial. |
+| `.mlx`, `.fig` | Extract Live Script code and reconstruct supported plot series. |
+| `.slx`, `.mdl` | Inspect Simulink models, simulate supported blocks and create editable copies. |
+
+Keep your originals. Conversion can lose properties. Toolbox, Simulink and Simscape support is partial. MEX binaries and P-code cannot be executed. Some dialogs, views and linked documentation remain in French.
+
+### Benchmarks for 0.45.0
+
+On one Linux x64 Intel Xeon 6975P-C, the portable WebAssembly SIMD edition had a lower median time than MATLAB R2025b in **14 of 16 scenarios** and a lower 95th percentile in **8 of 16**. MATLAB had lower medians for the fixed-input FFT and vector products. The comparison covers 31 warm runs per scenario, including engine communication and excluding VS Code startup and rendering. Performance varies by machine and script.
+
+All 354 outputs in the numerical suite met tolerance across 89,289 values. [All 16 scenarios and methodology](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/performances.md) · [Reference run](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278185)
+
+Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free is an independent project with no affiliation with MathWorks.
+
+---
+
+## Guide FR
+
+[English](#english) · [Reproduire les figures](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/figures.m) · [Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples) · [Nouveautés](https://github.com/MariusYvard/matlab-free-vscode/blob/main/extension/CHANGELOG.md)
+
 **Écrivez, formatez et exécutez vos scripts `.m` directement dans VS Code.** Inspectez vos variables, comparez des courbes et faites pivoter vos surfaces 3D sans quitter l’éditeur.
 
 Le moteur Rust est inclus. Les calculs s’exécutent localement, même hors ligne, sans installer MATLAB, Python ou Rust. L’extension indépendante prend en charge un [sous-ensemble du langage et des formats MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md).
 
-![Quatre vues interactives dans VS Code avec une hélice, un nuage de points, une surface et son maillage](https://raw.githubusercontent.com/MariusYvard/matlab-free-vscode/main/docs/figures.png)
-
-[Reproduire ces figures](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/figures.m) · [Explorer les exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples) · [Consulter les nouveautés](https://github.com/MariusYvard/matlab-free-vscode/blob/main/extension/CHANGELOG.md)
-
-## Votre première figure
+### Votre première figure
 
 Dans un dossier de confiance, créez `oscillation.m` et collez ces cinq lignes.
 
@@ -30,14 +88,14 @@ Lancez le fichier avec **Ctrl+Maj+Entrée** ou **Cmd+Maj+Entrée** sur Mac. La s
 
 Les commandes partagent la même session. Ouvrez la palette et choisissez **MATLAB: Afficher les variables Rust** pour retrouver `t` et `signal`. Si le fichier s’ouvre dans un autre langage, cliquez sur le mode de langage dans la barre d’état et choisissez **MATLAB**.
 
-## Du fichier source aux résultats
+### Du fichier source aux résultats
 
 - **Édition** — Repérez les erreurs de délimiteurs et de blocs, consultez les signatures et utilisez **Mettre en forme le document** ou **Mettre en forme la sélection**. Le [formatage à l’enregistrement](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/formatage.md) est facultatif.
 - **Calcul** — Manipulez des matrices réelles et complexes, calculez une FFT ou une SVD, résolvez des systèmes linéaires et intégrez des équations différentielles. Essayez les [moyennes sur plusieurs axes](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/reductions.m) avec des mesures manquantes.
 - **Visualisation** — Survolez un point pour lire ses coordonnées. Faites glisser la vue pour tourner, utilisez la molette pour zoomer et maintenez Maj pour déplacer la figure. **Synchroniser** applique la même caméra aux autres vues 3D.
 - **Simulation** — Lancez **MATLAB: Nouveau diagramme de blocs**, reliez une source à un gain et à un oscilloscope, puis cliquez sur **Simuler**. Le [modèle à relais](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/relais_hysteresis.mdl) permet d’essayer la détection des seuils.
 
-## Quels fichiers pouvez-vous ouvrir ?
+### Quels fichiers pouvez-vous ouvrir ?
 
 | Format | Prise en charge |
 |---|---|
@@ -48,7 +106,7 @@ Les commandes partagent la même session. Ouvrez la palette et choisissez **MATL
 
 Conservez les fichiers originaux. Les conversions peuvent perdre des propriétés. Les toolboxes, les modèles Simulink et les réseaux Simscape sont partiellement pris en charge. L’extension n’exécute ni les fichiers MEX ni le P-code. [Détail des formats](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/ouverture.md)
 
-## Benchmarks de la version 0.45.0
+### Benchmarks de la version 0.45.0
 
 L’édition portable utilise **WebAssembly SIMD**. Sur un même ordinateur Linux x64, elle a obtenu une médiane inférieure à celle de MATLAB R2025b dans **14 des 16 scénarios**. Au 95ᵉ percentile, elle a été plus rapide dans **8 scénarios sur 16**.
 
@@ -67,6 +125,8 @@ Pour le contrôle numérique, **354 sorties sur 354** ont respecté les toléran
 [Les 16 scénarios et le protocole](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/performances.md) · [Résultats MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278185) · [Éditions natives](https://github.com/MariusYvard/matlab-free-vscode)
 
 ---
+
+[English](#english) · [Français](#guide-fr)
 
 **Marius Yvard** · [Licence MIT](https://github.com/MariusYvard/matlab-free-vscode/blob/main/LICENSE) · [Code source](https://github.com/MariusYvard/matlab-free-vscode) · [Signaler un problème](https://github.com/MariusYvard/matlab-free-vscode/issues)
 

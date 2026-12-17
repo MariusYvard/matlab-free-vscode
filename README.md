@@ -1,5 +1,7 @@
 # MATLAB Free
 
+**Run MATLAB scripts offline in VS Code with a built-in Rust engine.** [English guide](extension/README.md#english) · [Guide en français](#installation) · [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)
+
 **Calcul scientifique, figures interactives et simulation de systèmes dans VS Code.**
 
 Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la même fenêtre. Le moteur Rust embarqué fonctionne hors ligne. Aucune installation de MATLAB, de Python ou de Rust n’est nécessaire pour utiliser l’extension.
@@ -21,7 +23,7 @@ MATLAB Free fonctionne avec **VS Code bureau 1.85 ou ultérieur**. Les différen
 
 Dans le panneau **Extensions**, recherchez `@id:MariusYvard.matlab-free-vscode` ou ouvrez [MATLAB Free sur le Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode). Cliquez sur **Installer**. VS Code choisit automatiquement l’édition native compatible lorsqu’elle existe et utilise le portable sur les autres plateformes. Pour choisir une édition spécifique ou installer hors ligne, utilisez la procédure ci-dessous.
 
-1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.45.1.vsix`.
+1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.45.2.vsix`.
 2. Décompressez l’archive si nécessaire. Dans VS Code, ouvrez **Extensions → … → Installer à partir d’un VSIX** et sélectionnez le fichier.
 3. Ouvrez un dossier de confiance. La commande **MATLAB: Afficher le moteur actif** indique le moteur de la session.
 

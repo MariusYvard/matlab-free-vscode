@@ -1,6 +1,7 @@
 """Check the packaged assets and publisher before upload. No network or credentials."""
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import subprocess
@@ -21,6 +22,24 @@ with zipfile.ZipFile(package) as archive:
     metadata = json.loads(archive.read('extension/package.json'))
     vsix = ET.fromstring(archive.read('extension.vsixmanifest'))
     identity = vsix.find('.//{*}Identity')
+    english = json.loads(archive.read('extension/package.nls.json'))
+    french = json.loads(archive.read('extension/package.nls.fr.json'))
+    keys = set(re.findall(r'"%([\w.]+)%"', json.dumps(metadata)))
+    if not keys or keys != english.keys() or keys != french.keys():
+        sys.exit('Incomplete en/fr manifest translations')
+    if any(not label.strip() for messages in (english, french) for label in messages.values()):
+        sys.exit('Empty manifest translation')
+    if metadata.get('description') != '%description%' or (
+            vsix.findtext('.//{*}Metadata/{*}Description') != english['description']):
+        sys.exit('Expected localized VS Code description and plain English gallery description')
+    keywords = metadata['keywords']
+    tags = vsix.findtext('.//{*}Metadata/{*}Tags').split(',')
+    if len(keywords) > 30 or len(set(keywords)) != len(keywords) or not set(keywords) <= set(tags):
+        sys.exit('Invalid or missing Marketplace keywords')
+    guide = archive.read('extension/readme.md').decode('utf-8')
+    for language, anchor in (('English', 'english'), ('Guide FR', 'guide-fr')):
+        if f'## {language}' not in guide.splitlines() or f'](#{anchor})' not in guide:
+            sys.exit(f'Missing guide or navigation for {language}')
     if manifest.get('icon') != 'icon.png' or metadata.get('icon') != 'icon.png':
         sys.exit('Missing extension icon declaration')
     if vsix.findtext('.//{*}Metadata/{*}Icon') != 'extension/icon.png' or (

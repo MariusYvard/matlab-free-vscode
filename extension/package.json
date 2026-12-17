@@ -2,12 +2,12 @@
   "name": "matlab-free-vscode",
   "displayName": "MATLAB Free",
   "icon": "icon.png",
-  "description": "Exécutez des scripts MATLAB avec le moteur Rust intégré, explorez MAT, MLX et FIG, visualisez des courbes et des surfaces 3D et créez et simulez des diagrammes de blocs.",
+  "description": "%description%",
   "homepage": "https://github.com/MariusYvard/matlab-free-vscode",
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.45.1",
+  "version": "0.45.2",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -21,19 +21,33 @@
     "Programming Languages",
     "Formatters",
     "Visualization",
-    "Other"
+    "Data Science"
   ],
   "keywords": [
     "matlab",
+    "matlab free",
+    "matlab runner",
+    "matlab formatter",
+    "scientific computing",
+    "numerical computing",
+    "simulink",
+    "simscape",
+    "block diagrams",
+    "simulation",
+    "matrix",
+    "linear algebra",
+    "fft",
+    "plotting",
+    "3d visualization",
     "mat",
     "mlx",
-    "fft",
-    "rust",
-    "matrix",
-    "webassembly",
-    "simulink",
+    "fig",
     "slx",
-    "fig"
+    "mdl",
+    "ssc",
+    "rust",
+    "webassembly",
+    "offline"
   ],
   "activationEvents": [
     "onLanguage:matlab"
@@ -80,99 +94,99 @@
           "enum": ["auto", "native", "wasm"],
           "default": "auto",
           "scope": "machine",
-          "description": "Moteur des nouvelles sessions. Auto choisit selon le calcul et conserve le moteur des variables jusqu’à clear. Native privilégie le binaire fourni. Wasm impose WebAssembly."
+          "description": "%engine.description%"
         }
       }
     },
     "commands": [
-      {"command":"matlab-free.openFile","title":"MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape"},
-      {"command":"matlab-free.runtime","title":"MATLAB: Afficher le moteur actif"},
-      {"command":"matlab-free.inspectBinary","title":"MATLAB: Identifier un fichier P-code ou MEX"},
-      {"command":"matlab-free.previewApp","title":"MATLAB: Prévisualiser une application (.mlapp ou classe .m)"},
-      {"command":"matlab-free.loadToolbox","title":"MATLAB: Activer une toolbox (.mltbx, .mlappinstall ou .zip)"},
-      {"command":"matlab-free.loadLibrary","title":"MATLAB: Activer un dossier de fonctions et de blocs"},
-      {"command":"matlab-free.browseToolbox","title":"MATLAB: Parcourir la toolbox active"},
-      {"command":"matlab-free.unloadToolbox","title":"MATLAB: Désactiver la toolbox"},
+      {"command":"matlab-free.openFile","title":"%command.openFile%"},
+      {"command":"matlab-free.runtime","title":"%command.runtime%"},
+      {"command":"matlab-free.inspectBinary","title":"%command.inspectBinary%"},
+      {"command":"matlab-free.previewApp","title":"%command.previewApp%"},
+      {"command":"matlab-free.loadToolbox","title":"%command.loadToolbox%"},
+      {"command":"matlab-free.loadLibrary","title":"%command.loadLibrary%"},
+      {"command":"matlab-free.browseToolbox","title":"%command.browseToolbox%"},
+      {"command":"matlab-free.unloadToolbox","title":"%command.unloadToolbox%"},
       {
         "command": "matlab-free.newDiagram",
-        "title": "MATLAB: Nouveau diagramme de blocs"
+        "title": "%command.newDiagram%"
       },
       {
         "command": "matlab-free.importDiagram",
-        "title": "MATLAB: Créer une copie modifiable du diagramme"
+        "title": "%command.importDiagram%"
       },
       {
         "command": "matlab-free.editDiagram",
-        "title": "MATLAB: Modifier un diagramme de blocs"
+        "title": "%command.editDiagram%"
       },
       {
         "command": "matlab-free.runSelection",
-        "title": "MATLAB: Exécuter la sélection",
+        "title": "%command.runSelection%",
         "icon": "$(play)"
       },
       {
         "command": "matlab-free.sequenceSections",
-        "title": "MATLAB: Enchaîner les sections dans la session",
+        "title": "%command.sequenceSections%",
         "enablement": "editorLangId == matlab"
       },
       {
         "command": "matlab-free.parallelSections",
-        "title": "MATLAB: Exécuter les sections indépendantes en parallèle",
+        "title": "%command.parallelSections%",
         "enablement": "editorLangId == matlab"
       },
       {
         "command": "matlab-free.runFile",
-        "title": "MATLAB: Exécuter le fichier",
+        "title": "%command.runFile%",
         "icon": "$(run-all)"
       },
       {
         "command": "matlab-free.restart",
-        "title": "MATLAB: Redémarrer le moteur"
+        "title": "%command.restart%"
       },
       {
         "command": "matlab-free.showVariableExplorer",
-        "title": "MATLAB: Afficher les variables",
+        "title": "%command.showVariableExplorer%",
         "icon": "$(symbol-variable)"
       },
       {
         "command": "matlab-free.clearWorkspace",
-        "title": "MATLAB: Effacer les variables"
+        "title": "%command.clearWorkspace%"
       },
       {
         "command": "matlab-free.showOutput",
-        "title": "MATLAB: Afficher la sortie"
+        "title": "%command.showOutput%"
       },
       {
         "command": "matlab-free.runRust",
-        "title": "MATLAB: Exécuter le fichier en Rust"
+        "title": "%command.runRust%"
       },
       {
         "command": "matlab-free.runSection",
-        "title": "MATLAB: Exécuter la section %%"
+        "title": "%command.runSection%"
       },
       {
         "command": "matlab-free.openMat",
-        "title": "MATLAB: Importer un fichier MAT dans Rust"
+        "title": "%command.openMat%"
       },
       {
         "command": "matlab-free.saveMat",
-        "title": "MATLAB: Enregistrer les variables Rust en MAT"
+        "title": "%command.saveMat%"
       },
       {
         "command": "matlab-free.extractMlx",
-        "title": "MATLAB: Extraire le code MLX vers un script"
+        "title": "%command.extractMlx%"
       },
       {
         "command": "matlab-free.rustVariables",
-        "title": "MATLAB: Afficher les variables Rust"
+        "title": "%command.rustVariables%"
       },
       {
         "command": "matlab-free.importTable",
-        "title": "MATLAB: Importer une matrice CSV ou Excel"
+        "title": "%command.importTable%"
       },
       {
         "command": "matlab-free.exportTable",
-        "title": "MATLAB: Exporter une matrice en CSV ou Excel"
+        "title": "%command.exportTable%"
       }
     ],
     "keybindings": [
@@ -255,7 +269,7 @@
     "customEditors": [
       {
         "viewType": "matlab-free.blocks",
-        "displayName": "MATLAB Free · Éditeur de blocs",
+        "displayName": "%editor.blocks%",
         "selector": [{ "filenamePattern": "*.mdl" }],
         "priority": "option"
       },

@@ -1,6 +1,8 @@
 # Only runtime assets of the standalone package.
 **
 !package.json
+!package.nls.json
+!package.nls.fr.json
 !icon.png
 !LICENSE
 !README.md
