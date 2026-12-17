@@ -1,14 +1,21 @@
 name: Publish VS Code Marketplace
+run-name: MATLAB Free ${{ inputs.version }} · ${{ inputs.publish && 'Publication' || 'Contrôle sans envoi' }}
+
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact extension version to publish (without v)
+        description: Version exacte de MATLAB Free (sans v)
         type: string
         required: true
+      publish:
+        description: Publier les six VSIX sur le Marketplace
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: marketplace-release
@@ -16,16 +23,78 @@ concurrency:
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/checks.yml
+    if: github.repository == 'MariusYvard/matlab-free-vscode' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.source.outputs.build }}
+      sha: ${{ steps.source.outputs.sha }}
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select a successful main build with unchanged inputs
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$VERSION" != "$(jq -r .version extension/package.json)" ]]; then
+            echo "::error::Version différente de celle du manifeste."
+            exit 1
+          fi
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-vsix.yml/runs?branch=main&status=success&per_page=30")
+          read -r build sha < <(jq -r --arg repo "$GITHUB_REPOSITORY" '
+            first(.workflow_runs[] | select(
+              .head_repository.full_name == $repo and .head_branch == "main" and
+              .path == ".github/workflows/build-vsix.yml" and .conclusion == "success" and
+              (.event == "push" or .event == "workflow_dispatch")
+            )) | [.id, .head_sha] | @tsv' <<< "$runs")
+          if ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA" ||
+             ! git diff --quiet "$sha" "$GITHUB_SHA" -- core extension LICENSE test interop examples .github/workflows/{build-vsix,checks}.yml; then
+            echo "::error::Attendre la réussite de Build & Release VSIX sur main."
+            exit 1
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "### [Compilation $build]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$build) · $VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.build }}
+          pattern: matlab-free-vscode-*${{ steps.source.outputs.sha }}
+          merge-multiple: true
+          path: packages
+      - name: Verify all six packages before granting publishing access
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(packages/*.vsix)
+          if (( ${#files[@]} != 6 )); then
+            echo "::error::Six VSIX attendus. Relancer Build & Release VSIX si les artefacts ont expiré."
+            exit 1
+          fi
+          cp "${files[@]}" extension/
+          for target in '' win32-x64 linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            python3 test/check_vsix.py "$VERSION" "$target" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "digest=$(sha256sum packages/*.vsix | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Envoi demandé · ${{ inputs.publish }}" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: verify
-    if: github.ref == 'refs/heads/main' && needs.verify.result == 'success'
+    if: inputs.publish && github.ref == 'refs/heads/main' && needs.verify.result == 'success'
     runs-on: ubuntu-latest
     environment: marketplace
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -36,13 +105,16 @@ jobs:
           node-version: '24'
       - uses: actions/download-artifact@v4
         with:
-          name: matlab-free-vscode-${{ github.sha }}
-          path: extension
-      - name: Verify the tested VSIX and publish with Trusted Publishing
-        working-directory: extension
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.verify.outputs.build }}
+          pattern: matlab-free-vscode-*${{ needs.verify.outputs.sha }}
+          merge-multiple: true
+          path: packages
+      - name: Publish the verified bytes using Trusted Publishing
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
+          DIGEST: ${{ needs.verify.outputs.digest }}
         run: |
-          python3 ../test/check_vsix.py "$REQUESTED_VERSION"
-          npm ci --ignore-scripts
-          ./node_modules/.bin/vsce publish --oidc --packagePath "matlab-free-vscode-$REQUESTED_VERSION.vsix"
+          set -euo pipefail
+          npm ci --prefix extension --ignore-scripts
+          [[ "$(sha256sum packages/*.vsix | sha256sum | cut -d' ' -f1)" == "$DIGEST" ]]
+          extension/node_modules/.bin/vsce publish --oidc --skip-duplicate --packagePath packages/*.vsix
