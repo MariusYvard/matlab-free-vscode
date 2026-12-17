@@ -2,6 +2,14 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.40.0
+
+Le formatage du texte et la projection des figures restent dans l’extension TypeScript. Le [formateur](formatage.md) n’exécute pas de script et n’ouvre pas de session Rust. Le filtrage visuel conserve les données en mémoire pour permettre un autre cadrage.
+
+Le [module de calcul différentiel](../core/src/signal/calculus.rs) est commun aux deux moteurs. `gradient` prend des différences sur les axes du tableau, avec des espacements scalaires ou des coordonnées. Les polynômes sont fournis par puissances décroissantes. Pour deux entrées et deux sorties, `polyder` applique la règle du quotient. Les références [gradient](https://www.mathworks.com/help/matlab/ref/gradient.html), [polyder](https://www.mathworks.com/help/matlab/ref/polyder.html) et [polyint](https://www.mathworks.com/help/matlab/ref/polyint.html) définissent les conventions visées.
+
+Le calcul des [modèles de trigonométrie et de conduction](physique-040.md) passe par les graphes de simulation existants. La paroi cylindrique utilise le logarithme du rapport des rayons. La conduction plane utilise la surface et l’épaisseur. Les autres hypothèses des profils thermiques restent applicables.
+
 ## Version 0.39.0
 
 ### Appels courts et état de session

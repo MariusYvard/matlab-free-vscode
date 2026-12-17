@@ -27,7 +27,9 @@ exports.run = async function () {
     const small = await workspace.openTextDocument({language:'matlab', content:'n=41; disp(n+1)'})
     await window.showTextDocument(small)
     assert.equal((await commands.executeCommand('matlab-free.runFile')).text,'42\n')
-    assert.equal((await commands.executeCommand('matlab-free.runtime')).engine,'wasm')
+    const forcedNative=workspace.getConfiguration('matlabFree').get('engine')==='native'
+    assert.equal((await commands.executeCommand('matlab-free.runtime')).engine,
+        forcedNative?process.env.MFV_EXPECT||'wasm':'wasm')
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')
 
     await commands.executeCommand('workbench.action.revertAndCloseActiveEditor')

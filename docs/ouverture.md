@@ -20,6 +20,6 @@ Ouvrir un fichier ne lance pas ses calculs. Pour un premier essai, ouvrez [norma
 
 ## Mise en forme des fichiers .m
 
-Vérifiez que la barre d’état affiche **MATLAB**. L’extension fournit une grammaire de coloration, les paires de délimiteurs et des règles d’indentation à la frappe. Pour reprendre un fichier existant, choisissez le nombre d’espaces dans la barre d’état, puis **Ctrl+Maj+P → Réindenter les lignes** (sur Mac, **Cmd+Maj+P**). Vérifiez le résultat avant d’enregistrer. L’opération peut être annulée.
+En mode **MATLAB**, ouvrez le menu contextuel puis choisissez **Mettre en forme le document** ou **Mettre en forme la sélection**. Pour configurer la sauvegarde, choisir le formateur si plusieurs extensions proposent cette action et connaître les limites, consultez le [guide de mise en forme](formatage.md).
 
-Les règles reconnaissent notamment les blocs `function`, `if`, `else`, `for` et `end`. Elles ne vérifient pas toute la syntaxe. Contrôlez en particulier les blocs sur une seule ligne, les matrices multilignes et les continuations `...`. La 0.39.0 ne fournit pas de formateur pour **Mettre en forme le document** ou la mise en forme à l’enregistrement. Elle ne réécrit pas les espaces entre opérateurs.
+La commande générique **Réindenter les lignes** reste disponible. Elle utilise les règles d’indentation du langage et ne traite pas les espaces entre opérateurs.

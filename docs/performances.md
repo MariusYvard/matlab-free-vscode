@@ -1,5 +1,53 @@
 # Performances de MATLAB Free
 
+## Version 0.40.0 du 17 décembre 2026
+
+[Rapport interactif hors ligne](performances-0.40.0.html) · [Données et mesures brutes](benchmark-0.40.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50021925316) · [Six VSIX de 1e6d0d2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50021925410)
+
+### Formatage et équivalence numérique
+
+Les quatre configurations Linux (Rust seul, worker portable, natif et automatique) passent 241 comparaisons sur 88 277 valeurs. Les nouvelles fonctions de calcul différentiel ajoutent 14 sorties et 131 valeurs, toutes sans écart observé. Les 16 cas chronométrés vérifient séparément 149 800 valeurs.
+
+Les VSIX Windows x64 et portable reproduisent les résultats en mode WebAssembly, natif et automatique. Dans chacun des trois modes, les 241 contrôles sur les scripts formatés donnent exactement les mêmes dimensions et écarts maximaux que sur les originaux. Les cas de simulation SLX restent inchangés. Les 227 contrôles communs avec la 0.39.0 sont identiques. Les deux moteurs exécutent aussi neuf fonctions ciblées de Modern Robotics avec les sources originales et formatées, ainsi que cinq fonctions ciblées de Spatial Math. Ces essais ne couvrent pas les bibliothèques complètes.
+
+Le [banc de formatage](bench-format.cjs) mesure la création des éditions de texte hors VS Code sur cinq passages de chauffe et 31 mesures. Il contrôle l’absence de modifications au deuxième passage. Sur le script généré de 10 000 lignes, la médiane des trois médianes passe de 16,50 à 15,44 ms entre le premier prototype et le traitement direct des lignes de fermeture et de branchement. Le dernier essai individuel est moins favorable. Les exemples et les scripts de référence restent entre 1 et 2 ms en médiane. Le rapport détaille le passage médian retenu sur le script généré. La 0.39.0 offrait uniquement l’indentation.
+
+### Rendu des figures agrandies
+
+Le [test de zoom](../extension/test/zoom.cjs) compare les visionneuses extraites des deux VSIX portables dans la même page Chromium. Après agrandissement d’environ 7,29 fois et déplacement horizontal, cinq rotations de chauffe précèdent 31 rotations à ordre alterné. Le canevas mesure 602 × 601 pixels. Les images comparées au cadrage initial, après zoom, sur plusieurs angles et au retour à l’origine sont identiques. Les durées ci-dessous mesurent le traitement du dessin, hors attente de présentation.
+
+| Scène | Médiane 0.39 → 0.40 en ms | p95 0.39 → 0.40 en ms |
+|---|---:|---:|
+| plot3, 8 192 points | 0,7 → 0,8 | 1,20 → 1,45 |
+| scatter3, 8 192 points | 5,7 → 0,7 | 9,30 → 1,70 |
+| mesh, grille 81 × 81 | 8,1 → 1,5 | 15,25 → 4,10 |
+| surf, grille 81 × 81 | 6,8 → 1,2 | 9,00 → 2,20 |
+
+La réduction du travail dépend de la portion hors écran. Le filtrage a été écarté pour plot3 après observation de différences d’anticrénelage sur le prototype. Le contrôle plot3 est légèrement plus lent sur le dernier passage. Le rapport sépare le zoom des rotations au cadrage initial dans deux profils VS Code 1.150.0 sans accélération graphique.
+
+Dans VS Code, sur le canevas de 391 × 267 pixels CSS, la rotation de surface passe de 18,5 à 17,5 ms dans le profil portable et de 22,5 à 21,9 ms dans le profil Windows automatique. La rotation de l’hélice passe de 15,6 à 16,4 ms et de 14,9 à 15,4 ms respectivement. Ces mesures incluent l’attente du rappel d’animation. Dans Chromium, pour la trajectoire à deux rappels, la médiane varie peu mais le p95 passe de 44,15 à 93,55 ms. La charge de la machine et la synchronisation du navigateur influencent ce résultat.
+
+### Calculs et latence
+
+Sur l’AMD EPYC 7763 du banc MATLAB, Rust seul devance MATLAB en médiane sur les sept scripts historiques. Le worker automatique en devance quatre. Il reste derrière sur la puissance (0,251 contre 0,179 ms), la FFT (0,329 contre 0,318 ms) et la SVD (0,199 contre 0,167 ms). Le produit vectoriel du banc élargi reste défavorable. L’interface de VS Code est exclue de ces scores. Le processeur diffère de la référence MATLAB de la version précédente.
+
+| Linux x64 | À froid p50 / p95 en ms | À chaud p50 / p95 en ms |
+|---|---:|---:|
+| Portable | 41,62 / 55,06 | 0,0726 / 0,1167 |
+| Natif | 34,35 / 36,40 | 0,1775 / 0,3096 |
+| Automatique | 46,20 / 58,93 | 0,0765 / 0,1558 |
+
+Les cinq campagnes Linux ([1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50023160815) · [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50023180643) · [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50023199436) · [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50023219349) · [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50023239451)) opposent chaque fois la 0.39.0 et la 0.40.0 sur la même machine. Le rapport donne la médiane des rapports de temps 0.39/0.40 par paire. Les médianes de temps calculées séparément ne donnent pas nécessairement le même quotient.
+
+- En portable, l’affectation avec 66 variables gagne un facteur médian de 1,095. Le petit script avec affichage recule sur quatre campagnes sur cinq, avec un facteur de 0,845 en médiane et 0,393 au p95. Le produit 256 × 256 recule sur cinq campagnes sur cinq (0,907), ainsi que la résolution répétée (0,877). L’affectation scalaire variable s’améliore sur cinq campagnes sur cinq (1,056).
+- En natif, la simulation longue gagne un facteur de 1,087 et le produit modifié de 1,041. Le facteur du petit script avec affichage reste proche de 1 (1,005). La FFT répétée recule à 0,961. Les p95 de la galerie portable et du chemin historique de courbe 3D native restent variables.
+- Les médianes des pics RSS passent de 88 556 à 88 932 Kio en portable et de 70 508 à 70 448 Kio en natif.
+- Contrôle complémentaire sous Windows, sur 1 001 appels portables alternés après 100 passages de chauffe. Sur le petit script avec affichage, la médiane passe de 0,0772 à 0,0791 ms et le p95 de 0,3494 à 0,3571 ms. Sur une identité trigonométrique à entrée variable, la médiane passe de 0,0573 à 0,0581 ms. Chaque appel vérifie la sortie et les deux sessions sont comparées périodiquement au format MAT. Le recul Linux reste à expliquer.
+
+### Reproduire les mesures
+
+Suivre le protocole de la 0.39.0 ci-dessous avec les numéros de campagnes et la référence de cette version. Ajouter au dossier de référence `format.json` produit par `node docs/bench-format.cjs` depuis la racine et `zoom.json` produit par `node test/zoom.cjs ANCIEN_OUT NOUVEAU_OUT zoom.json` depuis le répertoire extension. Les deux chemins désignent les dossiers extension/out extraits des VSIX. Utiliser le [générateur 0.40](report-040.py). Les [tests du formateur](formatage.md) utilisent exclusivement des copies pour les comparaisons numériques.
+
 ## Version 0.39.0 · 16 et 17 décembre 2026
 
 [Rapport interactif hors ligne](performances-0.39.0.html) · [Données brutes](benchmark-0.39.0.json) · [Référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49878827440) · [Compilation produit](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49878827392) · [Validation multiplateforme](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49880148694)

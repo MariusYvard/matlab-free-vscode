@@ -1,9 +1,15 @@
-# Compatibilité de MATLAB Free 0.39.0
+# Compatibilité de MATLAB Free 0.40.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Formatage .m | Document, lignes sélectionnées et enregistrement optionnel. Préserve les espaces significatifs reconnus. Alignement des colonnes et repli des longues lignes non implémentés. | [Guide](formatage.md), [tests](../extension/test/format.cjs) |
+| Calcul de dérivées | `gradient` sur tableaux numériques denses réels ou complexes. Colonnes en x, lignes en y, puis dimensions suivantes. Pas réel fini non nul ou coordonnées strictement monotones. Différences centrées à l’intérieur et unilatérales aux bords. | [Exemple](../examples/derivees.m), [tests](../core/tests/calculus.rs) |
+| Polynômes | `polyder` pour dériver un polynôme, un produit ou un quotient avec deux sorties. `polyint` avec constante facultative. Vecteurs de coefficients, sans calcul symbolique. | [NumPy et SciPy](../test/parity/check_derivatives.py), [référence MATLAB](../test/parity/derivatives.m) |
+| Bloc Trigonométrie | Treize opérateurs réels, dont atan2 avec deux entrées. Pas de prise en charge générale de CORDIC, du complexe ou de la virgule fixe. | [Test MDL et SLX](../core/tests/trigonometry.rs) |
+| Conduction thermique | Paroi plane ou cylindrique à conductivité constante pour les profils thermique et Joule. Expérimental, sans équivalence générale avec Simscape. | [Guide](physique-040.md), [tests](../core/tests/conduction.rs) |
+| Zoom 3D | Élimination des éléments entièrement hors cadre pour scatter3, mesh et surf. Tracé complet pour plot3. | [Comparaison des canevas dans Chromium](../extension/test/zoom.cjs) |
 | Lecture depuis l’explorateur | Édition .m et .ssc. Inspection des archives de bibliothèques sans activation. P-code et MEX identifiés seulement. | [Formats](ouverture.md), [profil VS Code](../extension/test/open-files.cjs) |
 | Normalisation | Sous-ensemble de `normalize`, un à trois résultats et réutilisation des paramètres. | [Contrat](svd-039.md), [test](../test/parity/norm_scale.m) |
 | Zéros et pôles discrets | Entrée et sortie uniques, racines réelles, période explicite. TR-BDF2 spécialisé sur graphes linéaires continus admissibles. | [Guide](solveur-raide.md), [tests](../core/tests/stiff_linear.rs) |
@@ -46,4 +52,4 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 2. Isoler le coût des petits scripts natifs avec affichage, des SVD sur entrées modifiées et de la sélection automatique sur matrices 40 × 40.
 3. Vérifier les systèmes raides non linéaires avec événements sur des références externes et étendre les réseaux thermiques au-delà de deux masses.
 4. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
-5. Compléter les [règles d’indentation des fichiers .m](ouverture.md) par un formateur respectant les chaînes, les transpositions, les séparateurs de matrices et les continuations.
+5. Étendre le [formatage](formatage.md) aux cas ambigus de syntaxe commande et tester davantage de projets externes en comparant leur exécution avant et après modification.

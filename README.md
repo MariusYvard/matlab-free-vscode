@@ -11,6 +11,18 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.40.0
+
+**Formatez un fichier `.m` entier ou seulement les lignes sélectionnées.** Sous Windows, utilisez **Maj+Alt+F**. Pour choisir le formateur ou l’activer à l’enregistrement uniquement pour MATLAB, consultez le [guide du formatage](docs/formatage.md). Essayez [formatage.m](examples/formatage.m) et comparez la sortie avant et après. Le résultat attendu reste 30.
+
+- Les vues `scatter3`, `mesh` et `surf` évitent de dessiner les éléments entièrement hors champ lors du zoom et du déplacement.
+- [Dérivées et primitives](examples/derivees.m) avec `gradient`, `polyder` et `polyint`.
+- [Trigonométrie](examples/trigonometrie.mdl) avec treize fonctions réelles et [refroidissement à travers un tube](examples/conduction_tube.mdl) pour le profil thermique à conductivité constante. [Procédure et limites](docs/physique-040.md).
+
+### Validation de la 0.40.0
+
+Les contrôles couvrent 241 sorties et 88 277 valeurs de référence, y compris après formatage des scripts. À fort zoom dans Chromium, le dessin de la surface testée passe de 6,8 à 1,2 ms. Les résultats varient selon le cadrage. Des reculs subsistent sur de petits calculs portables et sur la rotation de l’hélice. [Résultats et protocole](docs/performances.md) · [Rapport interactif à ouvrir localement](docs/performances-0.40.0.html).
+
 ## Version 0.39.0
 
 - Édition de scripts MATLAB et de composants Simscape, aperçu des archives de bibliothèques sans activation et tracé 3D adapté à l’écran.
