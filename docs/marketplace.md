@@ -1,33 +1,30 @@
 # Publier MATLAB Free sur le Marketplace VS Code
 
-La fiche publique vient du [README de l’extension](../extension/README.md) inclus dans le VSIX. Le [README du dépôt](../README.md) reste sur GitHub. Après toute modification de la fiche, reconstruire le paquet avant de le déposer.
+[Ouvrir la publication dans GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/publish-marketplace.yml) · [Voir la fiche publique](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)
 
-## Publication manuelle du VSIX portable
+Le workflow manuel utilise les six VSIX déjà testés sur `main`. Un push, un tag ou une release GitHub ne déclenche aucun envoi au Marketplace.
 
-1. Ouvrir [Gérer les extensions](https://marketplace.visualstudio.com/manage) avec le compte Microsoft qui doit détenir la publication.
-2. Choisir l’éditeur `MariusYvard`. S’il n’existe pas et si l’identifiant est disponible, sélectionner **Create publisher**, saisir `MariusYvard` dans **ID** et `Marius Yvard` dans **Name**. L’identifiant est définitif. Il doit correspondre au champ `publisher` du [manifeste](../extension/package.json).
-3. Récupérer le paquet d’une [compilation réussie](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, télécharger l’archive sans suffixe de plateforme, puis la décompresser. Pour la version 0.45.0, sélectionner **`matlab-free-vscode-0.45.0.vsix`**. Le second fichier de cette archive cible uniquement Linux x64.
-4. Pour une première publication, sélectionner **New extension → Visual Studio Code**. Pour une mise à jour, ouvrir le menu de la fiche existante et choisir **Update**. Vérifier au préalable que la version est supérieure à celle déjà publiée.
-5. Déposer le VSIX portable. Vérifier le nom **MATLAB Free**, l’éditeur et la version avant de confirmer l’envoi. Cette opération soumet l’extension au Marketplace. La méthode manuelle ne nécessite aucun jeton personnel.
-6. Suivre la validation dans le portail. Une fois la publication acceptée, ouvrir [la fiche publique](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) et rechercher `@id:MariusYvard.matlab-free-vscode` dans VS Code. Installer dans un nouveau profil et essayer le [premier script](../README.md#premier-script).
+## Publier une nouvelle version
 
-Le portable contient le moteur Rust compilé en WebAssembly SIMD. Le dépôt d’un seul VSIX portable ne distribue pas les cinq exécutables natifs. Ils restent disponibles dans les artefacts GitHub tant que ceux-ci sont conservés.
+1. Mettre à jour la version dans [package.json](../extension/package.json) et le verrou npm, puis le [journal des versions](../extension/CHANGELOG.md). Le [README de l’extension](../extension/README.md) fournit le texte de la fiche publique.
+2. Pousser sur `main` et attendre le succès de [Build & Release VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain).
+3. Dans [Publish VS Code Marketplace](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/publish-marketplace.yml), cliquer sur **Run workflow**, garder `main` et saisir la version exacte sans `v`.
+4. Pour un contrôle seul, laisser la case décochée. Pour un envoi public, cocher **Publier les six VSIX sur le Marketplace**. Cliquer sur **Run workflow**.
+5. Lire le récapitulatif de l’exécution pour retrouver la compilation et les six empreintes SHA-256. Après un envoi, vérifier la validation de chaque édition dans le [portail de l’éditeur](https://marketplace.visualstudio.com/manage/publishers/MariusYvard). Microsoft traite chaque fichier séparément.
 
-## Autre méthode pour les versions suivantes
+Les six éditions partagent le même identifiant et la même version. VS Code sélectionne le VSIX compatible avec la plateforme. Pour vérifier l’installation, rechercher `@id:MariusYvard.matlab-free-vscode` dans un profil vierge, installer, exécuter le [premier script](../README.md#premier-script) et lancer **MATLAB: Afficher le moteur actif**.
 
-Le [workflow de publication](../.github/workflows/publish-marketplace.yml) publie **uniquement le portable**. Un push sur `main` lance les contrôles applicables. Une release GitHub et une publication Marketplace sont deux opérations distinctes.
+## Contrôles et reprise
 
-1. Dans GitHub, créer l’environnement `marketplace` dans **Settings → Environments**. Limiter les déploiements à `main` et ajouter une approbation si elle est disponible.
-2. Dans le portail Marketplace, ouvrir l’éditeur, puis **Trusted Publishing → Create**. Donner un nom à la règle et renseigner les valeurs ci-dessous.
+- **Compilation** — Le [workflow](../.github/workflows/publish-marketplace.yml) sélectionne la dernière compilation réussie du dépôt sur `main` déclenchée par push ou manuellement. Il contrôle l’ascendance Git et les changements du moteur, de l’extension, de la licence, des tests, de l’interopérabilité, des exemples et des deux workflows de compilation. Si nécessaire, relancer **Build & Release VSIX** sur `main`. GitHub conserve les artefacts 14 jours.
+- **Lot** — Le [contrôle des VSIX](../test/check_vsix.py) vérifie notamment l’identité, la version, le WebAssembly, les fichiers obligatoires et les exécutables des cinq plateformes. Une édition manquante ou incompatible bloque le lot entier avant l’envoi.
+- **Envoi** — Le job de publication recharge les fichiers de la même compilation et compare leur empreinte globale avant de lancer `vsce publish --oidc --skip-duplicate --packagePath`. En cas d’interruption, vérifier les éditions reçues et relancer **la même exécution** avec les mêmes artefacts. Les couples version et plateforme déjà présents sont ignorés. Pour corriger un paquet publié, incrémenter la version.
+- **Secours manuel** — Dans les artefacts de la compilation, l’archive sans suffixe de plateforme contient le portable et Linux x64. Les autres contiennent Windows x64, Linux ARM64, macOS Intel et Apple Silicon. Décompresser les archives, puis utiliser **Update** sur la fiche **MATLAB Free** pour chaque VSIX manquant de la même version.
 
-| Champ | Valeur |
-|---|---|
-| Repository owner | `MariusYvard` |
-| Repository | `matlab-free-vscode` |
-| Workflow | `publish-marketplace.yml` |
-| Environment | `marketplace` |
+## Accès de publication
 
-3. Après avoir mis à jour le manifeste, le verrou npm et le journal des versions, ouvrir [Publish VS Code Marketplace](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/publish-marketplace.yml). Sélectionner **Run workflow**, la branche `main` et la version exacte sans `v`. Déclencher cette action uniquement pour une version à publier.
-4. Le workflow reconstruit les VSIX, exécute les tests et publie le portable avec `vsce publish --oidc --packagePath`. Contrôler ensuite le traitement dans le portail. Utiliser une seule méthode de publication pour la même version portable.
+La règle [Trusted Publishing](https://marketplace.visualstudio.com/manage/publishers/mariusyvard/trustedpublishing) de l’éditeur `MariusYvard` associe le dépôt `MariusYvard/matlab-free-vscode` au fichier `publish-marketplace.yml` et à l’[environnement GitHub marketplace](https://github.com/MariusYvard/matlab-free-vscode/settings/environments), limité à la branche `main`. Seul le job `publish` peut demander une identité OIDC. Aucun jeton personnel à enregistrer. Protéger les droits d’écriture sur `main` et les modifications du workflow.
 
-[Documentation Microsoft sur la publication](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) · [Configuration de Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing)
+Le [contrôle de la 0.45.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50102408043) a vérifié les six fichiers de la [compilation publiée manuellement](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50089436605). Le job `publish` a été ignoré. Ce mode ne teste ni l’échange OIDC ni l’acceptation d’une nouvelle version par Microsoft.
+
+[Documentation Microsoft sur Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing) · [Éditions par plateforme](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_platformspecific-extensions)
