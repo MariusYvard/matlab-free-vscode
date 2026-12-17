@@ -58,7 +58,10 @@ async function importCheck(file){
         const read=data=>engine.diagram(data,async name=>fs.readFileSync(path.join(path.dirname(file),name+'.mdl')))
         const run=async bytes=>{
             const sys=(await read(bytes)).systems[0]
-            const result=await engine.call('simulate',JSON.stringify([sys,5,0.01,1]))
+            const args=path.basename(file)==='raide.mdl'
+                ? [{...sys,solver:'stiff'},2,0.001,1]
+                : [sys,5,0.01,1]
+            const result=await engine.call('simulate',JSON.stringify(args))
             return result.traces.map(t=>t.values)
         }
         assert.deepEqual(await run(copy),await run(before))
@@ -73,7 +76,7 @@ async function importCheck(file){
     }
 }
 async function main(){
-    for(const f of ['../examples/assembly.mdl','../examples/moteur.mdl','../examples/triphase.mdl',...process.argv.slice(2)])await importCheck(f)
+    for(const f of ['../examples/assembly.mdl','../examples/moteur.mdl','../examples/triphase.mdl','../examples/raide.mdl','../examples/zero_pole_discret.mdl',...process.argv.slice(2)])await importCheck(f)
     const browser=await chromium.launch(process.env.MFV_CHROMIUM
         ? {executablePath:process.env.MFV_CHROMIUM,headless:true}
         : {channel:'chrome',headless:true})

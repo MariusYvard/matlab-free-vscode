@@ -193,7 +193,7 @@ async function main(){
             }
             await shot(name,true)
         }
-        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl','../examples/Amplifier.m','../examples/atelier.mdl',...process.argv.slice(2)]){
+        for(const file of ['../test/diagram.mdl','../examples/feedback.mdl','../examples/nested.mdl','../examples/assembly.mdl','../examples/thermique.mdl','../examples/ressort.mdl','../examples/Amplifier.m','../examples/atelier.mdl','../examples/raide.mdl',...process.argv.slice(2)]){
             let clean
             const panel={
                 onDidDispose:cb=>{pendingCleanup=cb;clean=()=>{pendingCleanup=undefined;cb()}},
@@ -260,7 +260,15 @@ async function main(){
                 assert.notEqual(await graph.getAttribute('transform'),start)
                 console.log(path.basename(file),await page.locator('.system p').first().textContent())
                 await action('reset').first().click()
-                if(['thermique.mdl','ressort.mdl'].includes(path.basename(file))){
+                if(path.basename(file)==='raide.mdl'){
+                    await page.selectOption('#solver','stiff')
+                    await page.fill('#duration','2')
+                    await page.fill('#step','0.001')
+                    await page.click('#simulate')
+                    await page.locator('#scope').waitFor({timeout:10000})
+                    assert.equal(await page.locator('#signals button').count(),2)
+                    assert.match(await page.locator('#status').innerText(),/2001 échantillons/)
+                }else if(['thermique.mdl','ressort.mdl'].includes(path.basename(file))){
                     await page.selectOption('#solver','adaptive')
                     await page.click('#simulate')
                     await page.locator('#scope').waitFor({timeout:10000})
