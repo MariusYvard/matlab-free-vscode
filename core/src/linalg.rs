@@ -55,20 +55,22 @@ impl SpectrumCache {
         // Parameter sweeps often edit the same coefficient many times.
         // A mismatch can reject a key, but a match never proves equality.
         let probe = &mut self.last_difference;
+        let current = input.data.as_slice();
         self.order.iter().rposition(|&slot| {
             let old = &entries[slot].0;
             if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
                 return false;
             }
+            let previous = old.data.as_slice();
             let differs = |i: usize| {
-                let x = old.data[i];
-                let y = input.data[i];
+                let x = previous[i];
+                let y = current[i];
                 x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits()
             };
-            if *probe < old.data.len() && differs(*probe) {
+            if *probe < previous.len() && differs(*probe) {
                 return false;
             }
-            if let Some(i) = (0..old.data.len()).find(|&i| differs(i)) {
+            if let Some(i) = (0..previous.len()).find(|&i| differs(i)) {
                 *probe = i;
                 return false;
             }

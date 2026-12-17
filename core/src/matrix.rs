@@ -193,35 +193,46 @@ impl Matrix {
         if self.cols != n || b.rows != n || n > 512 {
             return Err("Résolution limitée aux systèmes carrés de taille ≤ 512".into());
         }
+        if n == 0 {
+            return Ok(b);
+        }
+        // Detach each snapshot once. Store the elimination ratios below
+        // the diagonal, then update each column with contiguous accesses.
+        let a = self.data.as_mut_slice();
+        let rhs = b.data.as_mut_slice();
         for k in 0..n {
+            let base = k * n;
             let mut pivot = k;
             for i in k + 1..n {
-                if self.get(i, k).norm() > self.get(pivot, k).norm() {
+                if a[base + i].norm() > a[base + pivot].norm() {
                     pivot = i
                 }
             }
-            if self.get(pivot, k) == Z::default() {
+            if a[base + pivot] == Z::default() {
                 return Err("Matrice singulière".into());
             }
-            for m in [&mut self, &mut b] {
-                for j in 0..m.cols {
-                    m.data.swap(j * n + k, j * n + pivot)
-                }
+            let (left, trailing) = a.split_at_mut(base + n);
+            let col = &mut left[base..];
+            col.swap(k, pivot);
+            let diagonal = col[k];
+            let ratios = &mut col[k + 1..];
+            for value in ratios.iter_mut() {
+                *value = divide(*value, diagonal);
             }
-            for i in k + 1..n {
-                let ratio = divide(self.get(i, k), self.get(k, k));
-                for j in k + 1..n {
-                    self.data[j * n + i] = self.get(i, j) - ratio * self.get(k, j)
+            for dst in trailing.chunks_exact_mut(n).chain(rhs.chunks_exact_mut(n)) {
+                if pivot != k {
+                    dst.swap(k, pivot);
                 }
-                for j in 0..b.cols {
-                    b.data[j * n + i] = b.get(i, j) - ratio * b.get(k, j)
+                let top = dst[k];
+                for (value, &ratio) in dst[k + 1..].iter_mut().zip(ratios.iter()) {
+                    *value -= ratio * top;
                 }
             }
         }
-        for j in 0..b.cols {
+        for x in rhs.chunks_exact_mut(n) {
             for i in (0..n).rev() {
-                let tail: Z = (i + 1..n).map(|k| self.get(i, k) * b.get(k, j)).sum();
-                b.data[j * n + i] = divide(b.get(i, j) - tail, self.get(i, i));
+                let tail: Z = (i + 1..n).map(|k| a[k * n + i] * x[k]).sum();
+                x[i] = divide(x[i] - tail, a[i * n + i]);
             }
         }
         Ok(b)
@@ -870,6 +881,25 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pivoted_complex_solve_preserves_shared_operands() {
+        let a = Matrix::new(9, 9, |i, j| {
+            Z::new(if (i + 3) % 9 == j { 50. } else { i as f64 }, j as f64)
+        })
+        .unwrap();
+        let x = Matrix::new(9, 5, |i, j| Z::new(i as f64, j as f64)).unwrap();
+        let b = a.clone().binary("*", x.clone()).unwrap();
+        let snapshots = (a.data.to_vec(), b.data.to_vec());
+        let y = a.clone().solve(b.clone()).unwrap();
+        assert_eq!(a.data.as_slice(), snapshots.0);
+        assert_eq!(b.data.as_slice(), snapshots.1);
+        assert!(x
+            .data
+            .iter()
+            .zip(&y.data)
+            .all(|(u, v)| (u - v).norm() < 1e-12));
+    }
 
     #[test]
     fn large_product_has_no_gaps_at_column_boundaries() {
