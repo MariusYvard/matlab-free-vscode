@@ -1,5 +1,23 @@
 # Moteur Rust de MATLAB Free
 
+## Valeurs singulières et réutilisation en 0.45.0
+
+### Décomposition en blocs
+
+Pour une matrice carrée A de 16 à 256 lignes, [independent_blocks](../core/src/linalg.rs) cherche les séparations contiguës exactes. Tout coefficient non nul (i, j), même imaginaire ou très petit, interdit les coupures de min(i, j) à max(i, j) exclu. Le parcours des intervalles maintient la plus grande extrémité rencontrée. Quand aucune liaison ne dépasse l’indice courant, le bloc se termine. Un coefficient non nul dans un coin hors diagonale suffit à exclure immédiatement toute séparation.
+
+Les valeurs singulières de la somme directe sont la réunion des spectres des blocs, multiplicités comprises. Chaque bloc conserve sa propre échelle, puis un tri décroissant global précède les calculs de rang et de conditionnement. La détection coûte au plus un balayage quadratique et un tableau de 256 indices. Elle ne permute pas les inconnues, ne néglige aucun couplage et ne modifie pas les demandes de vecteurs singuliers. Les matrices rectangulaires conservent le chemin antérieur.
+
+Le [banc de contrôle](bench-spectrum-045.cjs) pondère les colonnes d’une base orthonormée en cosinus. Les poids positifs donnent le spectre exact. Ce cas distingue une, deux et huit composantes sans dépendre d’une seconde implémentation de la SVD. Les [tests du moteur](../core/src/linalg.rs) vérifient en plus les modifications hors diagonale, deux échelles très éloignées, les entrées complexes et non finies.
+
+### Durée de vie des données
+
+Dans [RustSession](../extension/src/RustSession.ts), une commande courte, silencieuse et terminée par un point-virgule peut réutiliser sa dernière réponse JSON. Rust exécute la première requête. À la répétition exacte, la session vérifie que les affectations ne lisent que des noms déjà définis dans ce même texte et que les appels appartiennent à une liste de fonctions numériques non masquées. Les réglages scalaires littéraux restent admissibles. Limites de 512 caractères de source et de 8 192 caractères pour la réponse du worker. La session ne conserve qu’une réponse et en donne une copie indépendante à chaque appel.
+
+Les lectures de matrice et la sauvegarde MAT préservent cette réponse. Toute autre opération différente l’invalide, comme la perte du worker. Les dépendances externes, mises à jour indexées, commentaires, scripts non silencieux et modifications de paramètres repassent par le moteur. La session mémorise aussi le dernier texte refusé. Lorsqu’il revient, Rust exécute la commande sans que TypeScript réexamine son admissibilité. Ce refus peut occasionner un calcul supplémentaire si le contexte a changé. Il ne permet jamais de réutiliser un résultat. La commande `clear` efface aussi ce texte. Les [tests de session](../extension/test/core.test.cjs) contrôlent le nombre de messages, les écritures et les copies. Le banc du worker appelle directement le moteur sans cette réutilisation de la réponse par l’hôte.
+
+Le [cache Rust](../core/src/cache.rs) partage le résultat de la division d’un axe par un scalaire, par exemple pour tracer simultanément le sinus et le cosinus du même temps réduit. Il vérifie l’identité du tampon vivant, sa forme, son type et les bits du diviseur. Il conserve au plus un axe de capacité 65 536 coefficients et son résultat. Les caches de sinus et de cosinus acceptent aussi les surfaces dans cette limite. Trois échantillons conditionnent l’admission, puis le moteur exige le même tampon ou l’égalité exacte de tous les éléments. Une écriture détache le tampon partagé.
+
 ## Résolutions et sessions en 0.44.0
 
 ### Plusieurs seconds membres pour la même matrice

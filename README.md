@@ -11,6 +11,16 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.45.0
+
+**Suivez les commutations d’un relais.** Dans [relais_hysteresis.mdl](examples/relais_hysteresis.mdl), choisissez TR-BDF2 et simulez 2 s avec un pas de sortie de 0,001 s. Le premier changement de pente tombe entre deux points, à 0,3735 s. L’état final vaut 0,241. Dans [chaine_thermique.mdl](examples/chaine_thermique.mdl), quatre masses partagent trois températures. Vérifiez le bilan d’énergie avec les [équations des deux modèles](docs/physique-045.md).
+
+**Comparez deux jours de mesures.** Le script [reductions.m](examples/reductions.m) regroupe deux capteurs et deux journées en une seule opération. Malgré une mesure manquante, il retrouve les trois moyennes horaires de 19, 21 et 23 °C. [Axes et options disponibles](docs/matlab-045.md).
+
+**Inspectez un nuage de points.** Passez le pointeur sur la figure puis changez l’angle. La [sonde 3D](docs/gpu-045.md) réutilise la projection tant que la caméra reste fixe. Canvas reste le mode initial et WebGL 2 expérimental.
+
+Le calcul des valeurs singulières reconnaît les blocs diagonaux indépendants. Les [mesures interactives à ouvrir localement](docs/performances-0.45.0.html) distinguent les matrices variables, la réutilisation d’une réponse et les rotations. Voir le [protocole](docs/performances.md) et la [matrice de compatibilité](docs/compatibilite.md).
+
 ## Version 0.44.0
 
 **Suivez les livraisons d’eau jour après jour.** Ouvrez [cumuls.m](examples/cumuls.m) et lancez le fichier. Les deux courbes montrent combien de litres ont été livrés et combien restent à livrer à partir du jour choisi. Deux relevés manquent. Le total des valeurs connues atteint 27 litres, dans les deux sens. [Cumuls, axes et données manquantes](docs/matlab-044.md).

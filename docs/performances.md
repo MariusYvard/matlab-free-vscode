@@ -1,5 +1,136 @@
 # Performances de MATLAB Free
 
+## Version 0.45.0 du 17 décembre 2026
+
+[Rapport interactif](performances-0.45.0.html) · [Données brutes](benchmark-0.45.0.json) · [Référence MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278185) · [Six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278505)
+
+### Ce que mesurent les bancs
+
+Le [banc de session](bench-037.cjs) inclut TypeScript, les communications et le calcul, hors ouverture de VS Code et dessin. Une affectation répétée sans entrée externe peut désormais éviter un aller-retour. Le [banc des spectres variables](bench-spectrum-045.cjs) contourne cette réutilisation et mesure la requête du worker. Les tests de WebGL mesurent séparément l’interaction dans la visionneuse. Les durées de ces bancs ne s’additionnent pas.
+
+Le [premier essai](https://github.com/MariusYvard/matlab-free-vscode/commit/b6ca8a21c3490945900c590b91d1d03463ed0f6b) réexaminait à chaque répétition les scripts incompatibles avec le cache. Sur cinq paires Linux, le facteur médian pour la résolution identique était de 0,790 en portable et 0,870 en natif. Une expérience Windows sur le même moteur et 301 essais a isolé le coût de cette vérification. Le [correctif](https://github.com/MariusYvard/matlab-free-vscode/commit/f0ae2c40e963c2aa051cdbca086a0a39431176f5) mémorise le dernier refus et exécute toujours la commande. Les tableaux suivants portent sur cette seconde compilation.
+
+### Comparaison avec la 0.44.0
+
+[Paire 1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074886323) · [Paire 2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074913162) · [Paire 3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074943775) · [Paire 4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074973649) · [Paire 5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074995845)
+
+Chaque paire partage un hôte Linux x64 et alterne l’ordre d’appel. Les colonnes de temps donnent la médiane des cinq médianes en ms. Les facteurs sont les médianes des cinq rapports 0.44 / 0.45 au percentile indiqué. Un facteur supérieur à 1 indique une accélération. Le décompte porte sur les gains en médiane. Les durées et les rapports sont agrégés séparément. Les différences proches de 1 et les p95 de séries courtes sont sensibles à la charge.
+
+Le nouveau banc utilise des matrices de 64 lignes. Les poids des colonnes d’une base orthonormée en cosinus changent à chaque essai. Les 64 valeurs singulières sont vérifiées sur les deux versions, à chaque appel, y compris les 10 appels de chauffe précédant les 101 mesures. Une matrice entièrement dense complète les cas à deux et huit blocs. Le chargement de la matrice et la lecture du spectre sont exclus. Les autres cas SVD portent sur une matrice de 40 × 40 avec une entrée fixe ou un déphasage variable. La [méthode de calcul](rust.md) précise les conditions d’admission.
+
+| Scénario | 0.44.0 (ms) | 0.45.0 (ms) | Facteur p50 | Facteur p95 | Gains |
+|---|---:|---:|---:|---:|---:|
+| WASM · blocs de 8 | 0,2947 | 0,1408 | 2,072 | 2,111 | 5/5 |
+| WASM · blocs de 32 | 0,4403 | 0,2190 | 1,971 | 2,276 | 5/5 |
+| WASM · témoin dense 64 × 64 | 0,3478 | 0,3430 | 1,014 | 1,008 | 4/5 |
+| WASM · 1 calcul | 0,0235 | 0,0232 | 0,985 | 0,954 | 2/5 |
+| WASM · 3 scripts | 0,0578 | 0,0577 | 1,011 | 1,014 | 4/5 |
+| WASM · 16 scripts | 0,0656 | 0,0647 | 0,993 | 1,044 | 1/5 |
+| WASM · 32 scripts | 0,0838 | 0,0826 | 1,033 | 1,090 | 5/5 |
+| WASM · Constante identique | 0,0050 | 0,0094 | 0,793 | 0,811 | 0/5 |
+| WASM · Affectation variable | 0,0185 | 0,0183 | 1,011 | 1,051 | 4/5 |
+| WASM · Trajectoire 3D | 0,3077 | 0,2557 | 1,371 | 6,857 | 5/5 |
+| WASM · Deux calculs et affichage | 0,0648 | 0,0644 | 1,043 | 1,606 | 4/5 |
+| WASM · Galerie | 0,2968 | 0,2980 | 0,996 | 1,862 | 2/5 |
+| WASM · Système identique | 0,0763 | 0,0721 | 1,059 | 0,930 | 4/5 |
+| WASM · Filtrage | 0,3289 | 0,3395 | 1,001 | 1,002 | 3/5 |
+| WASM · Résolution 48 × 48 | 0,1039 | 0,1059 | 1,009 | 1,059 | 3/5 |
+| WASM · SVD constante | 0,0738 | 0,0052 | 13,686 | 10,466 | 5/5 |
+| WASM · SVD variable | 0,3008 | 0,3023 | 0,998 | 0,952 | 2/5 |
+| WASM · FFT 8 192 | 0,2172 | 0,2213 | 0,987 | 1,112 | 2/5 |
+| WASM · FFT première | 0,1614 | 0,1639 | 0,973 | 1,209 | 1/5 |
+| WASM · Trace courte | 0,2264 | 0,2142 | 1,008 | 0,612 | 3/5 |
+| WASM · Démarrage | 26,1465 | 26,1345 | 1,000 | 1,013 | 4/5 |
+| Natif · blocs de 8 | 0,3073 | 0,1568 | 1,810 | 1,425 | 5/5 |
+| Natif · blocs de 32 | 0,3970 | 0,2269 | 1,750 | 1,880 | 5/5 |
+| Natif · témoin dense 64 × 64 | 0,3681 | 0,3701 | 0,995 | 1,018 | 2/5 |
+| Natif · 1 calcul | 0,1054 | 0,1096 | 1,004 | 1,081 | 3/5 |
+| Natif · 3 scripts | 0,0912 | 0,0851 | 0,991 | 0,951 | 2/5 |
+| Natif · 16 scripts | 0,1001 | 0,1043 | 0,995 | 0,978 | 2/5 |
+| Natif · 32 scripts | 0,1093 | 0,0993 | 1,012 | 0,999 | 3/5 |
+| Natif · Constante identique | 0,0034 | 0,0034 | 1,015 | 0,734 | 4/5 |
+| Natif · Affectation variable | 0,1130 | 0,1054 | 1,071 | 1,054 | 4/5 |
+| Natif · Trajectoire 3D | 0,5425 | 0,5281 | 1,065 | 5,485 | 5/5 |
+| Natif · Deux calculs et affichage | 0,1140 | 0,1145 | 0,996 | 1,048 | 2/5 |
+| Natif · Galerie | 0,3803 | 0,3716 | 1,019 | 0,253 | 4/5 |
+| Natif · Système identique | 0,1066 | 0,1085 | 0,930 | 0,938 | 2/5 |
+| Natif · Filtrage | 0,3643 | 0,3189 | 1,101 | 1,146 | 4/5 |
+| Natif · Résolution 48 × 48 | 0,1347 | 0,1170 | 1,092 | 1,019 | 4/5 |
+| Natif · SVD constante | 0,1458 | 0,0072 | 18,543 | 18,464 | 5/5 |
+| Natif · SVD variable | 0,2378 | 0,2415 | 0,993 | 1,005 | 2/5 |
+| Natif · FFT 8 192 | 0,2024 | 0,2270 | 1,007 | 0,942 | 3/5 |
+| Natif · FFT première | 0,1436 | 0,1320 | 1,034 | 0,845 | 4/5 |
+| Natif · Trace courte | 0,1715 | 0,1761 | 0,974 | 0,961 | 1/5 |
+| Natif · Démarrage | 31,6134 | 31,2385 | 1,006 | 1,000 | 4/5 |
+| WASM direct · Rampe | 0,8298 | 0,8157 | 1,008 | 0,998 | 3/5 |
+| WASM direct · Boîtier | 2,1195 | 2,2785 | 0,943 | 1,013 | 1/5 |
+| WASM direct · Croissance | 1,0145 | 1,0181 | 1,006 | 1,002 | 4/5 |
+| WASM direct · Joule variable | 0,5037 | 0,5149 | 0,984 | 0,998 | 0/5 |
+| WASM · 1 puis total | 0,1692 | 0,1608 | 1,026 | 1,058 | 3/5 |
+| WASM · 1 puis matrice | 0,1286 | 0,1255 | 1,010 | 1,019 | 3/5 |
+| WASM · 1 puis lecture suivante | 0,0595 | 0,0589 | 1,061 | 0,964 | 5/5 |
+| WASM · 3 puis total | 0,1506 | 0,1454 | 1,028 | 0,994 | 4/5 |
+| WASM · 3 puis matrice | 0,1063 | 0,1025 | 1,064 | 1,081 | 4/5 |
+| WASM · 3 puis lecture suivante | 0,0490 | 0,0475 | 1,096 | 1,166 | 4/5 |
+| WASM · 8 puis total | 0,1825 | 0,1742 | 1,063 | 0,995 | 5/5 |
+| WASM · 8 puis matrice | 0,1102 | 0,1042 | 1,058 | 0,955 | 5/5 |
+| WASM · 8 puis lecture suivante | 0,0493 | 0,0441 | 1,095 | 1,044 | 5/5 |
+| WASM · 16 puis total | 0,1896 | 0,1808 | 1,039 | 1,130 | 5/5 |
+| WASM · 16 puis matrice | 0,0879 | 0,0866 | 1,045 | 1,225 | 4/5 |
+| WASM · 16 puis lecture suivante | 0,0411 | 0,0396 | 1,011 | 1,084 | 3/5 |
+| WASM direct · feedback | 0,4777 | 0,4615 | 1,014 | 0,881 | 3/5 |
+| WASM direct · asservissement | 0,3882 | 0,3879 | 1,001 | 0,973 | 3/5 |
+| WASM direct · raide | 0,4202 | 0,4161 | 1,007 | 1,004 | 4/5 |
+
+La 0.45 réduit la médiane dans 20 des 28 cas du banc général portable et 19 des 28 cas natifs, d’après la médiane des rapports. Le rapport interactif présente également les cas défavorables. Les scripts identiques qui ne relisent pas leur propre sortie profitent du cache de l’hôte. Les facteurs de 13,686 et 18,543 pour la SVD constante ne mesurent donc pas la vitesse de décomposition.
+
+Pour les huit blocs indépendants de 8 × 8, les facteurs médians sont de 2,072 en portable et 1,810 en natif. L’écart absolu maximal du banc à spectre connu ne dépasse pas 1,69 × 10⁻¹⁴. Les cas denses changent peu. La [modification d’un seul coefficient](bench-svd-cache.cjs) sur une matrice de 64 × 64 donne des facteurs de 0,989 et 1,003 en médiane. Le p95 du worker portable pour la répétition directe de `s=svd(A);` se dégrade (facteur 0,601).
+
+La trajectoire 3D accélère sur les cinq paires dans les deux modes avant rendu. Les p95 restent dispersés. En natif, le p95 de la galerie recule avec un facteur de 0,253 malgré une faible amélioration de la médiane. En portable, l’affectation d’une constante identique ralentit dans les cinq paires. Le cas du boîtier thermique recule sur quatre campagnes. Le système répété revient à un facteur médian de 1,059 en portable et reste en retrait en natif (0,930). Les cinq paires avant et les cinq paires après correction n’utilisent pas nécessairement les mêmes processeurs.
+
+Le pic de mémoire résidente médian du processus Node sur le scénario de multiplication passe de 88 960 à 89 056 Kio en portable et de 69 492 à 69 524 Kio en natif. Le processus enfant natif et la fenêtre de VS Code ne sont pas inclus.
+
+### Vérifications scientifiques et simulations
+
+La [référence MATLAB](../test/parity/reference.m) compte 354 sorties sur 89 289 valeurs par configuration. Elle inclut [24 sorties et 109 valeurs](../test/parity/reductions.m) pour les réductions, complétées par [4 500 valeurs NumPy](../test/parity/check_reductions.py). Le banc chronométré contrôle séparément 149 800 valeurs finales. Les 49 exemples .m lus isolément donnent les mêmes 44 réussites et cinq erreurs avant et après formatage. Les essais de projets résolvent aussi les dépendances de `measure.m`, `calibration.m`, `portable.m` et `Amplifier.m`.
+
+Sur Linux x64 (Intel Xeon 6975P-C), les 354 sorties sont conformes pour Rust seul et pour les trois modes du worker. Les 24 nouvelles sorties ont un écart nul. Sur les 16 scénarios, les médianes de Rust seul sont inférieures à celles de MATLAB dans 16 cas, celles du worker automatique dans 15, celles du portable dans 14 et celles du natif dans 13. Au p95, les décomptes sont respectivement de 16, 11, 8 et 11. Le scénario `vector` résiste aux trois workers. Les mesures MATLAB proviennent d’un seul hôte et excluent le lancement de VS Code et l’affichage. Elles ne démontrent pas un avantage général sur MATLAB.
+
+| Première affectation du worker | À froid p50 / p95 (ms) | À chaud p50 / p95 (ms) |
+|---|---:|---:|
+| Portable | 34,916 / 41,526 | 0,021 / 0,037 |
+| Natif | 24,543 / 26,710 | 0,086 / 0,191 |
+| Automatique | 35,694 / 40,724 | 0,023 / 0,079 |
+
+Les contrôles Windows reproduisent les 354 résultats dans les trois modes avant et après formatage. Les 330 sorties communes conservent les mêmes rapports qu’en 0.44. Le script `mesures/blocks.py` de l’archive confronte 24 matrices réelles et complexes à SciPy, avec et sans déficit de rang, avant et après réintroduction de couplages hors diagonale. Sur 7 736 valeurs par moteur, l’écart maximal rapporté à la plus grande valeur du spectre reste inférieur à 1,01 × 10⁻¹⁴. Le test vérifie aussi la lecture d’une copie intacte. Les contrôles existants couvrent notamment 5 120 autres valeurs spectrales et 13 376 valeurs pour les résolutions par moteur.
+
+Dans les VSIX portable et Windows, [le relais](physique-045.md) donne 0,241 à 2 s avec un pas de sortie de 1 ms. Sur 2 001 échantillons, les écarts maximaux à la solution triangulaire sont inférieurs à 5 × 10⁻¹⁶ pour les deux variantes de RK4 et 2,71 × 10⁻¹¹ pour TR-BDF2. En 0.44, ce dernier échouait sur le même modèle. Les trois températures de la chaîne de quatre masses restent à moins de 7,44 × 10⁻⁸ K de la solution analytique sur 6 003 valeurs par moteur. Ces cas ne démontrent pas de parité générale avec Simulink ou Simscape.
+
+Le modèle complémentaire [d’anneau thermique](physique-045.md#anneau-thermique-à-huit-nœuds) vérifie 14 024 températures par moteur face à une exponentielle matricielle indépendante. La visionneuse a ouvert les 46 blocs et 64 connexions du fichier MDL sous Playwright.
+
+### Interaction 3D
+
+Sur Intel Arc 140V sous Chromium, le survol chaud de 32 768 points passe de 1,145 à 0,265 ms en médiane et de 1,428 à 0,343 ms au p95. Le premier survol isolé passe de 2,7 à 4,2 ms. Pour 8 192 points, le survol chaud passe de 0,735 à 0,195 ms. Chaque série comprend 31 moyennes de 20 déplacements. Le compteur de contrôles WebGL synchrones passe de 37 à zéro pour le retour à l’origine et les 36 rotations du nuage.
+
+| Rotation et lecture d’un pixel | 0.44 p50 / p95 (ms) | 0.45 p50 / p95 (ms) | 0.44 ordre inversé | 0.45 ordre inversé |
+|---|---:|---:|---:|---:|
+| Nuage 8 192 | 7,00 / 7,50 | 7,20 / 7,95 | 8,20 / 9,50 | 7,50 / 8,10 |
+| Nuage 32 768 | 7,40 / 8,05 | 7,20 / 8,00 | 9,80 / 18,25 | 7,20 / 7,75 |
+| Maillage | 5,00 / 7,85 | 6,20 / 8,75 | 6,00 / 8,95 | 4,90 / 8,15 |
+| Surface | 4,60 / 4,80 | 4,90 / 6,10 | 6,50 / 10,10 | 4,50 / 4,75 |
+
+La première série figure dans le rapport. La visionneuse du correctif est identique octet pour octet à celle du premier paquet 0.45.0 mesuré. Les fichiers `mesures/gpu-confirm-045.json` et `mesures/gpu-confirm-044.json` du ZIP inversent l’ordre des deux versions sur les paquets finaux. Le survol chaud de 32 768 points passe alors de 1,215 à 0,180 ms. La variation de la rotation des grilles entre les deux séries empêche de conclure à un gain systématique.
+
+Dans une webview VS Code 1.150 sous Windows, la médiane de rotation WebGL 2 vaut 6,9 ms pour le maillage et la surface, avec des p95 de 7,15 et 7,75 ms. Le tampon de 1 624 × 944 pixels correspond à une zone de 812 × 472 pixels CSS. Ce test local du dessin ne mesure pas un délai complet jusqu’à l’écran. Dans Chromium avec SwiftShader, les médianes de rotation du maillage et de la surface atteignent 274,1 et 250,8 ms avec WebGL logiciel, contre 167,2 et 84,2 ms en Canvas.
+
+Les [tests de la sonde](../extension/test/gpu-probe.cjs) vérifient les coordonnées et le marqueur avant et après déplacement de la caméra. Le [protocole](gpu-045.md) précise le rayon et l’invalidation de l’index. Les volumes initiaux en géométrie et palette restent de 230 400 octets pour 32 768 points et de 63 339 octets pour une grille régulière de 129 × 161 sommets. La rotation ne retransmet pas ces tableaux. Canvas reste le choix initial.
+
+### Reproduire et poursuivre
+
+Sur une installation de développement, lancer les [tests de compilation](../.github/workflows/checks.yml), le [workflow MATLAB](../.github/workflows/numerical.yml) et les [comparaisons de VSIX](../.github/workflows/compare-vsix.yml). Le [générateur du rapport](report-045.py) attend le répertoire des références enrichi des mesures Windows puis cinq arguments `identifiant=dossier`. Les scripts complémentaires du ZIP se lancent depuis la racine du dépôt. Les utilisateurs de l’extension n’ont pas besoin de ces outils.
+
+Pour la suite, isoler la variance des rotations de surfaces et du premier survol. Examiner ensuite les matrices denses variables et le coût des petites affectations. Pour la simulation, traiter les franchissements multiples sur signaux composites et confronter les réseaux thermiques à davantage de modèles externes.
+
 ## Version 0.44.0 du 17 décembre 2026
 
 [Rapport interactif](performances-0.44.0.html) · [Données complètes](benchmark-0.44.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50061229827) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50061230035)

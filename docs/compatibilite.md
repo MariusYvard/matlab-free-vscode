@@ -1,9 +1,14 @@
-# Compatibilité de MATLAB Free 0.44.0
+# Compatibilité de MATLAB Free 0.45.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Réductions | `sum`, `prod`, `mean`, `any`, `all` sur tableaux numériques et logiques denses jusqu’à 16 dimensions. Vecteurs d’axes et `'all'`. Options de données manquantes pour les trois premières fonctions. | [Limites](matlab-045.md), [cas MATLAB](../test/parity/reductions.m), [NumPy](../test/parity/check_reductions.py) |
+| SVD | Valeurs seules par blocs diagonaux contigus sur matrice carrée dense réelle ou complexe de 16 à 256 lignes. Le calcul des vecteurs reste général. | [Tests Rust](../core/src/linalg.rs), [spectres connus](bench-spectrum-045.cjs) |
+| Événements | Localisation des seuils encadrés de Relay avec RK4, RK4 adaptatif et TR-BDF2. Les franchissements multiples à l’intérieur d’un pas ne sont pas tous détectables. | [Limites et conventions](physique-045.md), [oscillateur](../examples/relais_hysteresis.mdl) |
+| Thermique | Masses constantes à température initiale compatible sur un même nœud. Commandes de flux par rampe, impulsions ou sinusoïde dans le profil testé. Pas de transport de matière. | [Quatre masses](../examples/chaine_thermique.mdl), [bilan et diagnostics](../core/tests/relay_thermal.rs) |
+| Sonde 3D | Mesures sur les données initiales avec index spatial des projections. WebGL 2 expérimental pour `scatter3`, `mesh` et `surf`. `plot3` reste en Canvas. | [Limites](gpu-045.md), [test de sélection](../extension/test/gpu-probe.cjs) |
 | Cumuls | `cummax`, `cummin`, `cumsum`, `cumprod` sur tableaux numériques et logiques denses jusqu’à 16 dimensions, sens inverse et traitement des valeurs manquantes. Types entiers spécialisés, creux et tables exclus. | [Guide](matlab-044.md), [cas MATLAB](../test/parity/cumulative.m), [NumPy](../test/parity/check_cumulative.py) |
 | Résolution répétée | Réutilisation des facteurs pour une matrice carrée dense de 16 à 256 lignes sous les limites mémoire du cache. Seconds membres multiples et complexes. Pas d’objet MATLAB `decomposition`. | [Algorithme et conditions](rust.md), [tests](../core/src/cache.rs) |
 | Signaux scalaires | `UnaryMinus`, `Sum` et `MinMax` à une entrée dans les profils MDL et SLX vérifiés. Les réductions vectorielles et l’édition de toutes les variantes ne sont pas couvertes. | [Exemple](../examples/retour_inverse.mdl), [tests](../core/tests/held_linear.rs) |

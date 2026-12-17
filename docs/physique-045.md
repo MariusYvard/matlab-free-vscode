@@ -25,3 +25,19 @@ La [chaîne thermique isolée](../examples/chaine_thermique.mdl) comprend deux r
 Le bilan thermique 2(T₁ + T₂ + T₃) reste égal à 1 800 J. Les [tests Rust](../core/tests/relay_thermal.rs) contrôlent les trois températures et l’énergie sur chaque échantillon. Ils couvrent aussi la commande d’une [source de flux thermique](https://www.mathworks.com/help/simscape/ref/controlledheatflowratesource.html) par rampe, sinusoïde temporelle ou impulsions, via un convertisseur Simulink-PS en watts. Une impulsion de 8 W pendant 0,25 s extrait 2 J d’une capacité de 2 J/K orientée en sortie, soit une baisse de 1 K.
 
 Le regroupement concerne les [masses thermiques](https://www.mathworks.com/help/simscape/ref/thermalmass.html) constantes des réseaux thermiques purs. Il ne couvre ni les masses variables avec transport de matière, ni tous les modèles électrothermiques. La limite du réseau reste de 64 inconnues après regroupement. Ces références analytiques sont indépendantes de la comparaison avec MATLAB et ne prouvent pas de parité générale avec Simulink ou Simscape.
+
+## Anneau thermique à huit nœuds
+
+L’archive de la version inclut un troisième modèle dans `mesures/anneau_thermique.mdl`. Il comporte seize masses, douze résistances et huit sondes. Choisir TR-BDF2, une durée de 1 s et un pas de sortie de 0,001 s. Les huit températures convergent vers la même limite. Sans flux externe, la somme des produits de chaque capacité par sa température doit rester constante.
+
+Pour reconstruire ce cas, numéroter les nœuds de 0 à 7. Le nœud i possède une capacité totale de 1,5 + i/4 J/K répartie entre deux masses de 25 % et 75 %. Les températures initiales en kelvins sont 353, 293, 290, 287, 312, 295, 280 et 293. Les huit premières résistances relient chaque nœud à son suivant, avec retour de 7 à 0. Les quatre suivantes relient les nœuds opposés (0 à 4, 1 à 5, 2 à 6, 3 à 7). La résistance k vaut 0,75 + 0,125 k K/W, k de 0 à 11.
+
+Le script `mesures/network.py` du ZIP construit le modèle et une référence indépendante. Pour une branche entre i et j de résistance R, ajouter 1/R aux coefficients diagonaux ii et jj de L, et −1/R aux coefficients ij et ji. Avec C la matrice diagonale des capacités, la solution est T(t) = exp(−t C⁻¹L) T(0). SciPy évalue son action avec `expm_multiply`. Le script compare les huit composantes aux sorties des deux moteurs, à chaque instant.
+
+| Pas | Températures vérifiées par moteur | Écart maximal en K |
+|---|---:|---:|
+| 4 ms | 2 008 | 4,51 × 10⁻⁵ |
+| 2 ms | 4 008 | 1,13 × 10⁻⁵ |
+| 1 ms | 8 008 | 2,82 × 10⁻⁶ |
+
+La dérive énergétique maximale reste inférieure à 1,1 × 10⁻¹¹ J dans ces trois essais. La division de l’erreur par quatre à chaque réduction du pas de moitié est cohérente avec l’ordre deux de TR-BDF2 sur ce système linéaire.
