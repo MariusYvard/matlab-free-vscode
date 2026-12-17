@@ -94,6 +94,7 @@ pub(super) fn simulate(
             (Thermal, "Thermal Resistance") => {
                 ("Resistor", json!({"R":pos("R","K/W")?.to_string()}))
             }
+            (Thermal, "Conductive Heat Transfer") if thermal::tabulated(p) => continue,
             (Thermal, "Conductive Heat Transfer") => {
                 let r = thermal::conduction(&id, p, bind, pins)?;
                 ("Resistor", json!({"R":r.to_string()}))

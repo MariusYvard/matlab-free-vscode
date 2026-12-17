@@ -4,6 +4,7 @@ use super::{endpoint, foundation::number, json, kind, thermal, BTreeMap, BTreeSe
 
 #[derive(Default)]
 struct Cooling {
+    tables: Vec<thermal::Table>,
     conductance: f64,
     convection: f64,
     radiation: f64,
@@ -11,7 +12,10 @@ struct Cooling {
 
 impl Cooling {
     fn active(&self) -> bool {
-        self.conductance > 0. || self.convection > 0. || self.radiation > 0.
+        !self.tables.is_empty()
+            || self.conductance > 0.
+            || self.convection > 0.
+            || self.radiation > 0.
     }
 
     fn losses(&self, t: f64, ambient: f64) -> [f64; 3] {
@@ -21,7 +25,11 @@ impl Cooling {
         } else {
             self.radiation * delta * (t + ambient) * (t * t + ambient * ambient)
         };
-        [self.conductance * delta, self.convection * delta, emitted]
+        let mut g = self.conductance;
+        for table in &self.tables {
+            g += table.value_slope(0.5 * t + 0.5 * ambient).0;
+        }
+        [g * delta, self.convection * delta, emitted]
     }
 }
 
@@ -249,6 +257,10 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                     return Err("Résistance thermique positive et finie attendue".into());
                 }
                 path.conductance += r.recip();
+            }
+            "Conductive Heat Transfer" if thermal::tabulated(params) => {
+                path.tables
+                    .push(thermal::Table::read(id, params, bind, pins)?);
             }
             "Conductive Heat Transfer" => {
                 path.conductance += thermal::conduction(id, params, bind, pins)?.recip()

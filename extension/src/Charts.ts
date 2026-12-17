@@ -41,15 +41,15 @@ export const limits=(axis:Series)=>{
 }
 const scale=(v:number,a:number,b:number)=>a===b ? .5 : (v-a)/(b-a)
 export const ramp=['#5439b7','#3759dc','#168ee4','#08b7c8','#22c6a0','#86d768','#ffe15a']
-export const swatches=Array.from({length:256},(_,i)=>{
+export const swatchRGB=Array.from({length:256},(_,i)=>{
     const t=i/255*(ramp.length-1),k=Math.min(Math.floor(t),ramp.length-2)
     const channel=(j:number)=>parseInt(ramp[j].slice(1),16)
-    const rgb=[16,8,0].map(shift=>{
+    return [16,8,0].map(shift=>{
         const a=channel(k)>>shift&255,b=channel(k+1)>>shift&255
         return Math.round(a+(b-a)*(t-k))
     })
-    return `rgb(${rgb.join(',')})`
 })
+export const swatches=swatchRGB.map(rgb=>`rgb(${rgb.join(',')})`)
 const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
@@ -228,6 +228,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         return `<section class="plot${is3D(p)?' interactive':''}" style="${pos}" aria-labelledby="name${i}">
         <header><span class="mark ${mark}">${icon(mark)}</span><h2 id="name${i}" title="${title}">${title}</h2>
         <small>${count.toLocaleString('fr-FR')} ${p.kind==='histogram'?'classe':'point'}${count>1?'s':''}</small><div class="actions">
+        ${p.kind==='scatter3'?'<button data-action="webgl" aria-pressed="false" aria-label="Rendu WebGL 2 expérimental" title="Activer le rendu WebGL 2 expérimental">WebGL 2</button><span class="gpu-status" role="status"></span>':''}
         ${is3D(p)?button('reset','Réinitialiser la vue (0)'):''}
         ${plots.length>1?button('expand','Agrandir la figure')+button('shrink','Revenir à la galerie (Échap)'):''}</div></header>
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}

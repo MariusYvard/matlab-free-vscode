@@ -35,6 +35,9 @@ body:has(.figures){padding:0}
 .source {border-left:1px solid var(--line);padding-left:14px;margin-left:4px;color:var(--muted)}
 .source,h2,footer b {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .actions {margin-left:auto;gap:4px;flex-shrink:0}
+button[data-action=webgl] {padding:0 7px;border:1px solid var(--line);font-size:12px;font-weight:600}
+button[data-action=webgl][aria-pressed=true] {border-color:currentColor}
+.gpu-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .icon,.interactive .icon {
     display:block;margin:0;width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;
     stroke-linejoin:round;stroke-linecap:round;cursor:inherit
@@ -132,6 +135,7 @@ select {max-width:100%;border:1px solid var(--line);background:var(--paper)}
     h2 {font-size:15px}
 }
 @container (max-width:390px){
+    header:has([data-action=webgl]) small {display:none}
     footer {font-size:11px}
     footer span {gap:3px;padding:0 5px}
     header .actions {gap:0}

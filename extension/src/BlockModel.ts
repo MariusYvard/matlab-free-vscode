@@ -21,6 +21,8 @@ export const catalog:Record<string,Spec>={
     Lookup2D:{label:'Table 2D',symbol:'f(u₁, u₂)',inputs:2,params:{BreakpointsForDimension1:'[0 1 2]',BreakpointsForDimension2:'[0 1]',Table:'[0 1; 1 2; 2 3]',InterpMethod:'Linear point-slope',ExtrapMethod:'Clip'}},
     Rounding:{label:'Arrondi',symbol:'⌊u⌋',inputs:1,params:{Operator:'floor'}},
     Trigonometry:{label:'Trigonométrie',symbol:'sin(u)',inputs:1,params:{Operator:'sin'}},
+    Math:{label:'Fonction mathématique',symbol:'exp(u)',inputs:1,params:{Operator:'exp'}},
+    Sqrt:{label:'Racine carrée',symbol:'√u',inputs:1,params:{Operator:'sqrt'}},
     Relay:{label:'Relais à hystérésis',symbol:'⇄',inputs:1,params:{OnSwitchValue:'1',OffSwitchValue:'0',OnOutputValue:'1',OffOutputValue:'0'}},
     Backlash:{label:'Jeu mécanique',symbol:'↗ ↙',inputs:1,params:{BacklashWidth:'1',InitialOutput:'0'}},
     RateLimiter:{label:'Limiteur de pente',symbol:'Δu / Δt',inputs:1,params:{RisingSlewLimit:'1',FallingSlewLimit:'-1'}},
@@ -80,6 +82,8 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='ExtrapMethod')return ['Clip','Linear']
     if(key==='Operator'&&kind==='Rounding')return ['floor','ceil','fix','round']
     if(key==='Operator'&&kind==='Trigonometry')return ['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','asinh','acosh','atanh']
+    if(key==='Operator'&&kind==='Math')return ['exp','log','2^u','10^u','log10','magnitude^2','square','conj','reciprocal','hypot','rem','mod','transpose','hermitian']
+    if(key==='Operator'&&kind==='Sqrt')return ['sqrt','signedSqrt','rSqrt']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations
     if(key==='Criteria')return ['u2 > Threshold','u2 >= Threshold','u2 ~= 0']
@@ -107,6 +111,7 @@ export function ports(b:Block){
     if(b.kind==='Sum')return b.params.Inputs.length
     if(b.kind==='Logic'&&b.params.Operator==='NOT')return 1
     if(b.kind==='Trigonometry'&&b.params.Operator==='atan2')return 2
+    if(b.kind==='Math'&&['hypot','rem','mod'].includes(b.params.Operator))return 2
     return catalog[b.kind].inputs
 }
 export function feedback():Model{

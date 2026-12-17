@@ -28,6 +28,101 @@ fn extra_port(id: &str, pins: &BTreeMap<String, usize>) -> bool {
         .any(|port| !matches!(port, "lconn:1" | "rconn:1"))
 }
 
+pub(super) fn tabulated(p: &Value) -> bool {
+    matches!(
+        p["thermal_type"].as_str(),
+        Some("Tabulated data" | "foundation.enum.ConstantVariableTabulated.Tabulated")
+    )
+}
+
+// Constant outside the table, linear between adjacent knots. Store W/K directly.
+#[derive(Clone)]
+pub(super) struct Table(std::sync::Arc<[(f64, f64)]>);
+
+impl Table {
+    pub(super) fn read(
+        id: &str,
+        p: &Value,
+        bind: &Value,
+        pins: &BTreeMap<String, usize>,
+    ) -> Result<Self> {
+        if extra_port(id, pins)
+            || !matches!(
+                p["wall_geometry"].as_str().unwrap_or("Planar"),
+                "Planar" | "foundation.enum.ConductionWallGeometry.Planar"
+            )
+        {
+            return Err("La conduction tabulée exige une paroi plane à deux bornes, utiliser une conductivité constante pour le cylindre".into());
+        }
+        let axis = crate::simulation::vector(
+            p["temp_TLU"]
+                .as_str()
+                .ok_or("Températures temp_TLU attendues")?,
+        )?;
+        let conductivities = crate::simulation::vector(
+            p["th_cond_TLU"]
+                .as_str()
+                .ok_or("Conductivités th_cond_TLU attendues")?,
+        )?;
+        if !(2..=256).contains(&axis.len()) || axis.len() != conductivities.len() {
+            return Err("Deux vecteurs de même longueur, de 2 à 256 points, attendus".into());
+        }
+        if !matches!(
+            p["th_cond_TLU_unit"].as_str().unwrap_or("W/(m*K)"),
+            "W/(m*K)" | "W/(K*m)"
+        ) {
+            return Err("Conductivités tabulées attendues en W/(m*K)".into());
+        }
+        let factor = area(p, bind)? / length(p, "thickness", bind)?;
+        let mut points: Vec<(f64, f64)> = Vec::with_capacity(axis.len());
+        for (t, k) in axis.into_iter().zip(conductivities) {
+            let t = match p["temp_TLU_unit"].as_str().unwrap_or("K") {
+                "degC" => t + 273.15,
+                "degF" => (t + 459.67) / 1.8,
+                "K" => t,
+                _ => return Err("Températures tabulées attendues en K, degC ou degF".into()),
+            };
+            let g = k * factor;
+            if t < 0. || !t.is_finite() || k <= 0. || g <= 0. || !g.is_finite() {
+                return Err("Température absolue et conductivité de paroi invalides".into());
+            }
+            if let Some(&(last, prev)) = points.last() {
+                if t <= last || !((g - prev) / (t - last)).is_finite() {
+                    return Err(
+                        "Températures strictement croissantes et pente finie attendues".into(),
+                    );
+                }
+            }
+            points.push((t, g));
+        }
+        Ok(Self(points.into()))
+    }
+
+    pub(super) fn value_slope(&self, t: f64) -> (f64, f64) {
+        let points = &self.0;
+        let i = points.partition_point(|&(x, _)| x <= t);
+        if i == 0 || i == points.len() {
+            return (points[i.saturating_sub(1)].1, 0.);
+        }
+        let (x, g) = points[i - 1];
+        let (next, h) = points[i];
+        let slope = (h - g) / (next - x);
+        (g + (t - x) * slope, slope)
+    }
+}
+
+fn length(p: &Value, key: &str, bindings: &Value) -> Result<f64> {
+    let value = match p[format!("{key}_unit")].as_str() {
+        Some("mm") => number(p, key, "mm", bindings)? * 1e-3,
+        Some("cm") => number(p, key, "cm", bindings)? * 1e-2,
+        _ => number(p, key, "m", bindings)?,
+    };
+    if value <= 0. || !value.is_finite() {
+        return Err(format!("Longueur positive et finie attendue · {key}"));
+    }
+    Ok(value)
+}
+
 // Keep geometry and unit conversion identical in thermal and Joule networks.
 pub(super) fn conduction(
     id: &str,
@@ -43,17 +138,7 @@ pub(super) fn conduction(
     {
         return Err("Seule la conduction constante à deux bornes est prise en charge".into());
     }
-    let length = |key: &str| -> Result<f64> {
-        let value = match p[format!("{key}_unit")].as_str() {
-            Some("mm") => number(p, key, "mm", bindings)? * 1e-3,
-            Some("cm") => number(p, key, "cm", bindings)? * 1e-2,
-            _ => number(p, key, "m", bindings)?,
-        };
-        if value <= 0. || !value.is_finite() {
-            return Err(format!("Longueur positive et finie attendue · {key}"));
-        }
-        Ok(value)
-    };
+    let length = |key: &str| length(p, key, bindings);
     let k = match p["th_cond_unit"].as_str() {
         Some("W/(K*m)") => number(p, "th_cond", "W/(K*m)", bindings)?,
         _ => number(p, "th_cond", "W/(m*K)", bindings)?,

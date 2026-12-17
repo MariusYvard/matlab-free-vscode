@@ -21,6 +21,7 @@ import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
 import { chordEnd, clipCodes } from './Projection'
+import { createGpuScatter, type GpuScatter } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
 else if (systems) {
@@ -151,7 +152,7 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array}
+type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuScatter;fallback?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
@@ -208,13 +209,22 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     // the largest marker radius (4 CSS px) and a rasterization fringe.
     // Keep continuous paths intact: even offscreen joins can affect the
     // rasterizer's antialiasing and the dash phase of later segments.
-    const codes=model.kind!=='plot3'&&(zoom>1||tx||ty)
+    const radius=Math.min(4,2.4*Math.sqrt(zoom))
+    let rendered=false
+    if(geometry.gpu){
+        try{rendered=geometry.gpu.draw(c,{w,h,cx,cy,unit,radius,co,si,cp,sp,zScale})}
+        catch{rendered=false}
+        if(!rendered)geometry.fallback?.()
+    }
+    const codes=!rendered&&model.kind!=='plot3'&&(zoom>1||tx||ty)
         ?clipCodes(points,w,h,4+2/ratio,geometry.codes??=new Uint8Array(points.length))
         :undefined
     if(model.kind==='scatter3'){
-        const visible=codes?points.filter((_,i)=>!codes[i]):points.slice()
-        for(const p of visible.sort((a,b)=>b.depth-a.depth)){
-            c.beginPath();c.arc(p.x,p.y,Math.min(4,2.4*Math.sqrt(zoom)),0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
+        if(!rendered){
+            const visible=codes?points.filter((_,i)=>!codes[i]):points.slice()
+            for(const p of visible.sort((a,b)=>b.depth-a.depth)){
+                c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
+            }
         }
     }else if(model.kind==='plot3'){
         c.beginPath()
@@ -352,6 +362,36 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }
     }
     if(canvas){
+        const toggle=host.querySelector<HTMLButtonElement>('[data-action=webgl]')
+        if(toggle&&model?.kind==='scatter3'){
+            const status=host.querySelector<HTMLElement>('.gpu-status')!
+            const caption=()=>{
+                toggle.setAttribute('aria-pressed',String(!!geometry.gpu))
+                toggle.textContent='WebGL 2'
+                toggle.title=geometry.gpu?'Revenir au rendu Canvas':'Activer le rendu WebGL 2 expérimental'
+                status.textContent=geometry.gpu?'Rendu WebGL 2 activé':'Rendu Canvas activé'
+            }
+            const close=()=>{
+                geometry.gpu?.dispose()
+                geometry.gpu=undefined
+            }
+            geometry.fallback=()=>{
+                close()
+                caption()
+                toggle.textContent='Canvas'
+                toggle.title=status.textContent='WebGL 2 indisponible. Rendu Canvas actif. Réessayer WebGL 2.'
+            }
+            toggle.onclick=()=>{
+                if(geometry.gpu)close()
+                else{
+                    geometry.gpu=createGpuScatter(xyz,()=>{geometry.fallback!();request()})
+                    if(!geometry.gpu){geometry.fallback!();return}
+                }
+                caption()
+                request()
+            }
+            signal.addEventListener('abort',close,{once:true})
+        }
         cameras.set(host,next=>{camera={...next};request()})
         observe(new ResizeObserver(()=>{
             if(drawnWidth!==canvas.clientWidth||drawnHeight!==canvas.clientHeight||

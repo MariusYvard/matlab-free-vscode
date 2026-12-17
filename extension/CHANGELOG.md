@@ -1,5 +1,13 @@
 # Historique
 
+## 0.41.0
+
+- Écriture UTF-8 directe des petites sources dans WebAssembly, réutilisation des grilles et des affectations arithmétiques constantes consécutives.
+- Choix automatique affiné pour les petites matrices et les FFT courtes sous Linux x64.
+- WebGL 2 expérimental pour les nuages de points 3D avec retour à Canvas.
+- Trigonométrie en degrés et conversions cartésiennes, polaires et sphériques.
+- Blocs Math et Sqrt, conduction plane à conductivité tabulée.
+
 ## 0.40.0
 
 - Formatage local des fichiers MATLAB, du document ou des lignes sélectionnées. Intégration à l’enregistrement sur demande via VS Code.

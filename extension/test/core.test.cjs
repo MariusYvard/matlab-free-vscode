@@ -6,6 +6,28 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.41 closed arithmetic, UTF-8 input, grid reuse and rollback',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    const run=code=>s.project(code,async()=>undefined,true)
+    const src='x=(2+4)/3; y=2^(-1);'
+    const first=await run(src)
+    first.vars.length=0
+    assert.equal((await run(src)).vars.length,2)
+    await run('x=x+1;')
+    await run('x=x+1;')
+    assert.equal((await run('disp(x)')).text,'4\n')
+    await run(src)
+    assert.equal((await run('disp(x+y)')).text,'2.5\n')
+    const utf="disp('café — λ 🚀')"
+    assert.equal((await run(utf)).text,'café — λ 🚀\n')
+    for(let i=0;i<4;i++)await run('v=1:512; w=sin(v); v(1)=9;')
+    await assert.rejects(run('v=1:512; bad=0:0:1;'))
+    assert.equal((await run('disp(v(1))')).text,'9\n')
+    await run('v=1:512;')
+    assert.deepEqual(Array.from((await s.getMatrix('v')).real),Array.from({length:512},(_,i)=>i+1))
+})
+
 test('0.39 short source preserves FIFO, invalidation and isolation across repeated settings',async t=>{
     const s=new (bundle('RustSession').RustSession)(true)
     t.after(()=>s.dispose())
@@ -475,11 +497,11 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,62)
+    assert.equal(Object.keys(catalog).length,64)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
-    assert.equal(tiles.length,60)
+    assert.equal(tiles.length,62)
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
-    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl','trigonometrie.mdl']){
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl','trigonometrie.mdl','modulo.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
     }
@@ -698,7 +720,7 @@ test('auto preserves variables across simulation, MAT and explicit clear', async
     const saved = await s.call('save')
     await s.project('clear;',async()=>undefined)
     await assert.rejects(s.call('run','x=9; x(0)'))
-    await s.project('b=svd(eye(2));',async()=>undefined)
+    await s.project('b=svd(eye(32));',async()=>undefined)
     assert.equal((await s.runtime()).engine,target)
     await s.call('load',saved)
     await s.call('analyze','a=3;')
@@ -778,7 +800,7 @@ test('a missing packaged executable falls back before the first assignment', {
         assert.equal((await call('run','disp(v+1)')).text,'20\n')
     })
     await session(path.join(dir,'worker.js'),async call => {
-        await call('run','b=svd(eye(2));')
+        await call('run','b=svd(eye(32));')
         assert.equal((await call('runtime')).engine,'wasm')
         assert.equal((await call('run','disp(b(1))')).text,'1\n')
     },{auto:true})

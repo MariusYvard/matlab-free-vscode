@@ -268,6 +268,28 @@ impl<'a> Parser<'a> {
             if name == "gradient" {
                 return crate::signal::calculus::gradient(args, nout);
             }
+            if matches!(
+                name,
+                "deg2rad"
+                    | "rad2deg"
+                    | "sind"
+                    | "cosd"
+                    | "tand"
+                    | "asin"
+                    | "acos"
+                    | "atan"
+                    | "asind"
+                    | "acosd"
+                    | "atand"
+            ) {
+                return matrix::angles::unary(name, args, nout);
+            }
+            if matches!(
+                name,
+                "atan2" | "atan2d" | "hypot" | "cart2pol" | "pol2cart" | "cart2sph" | "sph2cart"
+            ) {
+                return matrix::angles::coordinates(name, args, nout);
+            }
             if matches!(name, "polyder" | "polyint") {
                 return crate::signal::calculus::polynomial(name, args, nout);
             }

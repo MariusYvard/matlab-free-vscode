@@ -50,6 +50,11 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 39)):
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 40)):
     groups['derivatives'] = ('rowSlope colSlope complexSlope surfaceX surfaceY volumeX volumeY '
                              'volumeZ derivative primitive productSlope quotientTop quotientBottom flatSlope')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 41)):
+    groups['coordinates'] = ('sinDegrees cosDegrees radians backDegrees tanDegrees inverseTan inverseTanDegrees '
+                             'inverseSin inverseCos inverseSinDegrees inverseCosDegrees quadrants directions radii '
+                             'polarAngles polarRadii polarHeights planeX planeY planeZ azimuths elevations '
+                             'distances volumeX volumeY volumeZ')
 results = {}
 
 def compare(name, expected, actual):

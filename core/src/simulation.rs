@@ -535,7 +535,7 @@ pub(crate) fn scalar(s: &str, bindings: &Value) -> Result<f64> {
     }
     crate::kernel::parameter(s, Some(bindings)).map(|(x, _)| x)
 }
-fn vector(s: &str) -> Result<Vec<f64>> {
+pub(crate) fn vector(s: &str) -> Result<Vec<f64>> {
     let s = s.trim();
     let raw = if s.starts_with('[') {
         s.strip_prefix('[')
@@ -640,6 +640,8 @@ fn parse(
             "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
             "simulink/MathOperations/RoundingFunction" => "Rounding",
             "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
+            "simulink/MathOperations/MathFunction" => "Math",
+            "simulink/MathOperations/Sqrt" => "Sqrt",
             _ => kind,
         };
         kind = match path.rsplit('/').next() {

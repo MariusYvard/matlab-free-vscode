@@ -1,12 +1,17 @@
 //! The linearized network is solved once per Newton iteration by changing
-//! only the radiation rows. Their columns of the inverse form an exact basis
+//! only the radiation and tabulated conduction rows. Their columns of the inverse form an exact basis
 //! for updates that leave every other nodal and branch equation unchanged.
-use super::{Branch, DMatrix, DVector, Element, Pin, Result};
+use super::{thermal, Branch, DMatrix, DVector, Element, Pin, Result};
+
+enum Exchange {
+    Radiation(f64),
+    Wall(thermal::Table),
+}
 
 struct Row {
     a: Pin,
     b: Pin,
-    gain: f64,
+    exchange: Exchange,
     flow: usize,
 }
 
@@ -24,20 +29,23 @@ impl Radiation {
     ) -> Result<Option<Self>> {
         let mut rows = Vec::new();
         for (i, branch) in branches.iter().enumerate() {
-            if let Element::Radiation(gain) = branch.kind {
-                rows.push(Row {
-                    a: branch.p,
-                    b: branch.n,
-                    gain,
-                    flow: nodes + i,
-                });
-            }
+            let exchange = match &branch.kind {
+                Element::Radiation(gain) => Exchange::Radiation(*gain),
+                Element::Wall(table) => Exchange::Wall(table.clone()),
+                _ => continue,
+            };
+            rows.push(Row {
+                a: branch.p,
+                b: branch.n,
+                exchange,
+                flow: nodes + i,
+            });
         }
         if rows.is_empty() {
             return Ok(None);
         }
         if rows.len() > 8 {
-            return Err("Huit échanges radiatifs au maximum par réseau".into());
+            return Err("Huit échanges non linéaires au maximum par réseau thermique".into());
         }
         let basis = DMatrix::from_fn(inv.nrows(), rows.len(), |i, j| inv[(i, rows[j].flow)]);
         Ok(Some(Self { rows, basis, nodes }))
@@ -49,8 +57,12 @@ impl Radiation {
             self.rows.iter().map(|r| {
                 let a = r.a.map_or(0., |i| x[i]);
                 let b = r.b.map_or(0., |i| x[i]);
-                // Avoid subtracting nearly equal fourth powers at equilibrium.
-                r.gain * (a - b) * (a + b) * (a * a + b * b) - x[r.flow]
+                let flux = match &r.exchange {
+                    // Avoid subtracting nearly equal fourth powers at equilibrium.
+                    Exchange::Radiation(gain) => gain * (a - b) * (a + b) * (a * a + b * b),
+                    Exchange::Wall(table) => table.value_slope(0.5 * a + 0.5 * b).0 * (a - b),
+                };
+                flux - x[r.flow]
             }),
         )
     }
@@ -60,7 +72,7 @@ impl Radiation {
         let mut residual = self.residual(&x);
         for _ in 0..32 {
             if !x.iter().chain(residual.iter()).all(|v| v.is_finite()) {
-                return Err("Échange radiatif non fini".into());
+                return Err("Échange thermique non fini".into());
             }
             if self
                 .rows
@@ -70,20 +82,28 @@ impl Radiation {
             {
                 if x.rows(0, self.nodes).iter().any(|&v| v < -1e-10) {
                     return Err(
-                        "Rayonnement sous le zéro absolu, vérifier le réseau et le pas".into(),
+                        "Température sous le zéro absolu, vérifier le réseau et le pas".into(),
                     );
                 }
                 return Ok(x);
             }
             let jac = DMatrix::from_fn(n, n, |i, j| {
                 let r = &self.rows[i];
-                let derivative = |pin: Pin| pin.map_or(0., |k| x[k].powi(3) * self.basis[(k, j)]);
-                4. * r.gain * (derivative(r.a) - derivative(r.b)) - self.basis[(r.flow, j)]
+                let state = |pin: Pin| pin.map_or((0., 0.), |k| (x[k], self.basis[(k, j)]));
+                let ((a, da), (b, db)) = (state(r.a), state(r.b));
+                let derivative = match &r.exchange {
+                    Exchange::Radiation(gain) => 4. * gain * (a.powi(3) * da - b.powi(3) * db),
+                    Exchange::Wall(table) => {
+                        let (g, slope) = table.value_slope(0.5 * a + 0.5 * b);
+                        g * (da - db) + 0.5 * slope * (a - b) * (da + db)
+                    }
+                };
+                derivative - self.basis[(r.flow, j)]
             });
             let step = jac
                 .lu()
                 .solve(&residual)
-                .ok_or("Matrice jacobienne du réseau radiatif singulière")?;
+                .ok_or("Matrice jacobienne du réseau thermique singulière")?;
             let correction = &self.basis * step;
             let mut damping = 1.;
             let norm = residual.amax();
@@ -104,6 +124,6 @@ impl Radiation {
                 break;
             }
         }
-        Err("Échange radiatif non convergent, vérifier les paramètres et réduire le pas".into())
+        Err("Échange thermique non convergent, vérifier les paramètres et réduire le pas".into())
     }
 }

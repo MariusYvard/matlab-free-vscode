@@ -1,5 +1,5 @@
 //! At most one dense operation and one transform per session, in addition
-//! to the bounded SVD cache and two trigonometric vectors. Never cache source
+//! to the bounded SVD cache, two regular grids and two trigonometric vectors. Never cache source
 //! or bindings.
 use crate::{
     linalg::SpectrumCache,
@@ -14,6 +14,14 @@ pub(crate) struct Cache {
     dense: Option<(String, Matrix, Matrix, Data)>,
     fft: Option<(bool, Matrix, Data)>,
     trig: [Trig; 2],
+    grids: [Grid; 2],
+    victim: usize,
+}
+
+#[derive(Default)]
+struct Grid {
+    key: Option<(u64, u64, usize)>,
+    values: Option<Matrix>,
 }
 
 #[derive(Default)]
@@ -32,6 +40,31 @@ fn same(a: &Matrix, b: &Matrix) -> bool {
 }
 
 impl Cache {
+    // Called after colon validation. The generated element is exactly
+    // start + j*step. The stop value affects only the already computed length.
+    // A hit can also make the trig cache compare by identity rather than scan.
+    pub fn grid(&mut self, start: f64, step: f64, n: usize) -> Result<Matrix> {
+        let generate = || Matrix::new(1, n, |_, j| start + j as f64 * step);
+        if !(256..=65536).contains(&n) {
+            return generate();
+        }
+        let key = Some((start.to_bits(), step.to_bits(), n));
+        if let Some(i) = self.grids.iter().position(|g| g.key == key) {
+            self.victim = 1 - i;
+            let slot = &mut self.grids[i].values;
+            if let Some(grid) = slot {
+                return Ok(grid.clone());
+            }
+            let grid = generate()?;
+            *slot = Some(grid.clone());
+            return Ok(grid);
+        }
+        // Do not share temporaries until the same grid is requested twice.
+        self.grids[self.victim] = Grid { key, values: None };
+        self.victim = 1 - self.victim;
+        generate()
+    }
+
     pub fn trig(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
         if let [Data::Num(x)] = args.as_slice() {
             let n = x.data.len();
@@ -102,6 +135,23 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grids_share_storage_after_admission_but_not_mutations() {
+        let mut cache = Cache::default();
+        let first = cache.grid(4., -0.5, 256).unwrap();
+        let mut second = cache.grid(4., -0.5, 256).unwrap();
+        cache.grid(1., 1., 512).unwrap();
+        let third = cache.grid(4., -0.5, 256).unwrap();
+        assert_ne!(first.data.as_ptr(), second.data.as_ptr());
+        assert_eq!(second.data.as_ptr(), third.data.as_ptr());
+        second.data[0].re = 99.;
+        assert!(same(&first, &cache.grid(4., -0.5, 256).unwrap()));
+        for (start, step, n) in [(5., -0.5, 256), (4., 0.5, 256), (4., -0.5, 257)] {
+            assert!(!same(&first, &cache.grid(start, step, n).unwrap()));
+        }
+        assert!(!cache.grid(1., 1., 255).unwrap().data.shared());
+    }
+
     #[test]
     fn signed_zero_and_shape_are_part_of_the_key() {
         let m = Matrix::new(1, 2, |_, _| 0.0).unwrap();

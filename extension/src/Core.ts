@@ -58,10 +58,19 @@ export class Core {
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
     call(operation: Operation, data: Uint8Array | string = '') {
-        const input = encode(operation, data)
-        const address = this.api.reserve(input.length)
-        new Uint8Array(this.api.memory.buffer, address, input.length).set(input)
-        const n = this.api.process(operations.indexOf(operation))
+        const index = operations.indexOf(operation)
+        if(index < 0) throw Error('Opération inconnue')
+        if(typeof data==='string' && data.length<=4096){
+            // reserve() can grow memory. Only create a view after the call.
+            const length=Buffer.byteLength(data)
+            const address=this.api.reserve(length)
+            if(length) Buffer.from(this.api.memory.buffer,address,length).write(data)
+        }else{
+            const input = encode(operation, data)
+            const address = this.api.reserve(input.length)
+            new Uint8Array(this.api.memory.buffer, address, input.length).set(input)
+        }
+        const n = this.api.process(index)
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
         if(this.compact&&scriptText(operation,output))return output.toString()

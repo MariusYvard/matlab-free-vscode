@@ -101,12 +101,24 @@ function prefersNative({ operation, data }: Request) {
     const code = typeof data === 'string' ? data : Buffer.from(data).toString()
     // Bounded lexical hints only. No timing probes or speculative execution.
     const source = operation === 'project' ? code : code.replace(/%[^\r\n]*/g, '')
-    if (/\\|\b(?:svd|eig|pinv|lu|qr|chol|ode\d+[a-z]*|integral|fsolve|lsqnonlin|sim|mtimes|expm)\s*\(/i.test(source)) return true
-    if (MFV_TARGET === 'linux-x64' && /\b(?:fft|ifft)\s*\(/i.test(source)) return true
+    if (/\\|\b(?:ode\d+[a-z]*|integral|fsolve|lsqnonlin|sim|mtimes|expm)\s*\(/i.test(source)) return true
+    // Keep an unknown shape on the established path. For a small explicit
+    // constructor, avoid starting a process for a few microseconds of algebra.
+    if (/\b(?:svd|eig|pinv|lu|qr|chol)\s*\(/i.test(source)) {
+        if (!smallMatrices(source,16)) return true
+    }
+    if (MFV_TARGET === 'linux-x64' && /\b(?:fft|ifft)\s*\(/i.test(source)) {
+        // Every transform must have a literal small unit-step input and no
+        // explicit length (zero padding can be arbitrarily large).
+        for (const match of source.matchAll(/\b(?:fft|ifft)\s*\(\s*(?:(\d+)\s*:\s*(\d+)\s*\))?/gi)) {
+            const n = Number(match[2])-Number(match[1])+1
+            if (!(n>=1 && n<=256)) return true
+        }
+    }
     const windows = MFV_TARGET === 'win32-x64'
     if (!windows && /\b(?:filter|filtfilt|step)\s*\(/i.test(source)) return true
     if (!/(?:^|[^.])[*^]/.test(source)) return false
-    if (!windows) return /\b(?:reshape|ones|zeros|randn?|eye)\s*\(/i.test(source)
+    if (!windows) return /\b(?:reshape|ones|zeros|randn?|eye)\s*\(/i.test(source) && !smallMatrices(source,64)
     // On Windows IPC dominates smaller products. Match literal dimensions
     // without parsing or evaluating the arguments of a constructor.
     const sizes = /\b(?:reshape\s*\([^;\n]{1,256}?,|(?:ones|zeros|randn?|eye)\s*\()\s*(\d+)\s*[,)]/gi
@@ -114,6 +126,21 @@ function prefersNative({ operation, data }: Request) {
         if (Number(match[1]) >= 192) return true
     }
     return false
+}
+
+function smallMatrices(source:string, limit:number){
+    if(source.length>4096)return false
+    let found=false
+    for(const ctor of source.matchAll(/\b(reshape|ones|zeros|randn?|eye)\s*\(/gi)){
+        const start=ctor.index!+ctor[0].length
+        const args=source.slice(start,start+256)
+        const dims=ctor[1].toLowerCase()==='reshape'
+            ? /^[^;\n]+?,\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(args)
+            : /^\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)/.exec(args)
+        if(!dims || Number(dims[1])>limit || Number(dims[2]??dims[1])>limit)return false
+        found=true
+    }
+    return found
 }
 
 async function automatic(request: Request | {operation:'runtime'}) {

@@ -4,7 +4,13 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
-## Version 0.40.0
+## Version 0.41.0
+
+Essayez les conversions de coordonnées de [coordonnees.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/coordonnees.m). Sur les nuages de points 3D compatibles, le bouton **WebGL 2** active un rendu expérimental. Canvas reste disponible sans accélération graphique. Les axes et la lecture des coordonnées utilisent toujours les données originales.
+
+Le mode automatique privilégie davantage WebAssembly pour les petits calculs. Pour changer de moteur sans mélanger les variables de deux sessions, enregistrez d’abord vos données avant d’utiliser `clear`. Les blocs Math et Sqrt et la conduction plane à conductivité tabulée étendent les modèles pris en charge.
+
+### Mise en forme
 
 Ouvrez un fichier `.m`, puis choisissez **Mettre en forme le document** ou **Mettre en forme la sélection**. Si plusieurs extensions proposent cette action, utilisez **Mettre en forme le document avec… → MATLAB Free**. Le formateur local respecte les tabulations ou les espaces configurés dans VS Code. L’option **Editor: Format On Save** reste facultative. Vérifiez le résultat avant de l’enregistrer, notamment sur une syntaxe incomplète. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/formatage.md).
 

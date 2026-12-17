@@ -105,6 +105,21 @@ impl Cmp {
         }
     }
 }
+// Rust's % follows the dividend. For mod the nonzero remainder follows the divisor.
+fn modulo(a: f64, b: f64) -> f64 {
+    if b == 0. {
+        return a;
+    }
+    let r = a % b;
+    if r == 0. {
+        0.
+    } else if r.is_sign_negative() == b.is_sign_negative() {
+        r
+    } else {
+        r + b
+    }
+}
+
 pub(super) enum Formula {
     Expr(crate::kernel::Expr),
     Math(fn(f64, f64) -> f64, usize),
@@ -145,6 +160,12 @@ impl Formula {
                 (Self::Quantizer(q), 1)
             }
             "Math" | "Sqrt" | "Trigonometry" | "Rounding" => {
+                if matches!(kind, "Math" | "Sqrt")
+                    && (prop("AlgorithmType").unwrap_or("Exact") != "Exact"
+                        || !matches!(prop("OutputSignalType"), None | Some("auto" | "real")))
+                {
+                    return Err("Fonction mathématique réelle en mode Exact requise".into());
+                }
                 if kind == "Trigonometry"
                     && (prop("ApproximationMethod").unwrap_or("None") != "None"
                         || prop("AngleUnit").unwrap_or("radian") != "radian"
@@ -167,12 +188,22 @@ impl Formula {
                         ("Math", "square") => (|x, _| x * x, 1),
                         ("Math", "reciprocal") => (|x, _| x.recip(), 1),
                         ("Math", "exp") => (|x, _| x.exp(), 1),
+                        ("Math", "2^u") => (|x, _| x.exp2(), 1),
+                        ("Math", "10^u") => (|x, _| 10f64.powf(x), 1),
+                        ("Math", "conj" | "transpose" | "hermitian") => (|x, _| x, 1),
+                        ("Math", "rem") => (|x, y| x % y, 2),
+                        ("Math", "mod") => (modulo, 2),
                         ("Math", "log") => (|x, _| x.ln(), 1),
                         ("Math", "log10") => (|x, _| x.log10(), 1),
-                        ("Math", "pow") => (f64::powf, 2),
+                        ("Math", "pow") => match prop("SignedPower") {
+                            Some("on") => (|x, y| x.abs().powf(y).copysign(x), 2),
+                            None | Some("off") => (f64::powf, 2),
+                            _ => return Err("SignedPower attend on ou off".into()),
+                        },
                         ("Math", "hypot") => (f64::hypot, 2),
                         ("Math", "magnitude^2") => (|x, _| x * x, 1),
                         ("Sqrt", "sqrt") => (|x, _| x.sqrt(), 1),
+                        ("Sqrt", "signedSqrt") => (|x, _| x.abs().sqrt().copysign(x), 1),
                         ("Sqrt", "rSqrt") => (|x, _| x.sqrt().recip(), 1),
                         ("Trigonometry", "cos") => (|x, _| x.cos(), 1),
                         ("Trigonometry", "sin") => (|x, _| x.sin(), 1),

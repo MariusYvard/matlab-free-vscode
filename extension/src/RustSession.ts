@@ -4,6 +4,16 @@ import type { Operation } from './Core'
 import { sequenceFrame } from './Core'
 import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
+// Only scalar expressions closed over numeric literals. Keep identifiers,
+// ranges, strings, calls, comments and continuations on the interpreter path.
+// The first execution always goes through Rust (including syntax validation).
+function constantSettings(source:string){
+    if(source.length>512||!source.trimEnd().endsWith(';')||source.includes('...'))return false
+    const lines=source.trimEnd().slice(0,-1).split(';')
+    return lines.every(line=>/^\s*[a-zA-Z]\w{0,62}\s*=\s*[\d.+*/^()\s-]+$/.test(line) ||
+        /^\s*[a-zA-Z]\w{0,62}\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)[eE][+-]?\d+\s*$/.test(line))
+}
+
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
     constructor(private readonly splitFigures=false) {}
@@ -182,7 +192,7 @@ export class RustSession {
             try{
                 if(typeof data==='string' && data.length<=4096 &&
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
-                    if(data.length<=512&&/^(?:\s*[a-zA-Z]\w{0,62}\s*=\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*;)+\s*$/.test(data))
+                    if(constantSettings(data))
                         this.pending.literal=data
                     worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
                 }else if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)

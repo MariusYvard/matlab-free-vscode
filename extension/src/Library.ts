@@ -16,6 +16,8 @@ const paths:Record<string,string>={
     Lookup2D:'M3 5h22v15H3ZM3 10h22M3 15h22M10 5v15M18 5v15',
     Rounding:'M3 4v16h6M19 20h6V4M9 15h5V9h5',
     Trigonometry:'M2 12C6 0 10 0 14 12S22 24 26 12',
+    Math:'M2 20H26M4 17C13 17 20 15 24 3',
+    Sqrt:'M2 13H6L10 20L15 4H26',
     Relay:'M2 19h17V5h7M19 5H9v14M6 9l3 3 3-3M16 15l3-3 3 3',
     Backlash:'M2 20h7L26 4h-7ZM6 16l4-4M18 12l4-4',
     RateLimiter:'M2 20h4L16 4h5l5 8M6 14V4h5',
@@ -56,7 +58,7 @@ const paths:Record<string,string>={
 }
 const groups=[
     ['Sources','Step','Ramp','DiscretePulseGenerator','Constant','Sin','Clock'],
-    ['Calcul','Gain','Fcn','Sum','Product','Bias','Abs','Signum','MinMax','Lookup1D','Lookup2D','Rounding','Trigonometry','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
+    ['Calcul','Gain','Fcn','Math','Sqrt','Sum','Product','Bias','Abs','Signum','MinMax','Lookup1D','Lookup2D','Rounding','Trigonometry','Quantizer','Saturate','SaturationDynamic','DeadZone','DeadZoneDynamic','Backlash','RateLimiter'],
     ['Temps continu','Integrator','TransferFcn','ZeroPole','PIDController','StateSpace','TransportDelay'],
     ['Temps discret','UnitDelay','Delay','DigitalClock','DiscreteDerivative','ZeroOrderHold','DiscreteIntegrator','DiscreteTransferFcn','DiscreteZeroPole','DiscretePIDController','DiscreteStateSpace'],
     ['Électromécanique','DCMotor','LoadedDCMotor','AveragedHBridge','AveragedBuck','PMSM','PWMBuck','PWMBridge'],
@@ -70,6 +72,8 @@ const aliases:Record<string,string>={
     Signum:'sign signe',MinMax:'minimum maximum',Clock:'temps time',DiscreteDerivative:'derivee variation',
     Quantizer:'quantification quantizer palier adc',Rounding:'rounding floor ceil fix round entier',
     Trigonometry:'trigonometric function sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh hyperbolique radians',
+    Math:'math function exp logarithme log log10 2^u 10^u puissance carre square conj reciprocal hypot hypotenuse rem mod modulo reste transpose hermitian',
+    Sqrt:'sqrt racine carree signee reciproque signedSqrt rSqrt',
     Lookup1D:'lookup lut interpolation lineaire calibration etalonnage 1-d',Lookup2D:'lookup lut interpolation bilineaire calibration etalonnage 2-d',
     Relay:'relay hysteresis seuils',Backlash:'backlash jeu mecanique',
     RateLimiter:'rate limiter slew vitesse variation',TransportDelay:'transport delay retard pur',

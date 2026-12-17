@@ -37,10 +37,11 @@ impl Drive {
         }
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Element {
     Resistor(f64),
     Radiation(f64),
+    Wall(thermal::Table),
     Mosfet {
         gate: Pin,
         polarity: f64,
@@ -103,6 +104,7 @@ impl Branch {
             // Tangent at equal temperatures of 300 K. Only used as the
             // initial linear solve. Radiation::solve enforces the full law.
             Element::Radiation(gain) => (gain * 4. * 300f64.powi(3), -1., 0.),
+            Element::Wall(ref table) => (table.value_slope(300.).0, -1., 0.),
             Element::Diode { goff, .. } | Element::Mosfet { goff, .. } => (goff, -1., 0.),
             Element::Capacitor { c, r, g } => {
                 (1., -r - h / (c + h * g), self.state * c / (c + h * g))
@@ -526,6 +528,14 @@ fn simulate_inner(
                 }
                 (Element::Diode { vf, ron, goff }, 0.)
             }
+            "Conductive Heat Transfer"
+                if observation == Observation::Thermal && thermal::tabulated(p) =>
+            {
+                (
+                    Element::Wall(thermal::Table::read(id, p, bindings, &pins)?),
+                    0.,
+                )
+            }
             "Radiative Heat Transfer" if observation == Observation::Thermal => {
                 let gain = thermal::radiation(id, p, bindings, &pins)?;
                 (Element::Radiation(gain), 0.)
@@ -772,7 +782,10 @@ fn simulate_inner(
     let nonlinear = branches.iter().any(|b| {
         matches!(
             b.kind,
-            Element::Diode { .. } | Element::Mosfet { .. } | Element::Radiation(_)
+            Element::Diode { .. }
+                | Element::Mosfet { .. }
+                | Element::Radiation(_)
+                | Element::Wall(_)
         )
     });
     let initial = factor(&branches, n, 0.)?;

@@ -55,7 +55,7 @@ async function main(){
     })
     const portable = process.platform === 'win32'
         ? ['matrix','power','fourier','filtering','response','drift','sweep','changing','primefft','vector']
-        : process.platform === 'linux' && process.arch === 'x64' ? ['vector'] : ['fourier','sweep','changing','primefft','vector']
+        : process.platform === 'linux' && process.arch === 'x64' ? ['vector','power'] : ['fourier','sweep','changing','primefft','vector','power']
     for(const key of ['matrix','large','power','fourier','filtering','singular','response','simulation','drift','sweep','solve','vector','changing','primefft','varysvd','rankpair']){
         await session(file,async call=>{
             const sim=key==='simulation'

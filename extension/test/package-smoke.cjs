@@ -20,7 +20,14 @@ async function smoke() {
             assert.equal((await call('runtime')).engine,smallWindows?'wasm':'native')
             await call('run','clear')
         }
-        await call('run','A=eye(4); b=svd(A);')
+        for(const code of ['A=eye(4); b=svd(A);','x=fft(1:64);','A=ones(32,32); b=A^2;']){
+            await call('run',code)
+            assert.equal((await call('runtime')).engine,'wasm')
+            await call('run','A=eye(32); b=svd(A);')
+            assert.equal((await call('runtime')).engine,'wasm')
+            await call('run','clear')
+        }
+        await call('run','A=eye(32); b=svd(A);')
         assert.equal((await call('sequence',Buffer.from('\x0b\0\0\0disp(b(1));'))).steps[0].text,'1\n')
         assert.equal((await call('runtime')).engine,'native')
         assert.equal((await call('run','disp(b(1))')).text,'1\n')

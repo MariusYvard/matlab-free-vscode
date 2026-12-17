@@ -1,3 +1,4 @@
+pub(crate) mod angles;
 mod buffer;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 mod tiles;

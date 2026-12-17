@@ -19,7 +19,9 @@ struct Token<'a> {
 }
 
 fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
-    let mut out: Vec<Token> = vec![];
+    // One allocation for small selections. Keep the reservation bounded for
+    // large scripts, including mostly comments and multiline string data.
+    let mut out: Vec<Token> = Vec::with_capacity(src.len().min(64));
     let mut line = 1;
     let mut space = false;
     while !src.is_empty() {
@@ -669,7 +671,7 @@ impl<'a> Parser<'a> {
                     return Err("Intervalle vide, invalide ou trop grand".into());
                 }
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
-                a = V::Num(M::new(1, n, |_, j| x + j as f64 * step)?);
+                a = V::Num(self.cache.grid(x, step, n)?);
             } else {
                 a = self.cache.binary(a, op, b)?
             }

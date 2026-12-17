@@ -1,0 +1,91 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Ramp
+      Name "Rampe"
+      Position [30, 100, 160, 164]
+      slope "2"
+      start "0"
+      InitialOutput "-2"
+    }
+    Block {
+      BlockType Constant
+      Name "Diviseur"
+      Position [30, 285, 160, 349]
+      Value "1"
+    }
+    Block {
+      BlockType Math
+      Name "Modulo"
+      Position [260, 55, 390, 119]
+      Operator "mod"
+    }
+    Block {
+      BlockType Math
+      Name "Reste"
+      Position [260, 185, 390, 249]
+      Operator "rem"
+    }
+    Block {
+      BlockType Sqrt
+      Name "Racine signée"
+      Position [260, 315, 390, 379]
+      Operator "signedSqrt"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [510, 185, 640, 249]
+      NumInputPorts "3"
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Modulo"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Diviseur"
+      SrcPort 1
+      DstBlock "Modulo"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Reste"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Diviseur"
+      SrcPort 1
+      DstBlock "Reste"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Rampe"
+      SrcPort 1
+      DstBlock "Racine signée"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Modulo"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Reste"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Racine signée"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 3
+    }
+  }
+}

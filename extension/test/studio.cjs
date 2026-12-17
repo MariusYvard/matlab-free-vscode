@@ -168,11 +168,18 @@ async function main(){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }
-        for(const [query,kind] of [['table 1D','Lookup1D'],['table 2D','Lookup2D'],['quantification','Quantizer'],['arrondi','Rounding'],['atan2','Trigonometry'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
+        for(const [query,kind] of [['table 1D','Lookup1D'],['table 2D','Lookup2D'],['quantification','Quantizer'],['arrondi','Rounding'],['atan2','Trigonometry'],['modulo','Math'],['signedSqrt','Sqrt'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
             await page.fill('#query',query)
             await page.press('#query','Enter')
             assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),kind)
             if(kind==='Rounding')await page.selectOption('[data-key=Operator]','round')
+            if(kind==='Sqrt')await page.selectOption('[data-key=Operator]','signedSqrt')
+            if(kind==='Math'){
+                await page.selectOption('[data-key=Operator]','mod')
+                assert.equal(await page.locator('.chosen .in').count(),2)
+                await page.selectOption('[data-key=Operator]','square')
+                assert.equal(await page.locator('.chosen .in').count(),1)
+            }
             if(kind==='Trigonometry'){
                 await page.selectOption('[data-key=Operator]','atan2')
                 assert.equal(await page.locator('.chosen .in').count(),2)
