@@ -2,6 +2,20 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.39.0
+
+### Appels courts et état de session
+
+[RustSession](../extension/src/RustSession.ts) signale au worker qu’il accepte des messages texte préfixés pour les opérations `run`, `projectSource` et `chartSource` jusqu’à 4 096 unités UTF-16. Les autres messages conservent le protocole précédent. Les grandes figures utilisent toujours leurs colonnes binaires. Il n’y a pas de mémoire partagée entre l’hôte et le processus natif.
+
+Seule une répétition consécutive de la même opération et du même texte peut éviter l’aller-retour. Le texte doit tenir en 512 unités et ne contenir que des affectations de nombres littéraux terminées par un point-virgule. La réponse réussie doit être silencieuse, sans tracé et tenir en 8 192 unités. Chaque lecture reconstruit un objet à partir du JSON conservé. Une autre demande, la perte du worker ou la fermeture de la session invalide ce résultat. Les calculs dépendant du contenu de variables restent exécutés. Le [cache SVD](svd-039.md) est distinct et appartient au moteur.
+
+### Figures et simulation
+
+Le canevas tient compte de la densité de l’écran dès 1×. Cette décision réduit le suréchantillonnage sur les écrans de faible densité et peut modifier l’anticrénelage. La projection des courbes denses utilise des tableaux typés. Sur les traits continus, la simplification est locale et borne la distance projetée à 0,18 pixel physique. Les sondes gardent les points d’origine et les pointillés conservent leur chemin complet. Le rendu des surfaces réutilise les faces et leur ordre de profondeur.
+
+Pour les [systèmes raides](solveur-raide.md) linéaires admissibles, TR-BDF2 réutilise une même factorisation aux deux étapes implicites et contrôle les résidus. Les factorisations restent locales à une simulation. La voie de Newton reste disponible pour les graphes non linéaires. Le [profil thermique à deux masses](joule-boitier.md) reste expérimental.
+
 ## Version 0.38.0
 
 ### Fichiers de fonctions

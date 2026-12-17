@@ -1,5 +1,61 @@
 # Performances de MATLAB Free
 
+## Version 0.39.0 · 16 et 17 décembre 2026
+
+[Rapport interactif hors ligne](performances-0.39.0.html) · [Données brutes](benchmark-0.39.0.json) · [Référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49878827440) · [Compilation produit](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49878827392) · [Validation multiplateforme](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49880148694)
+
+### Résultats numériques et périmètre des mesures
+
+Sur Linux x64, Rust seul puis les workers portable, natif et automatique reproduisent chacun 227 sorties de MATLAB, soit 88 146 valeurs dans les tolérances. Les VSIX portable et Windows x64 réextraits reproduisent les 227 sorties dans les trois modes. Les 215 sorties communes avec la 0.38.0 ont les mêmes dimensions et écarts maximaux dans chaque mode. Les 12 nouvelles sorties de `normalize` ajoutent 122 valeurs. Les 16 cas chronométrés contrôlent séparément 149 800 valeurs.
+
+Sur l’AMD EPYC 9V74 de la référence, Rust seul devance MATLAB en médiane sur les sept scripts historiques. Le worker automatique en devance six. La SVD 40 × 40 prend 0,1562 ms en automatique contre 0,1240 ms pour MATLAB. D’autres cas du banc élargi, dont le produit vectoriel, restent défavorables. Les temps des workers incluent les communications et excluent l’interface. Ces mesures ne classent pas les environnements complets.
+
+| Démarrage Linux, ms | Premier appel p50 / p95 | Appel chaud p50 / p95 |
+|---|---:|---:|
+| Portable | 35,86 / 45,96 | 0,0376 / 0,0712 |
+| Natif | 25,86 / 29,76 | 0,1355 / 0,2404 |
+| Automatique | 36,87 / 43,49 | 0,0381 / 0,0770 |
+
+### Comparaison avec la 0.38.0
+
+Les [campagnes 1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49879917602), [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49879941247), [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49879970506), [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49879995341) et [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49880022582) comparent les deux versions sur la même machine Linux x64 dans chaque paire. Les processeurs varient entre paires. Chaque facteur est la médiane des cinq rapports de temps ancien/nouveau, indépendamment des médianes de temps. Au-dessus de 1, la 0.39.0 est plus rapide.
+
+| Cas | Portable p50 / p95 | Natif p50 / p95 |
+|---|---:|---:|
+| Petit script avec affichage, données variables | 1,181 / 1,091 | 0,971 / 1,079 |
+| Cycle de 32 SVD de taille 64 × 64 | 3,856 / 1,262 | 2,608 / 1,161 |
+
+Le petit script passe de 0,0834 à 0,0684 ms en portable et de 0,1039 à 0,1053 ms en natif. L’affectation scalaire variable avec relecture de contrôle gagne un facteur médian de 1,080 et 1,030 respectivement. La répétition consécutive d’une même affectation littérale atteint 17,52 et 39,55 grâce à la [réutilisation de la réponse](rust.md). Ce cas ne représente pas un nouveau calcul. Le [cache SVD](svd-039.md) gagne 24 Kio de capacité et évite les évictions sur le cycle de 32 matrices. Avec modification indexée, les facteurs restent proches de 1 (1,016 et 0,997). Sur la mesure de mémoire des campagnes, la médiane des pics RSS passe de 88 816 à 87 940 Kio en portable et de 70 380 à 70 508 Kio en natif.
+
+| TR-BDF2 WebAssembly direct | p50 avant → après, ms | Facteur p50 | Facteur p95 |
+|---|---:|---:|---:|
+| Boucle, 1 001 instants | 0,9535 → 0,2316 | 4,21 | 3,85 |
+| Asservissement, 2 001 instants | 2,0773 → 0,4060 | 5,09 | 5,37 |
+| Deux constantes de temps, 2 001 instants | 2,0775 → 0,3979 | 5,11 | 4,67 |
+
+Les trois cas ont une référence analytique et aucun écart observé entre versions sur 51 mesures par cas et campagne. La [factorisation réutilisée](solveur-raide.md) vise les graphes linéaires admissibles. RK4 reste proche de 1 (0,990 à 1,004). La trace longue portable recule à 0,966 et la galerie native à 0,949. Le p95 du chemin historique MFP1 de la courbe 3D portable passe de 0,709 à 2,931 ms et varie fortement entre campagnes. Avec les colonnes séparées du chemin de production, la préparation des quatre scènes gagne de 1,04 à 1,074 en médiane.
+
+### Rotation dans VS Code
+
+Deux profils isolés Windows x64, VS Code 1.150.0, accélération GPU désactivée. Le panneau de mesure utilise un canevas de 391 × 267 pixels CSS, cinq rotations de chauffe et 31 rotations clavier jusqu’au prochain rappel d’animation. Cette durée inclut l’attente du rappel. Elle ne mesure pas la présentation physique de l’image.
+
+| Scène et profil | p50 avant → après, ms | p95 avant → après, ms |
+|---|---:|---:|
+| Hélice portable | 16,8 → 16,5 | 17,85 → 17,90 |
+| Hélice natif | 16,3 → 17,2 | 17,55 → 18,55 |
+| Surface portable | 21,9 → 19,1 | 24,60 → 21,50 |
+| Surface natif | 22,9 → 20,1 | 26,95 → 21,65 |
+
+Le gain sur la surface ne s’étend pas à l’hélice native. Le rapport sépare ces mesures des essais Chromium sans fenêtre et du transfert seul. Dans le profil portable, l’aller-retour de 8 192 points 3D passe de 11,16 ms avec des tableaux à 3,54 ms en binaire, à version identique.
+
+### Reproduction
+
+Extraire l’artefact de référence et les cinq artefacts de comparaison dans des répertoires distincts. Dans le premier, placer `reference.txt` contenant le numéro du run MATLAB, `render-old.json` et `render-new.json` produits par les deux passages Chromium. Pour `webview.json`, utiliser deux clés `portable` et `native`. Pour chacune, compléter l’objet MFV_WEBVIEW avec les propriétés `figures` (MFV_FIGURES) et `rotation` (MFV_ROTATION) des journaux VS Code. Lancer [le générateur](report-039.py) depuis la racine.
+
+~~~sh
+python docs/report-039.py ref 49879917602=paire1 49879941247=paire2 49879970506=paire3 49879995341=paire4 49880022582=paire5
+~~~
+
 ## Version 0.38.0 du 16 décembre 2026
 
 [Rapport interactif hors ligne](performances-0.38.0.html) · [Données et échantillons](benchmark-0.38.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49871723367) · [Six VSIX de 99f0b99](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/49871723523)

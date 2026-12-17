@@ -17,3 +17,9 @@ Installez une seule édition de MATLAB Free avec **Extensions → … → Instal
 Si un autre outil ouvre un fichier, faites un clic droit sur celui-ci puis choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Pour un script, cette commande change le langage du document ouvert uniquement. Pour un projet mêlant Objective-C et MATLAB, conservez vos associations de fichiers et choisissez le mode de langage dans la barre d’état selon le fichier. La commande ne modifie aucun réglage global.
 
 Ouvrir un fichier ne lance pas ses calculs. Pour un premier essai, ouvrez [normalisation.m](../examples/normalisation.m) et utilisez le bouton d’exécution. Pour les formats binaires, les aperçus disponibles dépendent des structures présentes dans le fichier. [Détail des compatibilités](compatibilite.md).
+
+## Mise en forme des fichiers .m
+
+Vérifiez que la barre d’état affiche **MATLAB**. L’extension fournit une grammaire de coloration, les paires de délimiteurs et des règles d’indentation à la frappe. Pour reprendre un fichier existant, choisissez le nombre d’espaces dans la barre d’état, puis **Ctrl+Maj+P → Réindenter les lignes** (sur Mac, **Cmd+Maj+P**). Vérifiez le résultat avant d’enregistrer. L’opération peut être annulée.
+
+Les règles reconnaissent notamment les blocs `function`, `if`, `else`, `for` et `end`. Elles ne vérifient pas toute la syntaxe. Contrôlez en particulier les blocs sur une seule ligne, les matrices multilignes et les continuations `...`. La 0.39.0 ne fournit pas de formateur pour **Mettre en forme le document** ou la mise en forme à l’enregistrement. Elle ne réécrit pas les espaces entre opérateurs.

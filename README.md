@@ -18,6 +18,12 @@ Par **Marius Yvard**.
 - [Système raide](examples/raide.mdl) avec deux constantes de temps et [zéros et pôles discrets](examples/zero_pole_discret.mdl). Voir le [guide du solveur](docs/solveur-raide.md).
 - [Corps chauffé et boîtier](examples/joule_boitier.mdl) avec deux masses thermiques et [bilan énergétique expérimental](docs/joule-boitier.md).
 
+### Édition et validation
+
+Dans un fichier `.m` en mode MATLAB, la coloration et les règles d’indentation sont actives. Pour réaligner un script existant, ouvrez la palette de commandes et choisissez **Réindenter les lignes**. Cette commande laisse les opérateurs et les espaces internes tels quels. [Détails et limites](docs/ouverture.md).
+
+Les [comparaisons avec MATLAB R2025b](docs/performances.md) couvrent 227 sorties et 88 146 valeurs. Face à la 0.38.0, les trois cas raides en WebAssembly gagnent un facteur de 4,21 à 5,11. La rotation de surface passe de 21,9 à 19,1 ms dans la webview portable testée. Les gains sont moins réguliers pour l’hélice 3D et les petits scripts natifs. [Rapport interactif à ouvrir localement](docs/performances-0.39.0.html).
+
 ## Version 0.38.0
 
 - **Figures** — les [trajectoires 3D](examples/spirales.m) conservent leurs coordonnées sous forme de doubles dans Rust. En édition portable, le panneau reçoit un tampon distinct du texte et du résumé des variables.

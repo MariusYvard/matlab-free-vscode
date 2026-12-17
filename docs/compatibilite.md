@@ -42,7 +42,8 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Mesurer la rotation directement dans une webview VS Code et réduire le coût du dessin des surfaces et des vues multiples.
-2. Réduire le coût des recherches SVD sur les entrées modifiées. Isoler le p95 des petits appels portables et le temps des affectations natives.
-3. Comparer les solveurs sur des boucles raides et des événements hybrides. Étendre le bilan électrothermique à plusieurs masses avec des références indépendantes.
+1. Réduire le p95 de rotation des courbes 3D denses en natif et mesurer les grands panneaux à plusieurs densités de pixels avec GPU actif.
+2. Isoler le coût des petits scripts natifs avec affichage, des SVD sur entrées modifiées et de la sélection automatique sur matrices 40 × 40.
+3. Vérifier les systèmes raides non linéaires avec événements sur des références externes et étendre les réseaux thermiques au-delà de deux masses.
 4. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
+5. Compléter les [règles d’indentation des fichiers .m](ouverture.md) par un formateur respectant les chaînes, les transpositions, les séparateurs de matrices et les continuations.
