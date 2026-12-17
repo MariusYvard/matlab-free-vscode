@@ -19,8 +19,8 @@ uniform vec3 depth;
 uniform float diameter;
 out vec3 tint;
 void main(){
-    vec4 p = vec4(position,1.0);
-    gl_Position = vec4(dot(horizontal,p),dot(vertical,p),dot(depth,position),1.0);
+    vec4 p = vec4(position*0.5,1.0);
+    gl_Position = vec4(dot(horizontal,p),dot(vertical,p),dot(depth,p.xyz),1.0);
     gl_PointSize = diameter;
     tint = rgb(color);
 }`
@@ -37,7 +37,7 @@ void main(){
 // One visible instance per grid cell. The triangle strip has a shared diagonal,
 // but grid lines use only the four original edges. Position and depth use
 // the same orthographic transform as the CPU probe.
-const gridVertex=`#version 300 es
+const gridVertex=(regular:boolean)=>`#version 300 es
 ${lookup}
 layout(location=0) in vec3 a;
 layout(location=1) in vec3 b;
@@ -45,7 +45,7 @@ layout(location=2) in vec3 d;
 layout(location=3) in vec3 e;
 layout(location=4) in uint color;
 layout(location=5) in vec2 corner;
-uniform int rows;
+uniform ivec2 shape;
 uniform vec4 horizontal;
 uniform vec4 vertical;
 uniform vec3 depth;
@@ -53,7 +53,12 @@ out vec3 tint;
 out vec2 uv;
 void main(){
     int i=gl_VertexID;
-    vec4 p=vec4(i==0?a:i==1?b:i==2?d:e,1.0);
+    int rows=shape.x;
+    vec4 p=vec4((i==0?a:i==1?b:i==2?d:e)*0.5,1.0);
+    ${regular?`// Each corner carries just the height in its first component.
+    vec2 cell=vec2(gl_InstanceID/rows,gl_InstanceID%rows);
+    // The first local coordinate increments the row (column-major storage).
+    p.xyz=vec3((cell+corner.yx)/vec2(shape.yx-1)-0.5,p.x);`:''}
     // Four offset views share the same positions. Skip the strip at each
     // column boundary rather than joining the last row to the first.
     gl_Position=(gl_InstanceID+1)%rows==0?vec4(2.0,2.0,2.0,1.0):
@@ -79,29 +84,51 @@ void main(){
     pixel=vec4(mix(fill,line,coverage*(mesh?1.0:0.32)),1.0);
 }`
 
-function packVertices([x,y,z]:Series[],rows:number){
+// Only skip the two horizontal coordinates when every normalized point is
+// on the increasing uniform grid. Reversed axes and deformed cells retain XYZ.
+function uniformGrid([x,y]:Series[],rows:number,cols:number){
+    const tolerance=16*Number.EPSILON
+    for(let col=0;col<cols;col++){
+        const u=col/(cols-1)-.5
+        for(let row=0;row<rows;row++){
+            const k=row+col*rows
+            if(!(Math.abs(x[k]-u)<=tolerance&&Math.abs(y[k]-(row/(rows-1)-.5))<=tolerance))return false
+        }
+    }
+    return true
+}
+
+// The camera consumes coordinates in [-0.5, 0.5]. SHORT normalized to
+// [-1, 1] then halved in the vertex shader preserves both ends and zero.
+// Only the GPU copy is quantized. The CPU probe retains the full doubles.
+function packVertices([x,y,z]:Series[],rows:number,components:1|3){
     const n=x.length
-    const bytes=new Uint8Array(13*n+(rows?8:0))
-    const data=new Float32Array(bytes.buffer,0,n*3)
+    const stride=components*Int16Array.BYTES_PER_ELEMENT
+    const bytes=new Uint8Array((stride+1)*n+(rows?8:0))
+    const data=new Int16Array(bytes.buffer,0,n*components)
+    const colors=bytes.subarray(stride*n,(stride+1)*n)
     for(let i=0;i<n;i++){
-        data[i*3]=x[i]
-        data[i*3+1]=y[i]
-        data[i*3+2]=z[i]
+        if(!Number.isFinite(x[i]+y[i]+z[i]))throw Error('position')
+        if(components===3){
+            data[i*3]=Math.round(x[i]*65534)
+            data[i*3+1]=Math.round(y[i]*65534)
+        }
+        data[(i+1)*components-1]=Math.round(z[i]*65534)
     }
     // Compute the palette index from the original doubles before rounding.
     if(rows){
         for(let start=0;start<n-rows;start+=rows){
             for(let k=start;k<start+rows-1;k++){
                 const height=(z[k]+z[k+1]+z[k+rows+1]+z[k+rows])/4
-                bytes[12*n+k]=Math.round((height+.5)*255)
+                colors[k]=Math.round((height+.5)*255)
             }
         }
         // WebGL requires an enabled per-vertex attribute for instanced draws.
-        bytes.set([0,0,1,0,0,1,1,1],13*n)
+        bytes.set([0,0,1,0,0,1,1,1],(stride+1)*n)
     }else{
-        for(let i=0;i<n;i++)bytes[12*n+i]=Math.round((z[i]+.5)*255)
+        for(let i=0;i<n;i++)colors[i]=Math.round((z[i]+.5)*255)
     }
-    return bytes
+    return {bytes,stride}
 }
 
 interface CameraUniforms {
@@ -137,7 +164,9 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         canvas.addEventListener('webglcontextlost',lost)
         program=gl.createProgram()
         if(!program)throw Error('program')
-        for(const [type,source] of [[gl.VERTEX_SHADER,grid?gridVertex:vertex],[gl.FRAGMENT_SHADER,grid?gridFragment:fragment]] as const){
+        const rows=grid?model.rows!:0
+        const regular=grid&&uniformGrid(xyz,rows,model.cols!)
+        for(const [type,source] of [[gl.VERTEX_SHADER,grid?gridVertex(regular):vertex],[gl.FRAGMENT_SHADER,grid?gridFragment:fragment]] as const){
             const shader=gl.createShader(type)
             if(!shader)throw Error('shader')
             gl.shaderSource(shader,source)
@@ -157,26 +186,26 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         if(grid)gl.uniform1i(gl.getUniformLocation(program,'mesh'),mesh?1:0)
         const maxSize=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]
         const n=xyz[0].length
-        const rows=grid?model.rows!:0
-        const packed=packVertices(xyz,rows)
+        const components=regular?1:3
+        const {bytes,stride}=packVertices(xyz,rows,components)
         gl.uniform4uiv(gl.getUniformLocation(program,'swatches[0]'),palette)
         buffer=gl.createBuffer()
         if(!buffer)throw Error('buffer')
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
-        gl.bufferData(gl.ARRAY_BUFFER,packed,gl.STATIC_DRAW)
+        gl.bufferData(gl.ARRAY_BUFFER,bytes,gl.STATIC_DRAW)
         const corners=grid?4:1
         for(let i=0;i<corners;i++){
             gl.enableVertexAttribArray(i)
-            gl.vertexAttribPointer(i,3,gl.FLOAT,false,12,12*((i&1)+(i>>1)*rows))
+            gl.vertexAttribPointer(i,components,gl.SHORT,true,stride,stride*((i&1)+(i>>1)*rows))
             if(grid)gl.vertexAttribDivisor(i,1)
         }
         gl.enableVertexAttribArray(corners)
-        gl.vertexAttribIPointer(corners,1,gl.UNSIGNED_BYTE,1,12*n)
+        gl.vertexAttribIPointer(corners,1,gl.UNSIGNED_BYTE,1,stride*n)
         if(grid){
             gl.vertexAttribDivisor(corners,1)
-            gl.uniform1i(gl.getUniformLocation(program,'rows'),rows)
+            gl.uniform2i(gl.getUniformLocation(program,'shape'),rows,model.cols!)
             gl.enableVertexAttribArray(5)
-            gl.vertexAttribPointer(5,2,gl.UNSIGNED_BYTE,false,2,13*n)
+            gl.vertexAttribPointer(5,2,gl.UNSIGNED_BYTE,false,2,(stride+1)*n)
         }
         gl.enable(gl.DEPTH_TEST)
         gl.depthFunc(gl.LEQUAL)

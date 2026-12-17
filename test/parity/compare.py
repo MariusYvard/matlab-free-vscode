@@ -63,6 +63,11 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 43)):
                               'singletonReverse secondAxis complexReverse rotatedComplex rollRows rollBoth '
                               'rollVector rollPage rollThird permutedPages restoredPages expandedAxes '
                               'permuteComplex logicalMirror logicalOrder')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 44)):
+    groups['cumulative'] = ('highColumns lowColumns highRows lowRows backHigh backLow backSum '
+                            'backProduct pageHigh pageLow pageSum pageProduct middleHigh autoSum '
+                            'complexHigh complexLow logicalHigh logicalLow lineHigh unchanged '
+                            'missingHigh missingLow missingSum missingProduct')
 results = {}
 
 def compare(name, expected, actual):

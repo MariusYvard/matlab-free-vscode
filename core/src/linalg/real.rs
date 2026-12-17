@@ -1,4 +1,4 @@
-//! Native singular values only, for finite real matrices with at most 256
+//! Real singular values only, for finite real matrices with at most 256
 //! rows and columns. Householder reduction and implicit QR work directly
 //! on the matrix and its bidiagonal form. No normal equations are formed.
 use super::M;

@@ -321,12 +321,15 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         ("conv2", 2..=4) => crate::signal::conv2(args),
         ("hilbert", 1 | 2) => crate::fourier::hilbert(args),
+        ("cummin" | "cummax" | "cumsum" | "cumprod", 1..=4) => {
+            crate::signal::cumulative::call(name, args)
+        }
         ("conv", 2 | 3)
         | ("xcorr", 1 | 2)
         | ("polyval", 2)
         | ("interp1", 3 | 4)
         | ("trapz" | "cumtrapz", 1..=3)
-        | ("blackman" | "hann" | "hamming" | "cumsum" | "cumprod" | "rms", 1 | 2)
+        | ("blackman" | "hann" | "hamming" | "rms", 1 | 2)
         | ("tukeywin" | "gausswin" | "blackmanharris", 1 | 2)
         | ("diff", 1..=3)
         | ("movsum" | "movmean" | "movmin" | "movmax", 2..=6)

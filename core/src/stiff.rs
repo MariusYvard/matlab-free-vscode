@@ -2,8 +2,81 @@
 //! diagonal coefficient for gamma = 2 - sqrt(2). No state is committed on failure.
 use crate::Result;
 use nalgebra::{DMatrix, DVector};
-type Factors = nalgebra::LU<f64, nalgebra::Dyn, nalgebra::Dyn>;
 type Rhs<'a> = dyn FnMut(f64, &[f64]) -> Result<Vec<f64>> + 'a;
+
+enum Factors {
+    One(f64),
+    Two {
+        swap: bool,
+        first: f64,
+        upper: f64,
+        ratio: f64,
+        last: f64,
+    },
+    General(nalgebra::LU<f64, nalgebra::Dyn, nalgebra::Dyn>),
+}
+
+impl Factors {
+    fn new(a: &DMatrix<f64>, alpha: f64) -> Self {
+        let n = a.nrows();
+        let entry = |i: usize, j: usize| {
+            let id = if i == j { 1. } else { 0. };
+            id - alpha * a[(i, j)]
+        };
+        match n {
+            1 => Self::One(entry(0, 0)),
+            2 => {
+                let swap = entry(1, 0).abs() > entry(0, 0).abs();
+                let p = usize::from(swap);
+                let first = entry(p, 0);
+                let upper = entry(p, 1);
+                let ratio = if first == 0. {
+                    0.
+                } else {
+                    entry(1 - p, 0) / first
+                };
+                let last = entry(1 - p, 1) - ratio * upper;
+                Self::Two {
+                    swap,
+                    first,
+                    upper,
+                    ratio,
+                    last,
+                }
+            }
+            _ => Self::General(DMatrix::from_fn(n, n, entry).lu()),
+        }
+    }
+
+    fn solve_mut(&self, rhs: &mut DVector<f64>) -> bool {
+        match *self {
+            Self::One(d) => {
+                if d == 0. {
+                    return false;
+                }
+                rhs[0] /= d;
+            }
+            Self::Two {
+                swap,
+                first,
+                upper,
+                ratio,
+                last,
+            } => {
+                if first == 0. || last == 0. {
+                    return false;
+                }
+                if swap {
+                    rhs.as_mut_slice().swap(0, 1);
+                }
+                rhs[1] = (rhs[1] - ratio * rhs[0]) / last;
+                rhs[0] = (rhs[0] - upper * rhs[1]) / first;
+            }
+            Self::General(ref lu) => return lu.solve_mut(rhs),
+        }
+        true
+    }
+}
 
 /// Per-simulation storage for x' = A x + b(t), with a fixed state matrix.
 /// The generic Newton path below is retained for all other systems.
@@ -12,17 +85,21 @@ pub(crate) struct Linear {
     factors: Vec<(f64, Factors)>,
     base: Vec<f64>,
     guess: Vec<f64>,
+    rate: Vec<f64>,
+    held_input: bool,
     change: DVector<f64>,
 }
 
 impl Linear {
-    pub(crate) fn new(a: DMatrix<f64>) -> Self {
+    pub(crate) fn new(a: DMatrix<f64>, held_input: bool) -> Self {
         let n = a.nrows();
         Self {
             a,
             factors: Vec::new(),
             base: vec![0.; n],
             guess: vec![0.; n],
+            rate: vec![0.; n],
+            held_input,
             change: DVector::zeros(n),
         }
     }
@@ -45,21 +122,18 @@ impl Linear {
             .iter()
             .position(|(key, _)| *key == alpha)
             .unwrap_or_else(|| {
-                let matrix = DMatrix::from_fn(n, n, |i, j| {
-                    let id = if i == j { 1. } else { 0. };
-                    id - alpha * self.a[(i, j)]
-                });
                 if self.factors.len() == 16 {
                     self.factors.remove(0);
                 }
-                self.factors.push((alpha, matrix.lu()));
+                self.factors.push((alpha, Factors::new(&self.a, alpha)));
                 self.factors.len() - 1
             });
         let lu = &self.factors[pos].1;
         let (base, guess, change) = (&mut self.base, &mut self.guess, &mut self.change);
-        rhs(t, x, base)?;
+        let rate = &mut self.rate;
+        rhs(t, x, rate)?;
         for i in 0..n {
-            base[i] = x[i] + alpha * base[i];
+            base[i] = x[i] + alpha * rate[i];
         }
         guess.copy_from_slice(x);
         for stage in 0..2 {
@@ -72,10 +146,15 @@ impl Linear {
             // Use the full graph for the residual, including constant and
             // step inputs. Refine if needed under the original Newton bound.
             for attempt in 0..10 {
-                rhs(at, guess, change.as_mut_slice())?;
+                // The initial guess is exactly the state of the previous
+                // evaluation. Retain its derivative only for held inputs.
+                // Never reuse a derivative across steps or event boundaries.
+                if !self.held_input || attempt != 0 {
+                    rhs(at, guess, rate)?;
+                }
                 let mut converged = true;
                 for i in 0..n {
-                    change[i] = base[i] + alpha * change[i] - guess[i];
+                    change[i] = base[i] + alpha * rate[i] - guess[i];
                     if !change[i].is_finite() {
                         return Err("Résidu implicite non fini".into());
                     }
@@ -264,6 +343,48 @@ pub fn step(x: &mut [f64], t: f64, end: f64, f: &mut Rhs<'_>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_rates_reuse_only_the_initial_guess_inside_one_interval() {
+        let run = |held| {
+            let mut solver = Linear::new(DMatrix::from_element(1, 1, -2.), held);
+            let mut x = [1.];
+            let mut calls = 0;
+            for (t, end, forcing) in [(0., 0.125, 0.), (0.125, 0.25, 4.)] {
+                solver
+                    .step(&mut x, t, end, |_, y, d| {
+                        d[0] = forcing - 2. * y[0];
+                        calls += 1;
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(solver.factors.len(), 1);
+            (x, calls)
+        };
+        let (x, calls) = run(true);
+        let (reference, all_calls) = run(false);
+        assert_eq!(x, reference);
+        assert_eq!((calls, all_calls), (6, 10));
+    }
+
+    #[test]
+    fn cached_factors_pivot_reject_singular_and_solve_larger_systems() {
+        for n in 1..=4 {
+            let mut a = DMatrix::identity(n, n) * -2.;
+            if n > 1 {
+                a[(0, 0)] = 1.;
+                a[(1, 0)] = -4.;
+                a[(0, 1)] = 0.5;
+            }
+            let x = DVector::from_fn(n, |i, _| (i + 1) as f64);
+            let mut b = &x - &a * &x;
+            let lu = Factors::new(&a, 1.);
+            assert!(lu.solve_mut(&mut b));
+            assert_eq!(x, b);
+            assert!(!Factors::new(&DMatrix::identity(n, n), 1.).solve_mut(&mut b));
+        }
+    }
 
     #[test]
     fn newton_backtracks_on_a_saturating_rate_without_committing_failed_steps() {

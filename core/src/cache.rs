@@ -12,6 +12,7 @@ use crate::{
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
+    elimination: Option<(Matrix, crate::matrix::Elimination)>,
     product: Option<(Matrix, Matrix, Data)>,
     fft: Option<(bool, Matrix, Data)>,
     trig: [Trig; 2],
@@ -133,7 +134,28 @@ impl Cache {
                         }
                     }
                     let pair = (x.clone(), y.clone());
-                    let result = a.binary(op, b)?;
+                    let result = if op == "\\"
+                        && x.rows == x.cols
+                        && y.rows == x.rows
+                        && x.data.capacity() <= 65536
+                        && x.rows <= 256
+                    {
+                        // Only the coefficient matrix determines pivot selection.
+                        // A new RHS always runs both triangular substitutions.
+                        if !self
+                            .elimination
+                            .as_ref()
+                            .is_some_and(|(key, _)| same(key, x))
+                        {
+                            let factors = x.clone().factor()?;
+                            self.elimination = Some((x.clone(), factors));
+                        }
+                        let (_, factors) =
+                            self.elimination.as_ref().expect("factor just installed");
+                        Data::Num(factors.apply(y.clone()))
+                    } else {
+                        a.binary(op, b)?
+                    };
                     self.dense = Some((op.to_owned(), pair.0, pair.1, result.clone()));
                     return Ok(result);
                 }
@@ -165,6 +187,49 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pivot_reuse_tracks_matrix_contents_and_multiple_complex_rhs() {
+        use crate::matrix::Z;
+        let mut cache = Cache::default();
+        let mut a = Matrix::new(19, 19, |i, j| {
+            Z::new(
+                if i == (j + 7) % 19 {
+                    20.
+                } else {
+                    ((i + j) as f64).sin()
+                },
+                (i * j) as f64 / 500.,
+            )
+        })
+        .unwrap();
+        for step in 0..5 {
+            if step == 2 {
+                a.data[123].re += 3.;
+            }
+            let x = Matrix::new(19, step + 1, |i, j| {
+                Z::new((i + j + step) as f64, j as f64 - 1.)
+            })
+            .unwrap();
+            let b = a.clone().binary("*", x.clone()).unwrap();
+            let actual = cache
+                .binary(Data::Num(a.clone()), "\\", Data::Num(b))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert_eq!(actual.cols, x.cols);
+            assert!(actual
+                .data
+                .iter()
+                .zip(&x.data)
+                .all(|(u, v)| (*u - *v).norm() < 1e-11));
+            assert!(same(&cache.elimination.as_ref().unwrap().0, &a));
+        }
+        let zero = Matrix::new(19, 19, |_, _| 0.).unwrap();
+        assert!(cache
+            .binary(Data::Num(zero), "\\", Data::Num(a.clone()))
+            .is_err());
+        assert!(same(&cache.elimination.as_ref().unwrap().0, &a));
+    }
     #[test]
     fn grids_share_storage_after_admission_but_not_mutations() {
         let mut cache = Cache::default();

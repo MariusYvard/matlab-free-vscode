@@ -8,7 +8,6 @@ use nalgebra::{
     DMatrix,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 mod real;
 pub(crate) mod systems;
 
@@ -497,7 +496,6 @@ fn standard_norm(m: &M, order: f64) -> Result<f64> {
 }
 
 fn real_values(m: &M) -> Result<Vec<f64>> {
-    #[cfg(not(target_arch = "wasm32"))]
     if m.rows.min(m.cols) >= 12 {
         if let Some(s) = real::spectrum(m) {
             return Ok(s);
@@ -852,7 +850,6 @@ mod tests_spectrum {
         );
         assert!(cache.lookup(&diagonal_input(256, 1.)).is_none());
     }
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn implicit_qr_matches_general_svd_on_changing_real_matrices() {
         for (r, c) in [(12, 12), (40, 40), (23, 56), (67, 32), (128, 96)] {
@@ -876,7 +873,6 @@ mod tests_spectrum {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn almost_singular_inputs_keep_general_svd_and_rank_tolerance() {
         let m = M::new(16, 16, |i, j| match (i, j) {

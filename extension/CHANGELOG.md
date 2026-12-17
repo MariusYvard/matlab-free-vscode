@@ -1,5 +1,14 @@
 # Historique
 
+## 0.44.0
+
+- Réutilisation des pivots et des coefficients d’élimination pour un système carré dont seul le second membre change.
+- Transmission des variables et de la première commande matricielle en un seul message. Réinitialisation de l’instance scalaire avant réemploi.
+- Calcul des valeurs singulières réelles par réduction de Householder et itérations QR en WebAssembly avec reprise par le solveur général en cas de difficulté numérique.
+- Positions 3D quantifiées sur 16 bits et reconstruction des axes des grilles régulières dans WebGL 2. Les sondes conservent les coordonnées d’origine.
+- Ajout de `cummax` et `cummin`. Extension des cumuls aux axes multidimensionnels, au parcours inverse et aux valeurs manquantes.
+- Améliorations de TR-BDF2 pour les systèmes linéaires, des blocs scalaires et des conversions d’unités thermiques.
+
 ## 0.43.0
 
 - Partage de la classification réelle ou complexe des matrices et réemploi du dernier produit élément par élément lorsque les deux tampons restent identiques.

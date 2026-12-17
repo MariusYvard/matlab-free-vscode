@@ -31,6 +31,8 @@ export class RustSession {
 
     private worker?: Worker
     private local?: ScalarSession
+    // At most one instance per session. A spare is cleared before reuse.
+    private spare?: ScalarSession
     private empty=true
     private allowLocal?:boolean
     // Reapplying the same literal settings cannot change the workspace.
@@ -129,6 +131,7 @@ export class RustSession {
     // The session queue has one in-flight request. Keep the port listeners
     // for the lifetime of the worker instead of recreating them per statement.
     private pending?: {
+        handoff?: boolean
         literal?:string
         operation:Operation|'runtime'
         timer:NodeJS.Timeout
@@ -167,6 +170,9 @@ export class RustSession {
             if(this.worker!==worker||!request)return
             this.pending=undefined
             clearTimeout(request.timer)
+            // A script can fail after a successful import. The worker then
+            // owns the last committed workspace, including the scalar values.
+            if(request.handoff && !message?.importFailed)this.retireScalars()
             if(error)return request.reject(Error(error))
             const op=request.operation
             if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource'||op==='sequence')){
@@ -186,22 +192,27 @@ export class RustSession {
             'Délai de démarrage dépassé (30 s)':'Délai de calcul dépassé (10 s)')),starting?30000:10000)
     }
 
+    private retireScalars(){
+        if(this.local)this.spare=this.local
+        this.local=undefined
+    }
+
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
+        const last=this.literals
+        if(last && last.operation===operation && last.source===data)
+            return Promise.resolve(JSON.parse(last.json))
+        this.literals=undefined
         const source=typeof data==='string' && (operation==='run'||operation==='projectSource'||operation==='chartSource')
             ?data:undefined
         if(source!==undefined && source.length<=64 && /^\s*clear\s*;?\s*$/.test(source)){
             return this.send(operation,data).then(reply=>{
                 this.empty=true
-                this.local=undefined
+                this.retireScalars()
                 return reply
             })
         }
         if(this.local){
-            const last=this.literals
-            if(last && last.operation===operation && last.source===source)
-                return Promise.resolve(JSON.parse(last.json))
-            this.literals=undefined
             if(operation==='runtime')return Promise.resolve({engine:'wasm',last:'wasm',reason:'WebAssembly · scalaires locaux'})
             if(operation==='save')return Promise.resolve(this.local.save())
             if(operation==='getMatrix' && typeof data==='string')return Promise.resolve(this.local.matrix(data))
@@ -210,6 +221,13 @@ export class RustSession {
             this.allowLocal ??= RustSession.preferWasm() || RustSession.automatic() ||
                 !existsSync(join(__dirname,process.platform==='win32'?'mfv-worker.exe':'mfv-worker'))
             if(this.allowLocal){
+                if(!this.local && this.spare){
+                    const lane=this.spare
+                    this.spare=undefined
+                    lane.run('clear')
+                    this.local=lane
+                    this.empty=false
+                }
                 if(this.local){
                     const reply=this.local.run(source)
                     if(!reply.text && constantSettings(source))
@@ -226,30 +244,25 @@ export class RustSession {
                 })
             }
         }
-        // A single MAT snapshot hands off the complete bounded workspace.
-        // Keep the original until the worker has acknowledged the import.
-        if(this.local){
-            return this.send('load',this.local.save(),true).then(()=>{
-                this.local=undefined
-                return this.send(operation,data,transfer)
-            })
-        }
+        // The snapshot travels with the first non-scalar request. Keep
+        // ownership until the reply confirms that the import succeeded.
         if(operation!=='runtime')this.empty=false
-        return this.send(operation,data,transfer)
+        return this.send(operation,data,transfer,this.local?.save())
     }
 
-    private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
+    private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false, snapshot?:Uint8Array): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
-        const last=this.literals
-        if(last&&this.worker&&operation===last.operation&&data===last.source)
-            return Promise.resolve(JSON.parse(last.json))
-        this.literals=undefined
         const starting=!this.worker||operation==='runtime'
         const worker=this.worker??=this.start()
         return new Promise((resolve,reject)=>{
             this.pending={operation,resolve,reject,timer:this.timeout(worker,starting)}
             try{
-                if(operation==='sequence'&&transfer&&typeof data==='string'){
+                if(snapshot && snapshot.buffer instanceof ArrayBuffer){
+                    this.pending.handoff=true
+                    const buffers=[snapshot.buffer]
+                    if(transfer && data instanceof Uint8Array && data.buffer instanceof ArrayBuffer)buffers.push(data.buffer)
+                    worker.postMessage({operation,data,snapshot},buffers)
+                }else if(operation==='sequence'&&transfer&&typeof data==='string'){
                     worker.postMessage('s'+data)
                 }else if(typeof data==='string' && data.length<=4096 &&
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
@@ -270,6 +283,7 @@ export class RustSession {
     dispose() {
         this.disposed = true
         this.local=undefined
+        this.spare=undefined
         this.literals=undefined
         void this.worker?.terminate()
     }

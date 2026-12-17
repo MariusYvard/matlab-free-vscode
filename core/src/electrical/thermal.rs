@@ -1,6 +1,30 @@
 //! Unit conversions stay at the boundary. All nodal temperatures are kelvins.
 use super::{foundation::number, BTreeMap, Result, Value};
 
+pub(super) fn resistance(p: &Value, bind: &Value) -> Result<f64> {
+    let r = match p["R_unit"].as_str() {
+        Some(unit @ ("K/kW" | "mK/W")) => number(p, "R", unit, bind)? * 1e-3,
+        Some("K/mW") => number(p, "R", "K/mW", bind)? * 1e3,
+        _ => number(p, "R", "K/W", bind)?,
+    };
+    if r <= 0. || !r.is_finite() || !r.recip().is_finite() {
+        return Err("Résistance thermique positive et finie attendue".into());
+    }
+    Ok(r)
+}
+
+pub(super) fn heat_flow(p: &Value, bind: &Value) -> Result<f64> {
+    let watts = match p["heat_flow_unit"].as_str() {
+        Some("mW") => number(p, "heat_flow", "mW", bind)? * 1e-3,
+        Some("kW") => number(p, "heat_flow", "kW", bind)? * 1e3,
+        _ => number(p, "heat_flow", "W", bind)?,
+    };
+    if !watts.is_finite() {
+        return Err("Puissance thermique finie requise".into());
+    }
+    Ok(watts)
+}
+
 pub(super) fn capacity(p: &Value, bind: &Value) -> Result<f64> {
     let m = match p["mass_unit"].as_str() {
         Some("g") => number(p, "mass", "g", bind)? * 1e-3,

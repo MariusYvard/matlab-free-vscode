@@ -1,6 +1,7 @@
 // Run from extension/: node test/gpu.cjs PATH_TO_EXTRACTED_OUT [results.json]
 // The isolated test browser defaults to software WebGL. MFV_GPU_DEVICE=hardware
 // selects Direct3D 11 on Windows. Do not pass these options to VS Code.
+// With MFV_GPU_COMPACT=1 set MFV_GPU_FORMAT=float32 for the 0.43 VSIX.
 const {chromium}=require('playwright')
 const {buildSync}=require('esbuild')
 const assert=require('node:assert/strict')
@@ -21,7 +22,7 @@ async function main(){
         const errors=[]
         page.on('pageerror',e=>errors.push(e.message))
         await page.setContent('<!doctype html><style>'+styles.exports.viewerStyle+'</style><body><div id="plot-region"></div>')
-        await page.evaluate(()=>{
+        await page.evaluate(float32=>{
             let rev=0
             window.acquireVsCodeApi=()=>({postMessage:m=>window.ready=m.type})
             const get=HTMLCanvasElement.prototype.getContext
@@ -46,18 +47,63 @@ async function main(){
                 window.upload={calls:0,geometry:0,palette:0}
                 return window.gl=get.call(this,type,...args)
             }
-            window.scene=(n,kind='scatter3')=>{
+            // Read back the actual GPU input buffer outside the timed runs.
+            window.verifyVertices=(n,rows=0,regular=false)=>{
+                const components=regular?1:3
+                const stride=float32?12:components*2
+                const bytes=new Uint8Array(gl.getBufferParameter(gl.ARRAY_BUFFER,gl.BUFFER_SIZE))
+                gl.getBufferSubData(gl.ARRAY_BUFFER,0,bytes)
+                const positions=float32?new Float32Array(bytes.buffer,0,3*n):new Int16Array(bytes.buffer,0,components*n)
+                const count=rows?4:1
+                for(let i=0;i<count;i++){
+                    if(gl.getVertexAttrib(i,gl.VERTEX_ATTRIB_ARRAY_TYPE)!==(float32?gl.FLOAT:gl.SHORT)
+                        ||gl.getVertexAttrib(i,gl.VERTEX_ATTRIB_ARRAY_NORMALIZED)!==(!float32)
+                        ||gl.getVertexAttrib(i,gl.VERTEX_ATTRIB_ARRAY_SIZE)!==components
+                        ||gl.getVertexAttrib(i,gl.VERTEX_ATTRIB_ARRAY_STRIDE)!==stride)throw Error('Vertex format mismatch')
+                }
+                let maxError=0,z
+                for(let axis=0;axis<3;axis++){
+                    const source=window.sourceXYZ.subarray(axis*n,(axis+1)*n)
+                    const low=Math.min(...source),high=Math.max(...source)
+                    const normalized=source.map(v=>high===low?0:(v-low)/(high-low)-.5)
+                    for(let i=0;i<n;i++){
+                        const v=normalized[i]
+                        if(regular&&axis<2){
+                            const t=axis?(i%rows)/(rows-1):Math.floor(i/rows)/(n/rows-1)
+                            if(Math.abs(t-.5-v)>1e-14)throw Error('Nonuniform axis')
+                            continue
+                        }
+                        const raw=positions[regular?i:3*i+axis]
+                        const actual=float32?raw:raw/65534
+                        const error=Math.abs(actual-v)
+                        if(float32?Math.fround(v)!==raw:error>1/131068+1e-15)throw Error('Vertex error '+error)
+                        if((v===0||Math.abs(v)===.5)&&actual!==v)throw Error('Vertex endpoint')
+                        maxError=Math.max(maxError,error)
+                    }
+                    if(axis===2)z=normalized
+                }
+                for(let k=0;k<n-rows;k++){
+                    if(rows&&(k+1)%rows===0)continue
+                    const v=rows?(z[k]+z[k+1]+z[k+rows+1]+z[k+rows])/4:z[k]
+                    if(bytes[stride*n+k]!==Math.round((v+.5)*255))throw Error('Color index mismatch')
+                }
+                const offsets=Array.from({length:rows?6:2},(_,i)=>gl.getVertexAttribOffset(i,gl.VERTEX_ATTRIB_ARRAY_POINTER))
+                return {maxError,offsets,size:bytes.length,error:gl.getError()}
+            }
+            window.scene=(n,kind='scatter3',offset=0)=>{
                 const points=new Float64Array(3*n)
                 let seed=5
                 for(let i=0;i<3;i++){
                     const base=i*n
                     points[base]=-1
                     points[base+1]=1
+                    points[base+2]=(i+1)*offset
                     for(let j=3;j<n;j++){
                         seed=(Math.imul(seed,1664525)+1013904223)>>>0
                         points[base+j]=seed/2147483648-1
                     }
                 }
+                window.sourceXYZ=points.slice()
                 const spec=[{kind,x:n,y:n,z:n}]
                 window.dispatchEvent(new MessageEvent('message',{data:{type:'figures',revision:++rev,spec,values:points.buffer}}))
             }
@@ -94,7 +140,7 @@ async function main(){
                 }
                 return {draw:stats(draw),readback:stats(readback)}
             }
-        })
+        },process.env.MFV_GPU_FORMAT==='float32')
         await page.addScriptTag({content:script})
         assert.equal(await page.evaluate(()=>window.ready),'figuresReady')
         const results={browser:browser.version(),unit:'ms',scenes:{}}
@@ -123,7 +169,14 @@ async function main(){
             record.upload=await page.evaluate(()=>window.upload)
             record.webgl=await page.evaluate(()=>turns())
             assert.deepEqual(await page.evaluate(()=>window.upload),record.upload)
-            if(process.env.MFV_GPU_COMPACT==='1')assert.deepEqual(record.upload,{calls:2,geometry:13*count,palette:1024})
+            if(process.env.MFV_GPU_COMPACT==='1'){
+                const stride=process.env.MFV_GPU_FORMAT==='float32'?12:6
+                const geometry=(stride+1)*count
+                assert.deepEqual(record.upload,{calls:2,geometry,palette:1024})
+                const {maxError,...actual}=await page.evaluate(n=>verifyVertices(n),count)
+                assert.deepEqual(actual,{offsets:[0,stride*count],size:geometry,error:0})
+                record.maxError=maxError
+            }
             console.log(count,'scatter3 transfer',record.upload)
             assert.equal(await toggle.getAttribute('aria-pressed'),'true')
             console.log(count,results.renderer,record.webgl.readback.p50,record.webgl.readback.p95)
@@ -198,6 +251,14 @@ async function main(){
             await toggle.click()
             await page.evaluate(()=>settle())
             await compare(gpu,'retry')
+            // These coordinates round to zero on the 16-bit GPU copy.
+            // The probe must still display all three original measurements.
+            await page.evaluate(async()=>{scene(3,'scatter3',1e-6);await settle()})
+            await toggle.click()
+            await page.evaluate(()=>settle())
+            assert.equal(await toggle.getAttribute('aria-pressed'),'true')
+            await page.mouse.move(centre.x,centre.y)
+            assert.match(await page.locator('.probe:visible').innerText({timeout:3000}),/X\s+0\.000001\s+Y\s+0\.000002\s+Z\s+0\.000003/)
             await page.setViewportSize({width:330,height:580})
             await page.evaluate(async()=>{document.body.className='vscode-dark';await settle();await settle()})
             assert.equal(await toggle.getAttribute('aria-pressed'),'true')

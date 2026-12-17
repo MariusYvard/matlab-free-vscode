@@ -91,9 +91,10 @@ pub(super) fn simulate(
                     json!({"c":cap.to_string(),"vc":temp.to_string()}),
                 )
             }
-            (Thermal, "Thermal Resistance") => {
-                ("Resistor", json!({"R":pos("R","K/W")?.to_string()}))
-            }
+            (Thermal, "Thermal Resistance") => (
+                "Resistor",
+                json!({"R":thermal::resistance(p, bind)?.to_string()}),
+            ),
             (Thermal, "Conductive Heat Transfer") if thermal::tabulated(p) => continue,
             (Thermal, "Conductive Heat Transfer") => {
                 let r = thermal::conduction(&id, p, bind, pins)?;
@@ -111,7 +112,7 @@ pub(super) fn simulate(
             }
             (Thermal, "Heat Flow Rate Source") => (
                 "DC Current Source",
-                json!({"i0":get("heat_flow","W")?.to_string()}),
+                json!({"i0":thermal::heat_flow(p, bind)?.to_string()}),
             ),
             (Thermal, "Controlled Heat Flow Rate Source")
             | (Translation, "Ideal Force Source")

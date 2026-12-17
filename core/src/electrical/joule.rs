@@ -248,11 +248,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         terminals += 2;
         match typ.as_str() {
             "Thermal Resistance" => {
-                let r = number(params, "R", "K/W", bind)?;
-                if r <= 0. || !r.recip().is_finite() {
-                    return Err("Résistance thermique positive et finie attendue".into());
-                }
-                path.conductance += r.recip();
+                path.conductance += thermal::resistance(params, bind)?.recip();
             }
             "Conductive Heat Transfer" if thermal::tabulated(params) => {
                 let mut table = thermal::Table::read(id, params, bind, pins)?;
@@ -384,7 +380,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             matrix
                 .iter()
                 .all(|v| v.is_finite())
-                .then(|| crate::stiff::Linear::new(matrix))
+                .then(|| crate::stiff::Linear::new(matrix, true))
         } else {
             None
         };

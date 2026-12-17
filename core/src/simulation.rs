@@ -642,6 +642,9 @@ fn parse(
             "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
             "simulink/MathOperations/MathFunction" => "Math",
             "simulink/MathOperations/Sqrt" => "Sqrt",
+            "simulink/MathOperations/UnaryMinus" => "UnaryMinus",
+            "simulink/MathOperations/Sum" => "Sum",
+            "simulink/MathOperations/MinMax" => "MinMax",
             _ => kind,
         };
         kind = match path.rsplit('/').next() {
@@ -1212,11 +1215,12 @@ fn parse(
             )
         }
         "Gain" => (Op::Gain(num("Gain", 1.)?), 1),
+        "UnaryMinus" => (Op::Gain(-1.), 1),
         "Sum" | "Add" => {
             let signs = prop("Inputs").unwrap_or("++").trim();
             let weights = if let Ok(n) = signs.parse::<usize>() {
-                if !(2..=32).contains(&n) {
-                    return Err("Somme de 2 à 32 entrées scalaires attendue".into());
+                if !(1..=32).contains(&n) {
+                    return Err("Somme de 1 à 32 entrées scalaires attendue".into());
                 }
                 vec![1.; n]
             } else {

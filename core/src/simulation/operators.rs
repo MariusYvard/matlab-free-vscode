@@ -275,7 +275,11 @@ impl Formula {
                     "max" => false,
                     _ => return Err("Minimum ou maximum attendu".into()),
                 }),
-                pins()?,
+                if prop("Inputs") == Some("1") {
+                    1
+                } else {
+                    pins()?
+                },
             ),
             "Logic" => {
                 let op = prop("Operator").unwrap_or("AND");

@@ -202,6 +202,10 @@ if (!MFV_TARGET || workerData?.wasm) {
     parentPort!.on('message', message => {
         try {
             const {operation,data}=unpack(message)
+            if(message.snapshot!==undefined){
+                try { core.call('load',message.snapshot) }
+                catch(e){ return parentPort!.postMessage({error:(e as Error).message,importFailed:true}) }
+            }
             const result = operation === 'runtime' ? info : core.call(operation, data)
             respond({result})
         } catch (e) {
@@ -214,6 +218,13 @@ if (!MFV_TARGET || workerData?.wasm) {
         queue = queue.then(async () => {
             try {
                 const request=unpack(message)
+                if(message.snapshot!==undefined){
+                    const load={operation:'load' as const,data:message.snapshot}
+                    try {
+                        const reply=await (workerData?.auto ? automatic(load) : executeNative(load))
+                        if('error' in reply)return parentPort!.postMessage({error:reply.error,importFailed:true})
+                    } catch(e) {return parentPort!.postMessage({error:(e as Error).message,importFailed:true})}
+                }
                 respond(await (workerData?.auto ? automatic(request) : executeNative(request)))
             }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }

@@ -43,12 +43,16 @@ impl Plan {
                 Op::Formula(super::operators::Formula::Bias(value)) => {
                     Signal::Bias(b.inputs[0], *value)
                 }
+                Op::Formula(super::operators::Formula::MinMax(_)) if b.inputs.len() == 1 => {
+                    Signal::Gain(b.inputs[0], 1.)
+                }
                 Op::Formula(_) | Op::Saturate(..) | Op::DeadZone(..) => {
                     nonlinear = true;
                     Signal::Nonlinear
                 }
                 Op::Gain(g) => Signal::Gain(b.inputs[0], *g),
                 Op::Sum(weights) => match (b.inputs.as_slice(), weights.as_slice()) {
+                    (&[a], &[p]) => Signal::Gain(a, p),
                     (&[a, b], &[p, q]) => Signal::Sum2(a, b, p, q),
                     (&[a, b, c], &[p, q, r]) => Signal::Sum3(a, b, c, p, q, r),
                     _ => return None,
@@ -97,9 +101,15 @@ impl Plan {
             self.rhs(blocks, &v, &x, a.column_mut(i).as_mut_slice());
             x[i] = 0.;
         }
+        // A step has a fixed side for this entire interval, selected by
+        // the event probe. Ramps and sinusoids use the actual stage time.
+        let held = !self
+            .outputs
+            .iter()
+            .any(|(_, signal)| matches!(signal, Signal::Ramp(..) | Signal::Sine(..)));
         a.iter()
             .all(|v| v.is_finite())
-            .then(|| crate::stiff::Linear::new(a))
+            .then(|| crate::stiff::Linear::new(a, held))
     }
 
     pub(super) fn eval(&self, blocks: &[Block], v: &mut [f64], x: &[f64], t: f64, event: f64) {

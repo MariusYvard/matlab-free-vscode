@@ -6,6 +6,42 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.44 scalar instance reuse and a single worker request for the first matrix',async t=>{
+    for(const automatic of [false,true]){
+        const {RustSession}=bundle('RustSession')
+        RustSession.preferWasm=()=>!automatic
+        RustSession.automatic=()=>automatic
+        const s=new RustSession()
+        t.after(()=>s.dispose())
+        const run=source=>s.call('run',source)
+        await run('clear')
+        const worker=s.worker,post=worker.postMessage.bind(worker)
+        let packets=0
+        worker.postMessage=(...args)=>{packets++;return post(...args)}
+        await run('x=4; y=3;')
+        const lane=s.local
+        assert.ok(lane)
+        assert.equal((await run('v=x+(1:4);disp(sum(v)+y)')).text,'29\n')
+        assert.equal(packets,1)
+        await run('clear')
+        const result=await run('x=7;')
+        assert.equal(s.local,lane)
+        assert.deepEqual(result.vars.map(v=>v.name),['x'])
+        const save=s.local.save.bind(s.local)
+        s.local.save=()=>Uint8Array.of(1,2,3)
+        await assert.rejects(run('v=x+(1:4);'))
+        assert.equal(s.local,lane)
+        s.local.save=save
+        assert.equal((await run('disp(x)')).text,'7\n')
+        await s.setMatrix('v',2,1,new Float64Array([2,4]))
+        assert.equal((await run('disp(x+sum(v))')).text,'13\n')
+        await run('clear')
+        await run('a=42;')
+        await run('clear')
+        assert.deepEqual((await run('q=1;')).vars.map(v=>v.name),['q'])
+    }
+})
+
 test('0.43 scalar execution admits only bounded expressions over known names',()=>{
     const {acceptsScalars}=bundle('ScalarSession')
     assert.ok(acceptsScalars('a=3; b=a^2+2*a; disp(b)'))

@@ -1,5 +1,6 @@
 //! Dense vectors and first non-singleton matrix dimension.
 pub(crate) mod calculus;
+pub(crate) mod cumulative;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},
     value::Data as V,
@@ -387,7 +388,7 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                         line + lines * j
                     }
                 };
-                let mut acc = Z::from(if name == "cumprod" { 1. } else { 0. });
+                let mut acc = Z::default();
                 for j in 0..len {
                     let v = a.data[idx(j, len)];
                     let prev = if j == 0 {
@@ -396,8 +397,6 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                         a.data[idx(j - 1, len)]
                     };
                     match name {
-                        "cumsum" => acc += v,
-                        "cumprod" => acc *= v,
                         "rms" => acc.re += v.norm_sqr(),
                         "diff" => {
                             if j > 0 {

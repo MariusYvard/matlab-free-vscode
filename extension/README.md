@@ -4,6 +4,14 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.44.0
+
+Suivez les extrema d’une série de mesures avec `cummax` et `cummin`. Le [script de démonstration](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/cumuls.m) illustre aussi les cumuls en sens inverse.
+
+Le moteur réutilise la factorisation d’une matrice inchangée et transfère les variables scalaires avec la première commande matricielle. Les [grilles régulières](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/gpu-044.md) envoient moins de données à WebGL 2. Le rendu reste expérimental et Canvas est sélectionné par défaut.
+
+Essayez les deux [modèles de décroissance](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/physique-044.md) avec le solveur raide TR-BDF2.
+
 ## Version 0.43.0
 
 Retournez et réorganisez vos matrices avec `fliplr`, `flipud`, `flip`, `circshift`, `permute` et `ipermute`. [Exemple MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/orientation.m).

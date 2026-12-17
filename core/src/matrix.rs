@@ -39,6 +39,39 @@ pub struct Matrix {
     pub data: Buffer, // MATLAB column order
 }
 
+// Earlier columns are not permuted retroactively. Replay each swap immediately
+// before its elimination step to preserve the same operation order for every RHS.
+pub(crate) struct Elimination {
+    factors: Matrix,
+    pivots: Vec<usize>,
+}
+impl Elimination {
+    pub(crate) fn apply(&self, mut b: Matrix) -> Matrix {
+        let n = self.factors.rows;
+        debug_assert_eq!(b.rows, n);
+        b.logical = false;
+        if n == 0 {
+            return b;
+        }
+        let a = self.factors.data.as_slice();
+        let rhs = b.data.as_mut_slice();
+        for x in rhs.chunks_exact_mut(n) {
+            for (k, &pivot) in self.pivots.iter().enumerate() {
+                x.swap(k, pivot);
+                let top = x[k];
+                let ratios = &a[k * n + k + 1..(k + 1) * n];
+                for (value, &ratio) in x[k + 1..].iter_mut().zip(ratios) {
+                    *value -= ratio * top;
+                }
+            }
+            for i in (0..n).rev() {
+                let tail: Z = (i + 1..n).map(|k| a[k * n + i] * x[k]).sum();
+                x[i] = divide(x[i] - tail, a[i * n + i]);
+            }
+        }
+        b
+    }
+}
 pub fn count(n: f64) -> Result<usize> {
     if n.fract() != 0.0 || !(1.0..=MAX as f64).contains(&n) {
         return Err(format!("Entier attendu entre 1 et {MAX}"));
@@ -188,18 +221,21 @@ impl Matrix {
         .map(|m| m.typed(logical))
     }
 
-    fn solve(mut self, mut b: Self) -> Result<Self> {
-        let n = self.rows;
-        if self.cols != n || b.rows != n || n > 512 {
+    fn solve(self, b: Self) -> Result<Self> {
+        if b.rows != self.rows {
             return Err("Résolution limitée aux systèmes carrés de taille ≤ 512".into());
         }
-        if n == 0 {
-            return Ok(b);
+        Ok(self.factor()?.apply(b))
+    }
+    pub(crate) fn factor(mut self) -> Result<Elimination> {
+        let n = self.rows;
+        if self.cols != n || n > 512 {
+            return Err("Résolution limitée aux systèmes carrés de taille ≤ 512".into());
         }
         // Detach each snapshot once. Store the elimination ratios below
         // the diagonal, then update each column with contiguous accesses.
         let a = self.data.as_mut_slice();
-        let rhs = b.data.as_mut_slice();
+        let mut pivots = Vec::with_capacity(n);
         for k in 0..n {
             let base = k * n;
             let mut pivot = k;
@@ -211,6 +247,7 @@ impl Matrix {
             if a[base + pivot] == Z::default() {
                 return Err("Matrice singulière".into());
             }
+            pivots.push(pivot);
             let (left, trailing) = a.split_at_mut(base + n);
             let col = &mut left[base..];
             col.swap(k, pivot);
@@ -219,7 +256,7 @@ impl Matrix {
             for value in ratios.iter_mut() {
                 *value = divide(*value, diagonal);
             }
-            for dst in trailing.chunks_exact_mut(n).chain(rhs.chunks_exact_mut(n)) {
+            for dst in trailing.chunks_exact_mut(n) {
                 if pivot != k {
                     dst.swap(k, pivot);
                 }
@@ -229,13 +266,10 @@ impl Matrix {
                 }
             }
         }
-        for x in rhs.chunks_exact_mut(n) {
-            for i in (0..n).rev() {
-                let tail: Z = (i + 1..n).map(|k| a[k * n + i] * x[k]).sum();
-                x[i] = divide(x[i] - tail, a[i * n + i]);
-            }
-        }
-        Ok(b)
+        Ok(Elimination {
+            factors: self,
+            pivots,
+        })
     }
     fn packed(&self) -> nalgebra::DMatrix<f64> {
         nalgebra::DMatrix::from_iterator(self.rows, self.cols, self.data.iter().map(|z| z.re))

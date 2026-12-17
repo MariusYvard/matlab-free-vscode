@@ -1,0 +1,64 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Integrator
+      Name "État"
+      InitialCondition "1"
+      Position [45, 50, 165, 110]
+    }
+    Block {
+      BlockType UnaryMinus
+      Name "Opposé"
+      Position [260, 185, 380, 245]
+    }
+    Block {
+      BlockType Sum
+      Name "Somme"
+      Inputs "1"
+      Position [260, 50, 380, 110]
+    }
+    Block {
+      BlockType MinMax
+      Name "Minimum"
+      Function "min"
+      Inputs "1"
+      Position [445, 50, 565, 110]
+    }
+    Block {
+      BlockType Scope
+      Name "Décroissance"
+      Position [645, 50, 765, 110]
+    }
+    Line {
+      SrcBlock "État"
+      SrcPort 1
+      DstBlock "Opposé"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Opposé"
+      SrcPort 1
+      DstBlock "État"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "État"
+      SrcPort 1
+      DstBlock "Somme"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Somme"
+      SrcPort 1
+      DstBlock "Minimum"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Minimum"
+      SrcPort 1
+      DstBlock "Décroissance"
+      DstPort 1
+    }
+  }
+}

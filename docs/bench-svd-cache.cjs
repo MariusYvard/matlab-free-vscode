@@ -7,6 +7,37 @@ const {performance} = require('node:perf_hooks')
 const [engine, before, after] = process.argv.slice(2)
 assert.ok(['native', 'wasm'].includes(engine) && before && after)
 const hash = data => createHash('sha256').update(data).digest('hex')
+const binary={}
+new Function('module',require('../extension/node_modules/esbuild').buildSync({
+    entryPoints:[require('node:path').join(__dirname,'../extension/src/Binary.ts')],
+    platform:'node',bundle:true,write:false
+}).outputFiles[0].text)(binary)
+async function validateWorkspace(calls,i) {
+    const snapshot=()=>Promise.all(calls.map(async call=>hash(await call('save',''))))
+    const [a,b]=await snapshot()
+    if(a===b)return [i,a,b,0]
+    // Householder + QR and the legacy SVD have different rounding. Only
+    // the spectrum may differ. Check the entire remaining MAT byte for byte.
+    assert.equal(engine,'wasm')
+    const [x,y]=await Promise.all(calls.map(async call=>
+        binary.exports.decodeMatrix(await call('getMatrix','s'),'s')))
+    let maxAbs=0
+    for(const z of [x,y]){
+        assert.equal(z.rows,64)
+        assert.equal(z.cols,1)
+        assert.ok(!z.imag)
+    }
+    for(let j=0;j<64;j++){
+        const diff=Math.abs(x.real[j]-y.real[j])
+        assert.ok(diff<=1e-11*(1+Math.abs(x.real[j])),'SVD '+i+' entry '+j)
+        maxAbs=Math.max(maxAbs,diff)
+    }
+    // No program reads s. Each one overwrites it before the next check.
+    for(const call of calls)await call('run','s=zeros(64,1);')
+    const [left,right]=await snapshot()
+    assert.equal(left,right,'inputs differ at '+i)
+    return [i,a,b,maxAbs,left]
+}
 const summary = raw => {
     const sorted = [...raw].sort((a,b) => a-b)
     const percentile = p => sorted[Math.ceil(sorted.length*p)-1]
@@ -43,9 +74,7 @@ async function compare(calls, program, count) {
         // Check the whole workspace for the initial cycle and each block
         // outside the measured interval, including mutations of A.
         if (i<10 || (i+1)%50===10) {
-            const [a,b] = await Promise.all(calls.map(async call => hash(await call('save',''))))
-            assert.equal(a,b,'MAT differs at '+i)
-            checks.push([i,a])
+            checks.push(await validateWorkspace(calls,i))
         }
     }
     for (const call of calls) assert.equal((await call('runtime')).engine,engine)
