@@ -11,6 +11,16 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.44.0
+
+**Suivez les livraisons d’eau jour après jour.** Ouvrez [cumuls.m](examples/cumuls.m) et lancez le fichier. Les deux courbes montrent combien de litres ont été livrés et combien restent à livrer à partir du jour choisi. Deux relevés manquent. Le total des valeurs connues atteint 27 litres, dans les deux sens. [Cumuls, axes et données manquantes](docs/matlab-044.md).
+
+**Comparez deux décroissances.** Ouvrez la [boucle avec retour négatif](examples/retour_inverse.mdl) ou le [modèle de refroidissement](examples/refroidissement_compact.mdl). Simulez 2 s avec le solveur raide TR-BDF2 et un pas de 0,001 s. L’état descend à 0,135335 et la température à 297,358 K. [Équations, blocs et unités pris en charge](docs/physique-044.md).
+
+**Faites pivoter une surface.** Dans [grille_gpu.m](examples/grille_gpu.m), activez **WebGL 2**. La grille régulière envoie 63 339 octets de géométrie et de palette, contre 271 029 en 0.43.0. Survolez un sommet pour retrouver les coordonnées d’origine. Canvas reste le mode initial. [Précision et limites du rendu](docs/gpu-044.md).
+
+Le moteur réutilise la factorisation d’une matrice inchangée et regroupe le transfert des variables scalaires avec la première commande matricielle. Consultez le [rapport interactif à ouvrir localement](docs/performances-0.44.0.html), le [protocole](docs/performances.md) et la [matrice de compatibilité](docs/compatibilite.md).
+
 ## Version 0.43.0
 
 **Remettez des mesures dans le bon ordre.** Ouvrez [orientation.m](examples/orientation.m) et exécutez le fichier. Les deux courbes montrent le signal avant et après correction. Le script vérifie que les 24 mesures ont retrouvé leur place. [Inversions, décalages circulaires et permutations](docs/matlab-043.md).

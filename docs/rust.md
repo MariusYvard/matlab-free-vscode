@@ -1,5 +1,27 @@
 # Moteur Rust de MATLAB Free
 
+## Résolutions et sessions en 0.44.0
+
+### Plusieurs seconds membres pour la même matrice
+
+Dans `A\B`, la recherche des pivots et l’élimination sur A ne dépendent pas de B. Le [moteur matriciel](../core/src/matrix.rs) conserve le triangle supérieur, les multiplicateurs d’élimination et l’ordre des échanges. Pour chaque colonne de B, il rejoue chaque permutation immédiatement avant son étape d’élimination. La substitution arrière suit l’ordre antérieur. Ce choix évite de permuter rétroactivement les multiplicateurs des colonnes précédentes.
+
+Le [cache de session](../core/src/cache.rs) examine d’abord le résultat complet mémorisé. Si B a changé, une seule factorisation peut être réutilisée. La matrice doit être carrée, de 16 à 256 lignes, de capacité au plus 65 536 coefficients, avec une somme des tailles des entrées et de la sortie au plus égale à 196 608 coefficients. La forme, le type logique et les bits de chaque partie réelle et imaginaire doivent correspondre, ou le tampon doit être partagé à forme et type identiques. Une factorisation singulière échoue avant de remplacer la précédente. Les matrices plus grandes conservent le chemin de résolution ordinaire dans ses limites de taille.
+
+Cette optimisation interne reprend le principe de séparation entre factorisation et résolution décrit dans [LAPACK DGETRS](https://www.netlib.org/lapack/explore-html/d6/d49/dgetrs_8f_source.html). Le moteur n’expose pas encore les objets [decomposition](https://www.mathworks.com/help/matlab/ref/decomposition.html) de MATLAB. Le calcul est implémenté dans le dépôt sans nouvelle dépendance.
+
+### Valeurs singulières réelles
+
+La [réduction de Householder et les rotations QR](../core/src/linalg/real.rs) déjà utilisées en natif s’appliquent aussi en WebAssembly pour les valeurs seules des matrices réelles de 12 à 256 lignes et colonnes. Les diagonales exactes gardent leur traitement direct. Le [calcul général](../core/src/linalg.rs) reprend les données intactes pour les cas mal conditionnés, une dérive d’énergie ou un échec de convergence. Les facteurs complets et les matrices complexes gardent leur traitement spécifique. Les seuils de repli sont détaillés dans le [guide SVD](svd-036.md).
+
+Le [banc du cache](bench-svd-cache.cjs) compare les empreintes des sauvegardes MAT. Si les arrondis diffèrent en WebAssembly, il contrôle chaque valeur singulière avec une tolérance de 10⁻¹¹ × (1 + |référence|). Il remplace ensuite les deux spectres par le même vecteur nul et exige des sauvegardes identiques pour toutes les autres variables. Cette étape a lieu hors chronométrage. Chaque script recalcule entièrement son spectre.
+
+### Première commande matricielle
+
+La [session](../extension/src/RustSession.ts) conserve au plus une instance locale pour les expressions scalaires. Avant de la réutiliser, elle fait exécuter `clear` par Rust. Quand une commande nécessite le [worker](../extension/src/worker.ts), le port transporte ensemble la commande et un instantané MAT des variables. Le worker importe les variables puis traite la commande. Si l’import échoue, l’hôte reste propriétaire des scalaires. Si seule la commande échoue, le worker conserve l’état importé. Le mode natif forcé avec binaire ne passe pas par cette instance locale.
+
+Le [test d’intégration](../extension/test/core.test.cjs) compte les messages, injecte un instantané invalide puis vérifie la reprise, les transferts binaires et les effacements successifs. Le [banc de transition](bench-handoff-044.cjs) distingue le coût total, la première matrice et la commande suivante. Le premier usage peut encore nécessiter la compilation du module ou le démarrage du worker. La session réutilise ensuite sa mémoire jusqu’à sa fermeture.
+
 ## Calculs répétés et transferts en 0.43.0
 
 ### Décomposition et préparation des entrées

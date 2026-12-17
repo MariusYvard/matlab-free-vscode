@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.43.0
+# Compatibilité de MATLAB Free 0.44.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Cumuls | `cummax`, `cummin`, `cumsum`, `cumprod` sur tableaux numériques et logiques denses jusqu’à 16 dimensions, sens inverse et traitement des valeurs manquantes. Types entiers spécialisés, creux et tables exclus. | [Guide](matlab-044.md), [cas MATLAB](../test/parity/cumulative.m), [NumPy](../test/parity/check_cumulative.py) |
+| Résolution répétée | Réutilisation des facteurs pour une matrice carrée dense de 16 à 256 lignes sous les limites mémoire du cache. Seconds membres multiples et complexes. Pas d’objet MATLAB `decomposition`. | [Algorithme et conditions](rust.md), [tests](../core/src/cache.rs) |
+| Signaux scalaires | `UnaryMinus`, `Sum` et `MinMax` à une entrée dans les profils MDL et SLX vérifiés. Les réductions vectorielles et l’édition de toutes les variantes ne sont pas couvertes. | [Exemple](../examples/retour_inverse.mdl), [tests](../core/tests/held_linear.rs) |
+| Unités thermiques | Résistances en K/kW, mK/W et K/mW, sources de flux en kW et mW sur les profils locaux documentés. | [Conversions](physique-044.md), [refroidissement](../examples/refroidissement_compact.mdl) |
 | Ordre des données | `flip`, `fliplr`, `flipud`, `circshift`, `permute`, `ipermute` sur tableaux numériques et logiques denses jusqu’à 16 dimensions. Cellules et structures en 2D seulement, y compris pour `rot90`. | [Signatures](matlab-043.md), [22 sorties](../test/parity/orientations.m), [NumPy](../test/parity/check_orientations.py) |
 | Calculs scalaires | Exécution locale WebAssembly bornée en début de session. Transfert des variables au worker au premier calcul non admis. Le mode natif forcé avec binaire garde le worker. | [Architecture](rust.md), [tests d’intégration](../extension/test/core.test.cjs) |
 | Boucles non linéaires | Newton amorti dans TR-BDF2, résolution directe de la correction à un ou deux états. Product à une entrée scalaire. Pas de réduction vectorielle dans ce bloc. | [Croissance et conversion SLX](../core/tests/nonlinear_thermal.rs), [banc direct](bench-nonlinear-043.cjs) |
@@ -13,7 +17,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 | Systèmes couplés affines | Sources Ramp et Sin, décalage Bias évalués aux étapes RK4 et TR-BDF2. Matrice constante. Le modèle général reste nécessaire pour les non-linéarités. | [Rampe](../examples/asservissement_rampe.mdl), [contrôles analytiques](physique-042.md) |
 | Trigonométrie | Tableaux denses. `deg2rad`, `rad2deg`, `sind`, `cosd`, `tand`, `asin`, `acos`, `atan`, `asind`, `acosd`, `atand`, `atan2`, `atan2d`, `hypot`. Couverture partielle du complexe et des valeurs non finies. | [Tests Rust](../core/tests/coordinates.rs), [contrôle indépendant](../test/parity/check_coordinates.py) |
 | Coordonnées | `cart2pol`, `pol2cart`, `cart2sph`, `sph2cart`. Angles en radians, élévation depuis le plan xy, expansion implicite ciblée. | [Cas MATLAB](../test/parity/coordinates.m) |
-| Rendu 3D | WebGL 2 expérimental sur `scatter3`, `mesh` et `surf`. Sommets partagés et palette indexée. Canvas par défaut et pour `plot3`. Jusqu’à 32 768 points ou sommets par appel depuis un script. Transparence et visibilité des facettes parfois différentes. | [Intel et SwiftShader](gpu-043.md), [Playwright](../extension/test/gpu.cjs) |
+| Rendu 3D | WebGL 2 expérimental sur `scatter3`, `mesh` et `surf`. Positions sur 16 bits, axes reconstruits sur grille régulière croissante. Sonde sur les données d’origine. Canvas par défaut et pour `plot3`. Jusqu’à 32 768 points ou sommets par appel depuis un script. Transparence et facettes proches parfois différentes. | [Intel et SwiftShader](gpu-044.md), [Playwright](../extension/test/gpu.cjs) |
 | Modèles de blocs | Math et Sqrt avec sélection de l’opérateur pour signaux réels scalaires. La conversion MDL vers SLX est limitée au sous-ensemble importé. | [Parcours Rust](../core/tests/math_blocks.rs), [exemple](../examples/modulo.mdl) |
 | Conduction tabulée | Expérimentale. Paroi plane ou cylindrique à deux bornes dans les profils thermique et Joule. Interpolation linéaire et maintien des valeurs aux extrémités. Port K absent. | [Paroi plane](physique-041.md), [tube](physique-042.md), [tests](../core/tests/forced_thermal.rs) |
 | Formatage .m | Document, lignes sélectionnées et enregistrement optionnel. Préserve les espaces significatifs reconnus. Alignement des colonnes et repli des longues lignes non implémentés. | [Guide](formatage.md), [tests](../extension/test/format.cjs) |
@@ -60,7 +64,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Réduire le coût de la première transition des scalaires aux matrices et de l’affectation constante. Isoler le coût de la résolution 48 × 48 sous Linux et réduire le p95 de la SVD variable et des transferts de figures en natif.
+1. Réduire le p95 de la trajectoire portable et de la galerie native. Isoler l’ordonnancement du worker, le décodage et le dessin. Mesurer les lectures après transition matricielle et la SVD en cas de réutilisation du cache.
 2. Comparer les surfaces repliées et semi-transparentes sur plusieurs pilotes et densités de pixels. Mesurer le coût du premier envoi de la grille et la rotation après redimensionnement.
 3. Vérifier les systèmes raides non linéaires avec événements sur des références externes et étendre les réseaux thermiques au-delà de deux masses.
 4. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
