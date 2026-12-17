@@ -38,6 +38,20 @@ test('0.45 repeatable matrix assignments survive reads but never mask a write',a
     assert.deepEqual(await s.call('save'),original)
 })
 
+test('0.45 rejecting an update once never suppresses future executions',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const run=source=>s.call('run',source)
+    const code='A(2)=A(2)+1;'
+    await run('A=ones(2,2);')
+    for(let i=0;i<8;i++)await run(code)
+    assert.equal(s.excluded,code)
+    assert.equal(s.literals,undefined)
+    assert.equal((await s.getMatrix('A')).real[1],9)
+    await run('clear')
+    assert.equal(s.excluded,undefined)
+})
+
 test('0.45 read-before-write, shadowing, indexing and project dependencies execute every time',async t=>{
     const s=new (bundle('RustSession').RustSession)()
     t.after(()=>s.dispose())

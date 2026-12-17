@@ -66,6 +66,9 @@ export class RustSession {
     // Keep only the last successful, silent reply. Never retain a mutable
     // object supplied to a client. Any potential write invalidates it.
     private literals?:{operation:string;source:string;json:string;eligible?:boolean}
+    // Negative eligibility is only a hint to run Rust. It never allows a
+    // cache hit, even if a later workspace no longer shadows a builtin.
+    private excluded?:string
     private queue = Promise.resolve()
     private disposed = false
 
@@ -232,11 +235,13 @@ export class RustSession {
             const reply=JSON.parse(last.json)
             last.eligible ??= constantSettings(last.source)||closedAssignments(last.source,reply.vars)
             if(last.eligible)return Promise.resolve(reply)
+            this.excluded=last.source
         }
         if(operation!=='getMatrix' && operation!=='save')this.literals=undefined
         const source=typeof data==='string' && (operation==='run'||operation==='projectSource'||operation==='chartSource')
             ?data:undefined
         if(source!==undefined && source.length<=64 && /^\s*clear\s*;?\s*$/.test(source)){
+            this.excluded=undefined
             return this.send(operation,data).then(reply=>{
                 this.empty=true
                 this.retireScalars()
@@ -297,7 +302,7 @@ export class RustSession {
                     worker.postMessage('s'+data)
                 }else if(typeof data==='string' && data.length<=4096 &&
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
-                    if(data.length<=512 && data.trimEnd().endsWith(';'))
+                    if(data.length<=512 && data!==this.excluded && data.trimEnd().endsWith(';'))
                         this.pending.literal=data
                     worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
                 }else if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)
@@ -316,6 +321,7 @@ export class RustSession {
         this.local=undefined
         this.spare=undefined
         this.literals=undefined
+        this.excluded=undefined
         void this.worker?.terminate()
     }
 }
