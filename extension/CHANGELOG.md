@@ -1,5 +1,9 @@
 # Historique
 
+## 0.45.1
+
+- Nouvelle icône de MATLAB Free avec une surface 3D orange et une bulle « FREE » sur le Marketplace et dans VS Code. Les six éditions partagent la même icône.
+
 ## 0.45.0
 
 - Calcul des valeurs singulières de matrices carrées par blocs diagonaux indépendants, avec prise en charge des coefficients complexes.

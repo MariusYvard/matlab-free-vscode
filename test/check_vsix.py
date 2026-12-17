@@ -19,7 +19,13 @@ suffix = f'-{target}' if target else ''
 package = extension / f'matlab-free-vscode{suffix}-{version}.vsix'
 with zipfile.ZipFile(package) as archive:
     metadata = json.loads(archive.read('extension/package.json'))
-    identity = ET.fromstring(archive.read('extension.vsixmanifest')).find('.//{*}Identity')
+    vsix = ET.fromstring(archive.read('extension.vsixmanifest'))
+    identity = vsix.find('.//{*}Identity')
+    if manifest.get('icon') != 'icon.png' or metadata.get('icon') != 'icon.png':
+        sys.exit('Missing extension icon declaration')
+    if vsix.findtext('.//{*}Metadata/{*}Icon') != 'extension/icon.png' or (
+            archive.read('extension/icon.png') != (extension / 'icon.png').read_bytes()):
+        sys.exit('VSIX icon differs from the extension icon')
     if identity.get('TargetPlatform', '') != target:
         sys.exit('Target platform mismatch')
     binaries = [p for p in archive.namelist() if 'mfv-worker' in p or p.endswith('.exe')]
