@@ -76,6 +76,10 @@ with zipfile.ZipFile(package) as archive:
                 asset = Path(archive.extract(name, tmp))
                 if name == exe and target != 'win32-x64':
                     asset.chmod(archive.getinfo(name).external_attr >> 16 & 0o777)
-            subprocess.run(['node', str(extension / 'test/package-smoke.cjs'),
-                            str(Path(tmp) / 'extension/out/worker.js')], check=True)
+            worker = str(Path(tmp) / 'extension/out/worker.js')
+            subprocess.run(['node', str(extension / 'test/package-smoke.cjs'), worker], check=True)
+            subprocess.run(['node', 'test/relay.cjs', worker], cwd=extension.parent, check=True)
+            if '--thermal-ring' in sys.argv[3:]:
+                subprocess.run([sys.executable, 'test/thermal-ring.py', worker],
+                               cwd=extension.parent, check=True)
 print(f'{package.name} SHA256 {hashlib.sha256(package.read_bytes()).hexdigest()}')

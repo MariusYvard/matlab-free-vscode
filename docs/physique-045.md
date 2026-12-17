@@ -41,3 +41,24 @@ Le script `mesures/network.py` du ZIP construit le modèle et une référence in
 | 1 ms | 8 008 | 2,82 × 10⁻⁶ |
 
 La dérive énergétique maximale reste inférieure à 1,1 × 10⁻¹¹ J dans ces trois essais. La division de l’erreur par quatre à chaque réduction du pas de moitié est cohérente avec l’ordre deux de TR-BDF2 sur ce système linéaire.
+
+## Flux sinusoïdal et vérification des commutations
+
+Dans le second anneau du ZIP, `mesures/anneau_commande.mdl`, une source retire 8 sin(3t) W au premier nœud. Le bilan attendu est E(t) = E(0) + 8(cos(3t) − 1)/3 J. Pour calculer une référence indépendante, le script `mesures/forced.py` ajoute deux états sin(3t) et cos(3t) au système linéaire et utilise l’exponentielle de la matrice de dimension 10. Les deux moteurs ont été testés sur les mêmes grilles de temps que l’anneau isolé, avec le VSIX Windows du [build de la 0.45](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278505).
+
+| Pas | Écart maximal de température | Écart maximal au bilan énergétique |
+|---|---:|---:|
+| 4 ms | 3,81 × 10⁻⁵ K | 3,09 × 10⁻⁵ J |
+| 2 ms | 9,53 × 10⁻⁶ K | 7,73 × 10⁻⁶ J |
+| 1 ms | 2,38 × 10⁻⁶ K | 1,93 × 10⁻⁶ J |
+
+Le contrôle indépendant `mesures/relay.cjs` fait varier le seuil haut h et les pentes +a et −b du relais. La période vaut P = h/a + h/b. Pour r = t modulo P, la valeur attendue est min(ar, b(P − r)). Chaque moteur passe 45 scénarios, soit cinq jeux de paramètres, trois grilles de sortie sur une seconde et trois solveurs. Sur les 2 055 valeurs par moteur, l’écart maximal est inférieur à 3,86 × 10⁻¹¹. Le cas le plus rapide prévoit 114 commutations dans la seconde avec un seul pas demandé. La comparaison porte sur les valeurs aux instants de sortie. Elle ne mesure pas directement chaque date de commutation.
+
+Pour reproduire ces contrôles, placer le dossier `mesures` de l’archive à la racine du dépôt et extraire le VSIX natif de la machine dans `nouveau`. Lancer depuis cette racine avec Node et, pour le réseau thermique, Python avec NumPy et SciPy.
+
+```sh
+python mesures/forced.py nouveau/extension/out/worker.js
+node mesures/relay.cjs nouveau/extension/out/worker.js
+```
+
+GitHub Actions exécute aussi [le test de relais](../test/relay.cjs) sur chaque VSIX natif extrait et [le test thermique](../test/thermal-ring.py) sur le paquet Linux x64. Chaque contrôle vérifie que le moteur demandé a réellement exécuté la simulation.
