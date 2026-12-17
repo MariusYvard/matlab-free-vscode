@@ -1,5 +1,76 @@
 # Performances de MATLAB Free
 
+## Version 0.41.0 du 17 décembre 2026
+
+[Rapport interactif](performances-0.41.0.html) · [Données complètes](benchmark-0.41.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50031453640) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50031453668)
+
+### Références et contrôle du choix automatique
+
+Les quatre configurations Linux x64 (Rust seul, worker portable, natif et automatique) passent chacune 267 contrôles sur 88 474 valeurs. Les conversions et les fonctions angulaires ajoutent 26 sorties et 197 valeurs, avec un écart absolu maximal de 1,43 × 10⁻¹⁴ ou moins. Les 16 scénarios de performance contrôlent séparément 149 800 valeurs finales. Les tests de la paroi tabulée et des nouveaux blocs utilisent des [références analytiques](physique-041.md) et des modèles locaux. Ils ne sont pas inclus dans le décompte MATLAB.
+
+Les VSIX Windows et portable passent les mêmes contrôles en WebAssembly, natif et automatique sur les scripts originaux puis formatés. Les rapports avant et après formatage sont identiques dans chacun des trois modes. Les 241 sorties communes à la 0.40.0 conservent leurs dimensions et leurs écarts maximaux en mode forcé. En automatique, les écarts changent pour 17 sorties liées aux normes et SVD avec le nouveau choix de moteur. Ils restent sous 8 × 10⁻¹⁵ pour ces sorties.
+
+Sur le serveur AMD EPYC 9V45 de la comparaison MATLAB, Rust seul et le worker automatique ont une médiane inférieure à MATLAB pour les sept scripts historiques. En automatique, seules trois des sept comparaisons restent favorables au p95. Sur les cas additionnels, le produit vectoriel reste plus lent dans le worker automatique (0,0806 contre 0,0450 ms). La simulation utilise des périmètres différents, dont la préparation du modèle côté Simulink. Le cache favorise les entrées répétées. Ces résultats ne mesurent ni le démarrage de VS Code ni son interface et ne se généralisent pas aux projets complets.
+
+| Worker Linux, en ms | Démarrage et première requête p50 / p95 | Requête à chaud p50 / p95 |
+|---|---:|---:|
+| WebAssembly | 28,12 / 38,73 | 0,0293 / 0,0429 |
+| Natif | 24,40 / 27,53 | 0,0713 / 0,1838 |
+| Automatique | 37,08 / 43,75 | 0,0334 / 0,0661 |
+
+### Comparaison appariée avec la 0.40.0
+
+Cinq machines Linux x64, chacune avec les deux versions, et 31 mesures par cas après chauffe. [Protocole](bench-037.cjs) et campagnes [1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50032798254), [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50032825764), [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50032848071), [4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50032874060), [5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50032895877). Le banc utilise les adaptateurs de chaque version et les workers extraits. Les contrôles incluent le contenu des espaces de travail. Le tableau donne la médiane des cinq rapports de temps 0.40 / 0.41. Au-dessus de 1, la 0.41 est plus rapide. Toutes les mesures, y compris les résultats défavorables, sont disponibles dans le rapport.
+
+| Scénario | WebAssembly p50 / p95 | Natif p50 / p95 |
+|---|---:|---:|
+| Affectation variable | 1,010 / 1,071 | 0,996 / 0,973 |
+| Petit calcul variable et affichage | 0,961 / 0,975 | 1,002 / 1,046 |
+| Séquence de 16 scripts | 0,942 / 0,714 | 1,006 / 1,027 |
+| Produit 128 × 128 répété | 1,546 / 1,520 | 1,282 / 1,220 |
+| Produit 256 × 256 répété | 1,832 / 2,028 | 1,514 / 1,503 |
+| Produit 128 × 128 modifié | 1,170 / 1,144 | 1,148 / 1,075 |
+| Puissance 64 × 64 | 1,168 / 1,149 | 1,045 / 1,055 |
+| FFT répétée | 1,090 / 1,069 | 0,962 / 1,012 |
+| FFT à deux fréquences variables | 1,072 / 0,989 | 1,014 / 0,984 |
+| FFT de longueur première | 1,019 / 1,057 | 0,952 / 0,932 |
+| SVD variable | 1,001 / 0,996 | 1,012 / 0,999 |
+| Résolution répétée | 1,121 / 1,266 | 1,010 / 0,928 |
+| Galerie de figures | 0,969 / 0,568 | 0,922 / 0,613 |
+
+Le gain sur les produits répétés inclut la génération de la grille, la trigonométrie et les caches. Il ne chiffre pas la vitesse de multiplication seule. La médiane des pics RSS passe de 88 672 à 88 948 Kio en portable et de 70 476 à 70 400 Kio en natif. Le petit calcul portable recule sur quatre campagnes et la séquence sur cinq. Le p95 de la trace courte portable reste défavorable (facteur 0,325). La galerie native ralentit dans les cinq campagnes. Un seul passage Linux face à MATLAB ne suffit donc pas pour annoncer un gain général.
+
+### Rendu 3D
+
+WebGL 2 utilise SwiftShader dans Chromium sous Windows. Sur 31 rotations du viewer extrait du VSIX, avec lecture d’un pixel, le nuage de 8 192 points passe de 25,4 à 20,4 ms en médiane et de 33,9 à 23,2 ms au p95. La scène de charge de 32 768 points passe de 92,5 à 28,1 ms en médiane. Elle est injectée directement dans le viewer. Depuis un script, le plafond est de 20 000 points. La [procédure](gpu-041.md) décrit les variations, la sonde, la panne simulée et le retour à Canvas. Le GPU physique reste à mesurer. Les mesures de rotation dans VS Code utilisent Canvas.
+
+Dans les profils VS Code, la médiane de rotation Canvas de la courbe 3D passe de 17,2 à 17,5 ms en portable et de 20,0 à 18,1 ms dans le profil Windows. La surface passe respectivement de 19,8 à 18,9 et de 22,2 à 22,8 ms. Le résultat varie donc selon le profil et la scène. Dans la 0.41.0, l’envoi de la figure 3D de 8 192 points en binaire prend 3,75 et 3,68 ms contre 11,37 et 11,43 ms en tableaux JavaScript. Le transport binaire existait déjà en 0.40.0.
+
+### Contrôles sous Windows et reproduction
+
+Sur les deux éditions Windows extraites, un test supplémentaire vérifie les 60 000 coordonnées de `scatter3(t,t,t)` pour `t=1:20000`. À 20 001 points, le script échoue et laisse intacte la dernière valeur valide de `t`. En automatique, la 0.41.0 choisit WebAssembly pour `svd(eye(4))` et `svd(eye(16))`, puis le natif pour 17 et 48 après remise à zéro. La 0.40.0 utilisait systématiquement le natif sur ces cas. Chaque calcul est suivi d’une FFT et d’une relecture de la variable pour vérifier le maintien de la session.
+
+VS Code 1.150.0 a installé les deux éditions dans des dossiers de profil et d’extensions isolés. Le test d’hôte charge le répertoire installé après contrôle de l’empreinte du bundle. Il couvre [l’exécution et la webview](../extension/test/vscode.cjs), [les fichiers et le formatage](../extension/test/open-files.cjs), notamment la sélection, CRLF et l’enregistrement. Le premier essai Windows natif a laissé la sélection formatée après la commande Annuler. Le même test complet a réussi dans un profil neuf. La cause reste indéterminée. Le rapport retient le passage complet pour chaque édition. Les assertions sont à vérifier dans les journaux même si l’hôte indique une sortie normale.
+
+Les essais locaux avec références indépendantes couvrent 40 986 valeurs scientifiques, 48 matrices pour les spectres et 56 scripts FFT de longueur première. Le contrôle de formatage de 44 fichiers d’exemple donne 39 exécutions identiques et cinq erreurs identiques quand les fichiers sont exécutés isolément. Les cas qui nécessitent une classe, une fonction ou un noyau externe sont également exercés avec leur résolution de projet. Le formatage ne rend pas les dépendances facultatives.
+
+Pour les petits calculs Windows, le premier essai apparié de 500 requêtes portables après 50 passages de chauffe donne 0,183 contre 0,0056 ms pour les réglages arithmétiques identiques et silencieux. Le script à coefficients variables suivi d’un affichage passe de 0,154 à 0,214 ms. Les résultats et les sauvegardes MAT sont contrôlés. Les essais locaux concomitants aux compilations présentent de fortes variations de charge. Pour comparer les versions, privilégier les cinq campagnes Linux. Un essai séparé du transfert des séquences sous forme de texte JSON, au lieu du clonage de leur structure, n’a pas donné de gain reproductible. Il reste hors des VSIX.
+
+Pour régénérer le rapport, extraire l’artefact de référence et les cinq artefacts de comparaison. Dans le répertoire de référence, placer le numéro du run MATLAB dans `reference.txt`, les exports `webview.json`, `render-old.json`, `render-new.json`, `zoom.json`, `gpu.json` et `format.json` de la livraison. Exécuter depuis la racine du dépôt la commande suivante en adaptant les chemins.
+
+```sh
+python docs/report-041.py ref 50032798254=comparaison-1 50032825764=comparaison-2 50032848071=comparaison-3 50032874060=comparaison-4 50032895877=comparaison-5
+```
+
+Les workers extraits ont également exécuté neuf fonctions de [Modern Robotics](https://github.com/NxRLab/ModernRobotics) sur les sources originales et formatées ainsi que cinq fonctions de [Spatial Math](https://github.com/petercorke/spatialmath-matlab) dont les empreintes sont contrôlées. Les résultats de ces cas particuliers ne garantissent pas la compatibilité des bibliothèques complètes. Aucun code de ces bibliothèques n’est incorporé au moteur.
+
+### Suite prioritaire
+
+1. Isoler séparément l’ordonnancement du worker, le coût du lexer et la copie des résultats courts. Répéter les essais de séquences avec des entrées variables sur une machine au repos.
+2. Contrôler le seuil des petites décompositions sur matrices rectangulaires, Windows et ARM64. Étudier le p95 des traces courtes, les galeries et les FFT natives de longueur première.
+3. Vérifier WebGL 2 sur GPU physique dans VS Code, tester le plafond des tracés côté interpréteur et préciser le diagnostic de dépassement. Étendre ensuite le rendu aux surfaces.
+4. Ajouter des références externes pour les blocs Math et Sqrt et pour la conduction tabulée, y compris les limites physiques de la table.
+
 ## Version 0.40.0 du 17 décembre 2026
 
 [Rapport interactif hors ligne](performances-0.40.0.html) · [Données et mesures brutes](benchmark-0.40.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50021925316) · [Six VSIX de 1e6d0d2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50021925410)

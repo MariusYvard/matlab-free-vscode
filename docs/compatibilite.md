@@ -1,9 +1,14 @@
-# Compatibilité de MATLAB Free 0.40.0
+# Compatibilité de MATLAB Free 0.41.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Trigonométrie | Tableaux denses. `deg2rad`, `rad2deg`, `sind`, `cosd`, `tand`, `asin`, `acos`, `atan`, `asind`, `acosd`, `atand`, `atan2`, `atan2d`, `hypot`. Couverture partielle du complexe et des valeurs non finies. | [Tests Rust](../core/tests/coordinates.rs), [contrôle indépendant](../test/parity/check_coordinates.py) |
+| Coordonnées | `cart2pol`, `pol2cart`, `cart2sph`, `sph2cart`. Angles en radians, élévation depuis le plan xy, expansion implicite ciblée. | [Cas MATLAB](../test/parity/coordinates.m) |
+| Rendu 3D | WebGL 2 optionnel sur `scatter3`. Plafond de 20 000 points par appel depuis un script. Test logiciel sous Chromium, GPU physique non mesuré. Les maillages, surfaces et lignes restent sur Canvas. | [Guide](gpu-041.md), [Playwright](../extension/test/gpu.cjs) |
+| Modèles de blocs | Math et Sqrt avec sélection de l’opérateur pour signaux réels scalaires. La conversion MDL vers SLX est limitée au sous-ensemble importé. | [Parcours Rust](../core/tests/math_blocks.rs), [exemple](../examples/modulo.mdl) |
+| Conduction tabulée | Expérimentale. Paroi plane à deux bornes dans les profils thermique et Joule. Interpolation linéaire et maintien des valeurs aux extrémités. Cylindres à conductivité variable et port K absents. | [Solution analytique](physique-041.md), [tests](../core/tests/wall_table.rs) |
 | Formatage .m | Document, lignes sélectionnées et enregistrement optionnel. Préserve les espaces significatifs reconnus. Alignement des colonnes et repli des longues lignes non implémentés. | [Guide](formatage.md), [tests](../extension/test/format.cjs) |
 | Calcul de dérivées | `gradient` sur tableaux numériques denses réels ou complexes. Colonnes en x, lignes en y, puis dimensions suivantes. Pas réel fini non nul ou coordonnées strictement monotones. Différences centrées à l’intérieur et unilatérales aux bords. | [Exemple](../examples/derivees.m), [tests](../core/tests/calculus.rs) |
 | Polynômes | `polyder` pour dériver un polynôme, un produit ou un quotient avec deux sorties. `polyint` avec constante facultative. Vecteurs de coefficients, sans calcul symbolique. | [NumPy et SciPy](../test/parity/check_derivatives.py), [référence MATLAB](../test/parity/derivatives.m) |

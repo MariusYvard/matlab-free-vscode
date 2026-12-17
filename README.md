@@ -11,6 +11,23 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.41.0
+
+**Faites pivoter un nuage de points avec WebGL 2.** Exécutez ces deux lignes dans un fichier `.m`, puis activez **WebGL 2** au-dessus du nuage. Le rendu est expérimental. Canvas reste disponible si la webview refuse WebGL ou si le contexte est perdu. [Rendu, navigation et limites](docs/gpu-041.md).
+
+```matlab
+t = 1:8192;
+scatter3(sin(t / 81), cos(t / 83), sin(t / 101))
+```
+
+- Le moteur réutilise les grilles régulières et évite une copie pour les petites sources WebAssembly. Le [choix automatique](docs/rust.md) tient davantage compte des dimensions explicites des matrices. Une session conserve son moteur tant qu’elle contient vos variables.
+- Dix-huit fonctions supplémentaires pour les angles et les [coordonnées polaires et sphériques](test/parity/coordinates.m), avec complétion dans les fichiers `.m`. [Trajectoire d’une sonde sur une sphère avec plot3](examples/coordonnees.m).
+- Deux démonstrations de simulation pour [comparer modulo et reste](examples/modulo.mdl) et [étudier le refroidissement d’une paroi](examples/conduction_table.mdl). [Valeurs attendues et limites](docs/physique-041.md).
+
+Les [six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50031453668) ont passé les contrôles de paquet. Les comparaisons avec MATLAB R2025b portent sur 267 sorties et 88 474 valeurs par configuration. Sur cinq campagnes Linux, les produits matriciels répétés accélèrent. Le petit calcul variable avec affichage et les séquences de scripts restent en recul en mode portable.
+
+[Matrice de compatibilité](docs/compatibilite.md) · [Mesures et protocole](docs/performances.md) · [Rapport interactif hors ligne](docs/performances-0.41.0.html)
+
 ## Version 0.40.0
 
 **Formatez un fichier `.m` entier ou seulement les lignes sélectionnées.** Sous Windows, utilisez **Maj+Alt+F**. Pour choisir le formateur ou l’activer à l’enregistrement uniquement pour MATLAB, consultez le [guide du formatage](docs/formatage.md). Essayez [formatage.m](examples/formatage.m) et comparez la sortie avant et après. Le résultat attendu reste 30.

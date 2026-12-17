@@ -2,6 +2,28 @@
 
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
+## Version 0.41.0
+
+### Coût d’une sélection
+
+Dans [RustSession](../extension/src/RustSession.ts), une affectation numérique terminée par un point-virgule peut contenir des opérations arithmétiques sans lecture de variable. Après exécution réussie et silencieuse, la répétition immédiate du même texte et de la même opération peut réutiliser la réponse. Limites de 512 caractères de source et 8 192 caractères de JSON. Chaque appel reconstruit sa propre réponse. Un autre appel, une erreur du worker ou la fermeture de session invalide ce raccourci. Les appels de fonctions, lectures et incréments restent exécutés.
+
+Le [pont WebAssembly](../extension/src/Core.ts) écrit les textes de 4 096 unités UTF-16 au plus en UTF-8 directement dans la zone réservée. La vue est créée après la réservation puisque la mémoire peut croître. Le message entre le thread de VS Code et le worker existe toujours. Le lexer Rust réserve au plus 64 emplacements initiaux.
+
+### Grilles et calculs répétés
+
+Le [cache de session](../core/src/cache.rs) reconnaît deux intervalles réguliers de 256 à 65 536 éléments. Il mémorise d’abord une clé formée des bits du début et du pas et de la longueur validée. À la deuxième demande, il conserve la matrice. Une écriture ultérieure détache ses données. Les deux grilles peuvent retenir ensemble 2 Mio de valeurs complexes. Les opérations suivantes peuvent reconnaître un tampon identique sans parcourir le vecteur. Les entrées variables peuvent au contraire payer une copie si elles modifient une grille partagée.
+
+### Décision du moteur
+
+En automatique, le [worker](../extension/src/worker.ts) garde le moteur de l’espace de travail après une première écriture réussie. Un `clear` complet libère ce choix et supprime les variables. Les simulations indépendantes peuvent utiliser un autre moteur. Les modes forcés restent disponibles.
+
+Les indications de taille sont lexicales, limitées à des constructeurs tels que `eye` et `reshape`. Hors Windows, des dimensions explicites jusqu’à 64 favorisent WebAssembly pour les produits et puissances. Sous Windows le seuil natif préexistant est 192 sur la première dimension reconnue. Pour les décompositions dont `svd`, une petite construction explicite jusqu’à 16 peut éviter le démarrage natif. Sous Linux x64, une FFT écrite directement sur une plage entière de 256 éléments au plus, sans longueur supplémentaire, ne force plus ce démarrage. Les autres indices intensifs, par exemple un système linéaire, restent prioritaires. Ces seuils sont des heuristiques, sans évaluation du programme ni garantie sur la dimension effective. [Test sur les paquets extraits](../extension/test/package-smoke.cjs).
+
+### Autres modules
+
+Les [angles et conversions](../core/src/matrix/angles.rs) utilisent les coordonnées cartésiennes, polaires et sphériques. Voir les [limites numériques](compatibilite.md), les [modèles de simulation](physique-041.md) et le [rendu 3D](gpu-041.md).
+
 ## Version 0.40.0
 
 Le formatage du texte et la projection des figures restent dans l’extension TypeScript. Le [formateur](formatage.md) n’exécute pas de script et n’ouvre pas de session Rust. Le filtrage visuel conserve les données en mémoire pour permettre un autre cadrage.
