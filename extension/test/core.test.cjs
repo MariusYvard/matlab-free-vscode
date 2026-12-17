@@ -4,6 +4,8 @@ const { buildSync } = require('esbuild')
 const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
+require('./format.cjs')(bundle)
+
 test('0.39 short source preserves FIFO, invalidation and isolation across repeated settings',async t=>{
     const s=new (bundle('RustSession').RustSession)(true)
     t.after(()=>s.dispose())
@@ -473,11 +475,11 @@ test('editable copies: flattened hierarchy, branch routing, rejected losses and 
         assert.deepEqual(await traces(projected),await traces(sys))
         return copy
     }
-    assert.equal(Object.keys(catalog).length,61)
+    assert.equal(Object.keys(catalog).length,62)
     const tiles = Array.from(bundle('Library').library().matchAll(/data-block="([^"]+)"/g), m => m[1])
-    assert.equal(tiles.length,59)
+    assert.equal(tiles.length,60)
     assert.deepEqual(tiles.sort(),Object.keys(catalog).filter(k=>!['Inport','Outport'].includes(k)).sort())
-    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl']){
+    for(const file of ['feedback.mdl','nested.mdl','assembly.mdl','moteur.mdl','moteur_charge.mdl','triphase.mdl','decoupage.mdl','trigonometrie.mdl']){
         const {systems}=await s.diagram(readFileSync('../examples/'+file),async name=>readFileSync('../examples/'+name+'.mdl'))
         await compare(systems[0])
     }

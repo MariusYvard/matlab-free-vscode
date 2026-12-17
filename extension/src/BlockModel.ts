@@ -20,6 +20,7 @@ export const catalog:Record<string,Spec>={
     Lookup1D:{label:'Table 1D',symbol:'f(u)',inputs:1,params:{BreakpointsForDimension1:'[0 1 2]',Table:'[0 1 4]',InterpMethod:'Linear point-slope',ExtrapMethod:'Clip'}},
     Lookup2D:{label:'Table 2D',symbol:'f(u₁, u₂)',inputs:2,params:{BreakpointsForDimension1:'[0 1 2]',BreakpointsForDimension2:'[0 1]',Table:'[0 1; 1 2; 2 3]',InterpMethod:'Linear point-slope',ExtrapMethod:'Clip'}},
     Rounding:{label:'Arrondi',symbol:'⌊u⌋',inputs:1,params:{Operator:'floor'}},
+    Trigonometry:{label:'Trigonométrie',symbol:'sin(u)',inputs:1,params:{Operator:'sin'}},
     Relay:{label:'Relais à hystérésis',symbol:'⇄',inputs:1,params:{OnSwitchValue:'1',OffSwitchValue:'0',OnOutputValue:'1',OffOutputValue:'0'}},
     Backlash:{label:'Jeu mécanique',symbol:'↗ ↙',inputs:1,params:{BacklashWidth:'1',InitialOutput:'0'}},
     RateLimiter:{label:'Limiteur de pente',symbol:'Δu / Δt',inputs:1,params:{RisingSlewLimit:'1',FallingSlewLimit:'-1'}},
@@ -78,6 +79,7 @@ export function options(kind:string,key:string):string[]|undefined {
     if(key==='BreakpointsSpecification')return ['Explicit values','Even spacing']
     if(key==='ExtrapMethod')return ['Clip','Linear']
     if(key==='Operator'&&kind==='Rounding')return ['floor','ceil','fix','round']
+    if(key==='Operator'&&kind==='Trigonometry')return ['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','asinh','acosh','atanh']
     if(key==='Operator')return kind==='Logic'?['AND','OR','XOR','NOT','NAND','NOR','NXOR']:relations
     if(key==='relop')return relations
     if(key==='Criteria')return ['u2 > Threshold','u2 >= Threshold','u2 ~= 0']
@@ -104,6 +106,7 @@ export function ports(b:Block){
     if(b.kind==='Scope')return Number(b.params.NumInputPorts)
     if(b.kind==='Sum')return b.params.Inputs.length
     if(b.kind==='Logic'&&b.params.Operator==='NOT')return 1
+    if(b.kind==='Trigonometry'&&b.params.Operator==='atan2')return 2
     return catalog[b.kind].inputs
 }
 export function feedback():Model{

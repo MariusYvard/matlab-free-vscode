@@ -4,7 +4,7 @@ on:
     inputs:
       previous:
         description: Successful Build & Release VSIX run number (database ID)
-        default: '49871723523'
+        default: '49878827392'
         required: true
       candidate:
         description: Successful candidate build (database ID)
@@ -24,8 +24,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 2a1d06c07f9b2fde6d85a76d6eceac155b51dafa
-          path: host-038
+          ref: 1055f7f195756d814945af0b5d6eabca759ae165
+          path: host-039
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -59,10 +59,10 @@ jobs:
           previous=$(unzip -p old/matlab-free-vscode-[0-9]*.vsix extension/package.json | jq -r '.version')
           node docs/bench-rk4.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/rk4.jsonl
           node docs/fft-036.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/fft.json
-          node docs/bench-figures-038.cjs old/wasm/extension/out new/wasm/extension/out host-038 > measurements/figures.json
+          node docs/bench-figures-038.cjs old/wasm/extension/out new/wasm/extension/out host-039 > measurements/figures.json
           node docs/bench-stiff.cjs old/wasm/extension/out/mfv_core.wasm new/wasm/extension/out/mfv_core.wasm > measurements/stiff.jsonl
           for mode in native wasm; do
-            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-038 > "measurements/$mode.json"
+            node docs/bench-037.cjs "old/$mode/extension/out" "new/$mode/extension/out" "$mode" "$previous" host-039 > "measurements/$mode.json"
             node docs/bench-svd-cache.cjs "$mode" "old/$mode/extension/out/worker.js" "new/$mode/extension/out/worker.js" > "measurements/cache-$mode.json"
             for dir in old new; do
               /usr/bin/time -f '%M' -o "measurements/$dir-$mode.rss" node test/perf/compare.cjs "$dir/$mode/extension/out/worker.js" > "measurements/$dir-$mode.sha"

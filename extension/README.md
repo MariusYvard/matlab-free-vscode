@@ -4,6 +4,12 @@ Par **Marius Yvard**.
 
 Exécutez un fichier `.m`, vérifiez les données d'un fichier `.mat` ou récupérez le code d'un Live Script `.mlx` dans VS Code. Le moteur Rust est inclus et fonctionne localement sur la version bureau de VS Code.
 
+## Version 0.40.0
+
+Ouvrez un fichier `.m`, puis choisissez **Mettre en forme le document** ou **Mettre en forme la sélection**. Si plusieurs extensions proposent cette action, utilisez **Mettre en forme le document avec… → MATLAB Free**. Le formateur local respecte les tabulations ou les espaces configurés dans VS Code. L’option **Editor: Format On Save** reste facultative. Vérifiez le résultat avant de l’enregistrer, notamment sur une syntaxe incomplète. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/formatage.md).
+
+Explorez les grandes surfaces en zoomant, calculez des dérivées avec `gradient` et `polyder`, ou une primitive avec `polyint`. L’éditeur de modèles ajoute treize opérations trigonométriques. Le profil thermique expérimental accepte des parois planes et cylindriques à conductivité constante.
+
 ## Version 0.39.0
 
 Ouvrez directement les fichiers `.m` et `.ssc` depuis l’explorateur de VS Code. En cas de conflit avec un autre langage, choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape** dans la palette de commandes. Votre fichier reste inchangé à l’ouverture. Les archives `.mltbx` et `.mlappinstall` affichent les éléments reconnus sans installer de bibliothèque.

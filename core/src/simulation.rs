@@ -398,6 +398,8 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "sp_heat",
             "T",
             "thickness",
+            "d_in",
+            "d_out",
             "area",
             "th_cond",
             "temperature",
@@ -637,6 +639,7 @@ fn parse(
         kind = match path.as_str() {
             "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
             "simulink/MathOperations/RoundingFunction" => "Rounding",
+            "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
             _ => kind,
         };
         kind = match path.rsplit('/').next() {

@@ -1,5 +1,12 @@
 # Historique
 
+## 0.40.0
+
+- Formatage local des fichiers MATLAB, du document ou des lignes sélectionnées. Intégration à l’enregistrement sur demande via VS Code.
+- Affichage 3D optimisé pour les nuages de points, maillages et surfaces en partie hors champ, sans modifier les coordonnées inspectées.
+- Gradient de tableaux, dérivée et primitive de polynômes avec `gradient`, `polyder` et `polyint`.
+- Bloc Trigonométrie à treize opérateurs et conduction thermique plane ou cylindrique à conductivité constante.
+
 ## 0.39.0
 
 - Commande d’ouverture des fichiers, association MATLAB pour les scripts .m, coloration Simscape pour .ssc et inventaire passif des archives .mltbx et .mlappinstall.

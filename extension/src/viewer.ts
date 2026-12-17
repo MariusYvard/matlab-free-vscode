@@ -20,7 +20,7 @@ import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
-import { chordEnd } from './Projection'
+import { chordEnd, clipCodes } from './Projection'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
 else if (systems) {
@@ -151,7 +151,8 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],faces:Face[],range:number[]) {
+type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array}
+function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     if(!w||!h)return []
     const ratio=Math.min(Math.max(1,window.devicePixelRatio),4096/Math.max(w,h))
@@ -203,8 +204,16 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     c.globalAlpha=1
     // Keep every sample for inspection. Reuse coordinates between camera updates.
     for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
+    // At home the whole bounding box fits. While zoomed/panned allow for
+    // the largest marker radius (4 CSS px) and a rasterization fringe.
+    // Keep continuous paths intact: even offscreen joins can affect the
+    // rasterizer's antialiasing and the dash phase of later segments.
+    const codes=model.kind!=='plot3'&&(zoom>1||tx||ty)
+        ?clipCodes(points,w,h,4+2/ratio,geometry.codes??=new Uint8Array(points.length))
+        :undefined
     if(model.kind==='scatter3'){
-        for(const p of points.slice().sort((a,b)=>b.depth-a.depth)){
+        const visible=codes?points.filter((_,i)=>!codes[i]):points.slice()
+        for(const p of visible.sort((a,b)=>b.depth-a.depth)){
             c.beginPath();c.arc(p.x,p.y,Math.min(4,2.4*Math.sqrt(zoom)),0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
         }
     }else if(model.kind==='plot3'){
@@ -233,6 +242,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
             c.beginPath();c.arc(points[0].x,points[0].y,3,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill()
         }
     }else{
+        const {faces,visible}=geometry
         const r=model.rows!,cols=model.cols!
         const mesh=model.kind==='mesh',paper=css('paper')
         if(!faces.length){
@@ -242,16 +252,22 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
                 faces.push({k,color,depth:0})
             }
         }
+        visible.length=0
         for(const item of faces){
             const k=item.k
+            if(codes){
+                if(codes[k]&codes[k+1]&codes[k+r+1]&codes[k+r])continue
+                visible.push(item)
+            }
             item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
         }
         // Break ties by cell index, so reset is independent of past rotations.
-        faces.sort((a,b)=>b.depth-a.depth||a.k-b.k)
+        const ordered=codes?visible:faces
+        ordered.sort((a,b)=>b.depth-a.depth||a.k-b.k)
         c.lineWidth=mesh?1.05:.65
         if(mesh)c.fillStyle=paper
         else c.strokeStyle='rgba(12,40,78,.32)'
-        for(const {k,color} of faces){
+        for(const {k,color} of ordered){
             const a=points[k],b=points[k+1],d=points[k+r],e=points[k+r+1]
             c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.lineTo(e.x,e.y);c.lineTo(d.x,d.y);c.closePath()
             if(mesh)c.strokeStyle=color
@@ -304,7 +320,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     const view=host.querySelector<SVGSVGElement>('svg[tabindex]')?.viewBox.baseVal
     const xyz=model? [model.x,model.y,model.z!].map(normalize):[]
-    const faces:Face[]=[],range=model?limits(model.z!):[]
+    const geometry:Geometry={faces:[],visible:[]},range=model?limits(model.z!):[]
     const probe=host.querySelector<HTMLElement>('.probe')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
@@ -323,12 +339,13 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         frame=0
         if(signal.aborted)return
         const {tx,ty,zoom}=camera
-        counter.value=Math.round(zoom*100)+' %'
+        const caption=Math.round(zoom*100)+' %'
+        if(counter.value!==caption)counter.value=caption
         if(diagram && view){
             const x=view.x+view.width/2,y=view.y+view.height/2
             diagram.setAttribute('transform',`translate(${x+tx} ${y+ty}) scale(${zoom}) translate(${-x} ${-y})`)
         }else if(ctx&&model){
-            points=render(ctx,model,xyz,camera,points,faces,range)
+            points=render(ctx,model,xyz,camera,points,geometry,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
             drawnRatio=window.devicePixelRatio

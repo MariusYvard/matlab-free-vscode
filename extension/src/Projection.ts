@@ -1,5 +1,20 @@
 export interface Vertex { x:number; y:number }
 
+// Each bit denotes one half-plane outside the canvas. A shared bit for
+// all vertices rejects the entire primitive, even for non-convex cells.
+// Opposite sides must not reject an edge crossing the viewport.
+export function clipCodes(points:readonly Vertex[],width:number,height:number,pad:number,out:Uint8Array) {
+    let any=0
+    for(let i=0;i<points.length;i++){
+        const {x,y}=points[i]
+        const code=(x < -pad ? 1 : x > width+pad ? 2 : 0) |
+                   (y < -pad ? 4 : y > height+pad ? 8 : 0)
+        out[i]=code
+        any|=code
+    }
+    return any?out:undefined
+}
+
 // Check a bounded span of projected points against the actual segment,
 // including its endpoints. This keeps reversals and never drops a peak
 // outside the tolerance. The probe still searches every original sample.

@@ -47,6 +47,9 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 38)):
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 39)):
     groups['norm_scale'] = ('standardized meanValues stdValues rowScores centeredValues scaledValues '
                             'unitRows phasePreserved unitRange unitPages rowVector newBatch')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 40)):
+    groups['derivatives'] = ('rowSlope colSlope complexSlope surfaceX surfaceY volumeX volumeY '
+                             'volumeZ derivative primitive productSlope quotientTop quotientBottom flatSlope')
 results = {}
 
 def compare(name, expected, actual):
@@ -76,7 +79,8 @@ def main():
 
         for group, names in groups.items():
             dest = Path(tmp) / (group+'.mat')
-            run('run', here/(group+'.m'), '--save', dest)
+            scripts = Path(os.environ.get('MFV_FORMATTED_SCRIPTS', here))
+            run('run', scripts/(group+'.m'), '--save', dest)
             actual = loadmat(dest)
             expected = loadmat(refs/dest.name, variable_names=names.split())
             for key in names.split():

@@ -119,7 +119,10 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             masses.push((id, b));
         } else if matches!(
             typ.as_str(),
-            "Thermal Resistance" | "Convective Heat Transfer" | "Radiative Heat Transfer"
+            "Thermal Resistance"
+                | "Conductive Heat Transfer"
+                | "Convective Heat Transfer"
+                | "Radiative Heat Transfer"
         ) {
             paths.push((typ, id, &b["params"]));
         } else if blocks.insert(typ, (id, b)).is_some() {
@@ -246,6 +249,9 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                     return Err("Résistance thermique positive et finie attendue".into());
                 }
                 path.conductance += r.recip();
+            }
+            "Conductive Heat Transfer" => {
+                path.conductance += thermal::conduction(id, params, bind, pins)?.recip()
             }
             "Convective Heat Transfer" => {
                 path.convection += thermal::convection(id, params, bind, pins)?.recip()

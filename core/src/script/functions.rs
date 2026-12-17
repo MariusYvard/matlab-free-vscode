@@ -265,6 +265,12 @@ impl<'a> Parser<'a> {
             if name == "normalize" {
                 return crate::linalg::normalize(args, nout);
             }
+            if name == "gradient" {
+                return crate::signal::calculus::gradient(args, nout);
+            }
+            if matches!(name, "polyder" | "polyint") {
+                return crate::signal::calculus::polynomial(name, args, nout);
+            }
             if matches!(name, "eig" | "svd" | "pinv" | "det" | "rank" | "cond")
                 || name == "norm" && !matches!(args.get(1), Some(V::Text(_)))
             {

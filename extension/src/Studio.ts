@@ -252,6 +252,7 @@ export function studio(select:HTMLSelectElement){
             const label=({SubSystem:count+' → '+outputs(node)+' · Ouvrir ↗',Inport:'In '+(node.params.Port||1),Outport:'Out '+(node.params.Port||1),BusSelector:'bus → '+node.params.OutputSignals,Logic:node.params.Operator,MinMax:node.params.Function,CompareToConstant:node.params.relop+' '+node.params.const,
                 Bias:'+ '+node.params.Bias,Product:node.params.Inputs,Delay:'z^−'+node.params.DelayLength,RelationalOperator:node.params.Operator,
                 Rounding:node.params.Operator+'(u)',Quantizer:'q = '+node.params.QuantizationInterval,TransportDelay:'τ = '+node.params.DelayTime+' s',
+                Trigonometry:node.params.Operator+(count===2?'(y, x)':'(u)'),
                 LoadedDCMotor:'M · '+({speed:'rad/s',current:'A',torque:'N·m',backEmf:'V'} as Record<string,string>)[node.params.MotorOutput],
                 Fcn:node.params.Expr,Switch:node.params.Criteria?.replace('Threshold',node.params.Threshold),Gain:'× '+node.params.Gain,Constant:node.params.Value,Sum:node.params.Inputs,TransferFcn:node.params.Numerator+' / '+node.params.Denominator,Step:'↱ '+node.params.After+' à '+node.params.Time+' s'} as Record<string,string>)[node.kind]||spec.symbol
             const portLabel=(p:number,q:number)=>{

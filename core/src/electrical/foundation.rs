@@ -95,7 +95,7 @@ pub(super) fn simulate(
                 ("Resistor", json!({"R":pos("R","K/W")?.to_string()}))
             }
             (Thermal, "Conductive Heat Transfer") => {
-                let r = pos("thickness", "m")? / (pos("area", "m^2")? * pos("th_cond", "W/(m*K)")?);
+                let r = thermal::conduction(&id, p, bind, pins)?;
                 ("Resistor", json!({"R":r.to_string()}))
             }
             (Thermal, "Convective Heat Transfer") => {

@@ -1,8 +1,10 @@
 import {toolboxNames} from './Addons'
 import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
+import { formatMatlab } from './MatlabFormat'
 
 const signatures: Record<string,string> = {
+    gradient:'[Fx,Fy,Fz] = gradient(F,h)',polyder:'p = polyder(a)',polyint:'p = polyint(a,k)',
     normalize:'[N,C,S] = normalize(A,dim,method)',vecnorm:'vecnorm(A,p,dim)',assert:'assert(condition,message)',
     freqz:'[h,f] = freqz(b,a,n,fs)',impz:'[h,t] = impz(b,a,n,fs)',blackman:"blackman(n,'periodic')",bartlett:'bartlett(n)',
     sinc:'sinc(x)',nextpow2:'nextpow2(x)',mag2db:'mag2db(x)',db2mag:'db2mag(x)',pow2db:'pow2db(x)',db2pow:'db2pow(x)',median:'median(x)',var:'var(x)',
@@ -50,6 +52,24 @@ const functions = new Set([...Object.keys(signatures), ...(
 ).split(' ')])
 
 export function registerLanguageTools(context:vscode.ExtensionContext) {
+    function format(doc:vscode.TextDocument, options:vscode.FormattingOptions,
+        token:vscode.CancellationToken, range?:vscode.Range) {
+        if(token.isCancellationRequested)return []
+        const first=range?.start.line??0
+        let last=range?.end.line??(doc.lineCount-1)
+        if(range&&last>first&&range.end.character===0)last--
+        const lines=doc.getText().split(/\r\n|\n|\r/)
+        return formatMatlab(lines,options,first,last,()=>token.isCancellationRequested)
+            .map(({line,text})=>vscode.TextEdit.replace(doc.lineAt(line).range,text))
+    }
+    context.subscriptions.push(
+        vscode.languages.registerDocumentFormattingEditProvider('matlab',{
+            provideDocumentFormattingEdits:format
+        }),
+        vscode.languages.registerDocumentRangeFormattingEditProvider('matlab',{
+            provideDocumentRangeFormattingEdits:(doc,range,options,token)=>format(doc,options,token,range)
+        })
+    )
     const engine = new RustSession()
     const issues = vscode.languages.createDiagnosticCollection('matlab-free')
     const timers = new Map<string,NodeJS.Timeout>()

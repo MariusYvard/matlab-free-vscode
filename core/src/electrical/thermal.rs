@@ -28,6 +28,60 @@ fn extra_port(id: &str, pins: &BTreeMap<String, usize>) -> bool {
         .any(|port| !matches!(port, "lconn:1" | "rconn:1"))
 }
 
+// Keep geometry and unit conversion identical in thermal and Joule networks.
+pub(super) fn conduction(
+    id: &str,
+    p: &Value,
+    bindings: &Value,
+    pins: &BTreeMap<String, usize>,
+) -> Result<f64> {
+    if extra_port(id, pins)
+        || !matches!(
+            p["thermal_type"].as_str().unwrap_or("Constant"),
+            "Constant" | "foundation.enum.ConstantVariableTabulated.Constant"
+        )
+    {
+        return Err("Seule la conduction constante à deux bornes est prise en charge".into());
+    }
+    let length = |key: &str| -> Result<f64> {
+        let value = match p[format!("{key}_unit")].as_str() {
+            Some("mm") => number(p, key, "mm", bindings)? * 1e-3,
+            Some("cm") => number(p, key, "cm", bindings)? * 1e-2,
+            _ => number(p, key, "m", bindings)?,
+        };
+        if value <= 0. || !value.is_finite() {
+            return Err(format!("Longueur positive et finie attendue · {key}"));
+        }
+        Ok(value)
+    };
+    let k = match p["th_cond_unit"].as_str() {
+        Some("W/(K*m)") => number(p, "th_cond", "W/(K*m)", bindings)?,
+        _ => number(p, "th_cond", "W/(m*K)", bindings)?,
+    };
+    if k <= 0. || !k.is_finite() {
+        return Err("Conductivité positive et finie attendue".into());
+    }
+    let resistance = match p["wall_geometry"].as_str().unwrap_or("Planar") {
+        "Planar" | "foundation.enum.ConductionWallGeometry.Planar" => {
+            length("thickness")? / (area(p, bindings)? * k)
+        }
+        "Cylindrical" | "foundation.enum.ConductionWallGeometry.Cylindrical" => {
+            let inner = length("d_in")?;
+            let outer = length("d_out")?;
+            if outer <= inner {
+                return Err("Diamètre extérieur supérieur au diamètre intérieur requis".into());
+            }
+            // Avoid losing the thickness in a rounded outer/inner ratio.
+            ((outer - inner) / inner).ln_1p() / (std::f64::consts::TAU * k * length("L")?)
+        }
+        _ => return Err("Géométrie de paroi inconnue".into()),
+    };
+    if resistance <= 0. || !resistance.is_finite() || !resistance.recip().is_finite() {
+        return Err("Surface et résistance de conduction positives et finies requises".into());
+    }
+    Ok(resistance)
+}
+
 pub(super) fn radiation(
     id: &str,
     p: &Value,

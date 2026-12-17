@@ -1,4 +1,5 @@
 //! Dense vectors and first non-singleton matrix dimension.
+pub(crate) mod calculus;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},
     value::Data as V,

@@ -145,6 +145,13 @@ impl Formula {
                 (Self::Quantizer(q), 1)
             }
             "Math" | "Sqrt" | "Trigonometry" | "Rounding" => {
+                if kind == "Trigonometry"
+                    && (prop("ApproximationMethod").unwrap_or("None") != "None"
+                        || prop("AngleUnit").unwrap_or("radian") != "radian"
+                        || !matches!(prop("OutputSignalType"), None | Some("auto" | "real")))
+                {
+                    return Err("Trigonométrie réelle en radians sans approximation requise".into());
+                }
                 let default = match kind {
                     "Math" => "exp",
                     "Sqrt" => "sqrt",
@@ -174,6 +181,12 @@ impl Formula {
                         ("Trigonometry", "asin") => (|x, _| x.asin(), 1),
                         ("Trigonometry", "atan") => (|x, _| x.atan(), 1),
                         ("Trigonometry", "atan2") => (f64::atan2, 2),
+                        ("Trigonometry", "sinh") => (|x, _| x.sinh(), 1),
+                        ("Trigonometry", "cosh") => (|x, _| x.cosh(), 1),
+                        ("Trigonometry", "tanh") => (|x, _| x.tanh(), 1),
+                        ("Trigonometry", "asinh") => (|x, _| x.asinh(), 1),
+                        ("Trigonometry", "acosh") => (|x, _| x.acosh(), 1),
+                        ("Trigonometry", "atanh") => (|x, _| x.atanh(), 1),
                         _ => return Err("Opérateur mathématique inconnu".into()),
                     };
                 (Self::Math(fun, n), n)

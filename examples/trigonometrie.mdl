@@ -1,0 +1,64 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Clock
+      Name "Temps"
+      Position [30, 100, 160, 164]
+    }
+    Block {
+      BlockType Constant
+      Name "Référence"
+      Position [30, 265, 160, 329]
+      Value "1"
+    }
+    Block {
+      BlockType Trigonometry
+      Name "Tangente hyperbolique"
+      Position [260, 55, 390, 119]
+      Operator "tanh"
+    }
+    Block {
+      BlockType Trigonometry
+      Name "Angle"
+      Position [260, 245, 390, 309]
+      Operator "atan2"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      Position [510, 140, 640, 204]
+      NumInputPorts "2"
+    }
+    Line {
+      SrcBlock "Temps"
+      SrcPort 1
+      DstBlock "Tangente hyperbolique"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Temps"
+      SrcPort 1
+      DstBlock "Angle"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Référence"
+      SrcPort 1
+      DstBlock "Angle"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Tangente hyperbolique"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Angle"
+      SrcPort 1
+      DstBlock "Oscilloscope"
+      DstPort 2
+    }
+  }
+}

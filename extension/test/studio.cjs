@@ -168,11 +168,17 @@ async function main(){
             await page.fill('#query',query)
             assert.equal(await page.locator('.tile:visible').getAttribute('data-block'),kind)
         }
-        for(const [query,kind] of [['table 1D','Lookup1D'],['table 2D','Lookup2D'],['quantification','Quantizer'],['arrondi','Rounding'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
+        for(const [query,kind] of [['table 1D','Lookup1D'],['table 2D','Lookup2D'],['quantification','Quantizer'],['arrondi','Rounding'],['atan2','Trigonometry'],['hystérésis','Relay'],['backlash','Backlash'],['limiteur de pente','RateLimiter'],['retard pur','TransportDelay']]){
             await page.fill('#query',query)
             await page.press('#query','Enter')
             assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),kind)
             if(kind==='Rounding')await page.selectOption('[data-key=Operator]','round')
+            if(kind==='Trigonometry'){
+                await page.selectOption('[data-key=Operator]','atan2')
+                assert.equal(await page.locator('.chosen .in').count(),2)
+                await page.selectOption('[data-key=Operator]','tanh')
+                assert.equal(await page.locator('.chosen .in').count(),1)
+            }
             if(kind==='Lookup2D'){
                 await page.selectOption('[data-key=ExtrapMethod]','Linear')
                 await page.selectOption('[data-key=InterpMethod]','Nearest')

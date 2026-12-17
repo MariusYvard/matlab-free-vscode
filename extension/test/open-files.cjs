@@ -19,6 +19,41 @@ module.exports=async function(api,root){
     }
     const tabs=()=>window.tabGroups.all.flatMap(g=>g.tabs)
     try{
+        const raw='if x>0\r\ny=[1 -2;3 4];\r\nend\r\n'
+        const formatted='if x > 0\r\n    y = [1 -2; 3 4];\r\nend\r\n'
+        const uri=await file('format.m',raw)
+        const editor=await window.showTextDocument(await workspace.openTextDocument(uri))
+        const doc=editor.document
+        assert.equal(doc.languageId,'matlab')
+        editor.options={insertSpaces:true,tabSize:4}
+        const opts={insertSpaces:true,tabSize:4}
+        const selected=await commands.executeCommand('vscode.executeFormatRangeProvider',uri,new vscode.Range(1,0,2,0),opts)
+        // VS Code may split a line replacement into several minimal edits.
+        assert.ok(selected.length>0)
+        assert.ok(selected.every(e=>e.range.start.line===1&&e.range.end.line===1))
+        assert.ok(await editor.edit(b=>selected.forEach(e=>b.replace(e.range,e.newText))))
+        assert.equal(doc.getText(),raw.replace('y=[1 -2;3 4];',formatted.split('\r\n')[1]))
+        const undo=async()=>{
+            await commands.executeCommand('undo')
+            for(let i=0;i<50&&doc.getText()!==raw;i++)await new Promise(r=>setTimeout(r,50))
+            assert.equal(doc.getText(),raw)
+        }
+        await undo()
+        await commands.executeCommand('editor.action.formatDocument')
+        assert.equal(doc.getText(),formatted)
+        const second=await commands.executeCommand('vscode.executeFormatDocumentProvider',uri,opts)
+        assert.deepEqual(second??[],[])
+        await undo()
+        if(process.env.MFV_FORMAT_SAVE){
+            // Only exercise format-on-save in the dedicated test profile.
+            const copy=await file('save.m',raw)
+            const save=await window.showTextDocument(await workspace.openTextDocument(copy))
+            await save.edit(b=>b.insert(new vscode.Position(0,0),' '))
+            assert.ok(await save.document.save())
+            assert.equal(await fs.readFile(copy.fsPath,'utf8'),formatted)
+            files[files.length-1][1]=Buffer.from(formatted)
+        }
+        console.log('MFV_FORMAT range + document + CRLF + undo OK, save='+!!process.env.MFV_FORMAT_SAVE)
         const script=await file('mesures été.m',text)
         const comp=await file('boitier.ssc',await fs.readFile(path.join(root,'extensions/Insulation.ssc')))
         for(const [uri,id] of [[script,'matlab'],[comp,'simscape']]){
