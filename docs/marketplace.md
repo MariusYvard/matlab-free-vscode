@@ -1,12 +1,24 @@
 # Publier MATLAB Free sur le Marketplace VS Code
 
-Le paquet déclare l'identifiant `MariusYvard.matlab-free-vscode`. Il contient une [fiche](../extension/README.md) et un [historique](../extension/CHANGELOG.md). La création d'un tag GitHub produit une release GitHub. Le [workflow Marketplace](../.github/workflows/publish-marketplace.yml) exige un déclenchement manuel distinct.
+La fiche publique vient du [README de l’extension](../extension/README.md) inclus dans le VSIX. Le [README du dépôt](../README.md) reste sur GitHub. Après toute modification de la fiche, reconstruire le paquet avant de le déposer.
 
-## Première configuration
+## Publication manuelle du VSIX portable
 
-1. Ouvrir la [gestion des éditeurs](https://marketplace.visualstudio.com/manage) avec le compte Microsoft qui doit posséder l'extension. Vérifier les droits sur l'éditeur `MariusYvard` ou le créer si l'identifiant est disponible. L'identifiant de l'éditeur est définitif. Si un autre nom est choisi, adapter `publisher` dans le manifeste, le contrôle du VSIX et cette documentation, puis reconstruire.
-2. Relire les modifications et intégrer la branche testée à `main`. Dans GitHub, créer l'environnement `marketplace` dans **Settings → Environments**. Limiter les déploiements à `main` et, si disponible, ajouter une approbation de publication.
-3. Dans l'éditeur Marketplace, ouvrir **Trusted Publishing → Create**. Choisir un nom de règle puis saisir les valeurs exactes ci-dessous.
+1. Ouvrir [Gérer les extensions](https://marketplace.visualstudio.com/manage) avec le compte Microsoft qui doit détenir la publication.
+2. Choisir l’éditeur `MariusYvard`. S’il n’existe pas et si l’identifiant est disponible, sélectionner **Create publisher**, saisir `MariusYvard` dans **ID** et `Marius Yvard` dans **Name**. L’identifiant est définitif. Il doit correspondre au champ `publisher` du [manifeste](../extension/package.json).
+3. Récupérer le paquet d’une [compilation réussie](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, télécharger l’archive sans suffixe de plateforme, puis la décompresser. Pour la version 0.45.0, sélectionner **`matlab-free-vscode-0.45.0.vsix`**. Le second fichier de cette archive cible uniquement Linux x64.
+4. Pour une première publication, sélectionner **New extension → Visual Studio Code**. Pour une mise à jour, ouvrir le menu de la fiche existante et choisir **Update**. Vérifier au préalable que la version est supérieure à celle déjà publiée.
+5. Déposer le VSIX portable. Vérifier le nom **MATLAB Free**, l’éditeur et la version avant de confirmer l’envoi. Cette opération soumet l’extension au Marketplace. La méthode manuelle ne nécessite aucun jeton personnel.
+6. Suivre la validation dans le portail. Une fois la publication acceptée, ouvrir [la fiche publique](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) et rechercher `@id:MariusYvard.matlab-free-vscode` dans VS Code. Installer dans un nouveau profil et essayer le [premier script](../README.md#premier-script).
+
+Le portable contient le moteur Rust compilé en WebAssembly SIMD. Le dépôt d’un seul VSIX portable ne distribue pas les cinq exécutables natifs. Ils restent disponibles dans les artefacts GitHub tant que ceux-ci sont conservés.
+
+## Autre méthode pour les versions suivantes
+
+Le [workflow de publication](../.github/workflows/publish-marketplace.yml) publie **uniquement le portable**. Un push sur `main` lance les contrôles applicables. Une release GitHub et une publication Marketplace sont deux opérations distinctes.
+
+1. Dans GitHub, créer l’environnement `marketplace` dans **Settings → Environments**. Limiter les déploiements à `main` et ajouter une approbation si elle est disponible.
+2. Dans le portail Marketplace, ouvrir l’éditeur, puis **Trusted Publishing → Create**. Donner un nom à la règle et renseigner les valeurs ci-dessous.
 
 | Champ | Valeur |
 |---|---|
@@ -15,12 +27,7 @@ Le paquet déclare l'identifiant `MariusYvard.matlab-free-vscode`. Il contient u
 | Workflow | `publish-marketplace.yml` |
 | Environment | `marketplace` |
 
-La configuration s'appuie sur [Trusted Publishing de Microsoft](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing). Seul le job de publication obtient le droit de demander un jeton OIDC. Aucun jeton permanent à stocker dans GitHub.
+3. Après avoir mis à jour le manifeste, le verrou npm et le journal des versions, ouvrir [Publish VS Code Marketplace](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/publish-marketplace.yml). Sélectionner **Run workflow**, la branche `main` et la version exacte sans `v`. Déclencher cette action uniquement pour une version à publier.
+4. Le workflow reconstruit les VSIX, exécute les tests et publie le portable avec `vsce publish --oidc --packagePath`. Contrôler ensuite le traitement dans le portail. Utiliser une seule méthode de publication pour la même version portable.
 
-## Publier une version
-
-1. Vérifier la version dans `extension/package.json` et le verrou npm, mettre à jour le journal puis valider le VSIX en profil isolé. Si ce numéro a déjà été publié, l'incrémenter avant de reconstruire le paquet.
-2. Dans **Actions → Publish VS Code Marketplace → Run workflow**, sélectionner `main` et saisir le numéro exact sans préfixe, par exemple `0.23.0`. Cette action engage une publication publique. Le workflow relance la CI, télécharge le VSIX de cette même exécution et vérifie son identité avant de le publier via `vsce publish --oidc --packagePath`.
-3. Vérifier le traitement sur le portail de l'éditeur. Une fois la version disponible, contrôler la [fiche attendue](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) puis rechercher `@id:MariusYvard.matlab-free-vscode` dans les extensions de VS Code. Installer dans un nouveau profil et rejouer [filter.m](../examples/filter.m).
-
-La réussite du build et la présence du VSIX dans GitHub Actions confirment uniquement la création du paquet. Le premier échange OIDC et la validation par le Marketplace exigent la configuration de l'éditeur et une publication réelle.
+[Documentation Microsoft sur la publication](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) · [Configuration de Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#_publish-with-github-actions-and-trusted-publishing)

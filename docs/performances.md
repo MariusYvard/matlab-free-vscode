@@ -10,6 +10,31 @@ Le [banc de session](bench-037.cjs) inclut TypeScript, les communications et le 
 
 Le [premier essai](https://github.com/MariusYvard/matlab-free-vscode/commit/b6ca8a21c3490945900c590b91d1d03463ed0f6b) réexaminait à chaque répétition les scripts incompatibles avec le cache. Sur cinq paires Linux, le facteur médian pour la résolution identique était de 0,790 en portable et 0,870 en natif. Une expérience Windows sur le même moteur et 301 essais a isolé le coût de cette vérification. Le [correctif](https://github.com/MariusYvard/matlab-free-vscode/commit/f0ae2c40e963c2aa051cdbca086a0a39431176f5) mémorise le dernier refus et exécute toujours la commande. Les tableaux suivants portent sur cette seconde compilation.
 
+### Les 16 scénarios face à MATLAB R2025b
+
+Chaque cellule donne la médiane puis le 95ᵉ percentile, en millisecondes, sur le même hôte Linux x64 (Intel Xeon 6975P-C). Cinq passages de chauffe précèdent les 31 mesures. Les scripts incluent la préparation des données dans le code chronométré. Le banc mesure la requête du moteur, hors interface de VS Code. Les scripts identiques peuvent bénéficier des caches. Les cas variables modifient une ou plusieurs entrées à chaque passage.
+
+| Scénario | MATLAB | Portable | Auto | Natif | Rust seul |
+|---|---:|---:|---:|---:|---:|
+| [Produit 128 × 128](../test/perf/matrix.m) | 0,347 / 0,366 | 0,091 / 0,154 | 0,128 / 0,341 | 0,111 / 0,303 | 0,023 / 0,029 |
+| [Produit 256 × 256](../test/perf/large.m) | 1,512 / 1,543 | 0,255 / 0,329 | 0,277 / 0,685 | 0,267 / 0,387 | 0,143 / 0,165 |
+| [Puissance matricielle](../test/perf/power.m) | 0,073 / 0,091 | 0,062 / 0,128 | 0,072 / 0,131 | 0,096 / 0,188 | 0,010 / 0,011 |
+| [FFT fixe, 8 192 points](../test/perf/fourier.m) | 0,181 / 0,210 | 0,309 / 0,517 | 0,174 / 0,311 | 0,175 / 0,294 | 0,058 / 0,071 |
+| [Filtrage](../test/perf/filtering.m) | 0,372 / 0,400 | 0,320 / 0,593 | 0,362 / 0,540 | 0,375 / 0,568 | 0,164 / 0,191 |
+| [SVD fixe](../test/perf/singular.m) | 0,110 / 0,148 | 0,055 / 0,095 | 0,086 / 0,200 | 0,073 / 0,244 | 0,003 / 0,004 |
+| [Réponse indicielle](../test/perf/response.m) | 1,549 / 1,630 | 0,243 / 0,390 | 0,281 / 0,386 | 0,228 / 0,364 | 0,157 / 0,166 |
+| [Modèle de décroissance](../test/perf/measure.m) | 52,906 / 56,086 | 0,140 / 0,336 | 0,129 / 0,366 | 0,129 / 0,268 | 0,020 / 0,021 |
+| [Produit variable 128 × 128](../test/perf/drift.m) | 0,770 / 0,833 | 0,448 / 0,521 | 0,242 / 0,368 | 0,251 / 0,395 | 0,154 / 0,174 |
+| [FFT à une fréquence variable](../test/perf/sweep.m) | 0,678 / 0,703 | 0,357 / 0,805 | 0,207 / 0,419 | 0,198 / 0,336 | 0,096 / 0,106 |
+| [Système linéaire 48 × 48](../test/perf/solve.m) | 0,466 / 0,520 | 0,106 / 0,808 | 0,102 / 0,233 | 0,072 / 0,231 | 0,017 / 0,018 |
+| [Produits vectoriels](../test/perf/vector.m) | 0,048 / 0,062 | 0,082 / 0,431 | 0,064 / 0,265 | 0,093 / 0,279 | 0,010 / 0,012 |
+| [FFT à deux fréquences variables](../test/perf/changing.m) | 0,686 / 0,711 | 0,277 / 1,662 | 0,196 / 0,319 | 0,208 / 0,332 | 0,115 / 0,125 |
+| [FFT complexe, 997 points](../test/perf/primefft.m) | 0,502 / 0,529 | 0,158 / 1,424 | 0,094 / 0,218 | 0,105 / 0,230 | 0,025 / 0,031 |
+| [SVD variable](../test/perf/varysvd.m) | 0,491 / 0,553 | 0,265 / 0,513 | 0,178 / 0,302 | 0,180 / 0,370 | 0,089 / 0,098 |
+| [SVD et rang](../test/perf/rankpair.m) | 0,665 / 0,694 | 0,349 / 0,538 | 0,172 / 0,326 | 0,197 / 0,335 | 0,089 / 0,098 |
+
+Pour le modèle de décroissance, MATLAB appelle Simulink avec le modèle déjà chargé. MATLAB Free simule le diagramme déjà lu. Les deux appels ne mobilisent pas les mêmes services. Pour les détails, voir [le script MATLAB](../test/perf/measure.m), [le banc des VSIX](../test/perf/worker.cjs) et [le calcul des percentiles](../test/perf/report.py).
+
 ### Comparaison avec la 0.44.0
 
 [Paire 1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074886323) · [Paire 2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074913162) · [Paire 3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074943775) · [Paire 4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074973649) · [Paire 5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50074995845)
