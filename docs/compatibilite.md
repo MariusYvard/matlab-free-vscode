@@ -1,14 +1,17 @@
-# Compatibilité de MATLAB Free 0.41.0
+# Compatibilité de MATLAB Free 0.42.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Systèmes denses | `linsolve` carré inversible et surdéterminé de rang colonne plein. Options LT, UT et TRANSA. Seconde sortie de rang pour les systèmes surdéterminés couverts. `lsqminnorm` réel ou complexe avec seuil absolu facultatif. Pas de conditionnement réciproque en seconde sortie carrée. | [Guide](matlab-042.md), [cas MATLAB](../test/parity/systems.m), [SciPy](../test/parity/check_systems.py) |
+| Matrices triangulaires | `tril`, `triu` avec décalage entier, `istril` et `istriu` sur matrices denses. | [Tests](../core/tests/systems.rs) |
+| Systèmes couplés affines | Sources Ramp et Sin, décalage Bias évalués aux étapes RK4 et TR-BDF2. Matrice constante. Le modèle général reste nécessaire pour les non-linéarités. | [Rampe](../examples/asservissement_rampe.mdl), [contrôles analytiques](physique-042.md) |
 | Trigonométrie | Tableaux denses. `deg2rad`, `rad2deg`, `sind`, `cosd`, `tand`, `asin`, `acos`, `atan`, `asind`, `acosd`, `atand`, `atan2`, `atan2d`, `hypot`. Couverture partielle du complexe et des valeurs non finies. | [Tests Rust](../core/tests/coordinates.rs), [contrôle indépendant](../test/parity/check_coordinates.py) |
 | Coordonnées | `cart2pol`, `pol2cart`, `cart2sph`, `sph2cart`. Angles en radians, élévation depuis le plan xy, expansion implicite ciblée. | [Cas MATLAB](../test/parity/coordinates.m) |
-| Rendu 3D | WebGL 2 optionnel sur `scatter3`. Plafond de 20 000 points par appel depuis un script. Test logiciel sous Chromium, GPU physique non mesuré. Les maillages, surfaces et lignes restent sur Canvas. | [Guide](gpu-041.md), [Playwright](../extension/test/gpu.cjs) |
+| Rendu 3D | WebGL 2 expérimental sur `scatter3`, `mesh` et `surf`. Canvas par défaut et pour `plot3`. Jusqu’à 32 768 points ou sommets par appel depuis un script. Transparence et visibilité des facettes parfois différentes. | [Intel et SwiftShader](gpu-042.md), [Playwright](../extension/test/gpu.cjs) |
 | Modèles de blocs | Math et Sqrt avec sélection de l’opérateur pour signaux réels scalaires. La conversion MDL vers SLX est limitée au sous-ensemble importé. | [Parcours Rust](../core/tests/math_blocks.rs), [exemple](../examples/modulo.mdl) |
-| Conduction tabulée | Expérimentale. Paroi plane à deux bornes dans les profils thermique et Joule. Interpolation linéaire et maintien des valeurs aux extrémités. Cylindres à conductivité variable et port K absents. | [Solution analytique](physique-041.md), [tests](../core/tests/wall_table.rs) |
+| Conduction tabulée | Expérimentale. Paroi plane ou cylindrique à deux bornes dans les profils thermique et Joule. Interpolation linéaire et maintien des valeurs aux extrémités. Port K absent. | [Paroi plane](physique-041.md), [tube](physique-042.md), [tests](../core/tests/forced_thermal.rs) |
 | Formatage .m | Document, lignes sélectionnées et enregistrement optionnel. Préserve les espaces significatifs reconnus. Alignement des colonnes et repli des longues lignes non implémentés. | [Guide](formatage.md), [tests](../extension/test/format.cjs) |
 | Calcul de dérivées | `gradient` sur tableaux numériques denses réels ou complexes. Colonnes en x, lignes en y, puis dimensions suivantes. Pas réel fini non nul ou coordonnées strictement monotones. Différences centrées à l’intérieur et unilatérales aux bords. | [Exemple](../examples/derivees.m), [tests](../core/tests/calculus.rs) |
 | Polynômes | `polyder` pour dériver un polynôme, un produit ou un quotient avec deux sorties. `polyint` avec constante facultative. Vecteurs de coefficients, sans calcul symbolique. | [NumPy et SciPy](../test/parity/check_derivatives.py), [référence MATLAB](../test/parity/derivatives.m) |
@@ -53,8 +56,9 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Priorités suivantes
 
-1. Réduire le p95 de rotation des courbes 3D denses en natif et mesurer les grands panneaux à plusieurs densités de pixels avec GPU actif.
-2. Isoler le coût des petits scripts natifs avec affichage, des SVD sur entrées modifiées et de la sélection automatique sur matrices 40 × 40.
+1. Réduire le p95 des petits appels isolés et des transferts de figures. Séparer la file du worker, le calcul et le décodage lors des mesures, en gardant les entrées variables.
+2. Comparer les surfaces repliées et semi-transparentes sur plusieurs pilotes et densités de pixels. Mesurer le coût du premier envoi de la grille et la rotation après redimensionnement.
 3. Vérifier les systèmes raides non linéaires avec événements sur des références externes et étendre les réseaux thermiques au-delà de deux masses.
 4. Vérifier les tables sur des modèles Simulink externes. Inventorier les métadonnées et signaler les pertes avant export.
 5. Étendre le [formatage](formatage.md) aux cas ambigus de syntaxe commande et tester davantage de projets externes en comparant leur exécution avant et après modification.
+6. Vérifier la détection de rang à proximité du seuil et les options de conditionnement des systèmes denses avant d’étendre les signatures de `linsolve`.

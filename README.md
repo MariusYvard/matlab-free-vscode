@@ -11,6 +11,18 @@ Par **Marius Yvard**.
 
 **Ouvrez vos fichiers MATLAB dans VS Code.** Installez un seul VSIX puis ouvrez un fichier `.m` depuis l’explorateur. Si un autre langage est sélectionné, faites un clic droit sur le fichier et choisissez **MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape**. Cette commande est aussi disponible avec Ctrl+Maj+P (Cmd+Maj+P sur Mac). [Guide des formats](docs/ouverture.md).
 
+## Version 0.42.0
+
+**Comparez deux rendus d’une même surface.** Ouvrez [grille_gpu.m](examples/grille_gpu.m), exécutez le fichier et faites pivoter le maillage. Cliquez sur **WebGL 2** pour essayer le rendu accéléré. Canvas reste le choix par défaut. Si le navigateur utilise un rendu logiciel, WebGL peut ralentir la rotation. [Essais sur Intel et SwiftShader](docs/gpu-042.md).
+
+**Résolvez un système et vérifiez les résultats.** [resolution.m](examples/resolution.m) ajuste une droite à quatre mesures avec `linsolve`, puis calcule une solution de norme minimale avec `lsqminnorm`. [Cas acceptés et limites](docs/matlab-042.md).
+
+**Simulez une entrée variable ou un échange thermique.** Essayez la [boucle avec rampe](examples/asservissement_rampe.mdl) et la [paroi cylindrique](examples/tube_table.mdl). Les [équations et réglages](docs/physique-042.md) permettent de comparer les sorties à des valeurs attendues.
+
+Le moteur stocke directement les scalaires et regroupe les petits calculs des sections. Consultez le [rapport interactif à ouvrir localement](docs/performances-0.42.0.html), le [protocole de mesure](docs/performances.md) et la [matrice de compatibilité](docs/compatibilite.md).
+
+La [compilation de la 0.42.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099319) produit un VSIX portable et cinq éditions natives. Les [contrôles MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099317) couvrent 284 sorties sur 88 572 valeurs. Le moteur de simulation physique reste expérimental.
+
 ## Version 0.41.0
 
 **Faites pivoter un nuage de points avec WebGL 2.** Exécutez ces deux lignes dans un fichier `.m`, puis activez **WebGL 2** au-dessus du nuage. Le rendu est expérimental. Canvas reste disponible si la webview refuse WebGL ou si le contexte est perdu. [Rendu, navigation et limites](docs/gpu-041.md).

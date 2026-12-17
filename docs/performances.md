@@ -1,5 +1,92 @@
 # Performances de MATLAB Free
 
+## Version 0.42.0 du 17 décembre 2026
+
+[Rapport interactif](performances-0.42.0.html) · [Données complètes](benchmark-0.42.0.json) · [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099317) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50045099319)
+
+### Contrôle des résultats
+
+Les quatre configurations Linux x64 (Rust seul, worker portable, natif et automatique) passent chacune 284 contrôles sur 88 572 valeurs. Le scénario [systèmes linéaires](../test/parity/systems.m) ajoute 17 sorties et 98 valeurs. Il fait aussi l’objet d’un [contrôle SciPy et NumPy](../test/parity/check_systems.py). Les 16 scénarios de performance contrôlent séparément 149 800 valeurs finales.
+
+Sous Windows, les VSIX portable et Windows x64 passent les mêmes contrôles sur les scripts originaux puis formatés. Les rapports avant et après formatage sont identiques dans chacun des trois modes. Les 267 résultats communs à la 0.41.0 conservent leurs dimensions et écarts maximaux. Les [tests du tube et de la rampe](physique-042.md) reposent sur des solutions analytiques, hors du décompte MATLAB. Pour chaque moteur, le contrôle des exemples vérifie 4 002 températures et flux avec TR-BDF2 et 6 006 positions et vitesses en mode fixe, adaptatif et raide.
+
+La compilation finale passe 258 tests Rust dans la CI. Le portable passe 57 tests du worker et en ignore trois qui requièrent un exécutable. Chaque plateforme native en passe 60. L’installation dans VS Code 1.150.0 a été vérifiée sous Windows x64, en portable, en sélection automatique avec exécutable et en mode natif forcé. Sur Linux et macOS, les tests portent sur le contenu extrait des VSIX.
+
+Les contrôles indépendants sur chaque moteur vérifient 40 986 valeurs scientifiques, 5 120 valeurs de spectres et 926 952 valeurs sur le banc de FFT de tailles premières. Le test du formateur passe 46 fichiers d’exemple deux fois. 41 sont exécutables seuls et cinq conservent leur erreur en exécution isolée. `measure.m`, `calibration.m` et `portable.m` requièrent leurs dépendances de projet. `Capteur.m` et `Amplifier.m` définissent des classes. Le test de l’application `Amplifier.m` passe dans la visionneuse.
+
+### Comparaison avec la 0.41.0
+
+[Campagne 1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50046358322) · [Campagne 2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50046375466) · [Campagne 3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50046392634) · [Campagne 4](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50046410167) · [Campagne 5](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50046427090)
+
+Les deux VSIX de chaque paire partagent le même hôte Linux. Le [banc général](bench-037.cjs) alterne leur ordre et contrôle les résultats. Le [banc des petits appels](bench-small-042.cjs) varie les entrées, contrôle les résultats intermédiaires et vérifie le MAT final. Il mesure 301 appels par cas après 40 appels de chauffe. La colonne des gains compte les campagnes où la médiane de la 0.42.0 est plus basse. Chaque durée est la médiane des cinq médianes en millisecondes. Les facteurs sont les médianes des cinq rapports 0.41.0 / 0.42.0 au percentile indiqué. Au-dessus de 1, la 0.42.0 est plus rapide. Les rapports et les durées sont agrégés séparément.
+
+| Calcul | 0.41.0 (ms) | 0.42.0 (ms) | Facteur p50 | Facteur p95 | Gains |
+|---|---:|---:|---:|---:|---:|
+| WASM · 1 calcul | 0,0711 | 0,0655 | 1,026 | 0,879 | 5/5 |
+| WASM · 3 scripts | 0,0761 | 0,0522 | 1,343 | 1,477 | 5/5 |
+| WASM · 16 scripts | 0,1063 | 0,0721 | 1,453 | 1,501 | 5/5 |
+| WASM · 32 scripts | 0,1225 | 0,0866 | 1,412 | 1,370 | 5/5 |
+| WASM · Deux calculs et affichage | 0,0858 | 0,0792 | 1,078 | 0,688 | 5/5 |
+| WASM · Résolution 48 × 48 | 0,4325 | 0,1478 | 2,786 | 2,733 | 5/5 |
+| WASM · SVD constante | 0,0863 | 0,0873 | 0,912 | 0,949 | 0/5 |
+| WASM · SVD variable | 0,2765 | 0,2820 | 0,992 | 1,008 | 2/5 |
+| WASM · FFT 8 192 | 0,1571 | 0,1525 | 1,050 | 1,077 | 5/5 |
+| WASM · FFT de taille première | 0,1331 | 0,1369 | 0,960 | 0,697 | 2/5 |
+| WASM · Trace courte | 0,1673 | 0,1757 | 1,075 | 0,730 | 4/5 |
+| WASM · Démarrage | 23,0516 | 23,1518 | 0,996 | 1,015 | 1/5 |
+| Natif · 1 calcul | 0,1165 | 0,1131 | 1,002 | 1,011 | 3/5 |
+| Natif · 3 scripts | 0,1125 | 0,0985 | 1,142 | 1,177 | 5/5 |
+| Natif · 16 scripts | 0,1270 | 0,1085 | 1,171 | 1,223 | 5/5 |
+| Natif · 32 scripts | 0,1471 | 0,1106 | 1,303 | 1,315 | 5/5 |
+| Natif · Deux calculs et affichage | 0,1371 | 0,1364 | 0,994 | 0,947 | 2/5 |
+| Natif · Résolution 48 × 48 | 0,3729 | 0,1743 | 1,942 | 1,958 | 5/5 |
+| Natif · SVD constante | 0,1344 | 0,1321 | 0,975 | 0,964 | 2/5 |
+| Natif · SVD variable | 0,2107 | 0,2128 | 0,990 | 0,966 | 2/5 |
+| Natif · FFT 8 192 | 0,1715 | 0,1767 | 0,998 | 0,992 | 1/5 |
+| Natif · FFT de taille première | 0,1469 | 0,1270 | 0,986 | 1,014 | 2/5 |
+| Natif · Trace courte | 0,1794 | 0,1955 | 1,008 | 1,029 | 3/5 |
+| Natif · Démarrage | 32,0412 | 31,9927 | 0,997 | 1,002 | 2/5 |
+| WASM direct · Rampe | 2,3898 | 0,5096 | 4,704 | 5,148 | 5/5 |
+| WASM direct · Boîtier | 4,1817 | 2,2678 | 1,877 | 1,932 | 5/5 |
+
+Le tableau interactif des petits calculs divise les deux durées affichées. Le tableau ci-dessus donne la médiane des rapports par paire, pour limiter l’effet des différences de machines. Sur les 28 scénarios généraux, 20 facteurs médians dépassent 1 en portable et 16 en natif. Certains écarts sont minimes. Le rapport permet de consulter chaque campagne séparément.
+
+Les mesures Windows prises pendant les autres tests sont plus dispersées que les campagnes Linux. Dans `mesures/latency.json`, le cas `tiny` passe de 0,1302 à 0,1574 ms en médiane et de 2,745 à 3,265 ms au p95. L’essai Windows ne confirme donc pas un gain général sur les appels isolés.
+
+La résolution 48 × 48 et les lots de 3 à 32 scripts progressent sur les cinq machines, dans les deux moteurs. La [rampe et le modèle électrothermique](bench-forced-042.cjs) bénéficient respectivement du calcul des entrées aux étapes du solveur et du réemploi des factorisations. Le banc direct contrôle 48 013 valeurs avant chronométrage. Les trois tests historiques de systèmes raides restent proches de la 0.41.0 en médiane (facteurs de 0,993 à 1,008).
+
+**Régressions à suivre.** La SVD constante perd sur les cinq paires WebAssembly. Le facteur 0,912 correspond à environ 9,6 % de temps supplémentaire. La SVD variable reste proche de 1. Le p95 augmente sur le calcul isolé, sur la FFT de taille première et surtout sur la trajectoire 3D portable (`space`, facteur 0,175). Les temps extrêmes de ce dernier scénario dépendent du transfert et du traitement de la réponse, hors dessin. En natif, la galerie recule en médiane (0,943). Le maximum de mémoire résidente médian du processus de test passe de 89 020 à 89 184 Kio en portable et de 70 476 à 70 444 Kio en natif.
+
+### Correction vérifiée sur trois versions
+
+Le [premier paquet](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50039831578) ralentissait le système dense 48 × 48 dans chacune des cinq campagnes, avec un facteur médian de 0,913 en portable et 0,945 en natif. La SVD constante reculait également en portable (0,938). Les [échantillons des cinq calculs suivis](benchmark-0.42.0-control.json) conservent cette première mesure. Le [correctif](rust.md#correction-de-la-résolution-dense) change le parcours des coefficients et la lecture du cache.
+
+Sous Windows, le contrôle direct des modules extraits des VSIX vérifie les réponses et le MAT final à contenu identique. Pour chaque cas, les trois modules passent dans un ordre cyclique, avec 60 tours de chauffe puis 501 mesures. La médiane de résolution passe de 0,4925 ms en 0.41.0 à 0,5577 ms sur le premier paquet puis 0,1864 ms sur le paquet corrigé. Les p95 sont respectivement de 2,3471, 2,9928 et 1,0412 ms. La SVD constante reste autour de 0,030 ms sur cet essai local. Cette mesure exclut les messages du worker. Le ZIP contient `mesures/kernel.cjs` et `kernel.json`. Le fichier `kernel-local.json` provient d’un essai séparé avec compilation Windows locale du module SIMD.
+
+### MATLAB et coûts de communication
+
+Sur l’hôte Linux AMD EPYC 9V74, MATLAB R2025b Update 7 sert de référence. Sur les sept scripts historiques, Rust seul est plus rapide en médiane et au p95 sur sept, le worker automatique sur cinq en médiane et trois au p95. Sur les seize cas, les résultats sont de 16 et 16 pour Rust seul, 14 et 6 pour le worker portable, 13 et 11 pour le natif et 13 et 11 en automatique. Les médianes automatiques restent derrière MATLAB pour la FFT de 8 192 points, la SVD constante et le calcul vectoriel. La politique de sélection reste celle de la 0.41.0.
+
+En mode automatique, le premier appel prend 50,78 ms en médiane et 66,06 ms au p95. À chaud, ces temps sont de 0,0686 et 0,1144 ms. Les résultats à froid en portable sont de 46,77 et 56,39 ms et en natif de 34,00 et 37,71 ms. À chaud, le portable atteint 0,0636 et 0,1275 ms et le natif 0,1629 et 0,3363 ms.
+
+La simulation emploie un modèle déjà analysé dans les workers et comprend la préparation Simulink côté MATLAB. Le banc de calcul exclut l’interface et le dessin. Les résultats d’un passage sur cet hôte ne prédisent ni la rapidité sur un autre matériel, ni les performances de toutes les applications MATLAB.
+
+### Rendu et vérifications manuelles reproductibles
+
+Le [banc graphique](gpu-042.md) compare Canvas et WebGL 2 sur le même moteur de rendu sous Chromium. Sur la grille de 129 × 161 sommets, la surface passe de 72,5 à 5,7 ms avec le GPU Intel. En rendu logiciel, elle passe de 74,9 à 244,3 ms. Les différences de transparence aux jonctions restent visibles. WebGL 2 reste optionnel.
+
+Le contrôle supplémentaire dans VS Code 1.150.0 utilise un profil Windows isolé avec accélération par défaut. Les deux grilles activent bien l’Intel Arc 140V via Direct3D 11. Le [protocole GPU](gpu-042.md) distingue cette mesure de la rotation Canvas des profils sans accélération et du banc Chromium avec relecture de pixel.
+
+### Reproduire
+
+1. Télécharger l’artefact de la référence et les cinq artefacts de comparaison. Extraire chaque campagne dans un dossier distinct.
+2. Pour les contrôles d’interface, exécuter les tests [GPU](gpu-042.md), [zoom](../extension/test/zoom.cjs) et [rotation en webview](../extension/test/webview-rotation.cjs) sur les paquets extraits. Dans le ZIP de livraison, les fichiers de mesures Windows sont regroupés sous `mesures/`.
+3. Placer `reference.txt`, `webview.json`, `hardware.json`, `gpu.json`, `format.json`, `zoom.json`, `render-old.json` et `render-new.json` à la racine de la référence extraite. Depuis le dépôt, exécuter la commande suivante avec les chemins correspondants.
+
+~~~sh
+python docs/report-042.py reference 50046358322=50046358322 50046375466=50046375466 50046392634=50046392634 50046410167=50046410167 50046427090=50046427090
+~~~
+
 ## Version 0.41.0 du 17 décembre 2026
 
 [Rapport interactif](performances-0.41.0.html) · [Données complètes](benchmark-0.41.0.json) · [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50031453640) · [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50031453668)

@@ -1,5 +1,21 @@
 # Moteur Rust de MATLAB Free
 
+## Latence des commandes et solveurs en 0.42.0
+
+Le [tampon matriciel](../core/src/matrix/buffer.rs) conserve une valeur réelle ou complexe directement dans la matrice. Une opération qui agrandit ce tampon le convertit en tableau. Les tableaux denses gardent le partage avec copie à la première écriture. Les calculs entre scalaires évitent la création d’un tableau intermédiaire et réutilisent les opérations complexes du moteur.
+
+Lors de la négociation avec le [worker](../extension/src/worker.ts), `compactSequence` autorise un envoi unique de sections courtes. Pour les sources de 127 octets UTF-8 au plus, les quatre caractères de longueur sont encodés sur quatre octets et restent compatibles avec la trame à longueur non signée en petit-boutiste. Les autres séquences conservent le chemin binaire. Les limites restent de 32 sections et 1 Mio. Les réponses JSON courtes évitent une conversion intermédiaire. Les résultats volumineux empruntent le chemin structuré. Les appels restent ordonnés et partagent la session, y compris après un échec.
+
+Les [solveurs denses](matlab-042.md) traitent plusieurs seconds membres. Pour les [systèmes physiques linéaires](physique-042.md), TR-BDF2 conserve jusqu’à seize factorisations LU dans une simulation. La réutilisation exige une matrice constante et un pas compatible. Les lois non linéaires de conduction restent évaluées en fonction de la température.
+
+Les [mesures de petits calculs](bench-small-042.cjs) font varier les entrées, comparent les réponses des sections et vérifient l’état final de la session. Le [banc des solveurs](bench-forced-042.cjs) vérifie les trajectoires avant de comparer les durées.
+
+### Correction de la résolution dense
+
+L’opérateur de division à gauche sur une matrice carrée emploie une élimination avec pivot partiel. La [première série](benchmark-0.42.0-control.json) a montré une régression sur le [système de 48 équations](../test/perf/solve.m). Le [correctif](https://github.com/MariusYvard/matlab-free-vscode/commit/70616e52b40b042c9d4fd389f693dee2e26b9236) obtient deux tranches mutables avant la boucle de pivotement. Une éventuelle copie liée au partage des variables se fait à cet instant. La colonne sous le pivot reçoit les multiplicateurs. Le moteur met ensuite à jour les colonnes restantes et chaque second membre dans leur ordre de stockage. Les colonnes déjà éliminées ne participent plus aux permutations. La remontée lit uniquement le triangle supérieur.
+
+Un test à cinq seconds membres contrôle les pivots complexes, la solution et la conservation des deux opérandes partagés. La recherche par contenu dans le cache SVD emprunte aussi les tranches hors de la boucle, sans modifier la comparaison bit à bit ni la politique d’éviction.
+
 Le moteur est une implémentation indépendante de calcul matriciel. Le même code Rust s'exécute dans le binaire `mfv-core` et dans le module WebAssembly du VSIX. Le module reçoit du texte ou des octets et renvoie des données. Dans VS Code, les calculs sont sérialisés dans un worker Node. Toutes les commandes d'exécution partagent une session Rust.
 
 ## Version 0.41.0
