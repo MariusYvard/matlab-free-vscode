@@ -61,15 +61,15 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 
 ## Benchmarks
 
-**Version 0.47.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74**
+**Version 0.48.0 · MATLAB R2025b Update 7 · Linux x64 · Intel Xeon 6975P-C**
 
 Nombre de scénarios sur 16 où le temps de MATLAB Free est inférieur à celui de MATLAB. Le 95ᵉ percentile rend visibles les ralentissements ponctuels.
 
 | Configuration | Médiane | 95ᵉ percentile |
 |---|---:|---:|
-| VSIX portable, WebAssembly SIMD | **15/16** | 7/16 |
+| VSIX portable, WebAssembly SIMD | **13/16** | 8/16 |
 | VSIX natif, choix automatique | **15/16** | 11/16 |
-| VSIX natif, Rust imposé | **15/16** | 12/16 |
+| VSIX natif, Rust imposé | **14/16** | 10/16 |
 | Moteur Rust seul | **16/16** | 16/16 |
 
 Les trois premières lignes incluent les échanges entre TypeScript et le moteur. La dernière isole le calcul Rust. Les mesures excluent l’ouverture de VS Code et le dessin des figures. Elles portent sur une seule machine et 31 exécutions à chaud par scénario.
@@ -78,17 +78,19 @@ Les trois premières lignes incluent les échanges entre TypeScript et le moteur
 
 | Script | Portable | MATLAB |
 |---|---:|---:|
-| Produit matriciel variable, 128 × 128 | 0,9140 ms | 1,1910 ms |
-| FFT variable, 8 192 points | 0,4421 ms | 0,8380 ms |
-| SVD variable, 40 × 40 | 0,4946 ms | 0,6110 ms |
-| FFT à entrée fixe, 8 192 points | 0,2784 ms | 0,3130 ms |
-| Produits vectoriels, 1 024 paires | 0,1438 ms | 0,0790 ms |
+| Produit matriciel variable, 128 × 128 | 0,7189 ms | 0,7650 ms |
+| FFT variable, 8 192 points | 0,3732 ms | 0,6600 ms |
+| SVD variable, 40 × 40 | 0,2811 ms | 0,5080 ms |
+| FFT à entrée fixe, 8 192 points | 0,2227 ms | 0,1830 ms |
+| Produits vectoriels, 1 024 paires | 0,0962 ms | 0,0470 ms |
 
 MATLAB garde l’avantage sur les produits vectoriels face aux trois workers. Les résultats se limitent aux scripts indiqués.
 
-**Contrôle numérique.** Les quatre configurations ont chacune validé 367 sorties sur 89 355 valeurs. Les sept nouvelles sorties couvrent le tri, les indices et le texte. Le banc de performances contrôle séparément 149 800 valeurs finales.
+**Contrôle numérique.** Les quatre configurations ont chacune validé 367 sorties sur 89 355 valeurs. MATLAB R2025b a également exécuté les trois cas du nouveau fichier de tests. Le banc de performances contrôle séparément 149 800 valeurs finales.
 
-[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Données JSON](docs/benchmark-0.47.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) · [Rapport interactif Windows face à la 0.46.0](docs/performances-047.html)
+**Évolution sous Windows.** Face à la 0.47.0, la médiane de la réponse indicielle baisse dans les trois campagnes, en WebAssembly et en natif. Le produit matriciel natif à entrées variables ralentit. Les [mesures par campagne et les contrôles complémentaires](docs/performances-048.md) détaillent la dispersion et les limites de ces résultats.
+
+[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Données JSON](docs/benchmark-0.48.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50276290639) · [Rapport interactif Windows face à la 0.47.0](docs/performances-048.html)
 
 ### Résultats historiques de la 0.45.0 face à la 0.44.0
 

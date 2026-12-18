@@ -3,7 +3,7 @@
 ## Essayer sur un projet
 
 1. Ouvrir une copie de [project047](../examples/project047) comme dossier de confiance dans VS Code. Dans les paramètres du dossier, ajouter `lib` à `matlabFree.sourceFolders`.
-2. Créer un deuxième script `other048.m`, l’enregistrer puis le fermer.
+2. Vérifier le contenu de [other048.m](../examples/project047/other048.m) puis fermer son onglet.
 
    ```matlab
    other = calibrate047(2,3);

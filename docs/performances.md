@@ -1,8 +1,35 @@
 # Performances de MATLAB Free
 
+## Version 0.48.0 · MATLAB R2025b Update 7 · Linux x64 · Intel Xeon 6975P-C
+
+[MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50276290639) · [Mesures brutes](benchmark-0.48.0.json) · [Contrôle Windows](performances-048.md) · [Rapport interactif](performances-048.html)
+
+Temps en millisecondes, médiane puis 95ᵉ percentile sur 31 passages à chaud. Le banc vérifie 149 800 valeurs finales. Rust mesure le moteur seul. Les colonnes Portable, Natif et Auto incluent le transport avec le worker, sans activation de VS Code ni rendu. Les mesures proviennent du commit e0654a2. Les VSIX de livraison du commit e858e80 incluent aussi la correction du panneau de variables et des tests de l’interface. Le moteur et le worker sont inchangés. Les scripts à entrée fixe peuvent bénéficier du cache. Les temps des différents runners ne mesurent pas une évolution entre versions.
+
+| Scénario | Valeurs | MATLAB | Rust | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|---:|
+| matrix | 16384 | 0,3400 / 0,3565 | 0,0232 / 0,0235 | 0,1066 / 0,1802 | 0,1214 / 0,3835 | 0,1211 / 0,3108 |
+| large | 65536 | 1,5030 / 1,5280 | 0,1707 / 0,2082 | 0,2229 / 0,2976 | 0,2525 / 0,4056 | 0,2582 / 0,3922 |
+| power | 4096 | 0,0740 / 0,0890 | 0,0099 / 0,0103 | 0,0752 / 0,1194 | 0,0912 / 0,2127 | 0,0645 / 0,1292 |
+| fourier | 8192 | 0,1830 / 0,2010 | 0,0582 / 0,0695 | 0,2227 / 0,3582 | 0,1530 / 0,2784 | 0,1532 / 0,2678 |
+| filtering | 16384 | 0,3720 / 0,3885 | 0,1697 / 0,1896 | 0,2893 / 0,4966 | 0,3544 / 0,4654 | 0,3626 / 0,5019 |
+| singular | 40 | 0,1110 / 0,1415 | 0,0033 / 0,0035 | 0,0543 / 0,0882 | 0,0549 / 0,2285 | 0,0765 / 0,2620 |
+| response | 2001 | 1,4940 / 1,5840 | 0,0528 / 0,0624 | 0,1191 / 0,1412 | 0,1395 / 0,2376 | 0,1409 / 0,2454 |
+| simulation | 201 | 53,0730 / 55,9070 | 0,0205 / 0,0215 | 0,1849 / 0,4980 | 0,1403 / 0,2748 | 0,1288 / 0,3782 |
+| drift | 16384 | 0,7650 / 0,7825 | 0,1549 / 0,1759 | 0,7189 / 0,7772 | 0,2790 / 0,4079 | 0,3085 / 0,4497 |
+| sweep | 8192 | 0,6600 / 0,6925 | 0,0976 / 0,1094 | 0,3732 / 0,7982 | 0,2067 / 0,3795 | 0,1847 / 0,3733 |
+| solve | 48 | 0,4660 / 0,4910 | 0,0174 / 0,0176 | 0,1159 / 0,2744 | 0,1010 / 0,2157 | 0,0758 / 0,2706 |
+| vector | 3072 | 0,0470 / 0,0575 | 0,0105 / 0,0118 | 0,0962 / 0,1420 | 0,1225 / 0,3096 | 0,0678 / 0,2377 |
+| changing | 8192 | 0,6770 / 0,7160 | 0,1162 / 0,1264 | 0,3673 / 1,2027 | 0,2315 / 0,3238 | 0,2172 / 0,4524 |
+| primefft | 997 | 0,4950 / 0,5145 | 0,0257 / 0,0296 | 0,1692 / 1,4028 | 0,1151 / 0,2151 | 0,0976 / 0,2168 |
+| varysvd | 40 | 0,5080 / 0,5310 | 0,0888 / 0,0977 | 0,2811 / 0,4954 | 0,2043 / 0,3225 | 0,1902 / 0,3080 |
+| rankpair | 41 | 0,6620 / 0,7070 | 0,0889 / 0,0979 | 0,3602 / 0,7151 | 0,1720 / 0,2827 | 0,1751 / 0,3008 |
+
+Les produits vectoriels restent plus rapides sous MATLAB que via les trois workers. Le portable garde un temps médian plus court sur 13 cas et un 95ᵉ percentile plus court sur 8 cas. La simulation porte sur un modèle de décroissance très court dont la durée côté Simulink inclut les frais de lancement. Ce résultat ne se généralise pas aux autres modèles.
+
 ## Version 0.47.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74
 
-[MATLAB et Simulink](%https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) · [Mesures brutes](benchmark-0.47.0.json) · [Contrôle Windows](performances-047.md) · [Rapport interactif](performances-047.html)
+[MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) · [Mesures brutes](benchmark-0.47.0.json) · [Contrôle Windows](performances-047.md) · [Rapport interactif](performances-047.html)
 
 Temps en millisecondes, médiane puis 95ᵉ percentile sur 31 passages à chaud. Le banc vérifie 149 800 valeurs finales. Rust mesure le moteur seul. Les colonnes Portable, Natif et Auto incluent le transport avec le worker, sans activation de VS Code ni rendu. Les paquets de mesure et de livraison suivent deux compilations distinctes du commit 069633f. Les scripts à entrée fixe peuvent bénéficier du cache. Les temps des différents runners ne mesurent pas une évolution entre versions.
 

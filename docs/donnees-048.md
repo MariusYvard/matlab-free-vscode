@@ -18,4 +18,6 @@ Dans l’éditeur de fichiers MATLAB Free, un MAT local de plus de 32 Mio emprun
 
 Le rapport indique les blocs compressés sautés, les blocs inconnus et le nombre d’octets lus. Le parcours s’arrête après 1 024 blocs ou au franchissement de 2 Mio de lectures. Un changement de taille ou de date du fichier pendant la lecture invalide le résultat. Les éléments tronqués sont refusés. Une prévisualisation n’importe et ne modifie aucune variable. L’import complet garde la limite de 32 Mio. Ni les grands MAT v4 ni les fichiers HDF5 v7.3 ne sont pris en charge par cet aperçu.
 
-[Tests de structure, de pagination et de dépendances](../extension/test/data048.cjs) · [Lecteur borné](../extension/src/LargeMat.ts)
+Une contre-vérification Windows avec SciPy a porté sur un fichier de 33 587 504 octets produit par savemat en niveau 5 sans compression. La première matrice contient les nombres de 0 à 4 198 400 en ordre colonne, sur 2 049 lignes et 2 049 colonnes. La seconde contient 3+4i et −5+2i. Le lecteur a lu 675 octets, avec vérification des 48 valeurs de la première page et lecture des deux nombres complexes.
+
+[Tests de structure, de pagination et de dépendances](../extension/test/data048.cjs) · [Lecteur borné](../extension/src/LargeMat.ts) · [Test Playwright du tri, du filtre et des pages en français et anglais](../extension/test/variables-ui.cjs)

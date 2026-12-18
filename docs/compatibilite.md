@@ -1,14 +1,17 @@
-# Compatibilité de MATLAB Free 0.47.0
+# Compatibilité de MATLAB Free 0.48.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
-| Navigation | Déclarations locales et fichiers sur le chemin, paramètres, références dans les fichiers ouverts. Résolution lexicale partielle. | [Guide](projet-047.md), [tests](../extension/test/navigation.cjs) |
-| Tests VS Code | Scripts enregistrés avec assert, sessions isolées. Pas de matlab.unittest. | [Guide](tests-047.md), [tests](../extension/test/script-tests.cjs) |
+| Navigation | Déclarations, paramètres et références, y compris les .m fermés du projet local approuvé. F2 propose aussi le déplacement du fichier principal. Résolution lexicale bornée, refus en cas d’ambiguïté détectée. | [Guide](navigation-048.md), [tests](../extension/test/navigation.cjs) |
+| Tests VS Code | Scripts assert et découverte de cas individuels dans functiontests(localfunctions). Huit familles de contrôles, sessions isolées. Classes et fixtures absentes. | [Guide](tests-048.md), [tests](../extension/test/script-tests.cjs) |
 | Tri et texte | Tri stable avec indices et opérations sur le texte selon le type. Pas de tri complexe. | [Périmètre](scripts-047.md), [parité](../test/parity/scripts047.m) |
-| Analyse préalable | Diagnostic lexical de fichiers .m, appels à vérifier, dépendances binaires, produits matriciels simples. Ni exécution ni validation complète des types. | [Méthode](analyse-046.md), [tests](../extension/test/compatibility.cjs) |
-| Débogage | Arrêts en tête d’instruction dans un script enregistré, variables, surveillance par nom et sortie. Un seul cadre, pas à pas dans les boucles et branches multilignes prises en charge. Fonctions indivisibles. | [Guide](debug-047.md), [test dans VS Code](../extension/test/host047.cjs) |
+| Analyse préalable | Diagnostic lexical de fichiers .m, dépendances candidates et indices sur 14 familles de produits. Les appels dynamiques, signatures et licences ne sont pas validés. | [Méthode](donnees-048.md), [tests](../extension/test/data048.cjs) |
+| Débogage | F11, Maj + F11, points d’arrêt internes, pile et variables locales. Appels directs de fonctions locales ou voisines à une sortie, huit cadres maximum. | [Guide](debug-048.md), [scénario VS Code](../extension/test/host048.cjs) |
+| Variables | Matrices double 2D admissibles jusqu’à 8 Mio en lecture seule, affichage par pages de 12 × 6, tri et filtre. | [Périmètre](donnees-048.md), [Playwright](../extension/test/variables-ui.cjs) |
+| Grands MAT | Au-delà de 32 Mio, inventaire borné de fichiers locaux de niveau 5, aperçu 8 × 6 des matrices numériques 2D non compressées. Pas de grand import ni d’aperçu HDF5. | [Guide](donnees-048.md), [tests LE et BE](../extension/test/data048.cjs) |
+| Réponse temporelle | Intégration RK4 spécialisée pour certains systèmes continus à une entrée et une sortie, d’ordre 1 ou 2, sans demande de trajectoire des états. | [Moteur](../core/src/control.rs), [mesures](performances-048.md) |
 | Scripts | Commentaires de bloc, clearvars, exist pour les variables, varargin et contrôle des arguments dans les profils couverts. | [Limites](scripts-046.md), [référence](../test/parity/scripts046.m) |
 | Réductions | `sum`, `prod`, `mean`, `any`, `all` sur tableaux numériques et logiques denses jusqu’à 16 dimensions. Vecteurs d’axes et `'all'`. Options de données manquantes pour les trois premières fonctions. | [Limites](matlab-045.md), [cas MATLAB](../test/parity/reductions.m), [NumPy](../test/parity/check_reductions.py) |
 | SVD | Valeurs seules par blocs diagonaux contigus sur matrice carrée dense réelle ou complexe de 16 à 256 lignes. Le calcul des vecteurs reste général. | [Tests Rust](../core/src/linalg.rs), [spectres connus](bench-spectrum-045.cjs) |
@@ -61,7 +64,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 | Temps et fréquence | `spectrogram` sur vecteurs avec cinq arguments explicites et choix de plage facultatif. Fenêtres Tukey, Gauss et Blackman-Harris. Pas de réassignation. | [Périmètre](signal-034.md), [SciPy](../test/parity/check_timefreq.py), [MATLAB](../test/parity/timefreq.m) |
 | Blocs scalaires | Quantification et arrondi. Édition de six blocs supplémentaires. Export SLX expérimental. | [Exemple et limites](quantification.md), [contrôles](../core/tests/quantization.rs) |
 | Mécanique en rotation | Profil expérimental linéaire avec référence, inertie, ressort, amortisseur, couple et capteurs. Pas de réseau multicorps général. | [Conventions](rotation.md), [solutions analytiques](../core/tests/rotation.rs) |
-| Scripts et projets .m | Partiel. Sélections, boucles, fonctions locales, anonymes et fichiers de fonctions. Classes valeur limitées. Résolution complète des packages, événements et pile d’appels détaillée absents. | [Projets](../core/tests/projects.rs), [hôte VS Code](../extension/test/vscode.cjs) |
+| Scripts et projets .m | Partiel. Sélections, boucles, fonctions locales, anonymes et fichiers de fonctions. Classes valeur limitées. Résolution complète des packages et gestion générale des événements absentes. | [Projets](../core/tests/projects.rs), [hôte VS Code](../extension/test/vscode.cjs) |
 | Calcul scientifique | Partiel. Matrices denses et creuses, tenseurs, solveurs et DSP. Pas de parité générale des types ni des toolboxes. | [Références](../test/parity/compare.py), [matrices creuses](../core/tests/sparse.rs) |
 | Vecteurs et images | Produit vectoriel dense de même forme. Rotation, filtrage et corrélation sur tableaux. Pas de décodage PNG ou JPEG. | [Robotique](recherche-0.33.md), [images](imaging.md) |
 | Sessions | Séquences transactionnelles, reprise bornée sur incident natif. Aucun résolveur de fichier dans une séquence. | [Transactions](../core/tests/sequence.rs), [worker](../extension/test/core.test.cjs) |
@@ -75,18 +78,20 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 
 ## Vérifications du 18 décembre 2026
 
-Les [compilations du commit 069633f](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992581) valident 309 tests Rust sur Linux, 87 tests par cible native et 84 en portable avec 3 tests spécifiques au natif ignorés. Les six VSIX ont été extraits des artefacts et leurs empreintes SHA-256 comparées aux journaux de compilation. Les profils de recette Windows sont séparés du profil utilisateur. Le parcours a été vérifié en anglais et, après le redémarrage du profil portable avec son pack de langue, en français avec les 30 libellés de commande.
+Les [compilations du commit e858e80](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50278453821) couvrent 310 tests Rust sur Linux, 107 tests par cible native et 104 en portable avec 3 tests spécifiques au natif ignorés. Les empreintes SHA-256 des six VSIX ont été comparées aux journaux de compilation.
 
-Le [scénario VS Code](../extension/test/host047.cjs) vérifie que l’analyse du dossier signale la fonction hors chemin, puis que la configuration du dossier lib permet la navigation, la complétion, les signatures et une exécution produisant 42. Dans debug047.m, les trois passages au point d’arrêt donnent k égal à 1, 3 et 4. La sortie finale vaut 8. L’explorateur de tests réel a également affiché la réussite de testSignal.m. Les essais Playwright des figures et de l’éditeur de modèles emploient un adaptateur d’hôte avec les ressources des deux VSIX de livraison utilisables sous Windows.
+Le [scénario VS Code](../extension/test/host048.cjs) vérifie la résolution du dossier lib, les points d’arrêt dans une boucle, la découverte d’un appel dans un fichier fermé et les modifications de texte proposées par F2. Il ne valide pas l’écriture du renommage sur disque. Le débogueur retrouve gain égal à 7 dans la fonction et y égal à 42 après le retour. Le panneau Tests affiche quatre succès sur quatre dans le profil portable. Les deux VSIX de livraison utilisables sous Windows ont été installés et contrôlés en anglais dans des profils isolés. Le parcours portable a aussi été vérifié en français avec les 30 libellés de commande. Le [contrôle de publication](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50280384858) a validé les six paquets sans envoi. Les essais Playwright des figures, de l’éditeur de modèles et de la grille de variables utilisent un adaptateur d’hôte.
 
-La [référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) donne 367 sorties conformes sur 89 355 valeurs pour chacun des quatre modes Linux. Les sept nouvelles sorties de scripts047.m donnent un écart maximal nul. Le rejeu des références sur les VSIX de livraison portable et Windows x64 confirme les 367 sorties en modes WebAssembly, natif et automatique. Les modèles Simulink et Simscape restent limités aux cas couverts.
+La [référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50276290639) exécute les trois fonctions de test. Chaque mode Linux valide 367 sorties sur 89 355 valeurs. Le rejeu Windows des mêmes références réussit en WebAssembly, natif et automatique. Les modèles Simulink et Simscape restent limités aux cas couverts.
 
 ## Écarts à traiter dans les projets existants
 
-- Explorer les fonctions pendant le débogage avec pile d’appels, paramètres et variables locales. Les points d’arrêt conditionnels restent à ajouter.
-- Étendre les références aux fichiers fermés, traiter les packages et distinguer plus précisément appels et indexations.
-- Étudier les tests structurés par fonctions et classes, puis les données volumineuses et les limites d’import. Le panneau Tests actuel ne prend en charge que les scripts admissibles.
-- Isoler la [réponse indicielle portable](performances-047.md) sur un poste au repos et examiner les valeurs du 95ᵉ percentile.
+- Déboguer les fonctions à sorties multiples et ajouter les points d’arrêt conditionnels.
+- Étendre la résolution des packages +nom et des dossiers private, puis vérifier les déplacements et annulations sur disque.
+- Distinguer plus finement appels, indexations et dépendances dynamiques. Étendre les opérations de texte à strcat et strsplit.
+- Prendre en charge les préparations et nettoyages de tests, puis les classes de tests.
+- Lire de manière bornée les blocs compressés et explorer les grands MAT v7.3.
+- Séparer calcul, ordonnancement du worker et transfert pour les scripts courts et la FFT à entrée fixe.
 
 ## Autres priorités
 
