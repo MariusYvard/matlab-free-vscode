@@ -1,4 +1,5 @@
 import * as vscode from 'vscode'
+import {searchDirs} from './ProjectPath'
 import {compiledFile,toolboxNames} from './Addons'
 import {functions} from './LanguageTools'
 import {analyzeCompatibility,warning} from './CompatibilityScan'
@@ -53,6 +54,9 @@ export function registerCompatibility(context:vscode.ExtensionContext){
         return window.withProgress({location:vscode.ProgressLocation.Notification,title,cancellable:true},async(progress,token)=>{
             const stopped=()=>id!==generation||token.isCancellationRequested
             const batch:[vscode.Uri,vscode.Diagnostic[]][]=[]
+            const paths=new Map<string,string[]>()
+            const pending:{name:string,diag:vscode.Diagnostic,index:number}[]=[]
+            const configured=new Map<string,string[]>()
             const queue=[folder||root.scheme==='untitled'?root:Uri.joinPath(root,'..')]
             let bytes=0, remaining=500, entries=0
             for(let d=0;d<queue.length;d++){
@@ -73,12 +77,33 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                             const m=script.exec(name),b=binary.exec(name)
                             if(m){
                                 names.add(m[1])
-                                if(folder)files.push(Uri.joinPath(dir,name))
+                                if(folder){
+                                    const path=Uri.joinPath(dir,name)
+                                    files.push(path)
+                                    const found=paths.get(m[1])??[]
+                                    if(found.length<3)found.push(label(path))
+                                    paths.set(m[1],found)
+                                }
                             }else if(b)binaries.set(b[1],name)
                         }
                     }catch{
                         if(folder)skip(dir,t('Dossier inaccessible','Cannot read folder'))
                         else stats.truncated=true
+                    }
+                }
+                if(files.length){
+                    for(const extra of await searchDirs(files[0])){
+                        if(stopped())return
+                        const key=extra.toString()
+                        if(!configured.has(key)){
+                            try{
+                                const entries=await workspace.fs.readDirectory(extra)
+                                if(entries.length>4096)stats.truncated=true
+                                configured.set(key,entries.slice(0,4096).flatMap(([name,type])=>
+                                    type===FileType.File&&script.test(name)?[name.slice(0,-2)]:[]))
+                            }catch{stats.truncated=true;configured.set(key,[])}
+                        }
+                        for(const name of configured.get(key)!)names.add(name)
                     }
                 }
                 for(const uri of files){
@@ -132,8 +157,11 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                         const range=new vscode.Range(line,col,line,col+finding.length)
                         const diag=new vscode.Diagnostic(range,finding.message,
                             warn?vscode.DiagnosticSeverity.Warning:vscode.DiagnosticSeverity.Information)
-                        diag.source='MATLAB Free · 0.46'
+                        diag.source='MATLAB Free · 0.47'
                         diag.code=finding.code
+                        if(folder&&finding.code==='MFV_UNKNOWN'){
+                            pending.push({name:text.slice(finding.start,finding.start+finding.length),diag,index:lines.length})
+                        }
                         messages.push(diag)
                         lines.push(label(uri)+'('+ (line+1)+','+(col+1)+') · '+finding.code+' · '+finding.message)
                     }
@@ -146,6 +174,14 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                 }
             }
             if(stopped())return
+            for(const {name,diag,index} of pending){
+                const found=paths.get(name)
+                if(!found)continue
+                const hint=t(' Fichiers possibles hors chemin, vérifiez matlabFree.sourceFolders. ',
+                    ' Possible files outside search path, check matlabFree.sourceFolders. ')+found.join(' · ')
+                diag.message+=hint
+                lines[index]+=hint
+            }
             diagnostics.clear()
             diagnostics.set(batch)
             if(!output){

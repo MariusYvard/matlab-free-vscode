@@ -5,6 +5,7 @@
   "debug.program": "Script MATLAB à déboguer",
   "debug.stop": "Suspendre avant la première instruction",
   "description": "Exécutez et formatez des scripts MATLAB hors ligne dans VS Code. Explorez les fichiers MAT, tracez des figures 2D et 3D et simulez les blocs Simulink compatibles avec le moteur Rust intégré.",
+  "folders.description": "Dossiers de fonctions .m relatifs à la racine du projet, par ordre de recherche après le dossier du script. Espaces approuvés uniquement.",
   "engine.description": "Moteur des nouvelles sessions. Auto choisit selon le calcul et conserve le moteur des variables jusqu’à clear. Native privilégie le binaire fourni. Wasm impose WebAssembly.",
   "editor.blocks": "MATLAB Free · Éditeur de blocs",
   "command.openFile": "MATLAB: Ouvrir un fichier MATLAB, Simulink ou Simscape",

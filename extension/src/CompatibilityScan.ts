@@ -13,7 +13,7 @@ export type Finding = {
 export const warning=(f:Finding)=>f.code!=='MFV_UNKNOWN' && f.code!=='MFV_DYNAMIC'
 
 /** Mask quoted text and comments without shifting UTF-16 offsets. Preserve transposes. */
-function mask(source:string) {
+export function mask(source:string) {
     const lines=source.split(/(\r\n?|\n)/)
     let blocks=0
     for(let i=0;i<lines.length;i+=2){
@@ -52,7 +52,7 @@ function mask(source:string) {
     return lines.join('')
 }
 
-function* statements(text:string){
+export function* statements(text:string){
     let start=0,depth=0
     for(let i=0;i<=text.length;i++){
         const c=text[i]

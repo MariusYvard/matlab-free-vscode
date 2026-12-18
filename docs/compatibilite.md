@@ -1,11 +1,14 @@
-# Compatibilité de MATLAB Free 0.46.0
+# Compatibilité de MATLAB Free 0.47.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Navigation | Déclarations locales et fichiers sur le chemin, paramètres, références dans les fichiers ouverts. Résolution lexicale partielle. | [Guide](projet-047.md), [tests](../extension/test/navigation.cjs) |
+| Tests VS Code | Scripts enregistrés avec assert, sessions isolées. Pas de matlab.unittest. | [Guide](tests-047.md), [tests](../extension/test/script-tests.cjs) |
+| Tri et texte | Tri stable avec indices et opérations sur le texte selon le type. Pas de tri complexe. | [Périmètre](scripts-047.md), [parité](../test/parity/scripts047.m) |
 | Analyse préalable | Diagnostic lexical de fichiers .m, appels à vérifier, dépendances binaires, produits matriciels simples. Ni exécution ni validation complète des types. | [Méthode](analyse-046.md), [tests](../extension/test/compatibility.cjs) |
-| Débogage | Arrêts en tête d’instruction dans un script enregistré, variables, surveillance par nom et sortie. Un seul cadre, pas de pas à pas dans les blocs ni dans les fonctions. | [Guide](debug-046.md), [test dans VS Code](../extension/test/host046.cjs) |
+| Débogage | Arrêts en tête d’instruction dans un script enregistré, variables, surveillance par nom et sortie. Un seul cadre, pas à pas dans les boucles et branches multilignes prises en charge. Fonctions indivisibles. | [Guide](debug-047.md), [test dans VS Code](../extension/test/host047.cjs) |
 | Scripts | Commentaires de bloc, clearvars, exist pour les variables, varargin et contrôle des arguments dans les profils couverts. | [Limites](scripts-046.md), [référence](../test/parity/scripts046.m) |
 | Réductions | `sum`, `prod`, `mean`, `any`, `all` sur tableaux numériques et logiques denses jusqu’à 16 dimensions. Vecteurs d’axes et `'all'`. Options de données manquantes pour les trois premières fonctions. | [Limites](matlab-045.md), [cas MATLAB](../test/parity/reductions.m), [NumPy](../test/parity/check_reductions.py) |
 | SVD | Valeurs seules par blocs diagonaux contigus sur matrice carrée dense réelle ou complexe de 16 à 256 lignes. Le calcul des vecteurs reste général. | [Tests Rust](../core/src/linalg.rs), [spectres connus](bench-spectrum-045.cjs) |
@@ -58,7 +61,7 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 | Temps et fréquence | `spectrogram` sur vecteurs avec cinq arguments explicites et choix de plage facultatif. Fenêtres Tukey, Gauss et Blackman-Harris. Pas de réassignation. | [Périmètre](signal-034.md), [SciPy](../test/parity/check_timefreq.py), [MATLAB](../test/parity/timefreq.m) |
 | Blocs scalaires | Quantification et arrondi. Édition de six blocs supplémentaires. Export SLX expérimental. | [Exemple et limites](quantification.md), [contrôles](../core/tests/quantization.rs) |
 | Mécanique en rotation | Profil expérimental linéaire avec référence, inertie, ressort, amortisseur, couple et capteurs. Pas de réseau multicorps général. | [Conventions](rotation.md), [solutions analytiques](../core/tests/rotation.rs) |
-| Scripts et projets .m | Partiel. Sélections, boucles, fonctions locales, anonymes et fichiers de fonctions. Classes valeur limitées. Résolution complète des packages, événements et débogage pas à pas absents. | [Projets](../core/tests/projects.rs), [hôte VS Code](../extension/test/vscode.cjs) |
+| Scripts et projets .m | Partiel. Sélections, boucles, fonctions locales, anonymes et fichiers de fonctions. Classes valeur limitées. Résolution complète des packages, événements et pile d’appels détaillée absents. | [Projets](../core/tests/projects.rs), [hôte VS Code](../extension/test/vscode.cjs) |
 | Calcul scientifique | Partiel. Matrices denses et creuses, tenseurs, solveurs et DSP. Pas de parité générale des types ni des toolboxes. | [Références](../test/parity/compare.py), [matrices creuses](../core/tests/sparse.rs) |
 | Vecteurs et images | Produit vectoriel dense de même forme. Rotation, filtrage et corrélation sur tableaux. Pas de décodage PNG ou JPEG. | [Robotique](recherche-0.33.md), [images](imaging.md) |
 | Sessions | Séquences transactionnelles, reprise bornée sur incident natif. Aucun résolveur de fichier dans une séquence. | [Transactions](../core/tests/sequence.rs), [worker](../extension/test/core.test.cjs) |

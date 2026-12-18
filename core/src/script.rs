@@ -6,6 +6,8 @@ mod handles;
 mod reductions;
 mod reorder;
 mod science;
+mod sorting;
+mod text;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},
     value::{self, check, Data as V, MAX_CELLS},

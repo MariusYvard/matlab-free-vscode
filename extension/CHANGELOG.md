@@ -1,5 +1,13 @@
 # Historique
 
+## 0.47.0
+
+- Navigate to function definitions, find calls in open documents and inspect parameter hints. Configure project folders with matlabFree.sourceFolders.
+- Step into supported multiline loops and branches, set breakpoints and inspect each iteration. Function bodies remain atomic.
+- Run saved MATLAB assertion scripts from Test Explorer in separate sessions. This covers script tests only.
+- Sort numeric arrays and rows with stable indices. Search and transform text and cell arrays within the documented subset.
+- En français, F12 ouvre une fonction, Maj + F12 retrouve les appels dans les fichiers ouverts et le débogueur suit les boucles. L’explorateur de tests exécute les scripts avec assert à la demande. Le moteur ajoute le tri et des fonctions de texte.
+
 ## 0.46.0
 
 - Check .m files or folders before running. Review uncertain calls, MEX and P-code dependencies and simple matrix product mismatches in the Problems panel.

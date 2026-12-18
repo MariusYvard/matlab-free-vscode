@@ -423,7 +423,6 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             let (r, c) = args[0].shape();
             bool_value(r * c == 0)
         }
-        ("strcmp", 2) => bool_value(args[0].text()? == args[1].text()?),
         ("size", 1 | 2) | ("length" | "numel", 1) => {
             let dims = args[0].dims();
             if name == "size" && args.len() == 1 {

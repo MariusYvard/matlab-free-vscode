@@ -12,14 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
-## Version 0.46.0 · Vérifier, déboguer et adapter un projet
+## Version 0.47.0 · Naviguer, déboguer et tester un projet
 
-- [Analyser un fichier ou un dossier](docs/analyse-046.md) sans exécuter de code. Le panneau Problèmes distingue les avertissements des appels à vérifier.
-- [Déboguer un script](docs/debug-046.md) avec points d’arrêt et variables dans une session Rust isolée. Les boucles et les fonctions restent des étapes indivisibles.
-- [Réutiliser des scripts](docs/scripts-046.md) avec commentaires de bloc, nettoyage sélectif des variables et paramètres facultatifs. Essayer [la calibration](examples/scripts046.m).
-- [Comparer les performances à la 0.45.2](docs/performances-046.md). Les mesures Linux ci-dessous utilisent MATLAB R2025b Update 7.
-
-La publication Marketplace est distincte de la construction des VSIX. Pour tester précisément cette version, vérifier son numéro dans VS Code.
+- [Relier des fichiers .m](docs/projet-047.md) avec F12, les références dans les documents ouverts et l’aide à la saisie des arguments. L’analyse signale les fichiers trouvés hors du chemin de recherche.
+- [Suivre une boucle](docs/debug-047.md) avec un point d’arrêt sur une ligne du corps et inspecter les valeurs à chaque passage. Les fonctions restent indivisibles.
+- [Exécuter des scripts avec assert](docs/tests-047.md) dans l’explorateur de tests VS Code. Chaque script dispose de sa propre session Rust.
+- [Trier et filtrer des mesures](docs/scripts-047.md) avec sort, sortrows et des opérations sur le texte.
 
 ## Installation
 

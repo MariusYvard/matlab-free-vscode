@@ -1,21 +1,24 @@
 import { packPlots, readFigures, isFigureFrame } from './PlotFrame'
 import * as vscode from 'vscode'
 import { basename, isAbsolute, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { RustSession } from './RustSession'
 import { scanLine } from './MatlabFormat'
+import { lower, type Step, type Unit } from './DebugFlow'
 import type { WorkspaceVar } from './VariableExplorerPanel'
 import { projectResolver, showFigures } from './RustTools'
 
-type Step = {line:number, code:string}
+type Range = {real:Float64Array,imag?:Float64Array,index:number}
 type Request = {seq:number,command:string,arguments?:any}
 const local=(fr:string,en:string)=>vscode.env.language.startsWith('fr')?fr:en
 
-// The Rust interpreter owns control flow. Only pause at complete script
-// boundaries. Never execute a prefix twice to reconstruct a workspace.
+// Find complete Rust units first. The debugger may then expose more stops
+// within a supported unit, without replaying a previously executed prefix.
 export function plan(source:string):{steps:Step[],functions:string}{
     if(source.length>1024*1024)throw Error(local('Script trop volumineux','Script too large'))
     const lines=source.replace(/^\uFEFF/,'').split(/\r?\n/)
     const steps:Step[]=[], nesting:string[]=[]
+    let units:Unit[]=[], words:string[]=[], first=-1
     let blocks=0, comment=0, more=false, start=-1
     let functions=-1
     for(let i=0;i<lines.length;i++){
@@ -28,6 +31,8 @@ export function plan(source:string):{steps:Step[],functions:string}{
         const bad=()=>Error(local('Débogage de script non pris en charge à la ligne ','Unsupported script debugging at line ')+(i+1))
         if(part.invalid||s.startsWith('!'))throw bad()
         if(start===-1)start=i
+        if(first===-1)first=i
+        words.push(...part.statements)
         // Keep trailing local functions together and pass their definitions
         // to Rust with each step. No body is replayed unless the script calls it.
         for(const [index,word] of part.statements.entries()){
@@ -42,8 +47,18 @@ export function plan(source:string):{steps:Step[],functions:string}{
             if(['if','switch','try','for','while'].includes(word))blocks++
             if(word==='end'&&--blocks<0)throw bad()
         }
-        if(!more&&!nesting.length&&!blocks){
-            if(functions<0)steps.push({line:start+1,code:lines.slice(start,i+1).join('\n')})
+        if(!more&&!nesting.length){
+            if(functions<0)units.push({line:first+1,code:lines.slice(first,i+1).join('\n'),words})
+            first=-1
+            words=[]
+            if(blocks)continue
+            if(functions<0){
+                const code=lines.slice(start,i+1).join('\n')
+                const split=units.length>1&&lower(units,steps.length,code)
+                if(split)for(const step of split)steps.push(step)
+                else steps.push({line:start+1,code})
+                units=[]
+            }
             start=-1
         }
     }
@@ -59,6 +74,9 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private steps:Step[]=[]
     private definitions=''
     private pc=0
+    private ranges=new Map<number,Range>()
+    private turns=new Map<number,number>()
+    private executed=0
     private file?:vscode.TextDocument
     private version=0
     private state:'starting'|'stopped'|'running'|'ended'='starting'
@@ -118,6 +136,88 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         return this.previews.get(v.name)!
     }
 
+    private project(code:string){
+        return this.engine.project(code+this.definitions,projectResolver(this.file!.uri),true)
+    }
+
+    // Rust evaluates the range once. Keep its binary values outside the
+    // script so clearvars and reassignment in the body cannot change it.
+    private async range(step:Step):Promise<Range>{
+        const key='mfvDebug'+randomUUID().replace(/-/g,'')
+        const result=await this.project(key+'='+step.code+';')
+        const report=isFigureFrame(result)?readFigures(result).report:result
+        const value=report.vars.find((v:WorkspaceVar)=>v.name===key)
+        try{
+            if(value?.class==='logical')await this.project(key+'=1.*'+key+';')
+            const m=await this.engine.getMatrix(key)
+            if(m.rows!==1||m.cols>10000)throw Error(local(
+                'Vecteur ligne de 10 000 valeurs maximum attendu','Expected a row vector of at most 10,000 values'))
+            // A comment can swallow the trailing semicolon. Suppress only
+            // the temporary assignment, not output of a called function.
+            const output=report.text.split(key+' =\n')[0]
+            if(output)this.event('output',{category:'stdout',output,...this.location})
+            return {...m,index:0}
+        }finally{
+            if(!this.ended())await this.project('clear '+key)
+        }
+    }
+
+    private async executeStep(step:Step,once:boolean){
+        let next=this.pc+1, code=step.code, test=false
+        const atomic=step.atomic
+        if(atomic&&!once&&!this.ranges.has(this.pc)&&!this.turns.has(this.pc)&&
+            !this.steps.slice(next,atomic.after).some(s=>this.lines.has(s.line))){
+            // Preserve full-speed execution when continuing past a block.
+            code=atomic.code
+            next=atomic.after
+        }else if(step.op==='break'||step.op==='continue'){
+            const loop=step.target!
+            if(step.op==='continue')return loop
+            this.turns.delete(loop)
+            this.ranges.delete(loop)
+            return this.steps[loop].target!
+        }else if(step.op==='for'){
+            const range=this.ranges.get(this.pc)??await this.range(step)
+            this.ranges.set(this.pc,range)
+            const i=range.index++
+            await this.engine.setMatrix(step.iterator!,1,1,range.real.subarray(i,i+1),range.imag?.subarray(i,i+1))
+            code='% workspace'
+        }else if(step.op==='if'||step.op==='while'){
+            if(step.op==='while'){
+                const count=this.turns.get(this.pc)??0
+                if(count>=10000)throw Error(local('Limite de 10 000 tours de boucle atteinte','Loop limit of 10,000 reached'))
+                this.turns.set(this.pc,count+1)
+            }
+            // Rust applies its normal scalar condition semantics exactly once.
+            code+='\ndisp(1)\nelse\ndisp(0)\nend'
+            test=true
+        }
+        const result=await this.project(code)
+        if(this.ended())return next
+        const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
+        if(test){
+            const flag=report.text.slice(-2)
+            if(flag!=='1\n'&&flag!=='0\n')throw Error(local('Condition illisible','Invalid condition result'))
+            report.text=report.text.slice(0,-2)
+            if(flag==='0\n'){
+                this.turns.delete(this.pc)
+                next=step.target!
+            }
+        }
+        this.previews.clear()
+        this.vars=report.vars
+        if(report.text)this.event('output',{category:'stdout',output:report.text,...this.location})
+        if(packet||report.plots?.length){
+            if(!this.panel){
+                this.panel=vscode.window.createWebviewPanel('mfvRustPlot','MATLAB Free · Debug',
+                    {viewColumn:vscode.ViewColumn.Beside,preserveFocus:true},{localResourceRoots:[]})
+                this.panel.onDidDispose(()=>{this.panel=undefined})
+            }
+            showFigures(this.panel,packet??packPlots(report.plots),basename(this.file!.fileName))
+        }
+        return next
+    }
+
     private async run(once:boolean){
         this.state='running'
         this.pause=false
@@ -125,26 +225,23 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             while(this.pc<this.steps.length){
                 if(this.file!.isClosed||this.version!==this.file!.version)
                     throw Error(local('Script modifié ou fermé. Relancez le débogage.','Script edited or closed. Restart debugging.'))
-                const step=this.steps[this.pc]
-                const result=await this.engine.project(step.code+this.definitions,projectResolver(this.file!.uri),true)
+                if(++this.executed>100000)throw Error(local('Limite de 100 000 étapes atteinte','Step limit of 100,000 reached'))
+                this.pc=await this.executeStep(this.steps[this.pc],once)
                 if(this.ended())return
-                const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
-                this.previews.clear()
-                this.vars=report.vars
-                if(report.text)this.event('output',{category:'stdout',output:report.text,...this.location})
-                if(packet||report.plots?.length){
-                    if(!this.panel){
-                        this.panel=vscode.window.createWebviewPanel('mfvRustPlot','MATLAB Free · Debug',
-                            {viewColumn:vscode.ViewColumn.Beside,preserveFocus:true},{localResourceRoots:[]})
-                        this.panel.onDidDispose(()=>{this.panel=undefined})
-                    }
-                    showFigures(this.panel,packet??packPlots(report.plots),basename(this.file!.fileName))
+                // Skip branch joins and completed iterators before announcing
+                // the next source location. No stop on a synthetic instruction.
+                for(;;){
+                    const step=this.steps[this.pc], range=this.ranges.get(this.pc)
+                    if(step?.op==='jump')this.pc=step.target!
+                    else if(range&&range.index===range.real.length){
+                        this.ranges.delete(this.pc)
+                        this.pc=step.target!
+                    }else break
                 }
-                this.pc++
                 if(this.pc===this.steps.length)break
                 if(this.lines.has(this.steps[this.pc].line))return this.stop('breakpoint')
                 if(once||this.pause)return this.stop(once?'step':'pause')
-                if(this.pc%16===0)await new Promise<void>(r=>setImmediate(r))
+                if(this.executed%16===0)await new Promise<void>(r=>setImmediate(r))
                 if(this.ended())return
             }
             this.finish()
@@ -175,7 +272,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 case 'setBreakpoints':{
                     const file=a.source?.path
                     const match=file&&this.file&&resolve(file)===resolve(this.file.fileName)
-                    const available=new Set(match?this.steps.map(s=>s.line):[])
+                    const available=new Set(match?this.steps.map(s=>s.line).filter(Boolean):[])
                     if(match)this.lines.clear()
                     return reply({breakpoints:(a.breakpoints??[]).map((b:any)=>{
                         const verified=available.has(b.line)&&!b.condition&&!b.hitCondition&&!b.logMessage

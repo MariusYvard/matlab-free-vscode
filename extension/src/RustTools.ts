@@ -1,3 +1,4 @@
+import {additionalSource} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
 import { randomBytes } from 'node:crypto'
@@ -413,6 +414,7 @@ export function projectResolver(uri?: vscode.Uri){
             return body
         }
         if (uri?.scheme !== 'file') return resolve()
+        if(!/^[a-zA-Z]\w{0,255}$/.test(name))return resolve()
         const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
         try {
             const stat = await workspace.fs.stat(sibling)
@@ -420,6 +422,8 @@ export function projectResolver(uri?: vscode.Uri){
             const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
             return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
         } catch {
+            const extra=await additionalSource(uri,name)
+            if(extra)return extra.text
             if(workspace.isTrusted&&!uri.authority){
                 for(const ext of ['p','mexw64','mexa64','mexmaci64','mexmaca64']){
                     const stat=await fs.lstat(join(dirname(uri.fsPath||uri.path),name+'.'+ext)).catch(()=>undefined)

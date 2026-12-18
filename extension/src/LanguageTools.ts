@@ -1,9 +1,14 @@
+import {registerNavigation} from './Navigation'
 import {toolboxNames} from './Addons'
 import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
 import { formatMatlab } from './MatlabFormat'
 
 const signatures: Record<string,string> = {
+    sort:'[B,I] = sort(A,dim,direction)',sortrows:'[B,I] = sortrows(A,columns)',
+    contains:'contains(str,pattern)',startsWith:'startsWith(str,pattern)',endsWith:'endsWith(str,pattern)',
+    strcmpi:'strcmpi(a,b)',strcmp:'strcmp(a,b)',strtrim:'strtrim(str)',strlength:'strlength(str)',
+    lower:'lower(str)',upper:'upper(str)',replace:'replace(str,old,new)',strrep:'strrep(str,old,new)',strfind:'strfind(str,pattern)',
     exist:"exist(name,'var')",narginchk:'narginchk(min,max)',nargoutchk:'nargoutchk(min,max)',
     clearvars:'clearvars -except name',clc:'clc',close:'close all',
     linsolve:'linsolve(A,B,opts)',lsqminnorm:'lsqminnorm(A,B,tol)',
@@ -85,6 +90,7 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
             provideDocumentRangeFormattingEdits:(doc,range,options,token)=>format(doc,options,token,range)
         })
     )
+    registerNavigation(context,signatures)
     const engine = new RustSession()
     const issues = vscode.languages.createDiagnosticCollection('matlab-free')
     const timers = new Map<string,NodeJS.Timeout>()

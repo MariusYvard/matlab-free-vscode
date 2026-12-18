@@ -1,3 +1,4 @@
+import { registerScriptTests } from './ScriptTests'
 import { registerDebugger } from './Debugger'
 import { registerCompatibility } from './Compatibility'
 import { BlockEditor,createDiagram,importDiagram,editorType } from './BlockEditor'
@@ -26,6 +27,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerLanguageTools(context)
     registerCompatibility(context)
     registerDebugger(context)
+    registerScriptTests(context)
     const rust = new RustTools()
     context.subscriptions.push(rust, window.registerCustomEditorProvider('matlab-free.files',rust))
     const status = window.createStatusBarItem(vscode.StatusBarAlignment.Right, 30)

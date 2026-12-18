@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.46.0",
+  "version": "0.47.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -50,7 +50,7 @@
     "offline"
   ],
   "activationEvents": [
-    "onLanguage:matlab", "onDebugResolve:matlab-free"
+    "workspaceContains:**/test*.m", "workspaceContains:**/*Test.m", "onLanguage:matlab", "onDebugResolve:matlab-free"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -89,6 +89,10 @@
     "configuration": {
       "title": "MATLAB Free",
       "properties": {
+        "matlabFree.sourceFolders": {
+          "type": "array", "items": {"type":"string"}, "maxItems": 16,
+          "scope": "resource", "default": [], "description": "%folders.description%"
+        },
         "matlabFree.engine": {
           "type": "string",
           "enum": ["auto", "native", "wasm"],
@@ -336,7 +340,7 @@
     "package:native": "node package-native.js",
     "package": "vsce package --no-dependencies",
     "lint": "eslint src --ext .ts",
-    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs"
+    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

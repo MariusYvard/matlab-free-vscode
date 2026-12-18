@@ -1,0 +1,145 @@
+import * as vscode from 'vscode'
+import { promises as fs } from 'node:fs'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
+import { RustSession } from './RustSession'
+import { projectResolver } from './RustTools'
+import { mask, statements } from './CompatibilityScan'
+
+const {workspace}=vscode
+const local=(fr:string,en:string)=>vscode.env.language.startsWith('fr')?fr:en
+const glob='**/{[Tt]est*,*[Tt]est}.[mM]'
+const exclude='**/{.git,.hg,.svn,node_modules,target,slprj,codegen}/**'
+const maxFiles=256, maxFile=256*1024, maxBytes=8*1024*1024
+
+// A script is one test. Require a top-level assertion before any possible
+// early return. Never treat a helper, class or function-based suite as a test.
+export function assertionLine(source:string){
+    let depth=0
+    for(const {s,offset} of statements(mask(source))){
+        if(/^(?:classdef|function|return)\b|^assert\s*=/.test(s))return
+        if(/^(?:if|for|parfor|while|switch|try|spmd)\b/.test(s))depth++
+        if(/^end\b/.test(s))depth=Math.max(0,depth-1)
+        if(!depth && /^assert\s*\(/.test(s))return source.slice(0,offset).split(/\r\n?|\n/).length-1
+    }
+}
+
+// Recheck the file and its parents at execution time as well as discovery.
+// A stale TestItem must never be able to launch a file outside the workspace.
+async function readTest(uri:vscode.Uri,budget:number){
+    const root=workspace.getWorkspaceFolder(uri)?.uri
+    if(!workspace.isTrusted||uri.scheme!=='file'||uri.authority||root?.scheme!=='file'||
+        !/^(?:test.*|.*test)\.m$/i.test(basename(uri.fsPath)))return
+    const name=relative(root.fsPath,uri.fsPath)
+    if(!name||isAbsolute(name)||name.split(sep).includes('..'))return
+    const expected=join(await fs.realpath(root.fsPath),name)
+    if(relative(expected,await fs.realpath(uri.fsPath))!=='')return
+    const stat=await fs.lstat(uri.fsPath)
+    if(!stat.isFile()||stat.size>maxFile||stat.size>budget)return
+    const bytes=await fs.readFile(uri.fsPath)
+    if(bytes.length>maxFile||bytes.length>budget||bytes.includes(0))return
+    const source=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+    return {source,bytes:bytes.length,line:assertionLine(source)}
+}
+
+export function registerScriptTests(context:vscode.ExtensionContext){
+    if(!workspace.isTrusted){
+        context.subscriptions.push(workspace.onDidGrantWorkspaceTrust(()=>registerScriptTests(context)))
+        return
+    }
+    const controller=vscode.tests.createTestController('matlab-free.scripts','MATLAB Free')
+    const active=new Set<RustSession>()
+    let generation=0,loaded=false,disposed=false
+    context.subscriptions.push(controller,{dispose(){
+        disposed=true
+        for(const engine of active)engine.dispose()
+    }})
+    async function refresh(token?:vscode.CancellationToken){
+        const id=++generation
+        const stopped=()=>disposed||id!==generation||token?.isCancellationRequested||!workspace.isTrusted
+        const found=await workspace.findFiles(glob,exclude,maxFiles+1,token)
+        const items:vscode.TestItem[]=[]
+        let remaining=maxBytes, partial=found.length>maxFiles
+        for(const uri of found.slice(0,maxFiles)){
+            if(stopped())return
+            const test=await readTest(uri,remaining).catch(()=>undefined)
+            if(!test){partial=true;continue}
+            remaining-=test.bytes
+            if(test.line===undefined)continue
+            const item=controller.createTestItem(uri.toString(),workspace.asRelativePath(uri,true),uri)
+            item.range=new vscode.Range(test.line,0,test.line,0)
+            items.push(item)
+        }
+        if(stopped())return
+        controller.items.replace(items)
+        loaded=true
+        if(partial)vscode.window.setStatusBarMessage(local(
+            'MATLAB Free · Découverte partielle, certains fichiers ont été ignorés.',
+            'MATLAB Free · Partial test discovery, some files were skipped.'),7000)
+    }
+    controller.resolveHandler=item=>item?undefined:refresh()
+    controller.refreshHandler=refresh
+    context.subscriptions.push(workspace.onDidSaveTextDocument(doc=>{
+        if(doc.languageId==='matlab')controller.invalidateTestResults()
+    }),workspace.onDidChangeWorkspaceFolders(()=>{
+        generation++
+        loaded=false
+        controller.items.replace([])
+    }))
+    controller.createRunProfile(local('Exécuter les scripts MATLAB','Run MATLAB scripts'),
+        vscode.TestRunProfileKind.Run,async(request,token)=>{
+            if(disposed||!workspace.isTrusted||token.isCancellationRequested)return
+            if(!loaded)await refresh(token)
+            if(disposed||!loaded||token.isCancellationRequested)return
+            const include=request.include&&new Set(request.include.map(t=>t.id))
+            const omit=new Set(request.exclude?.map(t=>t.id))
+            const selected:vscode.TestItem[]=[]
+            controller.items.forEach(item=>{
+                if((!include||include.has(item.id))&&!omit.has(item.id))selected.push(item)
+            })
+            const run=controller.createTestRun(request)
+            const cancelled=()=>disposed||token.isCancellationRequested||run.token.isCancellationRequested
+            try{
+                for(const item of selected)run.enqueued(item)
+                let remaining=maxBytes
+                for(const item of selected){
+                    if(cancelled()){run.skipped(item);continue}
+                    const uri=item.uri!
+                    run.started(item)
+                    const start=Date.now()
+                    const test=await readTest(uri,remaining).catch(()=>undefined)
+                    if(test)remaining-=test.bytes
+                    if(cancelled()){run.skipped(item);continue}
+                    if(!test||test.line===undefined||workspace.textDocuments.some(doc=>doc.uri.toString()===item.id&&doc.isDirty)){
+                        run.errored(item,new vscode.TestMessage(local(
+                            'Vérifiez le script enregistré et actualisez les tests.',
+                            'Check the saved script and refresh tests.')))
+                        continue
+                    }
+                    const engine=new RustSession()
+                    active.add(engine)
+                    const stop=()=>engine.dispose()
+                    const listeners=[token.onCancellationRequested(stop),run.token.onCancellationRequested(stop)]
+                    try{
+                        const report=await engine.project(test.source,projectResolver(uri))
+                        if(cancelled()){run.skipped(item);continue}
+                        if(report.text){
+                            const text=String(report.text).slice(0,16384).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
+                            run.appendOutput(text.replace(/\r\n?|\n/g,'\r\n')+'\r\n',undefined,item)
+                        }
+                        run.passed(item,Date.now()-start)
+                    }catch(error){
+                        if(cancelled()){run.skipped(item);continue}
+                        const message=new vscode.TestMessage((error as Error).message)
+                        const line=/^Ligne (\d+) —/.exec(String(message.message))
+                        if(line&&Number(line[1])>0&&Number(line[1])<=test.source.split(/\r\n?|\n/).length)
+                            message.location=new vscode.Location(uri,new vscode.Position(Number(line[1])-1,0))
+                        run.failed(item,message,Date.now()-start)
+                    }finally{
+                        for(const listener of listeners)listener.dispose()
+                        engine.dispose()
+                        active.delete(engine)
+                    }
+                }
+            }finally{run.end()}
+        },true)
+}

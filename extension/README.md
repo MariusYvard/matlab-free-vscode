@@ -10,11 +10,13 @@
 
 ## English
 
-### Check and debug a script · 0.46.0
+### Check and debug a script · 0.47.0
 
 Open a saved .m file. Run **MATLAB: Analyze File Compatibility** and inspect the Problems panel. Right-click a folder in Explorer to analyze multiple scripts. Unresolved calls need review. A clean report cannot guarantee execution.
 
-Open [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), set a breakpoint on the peak calculation and run **MATLAB: Debug Script with MATLAB Free**. Press F5 to continue and F10 to step. The session is isolated. Loops, conditionals and functions run as a single step.
+Open [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), set a breakpoint on the peak calculation and run **MATLAB: Debug Script with MATLAB Free**. Press F5 to continue and F10 to step. The session is isolated. Use [debug047.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug047.m) to step through a multiline loop. Functions still run as a single step.
+
+Use F12 to open a function, Shift+F12 to find calls in open files, and Ctrl+Shift+Space to see parameters. Set **matlabFree.sourceFolders** to include folders such as lib. Run [assertion scripts](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testSignal.m) in Test Explorer. Each test has its own session. MATLAB unit test classes are not supported.
 
 ### Plot a damped oscillation
 
@@ -66,11 +68,13 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 
 ## Guide FR
 
-### Vérifier et déboguer un script · 0.46.0
+### Vérifier et déboguer un script · 0.47.0
 
 Lancez **MATLAB: Analyser la compatibilité du fichier** ou utilisez le menu contextuel d’un dossier. Consultez **Problèmes** avant d’exécuter le code. L’analyse peut manquer des incompatibilités.
 
-Ouvrez [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), posez un point d’arrêt sur le calcul du maximum et lancez **MATLAB: Déboguer le script avec MATLAB Free**. F5 reprend le calcul et F10 avance dans une session isolée. Les boucles, conditions et fonctions s’exécutent en une étape. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/debug-046.md)
+Ouvrez [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), posez un point d’arrêt sur le calcul du maximum et lancez **MATLAB: Déboguer le script avec MATLAB Free**. F5 reprend le calcul et F10 avance dans une session isolée. [debug047.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug047.m) permet de suivre une boucle tour par tour. Les fonctions restent indivisibles. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/debug-047.md)
+
+F12 ouvre une fonction, Maj + F12 trouve les appels dans les fichiers ouverts et Ctrl + Maj + Espace affiche les paramètres. Configurez les [dossiers du projet](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/projet-047.md) avec **matlabFree.sourceFolders**. Lancez les scripts avec assert dans le panneau Tests. Chaque test dispose de sa propre session. Les classes de tests MATLAB restent hors périmètre.
 
 [English](#english) · [Reproduire les figures](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/figures.m) · [Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples) · [Nouveautés](https://github.com/MariusYvard/matlab-free-vscode/blob/main/extension/CHANGELOG.md)
 

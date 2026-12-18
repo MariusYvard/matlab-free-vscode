@@ -5,6 +5,7 @@
   "debug.program": "MATLAB script to debug",
   "debug.stop": "Pause before the first instruction",
   "description": "Run and format MATLAB scripts offline in VS Code. Explore MAT files, plot 2D and 3D data, and simulate supported Simulink blocks with a built-in Rust engine.",
+  "folders.description": "Function folders relative to the workspace root, searched in order after the script folder. Trusted workspaces only.",
   "engine.description": "Engine for new sessions. Auto selects an engine for the calculation and keeps variables on that engine until clear. Native prefers the bundled executable. Wasm forces WebAssembly.",
   "editor.blocks": "MATLAB Free · Block Editor",
   "command.openFile": "MATLAB: Open MATLAB, Simulink or Simscape File",

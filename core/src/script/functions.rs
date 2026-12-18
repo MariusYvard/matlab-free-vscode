@@ -379,6 +379,28 @@ impl<'a> Parser<'a> {
             if name == "find" {
                 return super::find(args, nout);
             }
+            if matches!(name, "sort" | "sortrows") {
+                return super::sorting::call(name, args, nout);
+            }
+            if nout == 1
+                && matches!(
+                    name,
+                    "contains"
+                        | "startsWith"
+                        | "endsWith"
+                        | "strcmp"
+                        | "strcmpi"
+                        | "strtrim"
+                        | "strlength"
+                        | "lower"
+                        | "upper"
+                        | "replace"
+                        | "strrep"
+                        | "strfind"
+                )
+            {
+                return super::text::call(name, &args).map(|v| vec![v]);
+            }
             if matches!(name, "max" | "min")
                 && (args.len() == 1 || (args.len() == 3 && matches!(args[1], V::Empty)))
                 && (1..=2).contains(&nout)
