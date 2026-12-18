@@ -1,3 +1,4 @@
+import {Dependencies} from './Dependencies'
 import * as vscode from 'vscode'
 import {searchDirs} from './ProjectPath'
 import {compiledFile,toolboxNames} from './Addons'
@@ -46,6 +47,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
         }
         const stats={files:0,warnings:0,unresolved:0,skipped:0,truncated:false}
         const lines:string[]=[]
+        const dependencies=new Dependencies(fr)
         const label=(uri:vscode.Uri)=>workspace.asRelativePath(uri).replace(/[\r\n]/g,' ')
         const skip=(uri:vscode.Uri,why:string)=>{
             stats.skipped++
@@ -63,6 +65,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                 if(stopped())return
                 const dir=queue[d]
                 const names=new Set([...functions,...toolboxNames()])
+                const project=new Map<string,string>()
                 const binaries=new Map<string,string>()
                 const files:vscode.Uri[]=folder?[]:[root]
                 if(root.scheme!=='untitled'){
@@ -77,6 +80,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                             const m=script.exec(name),b=binary.exec(name)
                             if(m){
                                 names.add(m[1])
+                                project.set(m[1],label(Uri.joinPath(dir,name)))
                                 if(folder){
                                     const path=Uri.joinPath(dir,name)
                                     files.push(path)
@@ -103,7 +107,10 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                                     type===FileType.File&&script.test(name)?[name.slice(0,-2)]:[]))
                             }catch{stats.truncated=true;configured.set(key,[])}
                         }
-                        for(const name of configured.get(key)!)names.add(name)
+                        for(const name of configured.get(key)!){
+                            names.add(name)
+                            if(!project.has(name))project.set(name,label(Uri.joinPath(extra,name+'.m')))
+                        }
                     }
                 }
                 for(const uri of files){
@@ -139,7 +146,9 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                     const n=++stats.files
                     progress.report({message:String(n)})
                     const limit=Math.min(100,remaining)
-                    const results=analyzeCompatibility(text,{names,binaries,compiled:compiledFile},fr,limit+1)
+                    const from=label(uri)
+                    const onCall=(name:string)=>dependencies.observe(from,name,names.has(name),project.get(name))
+                    const results=analyzeCompatibility(text,{names,binaries,compiled:compiledFile,onCall},fr,limit+1)
                     if(results.length>limit){stats.truncated=true;results.length=limit}
                     remaining-=results.length
                     const messages:vscode.Diagnostic[]=[]
@@ -157,7 +166,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                         const range=new vscode.Range(line,col,line,col+finding.length)
                         const diag=new vscode.Diagnostic(range,finding.message,
                             warn?vscode.DiagnosticSeverity.Warning:vscode.DiagnosticSeverity.Information)
-                        diag.source='MATLAB Free · 0.47'
+                        diag.source='MATLAB Free · 0.48'
                         diag.code=finding.code
                         if(folder&&finding.code==='MFV_UNKNOWN'){
                             pending.push({name:text.slice(finding.start,finding.start+finding.length),diag,index:lines.length})
@@ -188,6 +197,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
                 output=window.createOutputChannel(title)
                 context.subscriptions.push(output)
             }
+            if(dependencies.truncated)stats.truncated=true
             const {files,warnings,unresolved,skipped,truncated}=stats
             output.clear()
             output.appendLine(title+' · '+label(root))
@@ -199,6 +209,7 @@ export function registerCompatibility(context:vscode.ExtensionContext){
             output.appendLine(t('Analyse statique sans exécution. Consultez le panneau Problèmes pour accéder aux lignes. Aucun résultat ne garantit la compatibilité.',
                 'Static scan only. Use Problems to navigate to a line. No result guarantees compatibility.'))
             if(lines.length)output.appendLine(lines.join('\n'))
+            for(const line of dependencies.summary())output.appendLine(line)
             output.show(true)
             return stats
         })

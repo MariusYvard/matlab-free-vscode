@@ -1,5 +1,6 @@
 // Conservative lexical checks only. No interpreter, resolver I/O or evaluation here.
 export interface Scope {
+    onCall?: (name:string)=>void
     names: ReadonlySet<string>
     binaries: ReadonlyMap<string,string>
     compiled?: (name:string)=>string|undefined
@@ -144,11 +145,18 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
         }else if(lhs)inferred=shape(rhs,known,variables,local)
         const params=new Set<string>()
         for(const m of rhs.matchAll(/@\s*\(([^)]*)\)/g))for(const n of m[1].match(/\w+/g)??[])params.add(n)
+        if(scope.onCall){
+            for(const q of rhs.matchAll(/\b(dsp|comm|Simulink|simscape)\.([A-Za-z]\w*)\s*\(/g)){
+                if(!variables.has(q[1])&&rhs[q.index!-1]!=='.')scope.onCall(q[1]+'.'+q[2])
+            }
+        }
         for(const match of rhs.matchAll(/\b([a-zA-Z]\w*)\s*\(/g)){
             if(findings.length>=limit)break
             const name=match[1],idx=match.index!
-            if(name.length>256||language.has(name)||variables.has(name)||params.has(name)||local.has(name)||scope.names.has(name))continue
+            if(name.length>256||language.has(name)||variables.has(name)||params.has(name)||local.has(name))continue
             if(idx>0&&rhs[idx-1]==='.')continue
+            scope.onCall?.(name)
+            if(scope.names.has(name))continue
             const hit={start:pos+idx,length:name.length}
             const binary=scope.binaries.get(name)??scope.compiled?.(name)
             if(binary)findings.push({...hit,code:'MFV_BINARY',message:binary+select(

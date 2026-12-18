@@ -1,3 +1,5 @@
+import {matrixWindow, type MatrixData} from './MatrixWindow'
+import {randomBytes} from 'node:crypto'
 import * as vscode from 'vscode'
 
 export interface WorkspaceVar {
@@ -12,16 +14,38 @@ export class VariableExplorerPanel {
     private readonly panel: vscode.WebviewPanel
     private vars: WorkspaceVar[] = []
 
+    private fetch?: (name:string)=>Promise<MatrixData>
+    private revision=0
+    private cache?:{name:string,value:MatrixData}
+    private async preview(msg:any){
+        if(msg?.type!=='matrix'||!this.fetch||msg.revision!==this.revision)return
+        const item=this.vars.find(v=>v.name===msg.name)
+        if(!item||item.class!=='double'||!(item.bytes>0&&item.bytes<=8*1024*1024))return
+        const reply={revision:this.revision,id:msg.id,name:item.name}
+        try{
+            const m=this.cache?.name===item.name?this.cache.value:await this.fetch(item.name)
+            if(this.revision!==reply.revision)return
+            const view=matrixWindow(m,msg.row,msg.col)
+            this.cache={name:item.name,value:m}
+            await this.panel.webview.postMessage({...reply,type:'matrixPage',...view})
+        }catch{
+            if(this.revision===reply.revision)void this.panel.webview.postMessage({...reply,type:'unavailable'})
+        }
+    }
     private constructor(panel: vscode.WebviewPanel) {
         this.panel = panel
+        panel.webview.onDidReceiveMessage?.(m=>this.preview(m))
         this.panel.onDidDispose(() => {
+            this.revision++
+            this.cache=undefined
             VariableExplorerPanel.instance = null
         })
         this.render()
     }
 
-    static show(): VariableExplorerPanel {
+    static show(fetch?:(name:string)=>Promise<MatrixData>): VariableExplorerPanel {
         if (VariableExplorerPanel.instance) {
+            if(fetch)VariableExplorerPanel.instance.fetch=fetch
             VariableExplorerPanel.instance.panel.reveal(vscode.ViewColumn.Two, true)
             return VariableExplorerPanel.instance
         }
@@ -36,6 +60,7 @@ export class VariableExplorerPanel {
             }
         )
         VariableExplorerPanel.instance = new VariableExplorerPanel(panel)
+        VariableExplorerPanel.instance.fetch=fetch
         return VariableExplorerPanel.instance
     }
 
@@ -43,6 +68,8 @@ export class VariableExplorerPanel {
     static update(vars: WorkspaceVar[]): void {
         if (!VariableExplorerPanel.instance) return
         VariableExplorerPanel.instance.vars = vars
+        VariableExplorerPanel.instance.cache=undefined
+        VariableExplorerPanel.instance.revision++
         VariableExplorerPanel.instance.render()
     }
 
@@ -53,7 +80,9 @@ export class VariableExplorerPanel {
             VariableExplorerPanel.show()
         }
         VariableExplorerPanel.instance!.vars = vars
-        VariableExplorerPanel.instance!.panel.webview.postMessage({ type: 'update', vars })
+        const view=VariableExplorerPanel.instance!
+        view.cache=undefined
+        view.panel.webview.postMessage({ type:'update', vars, revision:++view.revision })
     }
 
     private render(): void {
@@ -61,13 +90,15 @@ export class VariableExplorerPanel {
     }
 
     private buildHtml(): string {
+        const nonce=randomBytes(16).toString('base64')
+        const fr=vscode.env?.language?.startsWith('fr')??true
         const rowsJson = JSON.stringify(this.vars).replace(/</g, '\\u003c')
         return /* html */`<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';">
+      content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline';">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -129,6 +160,13 @@ export class VariableExplorerPanel {
     padding: 30px; text-align: center;
     color: var(--vscode-descriptionForeground, #555);
   }
+button{cursor:pointer;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);border:0;border-radius:3px;padding:4px 8px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--vscode-focusBorder)}
+button:disabled{opacity:.55;cursor:default}
+#matrix{padding:10px;border-top:1px solid var(--vscode-panel-border);position:sticky;bottom:0;background:var(--vscode-editor-background);overflow:auto;max-height:58vh}
+#matrix th{position:static} #matrix td{text-align:right;font-family:var(--vscode-editor-font-family);white-space:nowrap;user-select:text}
+#matrix nav{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:8px} #matrix strong{margin-right:auto}
+td.name button{font:inherit;background:transparent;color:inherit;text-decoration:underline;padding:2px}
 </style>
 </head>
 <body>
@@ -149,7 +187,11 @@ export class VariableExplorerPanel {
 </table>
 <div id="empty" style="display:none">Aucune variable dans le workspace.</div>
 
-<script>
+<section id="matrix" hidden aria-live="polite"></section>
+<script nonce="${nonce}">
+const api=acquireVsCodeApi(),fr=${fr}
+let revision=${this.revision},request=0
+
 let allVars = ${rowsJson}
 let sortKey = 'name'
 let sortDir = 1   // 1 = asc, -1 = desc
@@ -191,6 +233,11 @@ function render(vars) {
       </tr>
     \`).join('')
   }
+  rows.forEach((v,i)=>{
+    if(v.class!=='double'||!(v.bytes>0&&v.bytes<=8*1024*1024))return
+    const b=document.createElement('button');b.textContent=v.name;b.title=fr?'Explorer la matrice':'Explore matrix'
+    b.onclick=()=>load(v.name,0,0);body.rows[i].cells[0].replaceChildren(b)
+  })
   document.getElementById('count').textContent = rows.length + ' variable' + (rows.length!==1?'s':'')
 }
 
@@ -209,9 +256,30 @@ function sort(key) {
   render(allVars)
 }
 
-// Actualisation de la liste des variables.
+const panel=document.getElementById('matrix')
+function load(name,row,col){
+  panel.hidden=false;panel.textContent=name+' …';api.postMessage({type:'matrix',revision,id:++request,name,row,col})
+}
+window.addEventListener('message',e=>{
+  const m=e.data;if(m?.id!==request||m.revision!==revision)return
+  if(m.type==='unavailable'){panel.textContent=fr?'Aperçu réservé aux matrices 2D.':'Preview requires a 2D matrix.';return}
+  if(m.type!=='matrixPage')return
+  const nav=document.createElement('nav'),title=document.createElement('strong'),table=document.createElement('table')
+  title.textContent=m.name+' · '+m.rows+' × '+m.cols;nav.append(title)
+  function button(label,disabled,click){const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.onclick=click;nav.append(b)}
+  button(fr?'↑ Lignes':'↑ Rows',!m.row,()=>load(m.name,m.row-12,m.col))
+  button(fr?'↓ Lignes':'↓ Rows',m.row+12>=m.rows,()=>load(m.name,m.row+12,m.col))
+  button(fr?'← Colonnes':'← Columns',!m.col,()=>load(m.name,m.row,m.col-6))
+  button(fr?'→ Colonnes':'→ Columns',m.col+6>=m.cols,()=>load(m.name,m.row,m.col+6))
+  button(fr?'Fermer':'Close',false,()=>{panel.hidden=true;request++})
+  const header=table.insertRow();function th(r,label){const t=document.createElement('th');t.textContent=label;r.append(t)}
+  th(header,'#');m.cells[0].forEach((_,j)=>th(header,m.col+j+1))
+  m.cells.forEach((values,i)=>{const r=table.insertRow();th(r,m.row+i+1);values.forEach(v=>r.insertCell().textContent=v)})
+  panel.replaceChildren(nav,table);panel.scrollTop=0
+})
 window.addEventListener('message', e => {
   if (e.data?.type === 'update' && e.data.vars) {
+    revision=e.data.revision;panel.hidden=true;request++
     allVars = e.data.vars
     render(allVars)
   }

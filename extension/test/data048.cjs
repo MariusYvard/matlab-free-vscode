@@ -1,0 +1,84 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const path=require('node:path')
+const fs=require('node:fs/promises')
+const os=require('node:os')
+function load(name){
+    const code=require('esbuild').buildSync({entryPoints:[path.resolve(__dirname,'../src',name+'.ts')],platform:'node',bundle:true,write:false}).outputFiles[0].text
+    const mod={exports:{}}
+    new Function('module','require',code)(mod,require)
+    return mod.exports
+}
+const {inspectLargeMat}=load('LargeMat')
+const {matrixWindow}=load('MatrixWindow')
+const {analyzeCompatibility}=load('CompatibilityScan')
+const {Dependencies}=load('Dependencies')
+test('dependencies • file edges, optional products, aliases, fields, comments, variables and shadowing',()=>{
+    const report=new Dependencies(false)
+    const source="A=fft(x); tf(1,[1 1]); fmincon(x); dsp.FIRFilter(); helper(x); % fsolve(x)\n'lsim(x)'; obj.pca(x); fit=1; fit(1);\nfunction y=butter(x)\ny=x;\nend"
+    const names=new Set(['fft','tf','helper'])
+    analyzeCompatibility(source,{names,binaries:new Map(),onCall:n=>report.observe('demo.m',n,names.has(n),n==='helper'?'lib/helper.m':undefined)},false)
+    const text=report.summary().join('\n')
+    assert.match(text,/Control System Toolbox · tf · partial catalog/)
+    assert.match(text,/Optimization Toolbox · fmincon · review/)
+    assert.match(text,/DSP System Toolbox/)
+    assert.match(text,/helper → lib\/helper.m/)
+    assert.doesNotMatch(text,/Curve Fitting|Statistics|Signal Processing|lsim|fsolve/)
+})
+test('matrix • pages use MATLAB column order and preserve imaginary signs',()=>{
+    const m={rows:15,cols:8,real:Float64Array.from({length:120},(_,i)=>i),imag:new Float64Array(120)}
+    m.imag[103]=-4
+    const page=matrixWindow(m,12,6)
+    assert.equal(page.cells.length,3)
+    assert.deepEqual(page.cells[1],['103-4i','118+0i'])
+    for(const n of [-1,15,2.1,NaN])assert.throws(()=>matrixWindow(m,n,0))
+})
+// A 40 MiB sparse fixture, only the header and two rows need physical writes.
+async function fixture(t,le){
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfv-mat-'))
+    t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+    const target=path.join(dir,'sample.mat')
+    const b=Buffer.alloc(192),rows=2621440,size=rows*2*8
+    b.write('MATLAB 5.0 MAT-file')
+    b.write(le?'IM':'MI',126)
+    b[le?125:124]=1
+    const put=(offset,...ns)=>ns.forEach((v,i)=>le?b.writeUInt32LE(v,offset+4*i):b.writeUInt32BE(v,offset+4*i))
+    put(128,14,48+size,6,8,6,0,5,8,rows,2,65537)
+    b[172]=65
+    put(176,9,size)
+    if(le)b.writeDoubleLE(42,184)
+    else b.writeDoubleBE(42,184)
+    const file=await fs.open(target,'w')
+    try{
+        await file.write(b)
+        const tail=Buffer.alloc(8)
+        if(le)tail.writeDoubleLE(-12.5)
+        else tail.writeDoubleBE(-12.5)
+        await file.write(tail,0,8,184+rows*8)
+        await file.truncate(184+size)
+    }finally{await file.close()}
+    return target
+}
+for(const le of [true,false])test('MAT • streaming preview of 40 MiB, bounded read, no import, '+(le?'LE':'BE'),async t=>{
+    const target=await fixture(t,le)
+    const report=await inspectLargeMat(target)
+    assert.ok(report.readBytes<512)
+    assert.deepEqual(report.entries[0].shape,[2621440,2])
+    assert.equal(report.entries[0].name,'A')
+    assert.equal(report.entries[0].preview.split('\n')[0],'42\t-12.5')
+    await assert.rejects(inspectLargeMat(target,()=>true),/Cancelled/)
+    await fs.truncate(target,192)
+    await assert.rejects(inspectLargeMat(target),/invalid/)
+})
+test('MAT • HDF5 is identified as unsupported, compressed stream never inflated',async t=>{
+    const target=await fixture(t,true)
+    const head=Buffer.alloc(140)
+    head.write('IM',126);head[125]=2
+    await fs.writeFile(target,head)
+    await assert.rejects(inspectLargeMat(target),/7.3/)
+    head[125]=1;head.writeUInt32LE(15,128);head.writeUInt32LE(4,132)
+    await fs.writeFile(target,head)
+    const summary=await inspectLargeMat(target)
+    assert.equal(summary.compressed,1)
+    assert.equal(summary.entries.length,0)
+})

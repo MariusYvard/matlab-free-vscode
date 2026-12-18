@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.47.0",
+  "version": "0.48.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -340,7 +340,7 @@
     "package:native": "node package-native.js",
     "package": "vsce package --no-dependencies",
     "lint": "eslint src --ext .ts",
-    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs"
+    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

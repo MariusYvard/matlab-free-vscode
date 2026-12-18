@@ -121,3 +121,82 @@ test('Test Explorer • stale and dirty scripts cannot produce a false pass',asy
     assert.equal(f.events.filter(e=>e[0]==='errored').length,2)
     assert.equal(f.events.filter(e=>e[0]==='passed'||e[0]==='failed').length,0)
 })
+const suite=(...tests)=>[
+    'function tests=testSuite()',
+    'tests = functiontests(localfunctions);',
+    'end',...tests.flatMap(([fn,...body])=>['function '+fn+'(tc)',...body,'end'])
+].join('\r\n')
+test('functiontests • independent selectable cases in a real Rust session',async t=>{
+    const f=setup(t,{'testStructured048.m':fs.readFileSync(path.resolve(__dirname,'../../examples/tests/testStructured048.m'))})
+    await f.controller.resolveHandler()
+    const list=[...f.items.values()]
+    assert.deepEqual(list.map(i=>i.label),['testCalibration','testTolerance','signalTest'].map(s=>'testStructured048.m › '+s))
+    assert.deepEqual(list.map(i=>i.range.line),[4,11,15])
+    await f.controller.run({include:[list[1]]},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),[list[1].label],JSON.stringify(f.events))
+    f.events.length=0
+    await f.controller.run({exclude:[list[1]]},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),[list[0].label,list[2].label],JSON.stringify(f.events))
+})
+test('functiontests • value, type, shape, original line and isolation',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['testFirst',"a=7; assertEqual(tc,a,7); % tc.verifyTrue(0)"],
+        ['secondTest',"tc.assertTrue(exist('a','var')==0);","verifyEqual(tc, mean([1,3]), 3,'Expected, three');"],
+        ['testShape','tc.verifyEqual([1,1],1);'],
+        ['testType','verifyTrue(tc,1);'],
+        ['testDiff','tc.verifyEqual([2,4],[2,5]);'],
+        ['testLogic','verifyEqual(tc,true,1);'],
+        ['testLogical','verifyEqual(tc,[1 2]>1,[false true]);'],
+        ['testTolerance',"verifyEqual(tc,0.2,0.1,'AbsTol',1e-4);"]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    const failed=f.events.filter(e=>e[0]==='failed')
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),['testSuite.m › testFirst','testSuite.m › testLogical'],JSON.stringify(f.events))
+    assert.equal(failed.length,6,JSON.stringify(f.events))
+    assert.equal(failed[0][3],8)
+    assert.match(failed[0][2],/Expected, three/)
+    assert.equal(failed[1][3],11)
+})
+test('functiontests • unsupported fixtures, control flow and signatures never pass',async t=>{
+    const f=setup(t,{
+        'testSuite.m':suite(['testEmpty','% verifyTrue(tc,true)'],['testReturn','return; verifyTrue(tc,true)'],
+            ['testOther','verifyTrue(other,true)'],['testHook','tc.verifyThat(true,anything)'],
+            ['testBranch','if false','tc.verifyTrue(false)','end'],['testUnsafe','assert=1; tc.verifyTrue(false)'],
+            ['testTol',"verifyEqual(tc,3,4,'RelTol',0.1)"],['testNoChecks','x=1;']),
+        'testFixture.m':suite(['setup','x=2;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
+    })
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.equal(f.items.size,9)
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,9,JSON.stringify(f.events))
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,0)
+})
+test('functiontests • implicit end, changed and dirty suites',async t=>{
+    const f=setup(t,{'testSuite.m':'function tests=testSuite\ntests=functiontests(localfunctions);\nfunction myTest(tc)\nverifyTrue(tc,true)'})
+    await f.controller.resolveHandler()
+    assert.equal(f.items.size,1)
+    assert.equal([...f.items.values()][0].label,'testSuite.m › myTest')
+    f.host.workspace.textDocuments.push({uri:f.list[0],isDirty:true})
+    await f.controller.run({},token())
+    f.host.workspace.textDocuments.length=0
+    fs.writeFileSync(f.list[0].fsPath,'assert(true);')
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,2)
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,0)
+})
+test('functiontests • size, scalar bounds and bounded program discovery',async t=>{
+    const f=setup(t,{
+        'testSuite.m':suite(
+            ['testBounds','x=[3 5];','tc.verifySize(x,[1 2]);','verifyGreaterThan(tc,min(x),0);',
+                'tc.verifyLessThanOrEqual(max(x),5);','assertGreaterThanOrEqual(tc,min(x),3);','tc.assertLessThan(max(x),6);'],
+            ['testBadSize','verifySize(tc,[1 2],[2 1]);'],
+            ['testBadBound','verifyGreaterThan(tc,3,3);']),
+        'testFlood.m':suite(['testHuge','a=0;'.repeat(1025),'verifyTrue(tc,true)']).replace('=testSuite','=testFlood')
+    })
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),['testSuite.m › testBounds'],JSON.stringify(f.events))
+    assert.equal(f.events.filter(e=>e[0]==='failed').length,2)
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,1)
+})

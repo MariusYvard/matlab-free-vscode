@@ -90,7 +90,7 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
             provideDocumentRangeFormattingEdits:(doc,range,options,token)=>format(doc,options,token,range)
         })
     )
-    registerNavigation(context,signatures)
+    registerNavigation(context,signatures,functions)
     const engine = new RustSession()
     const issues = vscode.languages.createDiagnosticCollection('matlab-free')
     const timers = new Map<string,NodeJS.Timeout>()

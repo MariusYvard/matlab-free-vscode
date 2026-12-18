@@ -7,6 +7,9 @@ import { scanLine } from './MatlabFormat'
 import { lower, type Step, type Unit } from './DebugFlow'
 import type { WorkspaceVar } from './VariableExplorerPanel'
 import { projectResolver, showFigures } from './RustTools'
+import { assignment, directCall, localFunction, type Procedure } from './DebugFunctions'
+import { mask } from './CompatibilityScan'
+import { readSource } from './ProjectPath'
 
 type Range = {real:Float64Array,imag?:Float64Array,index:number}
 type Request = {seq:number,command:string,arguments?:any}
@@ -14,7 +17,7 @@ const local=(fr:string,en:string)=>vscode.env.language.startsWith('fr')?fr:en
 
 // Find complete Rust units first. The debugger may then expose more stops
 // within a supported unit, without replaying a previously executed prefix.
-export function plan(source:string):{steps:Step[],functions:string}{
+export function plan(source:string, locals?:Map<string,Procedure>):{steps:Step[],functions:string}{
     if(source.length>1024*1024)throw Error(local('Script trop volumineux','Script too large'))
     const lines=source.replace(/^\uFEFF/,'').split(/\r?\n/)
     const steps:Step[]=[], nesting:string[]=[]
@@ -58,6 +61,9 @@ export function plan(source:string):{steps:Step[],functions:string}{
                 if(split)for(const step of split)steps.push(step)
                 else steps.push({line:start+1,code})
                 units=[]
+            }else if(locals){
+                const fn=localFunction(lines,start,i,plan)
+                if(fn)locals.set(fn.name,fn)
             }
             start=-1
         }
@@ -66,16 +72,41 @@ export function plan(source:string):{steps:Step[],functions:string}{
     return {steps,functions:functions<0?'':'\n'+lines.slice(functions).join('\n')}
 }
 
+type Sibling={doc:vscode.TextDocument,version:number,fn:Procedure}
+// A paused caller retains its own Rust workspace, loop state and previews.
+class Frame {
+    readonly engine=new RustSession(true)
+    vars:WorkspaceVar[]=[]
+    previews=new Map<string,Promise<string>>()
+    pc=0
+    ranges=new Map<number,Range>()
+    turns=new Map<number,number>()
+    constructor(readonly id:number,public steps:Step[]=[],readonly fn?:Procedure,readonly target?:string,
+        readonly sibling?:Sibling){}
+}
+
 export class ScriptDebugger implements vscode.DebugAdapter {
     private readonly messages=new vscode.EventEmitter<vscode.DebugProtocolMessage>()
     readonly onDidSendMessage=this.messages.event
-    private readonly engine=new RustSession(true)
     private seq=0
-    private steps:Step[]=[]
+    private readonly frames=[new Frame(1)]
+    private lastFrame=1
+    private readonly locals=new Map<string,Procedure>()
+    private readonly innerLines=new Set<number>()
+    private innerBreak=false
+    private readonly siblingLines=new Map<string,Set<number>>()
+    private get inside(){return this.innerBreak||this.siblingLines.size>0}
+    private get breakpoints(){
+        return this.current.sibling?this.siblingLines.get(this.current.fn!.name):this.lines
+    }
+    private get current(){return this.frames[this.frames.length-1]}
+    private get engine(){return this.current.engine}
+    private get steps(){return this.current.steps}
+    private get pc(){return this.current.pc}
+    private set pc(value:number){this.current.pc=value}
+    private get ranges(){return this.current.ranges}
+    private get turns(){return this.current.turns}
     private definitions=''
-    private pc=0
-    private ranges=new Map<number,Range>()
-    private turns=new Map<number,number>()
     private executed=0
     private file?:vscode.TextDocument
     private version=0
@@ -85,15 +116,15 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private stopOnEntry=true
     private pause=false
     private failed=false
-    private vars:WorkspaceVar[]=[]
-    private previews=new Map<string,Promise<string>>()
     private panel?:vscode.WebviewPanel
     private send(data:object){this.messages.fire({seq:++this.seq,...data})}
     private event(event:string,body?:object){this.send({type:'event',event,body})}
-    private get location(){
-        return {source:{name:basename(this.file!.fileName),path:this.file!.fileName},
-            line:this.steps[this.pc]?.line??1,column:1}
+    private where(frame:Frame){
+        const doc=frame.sibling?.doc??this.file!
+        return {source:{name:basename(doc.fileName),path:doc.fileName},
+            line:frame.steps[Math.min(frame.pc,frame.steps.length-1)]?.line??1,column:1}
     }
+    private get location(){return this.where(this.current)}
     private stop(reason:string,description?:string){
         this.state='stopped'
         this.event('stopped',{reason,description,threadId:1,allThreadsStopped:true})
@@ -101,7 +132,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private finish(){
         if(this.state==='ended')return
         this.state='ended'
-        this.engine.dispose()
+        for(const frame of this.frames)frame.engine.dispose()
         this.event('terminated')
     }
     dispose(){this.finish();this.messages.dispose()}
@@ -112,16 +143,19 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         const uri=vscode.Uri.file(program)
         this.file=await vscode.workspace.openTextDocument(uri)
         this.version=this.file.version
-        const {steps,functions}=plan(this.file.getText())
-        this.steps=steps
+        const {steps,functions}=plan(this.file.getText(),this.locals)
+        this.current.steps=steps
+        for(const fn of this.locals.values()){
+            for(const step of fn.steps)if(step.line)this.innerLines.add(step.line)
+        }
         this.definitions=functions
     }
 
-    private async preview(v:WorkspaceVar):Promise<string>{
+    private async preview(v:WorkspaceVar,frame:Frame):Promise<string>{
         const label=v.size+' '+v.class
         if(!['double','complex double'].includes(v.class)||v.bytes>4096||!v.bytes)return label
-        if(!this.previews.has(v.name)){
-            this.previews.set(v.name,this.engine.getMatrix(v.name).then(m=>{
+        if(!frame.previews.has(v.name)){
+            frame.previews.set(v.name,frame.engine.getMatrix(v.name).then(m=>{
                 const cell=(i:number)=>String(m.real[i])+(m.imag?((m.imag[i]<0?'':'+')+m.imag[i]+'i'):'')
                 if(m.real.length===1)return cell(0)
                 const rows=[]
@@ -133,11 +167,38 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 return '['+rows.join('; ')+(m.rows>4?'; …':'')+']  '+label
             }).catch(()=>label))
         }
-        return this.previews.get(v.name)!
+        return frame.previews.get(v.name)!
     }
 
     private project(code:string){
         return this.engine.project(code+this.definitions,projectResolver(this.file!.uri),true)
+    }
+
+    // Only a single matching function in the script's own folder is eligible.
+    // Never open arbitrary paths supplied by a breakpoint request.
+    private async sibling(name:string,expected?:string):Promise<Sibling|undefined>{
+        if(!/^[A-Za-z]\w{0,62}$/.test(name)||this.locals.has(name))return
+        const uri=vscode.Uri.joinPath(this.file!.uri,'..',name+'.m')
+        const source=await readSource(uri)
+        if(!source||expected!==undefined&&expected!==source)return
+        const lines=source.split(/\r?\n/)
+        const code=mask(source).split(/\r?\n/)
+        // Offsets on a continued line are deliberately not inferred.
+        if(lines.length!==code.length)return
+        const first=code.findIndex(line=>line.trim().length>0)
+        let last=code.length-1
+        while(last>=0&&!code[last].trim())last--
+        if(first<0||last<=first||code.slice(first+1).some(line=>/^\s*function\b/.test(line)))return
+        const fn=localFunction(lines,first,last,plan)
+        if(fn?.name!==name)return
+        const doc=await vscode.workspace.openTextDocument(uri)
+        if(doc.getText()!==source)return
+        return {doc,version:doc.version,fn}
+    }
+
+    private changed(){
+        return this.file!.isClosed||this.version!==this.file!.version||
+            this.frames.some(f=>f.sibling&&(f.sibling.doc.isClosed||f.sibling.version!==f.sibling.doc.version))
     }
 
     // Rust evaluates the range once. Keep its binary values outside the
@@ -162,11 +223,11 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         }
     }
 
-    private async executeStep(step:Step,once:boolean){
+    private async executeStep(step:Step,once:boolean,into:boolean){
         let next=this.pc+1, code=step.code, test=false
         const atomic=step.atomic
-        if(atomic&&!once&&!this.ranges.has(this.pc)&&!this.turns.has(this.pc)&&
-            !this.steps.slice(next,atomic.after).some(s=>this.lines.has(s.line))){
+        if(atomic&&!once&&!this.inside&&!this.ranges.has(this.pc)&&!this.turns.has(this.pc)&&
+            !this.steps.slice(next,atomic.after).some(s=>this.breakpoints?.has(s.line))){
             // Preserve full-speed execution when continuing past a block.
             code=atomic.code
             next=atomic.after
@@ -192,7 +253,30 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             code+='\ndisp(1)\nelse\ndisp(0)\nend'
             test=true
         }
-        const result=await this.project(code)
+        let result
+        const requested=(into||this.siblingLines.size)&&assignment(step)?.[2]
+        if(requested&&(into||this.siblingLines.has(requested))&&this.frames.length<8){
+            // Rust takes precedence for built-ins, indexing and local definitions.
+            // Suspend only when the engine actually asks for this missing name.
+            // Do not call getMatrix inside project()'s serialized resolver.
+            const resolve=projectResolver(this.file!.uri)
+            let external:Sibling|undefined
+            const suspend=Symbol()
+            try{
+                result=await this.engine.project(code+this.definitions,async name=>{
+                    const source=await resolve(name)
+                    if(source&&name===requested){
+                        external=await this.sibling(name,source)
+                        if(external)throw suspend
+                    }
+                    return source
+                },true)
+            }catch(e){
+                if(e!==suspend||!external)throw e
+                if(await this.enter(step,external))return 0
+                result=await this.project(code)
+            }
+        }else result=await this.project(code)
         if(this.ended())return next
         const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
         if(test){
@@ -204,8 +288,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 next=step.target!
             }
         }
-        this.previews.clear()
-        this.vars=report.vars
+        this.current.previews.clear()
+        this.current.vars=report.vars
         if(report.text)this.event('output',{category:'stdout',output:report.text,...this.location})
         if(packet||report.plots?.length){
             if(!this.panel){
@@ -218,29 +302,85 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         return next
     }
 
-    private async run(once:boolean){
+    private async enter(step:Step,external?:Sibling){
+        if((!external&&!this.locals.size)||this.frames.length>=8)return false
+        const call=directCall(step,external?new Map([[external.fn.name,external.fn]]):this.locals,this.current.vars)
+        if(!call)return false
+        const {fn,target,copies,init}=call
+        const frame=new Frame(++this.lastFrame,fn.steps,fn,target,external)
+        try{
+            for(const {from,to} of copies){
+                if(this.ended())return false
+                const m=await this.engine.getMatrix(from)
+                await frame.engine.setMatrix(to,m.rows,m.cols,m.real,m.imag)
+            }
+            const result=await frame.engine.project((init||'% inputs')+this.definitions,
+                projectResolver(this.file!.uri),true)
+            frame.vars=(isFigureFrame(result)?readFigures(result).report:result).vars
+            if(this.ended())return false
+            this.frames.push(frame)
+            return true
+        }catch{
+            // Only reads and an isolated argument copy have occurred so far.
+            // The ordinary Rust call is still safe if a value cannot transfer.
+            return false
+        }finally{
+            if(this.current!==frame)frame.engine.dispose()
+        }
+    }
+
+    private async leave(){
+        const frame=this.current, caller=this.frames[this.frames.length-2]
+        const name=frame.fn!.output
+        const value=frame.vars.find(v=>v.name===name)
+        if(!value||!value.bytes||!['double','complex double'].includes(value.class)||
+            !/^\d+ × \d+$/.test(value.size))throw Error(local(
+                'Sortie numérique double attendue. Relancez sans entrer dans la fonction.',
+                'Expected a double output. Restart without stepping into the function.'))
+        // Never replay the original call, including after an error in the body.
+        const m=await frame.engine.getMatrix(name)
+        await caller.engine.setMatrix(frame.target!,m.rows,m.cols,m.real,m.imag)
+        const result=await caller.engine.project('% workspace'+this.definitions,projectResolver(this.file!.uri),true)
+        caller.vars=(isFigureFrame(result)?readFigures(result).report:result).vars
+        caller.previews.clear()
+        caller.pc++
+        this.frames.pop()
+        frame.engine.dispose()
+    }
+
+    private async run(mode:string){
+        const depth=this.frames.length
+        const once=mode==='next'||mode==='stepIn'
         this.state='running'
         this.pause=false
         try{
             while(this.pc<this.steps.length){
-                if(this.file!.isClosed||this.version!==this.file!.version)
+                if(this.changed())
                     throw Error(local('Script modifié ou fermé. Relancez le débogage.','Script edited or closed. Restart debugging.'))
                 if(++this.executed>100000)throw Error(local('Limite de 100 000 étapes atteinte','Step limit of 100,000 reached'))
-                this.pc=await this.executeStep(this.steps[this.pc],once)
+                const step=this.steps[this.pc]
+                const entered=(mode==='stepIn'||this.inside)&&await this.enter(step)
+                if(this.ended())return
+                if(!entered)this.pc=await this.executeStep(step,once&&this.frames.length<=depth,mode==='stepIn')
                 if(this.ended())return
                 // Skip branch joins and completed iterators before announcing
                 // the next source location. No stop on a synthetic instruction.
                 for(;;){
                     const step=this.steps[this.pc], range=this.ranges.get(this.pc)
-                    if(step?.op==='jump')this.pc=step.target!
+                    if(!step&&this.frames.length>1){
+                        await this.leave()
+                        if(this.ended())return
+                    }else if(step?.op==='jump')this.pc=step.target!
                     else if(range&&range.index===range.real.length){
                         this.ranges.delete(this.pc)
                         this.pc=step.target!
                     }else break
                 }
                 if(this.pc===this.steps.length)break
-                if(this.lines.has(this.steps[this.pc].line))return this.stop('breakpoint')
-                if(once||this.pause)return this.stop(once?'step':'pause')
+                if(this.breakpoints?.has(this.steps[this.pc].line))return this.stop('breakpoint')
+                if(this.pause)return this.stop('pause')
+                if(mode==='stepIn'||mode==='next'&&this.frames.length<=depth||
+                    mode==='stepOut'&&this.frames.length<depth)return this.stop('step')
                 if(this.executed%16===0)await new Promise<void>(r=>setImmediate(r))
                 if(this.ended())return
             }
@@ -272,15 +412,31 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 case 'setBreakpoints':{
                     const file=a.source?.path
                     const match=file&&this.file&&resolve(file)===resolve(this.file.fileName)
-                    const available=new Set(match?this.steps.map(s=>s.line).filter(Boolean):[])
-                    if(match)this.lines.clear()
-                    return reply({breakpoints:(a.breakpoints??[]).map((b:any)=>{
+                    const available=new Set(match?[...this.frames[0].steps.map(s=>s.line).filter(Boolean),...this.innerLines]:[])
+                    const name=file&&basename(file,'.m')
+                    const selected=new Set<number>()
+                    if(match){this.lines.clear();this.innerBreak=false}
+                    const sibling=!match&&this.file&&name&&resolve(file)===resolve(this.file.fileName,'..',name+'.m')
+                    if(sibling){
+                        this.siblingLines.delete(name)
+                        if(a.breakpoints?.length&&this.siblingLines.size<16){
+                            const source=await this.sibling(name)
+                            for(const step of source?.fn.steps??[])if(step.line)available.add(step.line)
+                        }
+                    }
+                    const breakpoints=(a.breakpoints??[]).map((b:any)=>{
                         const verified=available.has(b.line)&&!b.condition&&!b.hitCondition&&!b.logMessage
-                        if(verified)this.lines.add(b.line)
+                        if(verified){
+                            if(match)this.lines.add(b.line)
+                            else selected.add(b.line)
+                            if(match&&this.innerLines.has(b.line))this.innerBreak=true
+                        }
                         return {line:b.line,verified,message:verified?undefined:local(
                             'Choisissez le début d’une instruction du script, sans condition.',
                             'Choose the start of a script statement without a condition.')}
-                    })})
+                    })
+                    if(sibling&&selected.size)this.siblingLines.set(name,selected)
+                    return reply({breakpoints})
                 }
                 case 'setExceptionBreakpoints':return reply({breakpoints:[]})
                 case 'configurationDone':
@@ -289,36 +445,45 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                         this.configured=true
                         if(this.stopOnEntry)this.stop('entry')
                         else if(this.lines.has(this.steps[0].line))this.stop('breakpoint')
-                        else void this.run(false)
+                        else void this.run('continue')
                     }
                     return
                 case 'threads':return reply({threads:[{id:1,name:'MATLAB Free'}]})
                 case 'stackTrace':{
-                    const frames=this.state==='stopped'?[{id:1,name:basename(this.file!.fileName),...this.location}]:[]
-                    return reply({stackFrames:frames.slice(a.startFrame??0),totalFrames:frames.length})
+                    const frames=this.state==='stopped'?this.frames.slice().reverse().map(f=>({
+                        id:f.id,name:f.fn?.name??basename(this.file!.fileName),...this.where(f)
+                    })):[]
+                    const start=a.startFrame??0
+                    return reply({stackFrames:frames.slice(start,a.levels?start+a.levels:undefined),totalFrames:frames.length})
                 }
-                case 'scopes':return reply({scopes:[{name:local('Variables du script','Script variables'),
-                    variablesReference:1,expensive:false,namedVariables:this.vars.length}]})
+                case 'scopes':{
+                    const frame=this.frames.find(f=>f.id===(a.frameId??this.current.id))
+                    return reply({scopes:!frame||this.state!=='stopped'?[]:[{
+                        name:frame.fn?local('Variables locales','Local variables'):local('Variables du script','Script variables'),
+                        variablesReference:frame.id,expensive:false,namedVariables:frame.vars.length}]})
+                }
                 case 'variables':{
-                    if(this.state!=='stopped'||a.variablesReference!==1)return reply({variables:[]})
-                    const start=a.start??0, vars=this.vars.slice(start,a.count?start+a.count:undefined)
+                    const frame=this.frames.find(f=>f.id===a.variablesReference)
+                    if(this.state!=='stopped'||!frame)return reply({variables:[]})
+                    const start=a.start??0, vars=frame.vars.slice(start,a.count?start+a.count:undefined)
                     const variables=await Promise.all(vars.map(async(v,i)=>({
-                        name:v.name,type:v.class,value:i<64?await this.preview(v):v.size+' '+v.class,
+                        name:v.name,type:v.class,value:i<64?await this.preview(v,frame):v.size+' '+v.class,
                         variablesReference:0,evaluateName:v.name
                     })))
                     return reply({variables})
                 }
                 case 'evaluate':{
-                    const v=this.vars.find(v=>v.name===a.expression?.trim())
-                    if(!v||this.state!=='stopped')throw Error(local('Indiquez un nom de variable du script.','Enter a script variable name.'))
-                    return reply({result:await this.preview(v),type:v.class,variablesReference:0})
+                    const frame=this.frames.find(f=>f.id===(a.frameId??this.current.id))
+                    const v=frame?.vars.find(v=>v.name===a.expression?.trim())
+                    if(!frame||!v||this.state!=='stopped')throw Error(local('Indiquez un nom de variable du cadre.','Enter a variable name from this frame.'))
+                    return reply({result:await this.preview(v,frame),type:v.class,variablesReference:0})
                 }
                 case 'pause':this.pause=true;return reply()
                 case 'next':case 'continue':case 'stepIn':case 'stepOut':
                     if(this.state!=='stopped')throw Error(local('Aucun arrêt actif','Not paused'))
                     reply({allThreadsContinued:true})
                     if(this.failed)return this.finish()
-                    return this.run(req.command==='next'||req.command==='stepIn')
+                    return this.run(req.command)
                 case 'disconnect':case 'terminate':reply();return this.finish()
                 default:throw Error(local('Commande non prise en charge','Unsupported request'))
             }

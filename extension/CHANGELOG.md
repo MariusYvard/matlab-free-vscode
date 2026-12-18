@@ -1,5 +1,13 @@
 # Historique
 
+## 0.48.0
+
+- Step into supported local and neighboring MATLAB functions, inspect each stack frame and return to the caller.
+- Find references in closed files and preview function renames. Compatibility reports identify likely toolbox APIs and resolved project calls.
+- Discover individual function-based tests in Test Explorer. Inspect double matrices in pages and preview large uncompressed Level 5 MAT arrays without importing them.
+- Specialize the small continuous SISO response calculation while preserving the RK4 stages.
+- En français, F11 entre dans les fonctions admissibles et F2 prépare le renommage. Le panneau Tests distingue les fonctions de test. L’analyse indique les dépendances possibles et la vue des données propose des aperçus bornés.
+
 ## 0.47.0
 
 - Navigate to function definitions, find calls in open documents and inspect parameter hints. Configure project folders with matlabFree.sourceFolders.

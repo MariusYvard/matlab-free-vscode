@@ -12,14 +12,13 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
-## Version 0.47.0 · Naviguer, déboguer et tester un projet
+## Version 0.48.0 · Comprendre et vérifier un projet
 
-La [compilation 0.47.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992581) est disponible dans les artefacts GitHub Actions. Vérifiez la version de votre extension installée avant de suivre ces exemples.
-
-- [Relier des fichiers .m](docs/projet-047.md) avec F12, les références dans les documents ouverts et l’aide à la saisie des arguments. L’analyse signale les fichiers trouvés hors du chemin de recherche.
-- [Suivre une boucle](docs/debug-047.md) avec un point d’arrêt sur une ligne du corps et inspecter les valeurs à chaque passage. Les fonctions restent indivisibles.
-- [Exécuter des scripts avec assert](docs/tests-047.md) dans l’explorateur de tests VS Code. Chaque script dispose de sa propre session Rust.
-- [Trier et filtrer des mesures](docs/scripts-047.md) avec sort, sortrows et des opérations sur le texte.
+- [Déboguer les fonctions](docs/debug-048.md) avec F11, inspecter les variables de chaque appel et revenir au script avec Maj+F11.
+- [Rechercher les références dans les fichiers fermés et préparer un renommage](docs/navigation-048.md) avec Maj+F12 et F2.
+- [Repérer les dépendances possibles](docs/donnees-048.md) dans le rapport de compatibilité et vérifier les dossiers de fonctions.
+- [Lancer des tests structurés](docs/tests-048.md) depuis le panneau Tests de VS Code.
+- [Parcourir une matrice et prévisualiser les grands MAT](docs/donnees-048.md) sans remplacer les variables de session.
 
 ## Installation
 
@@ -32,7 +31,7 @@ MATLAB Free fonctionne avec **VS Code bureau 1.85 ou ultérieur**. Les différen
 
 Dans le panneau **Extensions**, recherchez `@id:MariusYvard.matlab-free-vscode` ou ouvrez [MATLAB Free sur le Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode). Cliquez sur **Installer**. VS Code choisit automatiquement l’édition native compatible lorsqu’elle existe et utilise le portable sur les autres plateformes. Pour choisir une édition spécifique ou installer hors ligne, utilisez la procédure ci-dessous.
 
-1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.47.0.vsix`.
+1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.48.0.vsix`.
 2. Décompressez l’archive si nécessaire. Dans VS Code, ouvrez **Extensions → … → Installer à partir d’un VSIX** et sélectionnez le fichier.
 3. Ouvrez un dossier de confiance. La commande **MATLAB: Afficher le moteur actif** indique le moteur de la session.
 

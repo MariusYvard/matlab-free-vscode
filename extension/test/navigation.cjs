@@ -52,3 +52,127 @@ test('signature help • nested calls, matrices, strings, continuation and range
     assert.equal(activeCall(mask('out=foo(x) % a(')),undefined)
     assert.deepEqual(parameters('[a,b]=solve(fun,[a,b],n)'),['fun','[a,b]','n'])
 })
+
+let registerSearch
+function providerFixture(){
+    const docs=new Map([
+        ['/root/main.m','z=applyGain(6,7);\n% applyGain(0,0)\nmessage="applyGain(1,2)";'],
+        ['/root/other.m',"s='é';\r\nx=applyGain(2,3);\r\nf=@applyGain;\r\na=obj.applyGain(4);"],
+        ['/root/math/applyGain.m','function z=applyGain(x, gain)\nz=x*gain;\nend'],
+        ['/root/alt/applyGain.m','function y=applyGain(x)\ny=x;\nend'],
+        ['/root/alt/caller.m','x=applyGain(42);'],
+        ['/root/shadow.m','y=applyGain(5);\nfunction y=applyGain(x)\ny=x+1;\nend'],
+        ['/root/skip/unsafe.m','applyGain(1,2);']
+    ])
+    class Position{constructor(line,character){Object.assign(this,{line,character})}}
+    class Range{
+        constructor(line,a,end,b){this.start=new Position(line,a);this.end=new Position(end,b)}
+        contains(p){return p.line===this.start.line&&p.character>=this.start.character&&p.character<=this.end.character}
+    }
+    class WorkspaceEdit{
+        edits=[]
+        replace(uri,range,name){this.edits.push([uri.path,range.start.line,range.start.character,name])}
+        renameFile(from,to,options){this.move=[from.path,to.path,options]}
+    }
+    function open(p){
+        const doc={uri:new Uri(p),lineCount:4,languageId:'matlab',isDirty:false,
+            getText(range){const s=docs.get(p);return range?s.slice(range.start.character,range.end.character):s},
+            getWordRangeAtPosition(pos){
+                for(const m of docs.get(p).matchAll(/[a-zA-Z]\w*/g)){
+                    const r=new Range(0,m.index,0,m.index+m[0].length)
+                    if(r.contains(pos))return r
+                }
+            },
+            offsetAt(pos){return pos.character}
+        }
+        workspace.textDocuments.push(doc)
+        return doc
+    }
+    const reads=[]
+    Object.assign(workspace,{textDocuments:[],isTrusted:true,fs:{
+        async readDirectory(dir){
+            const entries=[...docs.keys()].filter(p=>path.posix.dirname(p)===dir.path).map(p=>[path.posix.basename(p),1])
+            if(dir.path==='/root')entries.push(['math',2],['alt',2],['skip',66])
+            return entries
+        },
+        async stat(uri){
+            if(docs.has(uri.path))return {type:1,size:Buffer.byteLength(docs.get(uri.path))}
+            if(['/root/math','/root/alt'].includes(uri.path))return {type:2}
+            throw Error(uri.path)
+        },
+        async readFile(uri){reads.push(uri.path);return Buffer.from(docs.get(uri.path))}
+    }})
+    const hooks={}
+    Object.assign(host,{Position,Range,WorkspaceEdit,env:{language:'en'},
+        Location:class{constructor(uri,range){Object.assign(this,{uri,range})}},
+        languages:new Proxy({},{get:(_,key)=>(_lang,provider)=>{hooks[key]=provider}})
+    })
+    registerSearch??=load('Navigation').registerNavigation
+    registerSearch({subscriptions:[]},{sin:'sin(x)'})
+    const doc=open('/root/main.m'),pos=new Position(0,4)
+    const token={isCancellationRequested:false}
+    const ref=(includeDeclaration=true)=>hooks.registerReferenceProvider.provideReferences(doc,pos,{includeDeclaration},token)
+    const rename=(name='multiplyGain',file=doc)=>hooks.registerRenameProvider.provideRenameEdits(file,pos,name,token)
+    return {docs,open,reads,token,ref,rename,doc}
+}
+
+test('references • closed callers, handles and declaration, excluding shadowed names, fields, comments, strings and links',async()=>{
+    const {ref,reads,open}=providerFixture()
+    const refs=await ref()
+    assert.deepEqual(refs.map(x=>[x.uri.path,x.range.start.line,x.range.start.character]),[
+        ['/root/math/applyGain.m',0,11],['/root/main.m',0,2],['/root/other.m',1,2],['/root/other.m',2,3]
+    ])
+    assert.ok(!reads.includes('/root/skip/unsafe.m'))
+    const other=open('/root/other.m')
+    other.isDirty=true
+    other.getText=()=>'result=0;'
+    assert.equal((await ref(false)).length,1)
+})
+test('rename • same WorkspaceEdit rewrites calls, handle, declaration and source filename without writing to disk',async()=>{
+    const {rename,docs}=providerFixture()
+    const result=await rename()
+    assert.equal(result.edits.length,4)
+    assert.ok(result.edits.every(e=>e[3]==='multiplyGain'))
+    assert.deepEqual(result.move,['/root/math/applyGain.m','/root/math/multiplyGain.m',{overwrite:false}])
+    assert.ok(docs.has('/root/math/applyGain.m'))
+    const local=providerFixture()
+    const edit=await local.rename('increment',local.open('/root/shadow.m'))
+    assert.equal(edit.edits.length,2)
+    assert.ok(edit.edits.every(e=>e[0]==='/root/shadow.m'))
+    assert.equal(edit.move,undefined)
+})
+test('rename • refuses unsafe names, ambiguity, dirty files, collisions, incomplete projects and restricted workspaces',async()=>{
+    for(const name of ['sin','CON','for','../escape','x-y','A'.repeat(64),'ApplyGain'])
+        await assert.rejects(providerFixture().rename(name))
+    for(const source of ['applyGain=[1 2];x=applyGain(1);','applyGain(1)=0;','multiplyGain=0;','applyGain x;', "f=str2func('applyGain');"]){
+        const f=providerFixture()
+        f.docs.set('/root/other.m',source)
+        await assert.rejects(f.rename())
+    }
+    const dirty=providerFixture()
+    dirty.open('/root/other.m').isDirty=true
+    await assert.rejects(dirty.rename(),/Save/)
+    const exists=providerFixture()
+    exists.docs.set('/root/math/MULTIPLYGAIN.m','x=0;')
+    await assert.rejects(exists.rename(),/already/)
+    const huge=providerFixture()
+    huge.docs.set('/root/other.m',' '.repeat(1024*1024+1))
+    await assert.rejects(huge.rename(),/Incomplete/)
+    const stopped=providerFixture()
+    stopped.token.isCancellationRequested=true
+    assert.equal(await stopped.rename(),undefined)
+    const restricted=providerFixture()
+    workspace.isTrusted=false
+    assert.equal(await restricted.rename(),undefined)
+    assert.deepEqual(restricted.reads,[])
+})
+test('rename • a closed caller modified during the scan invalidates the edits',async()=>{
+    const f=providerFixture()
+    const read=workspace.fs.readFile
+    workspace.fs.readFile=async uri=>{
+        const bytes=await read(uri)
+        if(uri.path==='/root/other.m')f.docs.set(uri.path,'x=10;')
+        return bytes
+    }
+    await assert.rejects(f.rename(),/Save/)
+})

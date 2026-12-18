@@ -4,6 +4,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { RustSession } from './RustSession'
 import { projectResolver } from './RustTools'
 import { mask, statements } from './CompatibilityScan'
+import { functionTests } from './FunctionTests'
 
 const {workspace}=vscode
 const local=(fr:string,en:string)=>vscode.env.language.startsWith('fr')?fr:en
@@ -38,7 +39,8 @@ async function readTest(uri:vscode.Uri,budget:number){
     const bytes=await fs.readFile(uri.fsPath)
     if(bytes.length>maxFile||bytes.length>budget||bytes.includes(0))return
     const source=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
-    return {source,bytes:bytes.length,line:assertionLine(source)}
+    const suite=functionTests(source,basename(name).slice(0,-2),vscode.env.language.startsWith('fr'))
+    return {source,bytes:bytes.length,line:suite?undefined:assertionLine(source),suite}
 }
 
 export function registerScriptTests(context:vscode.ExtensionContext){
@@ -59,15 +61,20 @@ export function registerScriptTests(context:vscode.ExtensionContext){
         const found=await workspace.findFiles(glob,exclude,maxFiles+1,token)
         const items:vscode.TestItem[]=[]
         let remaining=maxBytes, partial=found.length>maxFiles
-        for(const uri of found.slice(0,maxFiles)){
+        files: for(const uri of found.slice(0,maxFiles)){
             if(stopped())return
             const test=await readTest(uri,remaining).catch(()=>undefined)
             if(!test){partial=true;continue}
             remaining-=test.bytes
-            if(test.line===undefined)continue
-            const item=controller.createTestItem(uri.toString(),workspace.asRelativePath(uri,true),uri)
-            item.range=new vscode.Range(test.line,0,test.line,0)
-            items.push(item)
+            const cases=test.suite??(test.line===undefined?[]:[{line:test.line,name:''}])
+            for(const entry of cases){
+                if(items.length>=1024){partial=true;break files}
+                const id=uri.toString()+(entry.name?'::'+entry.name:'')
+                const label=workspace.asRelativePath(uri,true)+(entry.name?' › '+entry.name:'')
+                const item=controller.createTestItem(id,label,uri)
+                item.range=new vscode.Range(entry.line,0,entry.line,0)
+                items.push(item)
+            }
         }
         if(stopped())return
         controller.items.replace(items)
@@ -100,19 +107,32 @@ export function registerScriptTests(context:vscode.ExtensionContext){
             const cancelled=()=>disposed||token.isCancellationRequested||run.token.isCancellationRequested
             try{
                 for(const item of selected)run.enqueued(item)
-                let remaining=maxBytes
+                let remaining=maxBytes,previous=''
+                let test:Awaited<ReturnType<typeof readTest>>|undefined
                 for(const item of selected){
                     if(cancelled()){run.skipped(item);continue}
                     const uri=item.uri!
                     run.started(item)
                     const start=Date.now()
-                    const test=await readTest(uri,remaining).catch(()=>undefined)
-                    if(test)remaining-=test.bytes
+                    const key=uri.toString()
+                    if(previous!==key){
+                        test=await readTest(uri,remaining).catch(()=>undefined)
+                        if(test)remaining-=test.bytes
+                        previous=key
+                    }
                     if(cancelled()){run.skipped(item);continue}
-                    if(!test||test.line===undefined||workspace.textDocuments.some(doc=>doc.uri.toString()===item.id&&doc.isDirty)){
+                    const entry=test?.suite?.find(c=>item.id===key+'::'+c.name)
+                    if(!test||(!entry&&(test.line===undefined||item.id!==key))||!workspace.isTrusted||
+                        workspace.textDocuments.some(doc=>doc.uri.toString()===key&&doc.isDirty)){
                         run.errored(item,new vscode.TestMessage(local(
                             'Vérifiez le script enregistré et actualisez les tests.',
                             'Check the saved script and refresh tests.')))
+                        continue
+                    }
+                    if(entry?.error){
+                        const message=new vscode.TestMessage(entry.error)
+                        message.location=new vscode.Location(uri,new vscode.Position(entry.line,0))
+                        run.errored(item,message)
                         continue
                     }
                     const engine=new RustSession()
@@ -120,7 +140,7 @@ export function registerScriptTests(context:vscode.ExtensionContext){
                     const stop=()=>engine.dispose()
                     const listeners=[token.onCancellationRequested(stop),run.token.onCancellationRequested(stop)]
                     try{
-                        const report=await engine.project(test.source,projectResolver(uri))
+                        const report=await engine.project(entry?.code??test.source,projectResolver(uri))
                         if(cancelled()){run.skipped(item);continue}
                         if(report.text){
                             const text=String(report.text).slice(0,16384).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
@@ -129,7 +149,9 @@ export function registerScriptTests(context:vscode.ExtensionContext){
                         run.passed(item,Date.now()-start)
                     }catch(error){
                         if(cancelled()){run.skipped(item);continue}
-                        const message=new vscode.TestMessage((error as Error).message)
+                        const text=(error as Error).message.replace(/^Ligne (\d+) —/,(_,n)=>
+                            'Ligne '+(Number(n)+(entry?.line??0))+' —')
+                        const message=new vscode.TestMessage(text)
                         const line=/^Ligne (\d+) —/.exec(String(message.message))
                         if(line&&Number(line[1])>0&&Number(line[1])<=test.source.split(/\r\n?|\n/).length)
                             message.location=new vscode.Location(uri,new vscode.Position(Number(line[1])-1,0))

@@ -4,7 +4,7 @@ const {buildSync}=require('esbuild')
 const path=require('node:path')
 const {EventEmitter}=require('node:events')
 const file=path.resolve('script.m')
-function setup(source){
+function setup(source,neighbor){
     const doc={fileName:file,version:1,getText:()=>source,uri:{scheme:'file',fsPath:file}}
     const host={
         env:{language:'en'},Uri:{file:()=>doc.uri,joinPath:()=>({})},
@@ -13,6 +13,19 @@ function setup(source){
             fire(x){this.emit('message',x)}
             event=listener=>this.on('message',listener)
             dispose(){this.removeAllListeners()}
+        }
+    }
+    if(neighbor){
+        host.FileType={File:1}
+        const uri=fsPath=>({scheme:'file',fsPath,toString:()=>fsPath})
+        doc.uri=uri(file)
+        const sibling={fileName:path.resolve('helper048.m'),uri:uri(path.resolve('helper048.m')),version:1,getText:()=>neighbor}
+        host.Uri.joinPath=(u,...parts)=>uri(path.resolve(u.fsPath,...parts))
+        host.workspace.openTextDocument=async u=>u.fsPath===file?doc:sibling
+        host.workspace.textDocuments=[doc,sibling]
+        host.workspace.fs.stat=async u=>{
+            if(u.fsPath!==sibling.fileName)throw Error('missing')
+            return {type:1,size:neighbor.length}
         }
     }
     const mod={exports:{}}
@@ -213,4 +226,94 @@ test('Invalid row iterator fails on its header with no private variable visible'
     assert.equal(events.at(-1).body.reason,'exception')
     assert.equal((await send('stackTrace')).stackFrames[0].line,2)
     assert.deepEqual((await send('variables',{variablesReference:1})).variables.map(v=>v.name),['x'])
+})
+test('F11, frame-local values and step out follow the documented demo',async t=>{
+    const d=await stopInside(t,require('fs').readFileSync('../examples/debug048.m','utf8'),[])
+    await d.next(2,'next')
+    await d.next(6,'stepIn')
+    const {stackFrames}=await d.send('stackTrace')
+    assert.deepEqual(stackFrames.map(f=>[f.name,f.line]),[['scale048',6],['script.m',2]])
+    const id=stackFrames[0].id
+    assert.notEqual(id,1)
+    assert.equal((await d.send('stackTrace',{startFrame:1,levels:1})).stackFrames[0].line,2)
+    assert.equal((await d.send('scopes',{frameId:id})).scopes[0].variablesReference,id)
+    assert.equal((await d.send('variables',{variablesReference:id})).variables.length,2)
+    assert.equal(await d.value('gain'),'7')
+    assert.equal((await d.send('evaluate',{frameId:1,expression:'x'})).result,'6')
+    await d.next(7,'next')
+    assert.equal(await d.value('product'),'42')
+    await d.next(3,'stepOut')
+    assert.equal(await d.value('y'),'42')
+    assert.deepEqual((await d.send('variables',{variablesReference:id})).variables,[])
+    assert.equal((await d.send('stackTrace')).totalFrames,1)
+    await d.next()
+    assert.deepEqual(d.output(),['42\n'])
+})
+
+test('F5 enters a local function invoked in a loop and never repeats output',async t=>{
+    const d=await stopInside(t,['x=2;','for k=1:2','    x=twice(x);','end','disp(x)',
+        'function y=twice(x)','    disp(x)','    x=2*x;','    y=x;','end'].join('\n'),[9])
+    for(const input of [2,4]){
+        await d.next(9)
+        assert.equal(await d.value('x'),String(input*2))
+        assert.equal((await d.send('evaluate',{expression:'x',frameId:1})).result,String(input))
+        assert.equal((await d.send('stackTrace')).stackFrames[1].line,3)
+    }
+    await d.next()
+    assert.deepEqual(d.output(),['2\n','4\n','8\n'])
+})
+
+test('Nested local frames preserve matrix precision and resume past the outer call',async t=>{
+    const d=await stopInside(t,['x=[1+2i 2.123456789012345];','a=outer(x);','disp(1)',
+        'function y=outer(v)','y=inner(v);','end','function y=inner(x)','y=x;','end'].join('\n'),[8])
+    await d.next(8)
+    assert.deepEqual((await d.send('stackTrace')).stackFrames.map(x=>x.line),[8,5,2])
+    await d.next(3,'stepOut')
+    assert.match(await d.value('a'),/1\+2i 2.123456789012345/)
+    await d.next()
+    assert.deepEqual(d.output(),['1\n'])
+})
+
+test('Unsupported signatures and expression arguments retain ordinary Rust execution',async t=>{
+    const d=await stopInside(t,['x=4;','y=increment(x+1);','z=optional(y);','disp(z)',
+        'function y=increment(x)','y=x+1;','end','function y=optional(x)','y=x+nargin;','end'].join('\n'),[])
+    await d.next(2,'next')
+    await d.next(3,'stepIn')
+    await d.next(4,'stepIn')
+    await d.next()
+    assert.deepEqual(d.output(),['7\n'])
+})
+
+test('A failure in a child frame leaves the caller untouched, with no replay',async t=>{
+    const d=await stopInside(t,['x=4;','x=fail048(x);','disp(x)','function y=fail048(x)',
+        'disp(999)','y=missing048;','end'].join('\n'),[5])
+    await d.next(5)
+    await d.send('continue')
+    assert.equal(d.events.at(-1).body.reason,'exception')
+    assert.deepEqual((await d.send('stackTrace')).stackFrames.map(x=>x.line),[6,2])
+    assert.equal((await d.send('evaluate',{expression:'x',frameId:1})).result,'4')
+    await d.next()
+    assert.equal(d.output().filter(s=>s==='999\n').length,1)
+})
+test('F11 and F5 use the sibling actually requested by Rust with the correct source location',async t=>{
+    for(const mode of ['stepIn','continue']){
+        const {send,events,dap}=setup('x=5;\ny=helper048(x);\ndisp(y)','function y=helper048(v)\ny=v+1;\nend')
+        t.after(()=>dap.dispose())
+        await send('launch',{program:file})
+        const source={path:path.resolve('helper048.m')}
+        if(mode==='continue'){
+            const b=await send('setBreakpoints',{source,breakpoints:[{line:2}]})
+            assert.equal(b.breakpoints[0].verified,true)
+        }
+        await send('configurationDone')
+        await send('next')
+        await send(mode)
+        assert.notEqual(events.at(-1).body?.reason,'exception',events.at(-1).body?.description)
+        const frames=(await send('stackTrace')).stackFrames
+        assert.deepEqual(frames.map(f=>[f.source.path,f.line]),[[source.path,2],[file,2]])
+        await send('stepOut')
+        assert.equal((await send('evaluate',{expression:'y'})).result,'6')
+        await send('continue')
+        assert.deepEqual(events.filter(e=>e.event==='output').map(e=>e.body.output),['6\n'])
+    }
 })

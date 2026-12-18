@@ -1,6 +1,7 @@
 import * as vs from 'vscode'
 import {mask} from './CompatibilityScan'
 import {readSource, searchDirs} from './ProjectPath'
+import {checkRename,search} from './FunctionSearch'
 
 type Decl={name:string, signature:string, start:number, help:string}
 export function declarations(text:string,code=mask(text)){
@@ -67,22 +68,31 @@ async function dirs(uri:vs.Uri){
     if(!vs.workspace.isTrusted||uri.scheme!=='file'||uri.authority)return []
     return [vs.Uri.joinPath(uri,'..'),...await searchDirs(uri)]
 }
-async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken){
-    const text=doc.getText()
-    const own=declarations(text).find(d=>d.name===name)
-    if(own)return {...own,uri:doc.uri,at:doc.positionAt(own.start)}
-    for(const dir of await dirs(doc.uri)){
+async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken){
+    const code=mask(text)
+    const defs=declarations(text,code)
+    const own=defs.filter(d=>d.name===name)
+    if(own.length>1)return
+    if(own.length)return {...own[0],uri:file,at:position(text,own[0].start),source:text,
+        primary:defs[0]===own[0]&&/^\s*function\b/.test(code)}
+    for(const dir of await dirs(file)){
         if(token.isCancellationRequested)return
         const uri=vs.Uri.joinPath(dir,name+'.m')
         const source=await readSource(uri)
         if(source===undefined)continue
-        const fn=declarations(source)[0]
-        if(fn?.name===name)return {...fn,uri,at:position(source,fn.start)}
+        const code=mask(source)
+        const declarationsHere=declarations(source,code)
+        const fn=declarationsHere[0]
+        if(fn?.name===name&&/^\s*function\b/.test(code)&&!declarationsHere.slice(1).some(d=>d.name===name))
+            return {...fn,uri,at:position(source,fn.start),source,primary:true}
         return
     }
 }
+const resolve=(doc:vs.TextDocument,name:string,token:vs.CancellationToken)=>
+    resolveText(doc.uri,doc.getText(),name,token)
 
-export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>){
+export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
+    builtins:ReadonlySet<string>=new Set(Object.keys(signatures))){
     const {languages,workspace}=vs
     ctx.subscriptions.push(
         languages.registerDefinitionProvider('matlab',{
@@ -101,27 +111,32 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!name)return []
                 const fn=await resolve(doc,name,token)
                 if(!fn)return []
-                const hits:vs.Location[]=options.includeDeclaration?[new vs.Location(fn.uri,fn.at)]:[]
-                const pattern=new RegExp('(?:@|\\b)('+name+')\\b','g')
-                let bytes=0
-                for(const other of workspace.textDocuments){
-                    if(token.isCancellationRequested)break
-                    if(other.languageId!=='matlab'||!bounded(other))continue
-                    const text=other.getText()
-                    if((bytes+=text.length)>8*1024*1024)break
-                    if(!text.includes(name))continue
-                    const target=await resolve(other,name,token)
-                    if(target?.uri.toString()!==fn.uri.toString()||target.start!==fn.start)continue
-                    const code=mask(text)
-                    for(const m of code.matchAll(pattern)){
-                        const offset=m.index!+m[0].length-name.length
-                        if(offset===target.start&&other.uri.toString()===fn.uri.toString())continue
-                        if(code[offset-1]==='.'||(code[offset-1]!=='@'&&!/^\s*\(/.test(code.slice(offset+name.length))))continue
-                        hits.push(new vs.Location(other.uri,new vs.Range(other.positionAt(offset),other.positionAt(offset+name.length))))
-                        if(hits.length>=1000)return hits
-                    }
-                }
-                return hits
+                return search(fn,(uri,text)=>resolveText(uri,text,name,token),options.includeDeclaration,token)
+            }
+        }),
+        languages.registerRenameProvider('matlab',{
+            async prepareRename(doc,pos,token){
+                if(!bounded(doc)||token.isCancellationRequested)return
+                const name=word(doc,pos)
+                if(!name)return
+                const fn=await resolve(doc,name,token)
+                if(!fn)return
+                checkRename(fn)
+                return doc.getWordRangeAtPosition(pos,/[a-zA-Z]\w*/g)
+            },
+            async provideRenameEdits(doc,pos,newName,token){
+                if(!bounded(doc)||token.isCancellationRequested)return
+                const name=word(doc,pos)
+                if(!name)return
+                const fn=await resolve(doc,name,token)
+                if(!fn)return
+                checkRename(fn,newName,builtins)
+                const hits=await search(fn,(uri,text)=>resolveText(uri,text,name,token),true,token,newName)
+                if(token.isCancellationRequested||!hits.some(h=>h.uri.toString()===doc.uri.toString()&&h.range.contains(pos)))return
+                const edit=new vs.WorkspaceEdit()
+                for(const h of hits)edit.replace(h.uri,h.range,newName)
+                if(fn.primary)edit.renameFile(fn.uri,vs.Uri.joinPath(fn.uri,'..',newName+'.m'),{overwrite:false})
+                return edit
             }
         }),
         languages.registerCompletionItemProvider('matlab',{

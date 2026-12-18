@@ -577,6 +577,18 @@ pub fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             x.copy_from_slice(sys.b.as_slice());
         }
     }
+    if ts == 0. && nout < 3 && matches!(x.len(), 1 | 2) {
+        let y = if x.len() == 1 {
+            small_response::<1>(&sys, &x, &time, &u)?
+        } else {
+            small_response::<2>(&sys, &x, &time, &u)?
+        };
+        let mut out = vec![column(&y)?];
+        if nout >= 2 {
+            out.push(column(&time)?);
+        }
+        return Ok(out);
+    }
     let mut y = vec![];
     let mut states = vec![];
     let mut next = x.clone();
@@ -640,4 +652,83 @@ fn times(name: &str, args: &mut Vec<V>, ts: f64) -> Result<Vec<f64>> {
         return Err("Temps croissants à partir de zéro, espacés de Ts en discret".into());
     }
     Ok(time)
+}
+
+// The SISO transfer path uses the same RK4 stages and linear interpolation
+// as advance(). Fixed arrays let LLVM keep the small state in registers.
+fn small_response<const N: usize>(
+    sys: &State,
+    initial: &[f64],
+    time: &[f64],
+    u: &[f64],
+) -> Result<Vec<f64>> {
+    let a: [[f64; N]; N] = std::array::from_fn(|i| std::array::from_fn(|j| sys.a[(i, j)]));
+    let b: [f64; N] = std::array::from_fn(|i| sys.b[i]);
+    let c: [f64; N] = std::array::from_fn(|i| sys.c[i]);
+    let mut x: [f64; N] = std::array::from_fn(|i| initial[i]);
+    let mut y = Vec::with_capacity(time.len());
+    let dot = |row: &[f64; N], z: &[f64; N]| (0..N).map(|j| row[j] * z[j]).sum::<f64>();
+    for i in 0..time.len() {
+        if i > 0 {
+            let h = time[i] - time[i - 1];
+            let mut tmp = x;
+            let mut sum = [0.; N];
+            for (f, w, next) in [(0., 1., 0.5), (0.5, 2., 0.5), (0.5, 2., 1.), (1., 1., 0.)] {
+                let input = (1. - f) * u[i - 1] + f * u[i];
+                let prev = tmp;
+                for j in 0..N {
+                    let k = b[j] * input + dot(&a[j], &prev);
+                    sum[j] += w * k;
+                    tmp[j] = x[j] + h * next * k;
+                }
+            }
+            for j in 0..N {
+                x[j] += sum[j] * h / 6.;
+                if !x[j].is_finite() {
+                    return Err("État non fini. Réduisez le pas ou vérifiez le modèle.".into());
+                }
+            }
+        }
+        let v = sys.direct * u[i] + dot(&c, &x);
+        if !v.is_finite() {
+            return Err("Réponse non finie".into());
+        }
+        y.push(v);
+    }
+    Ok(y)
+}
+
+#[cfg(test)]
+mod response_tests {
+    use super::*;
+    #[test]
+    fn small_siso_matches_general_rk4_on_nonuniform_grid() {
+        for n in [1, 2] {
+            let sys = State {
+                a: nalgebra::DMatrix::from_fn(n, n, |i, j| if i == j { -1.25 } else { 0.37 }),
+                b: nalgebra::DVector::from_fn(n, |i, _| 0.5 + i as f64),
+                c: nalgebra::DVector::from_fn(n, |i, _| 1. - 1.5 * i as f64),
+                direct: -0.75,
+            };
+            let time: Vec<_> = (0..257).map(|i| (i * i) as f64 * 0.0001).collect();
+            for u in [vec![1.; 257], time.iter().map(|t| t.sin()).collect()] {
+                let mut x = vec![-0.7; n];
+                let y = if n == 1 {
+                    small_response::<1>(&sys, &x, &time, &u)
+                } else {
+                    small_response::<2>(&sys, &x, &time, &u)
+                }
+                .unwrap();
+                for i in 0..time.len() {
+                    if i > 0 {
+                        advance(&mut x, time[i] - time[i - 1], |f, x, dx| {
+                            sys.derivative(x, (1. - f) * u[i - 1] + f * u[i], dx)
+                        })
+                        .unwrap();
+                    }
+                    assert_eq!(y[i], sys.output(&x, u[i]));
+                }
+            }
+        }
+    }
 }

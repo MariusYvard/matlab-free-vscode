@@ -1,3 +1,4 @@
+import {inspectLargeMat} from './LargeMat'
 import {additionalSource} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
@@ -221,7 +222,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     showVariables() {
-        VariableExplorerPanel.show()
+        VariableExplorerPanel.show(name=>this.engine.getMatrix(name))
         VariableExplorerPanel.update(this.vars)
     }
 
@@ -297,6 +298,23 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
             if(/\.(p|mex|mexw64|mexa64|mexmaci64|mexmaca64)$/i.test(uri.path)){
                 const pcode=/\.p$/i.test(uri.path)
                 panel.webview.html=page(title+'<h2>'+(pcode?'P-code MATLAB':'Module MEX natif')+'</h2><p>Format identifié par son extension. Ce fichier reste fermé dans le moteur WebAssembly.</p><p>Activez un dossier contenant une fonction .m ou une passerelle .c compatible de même nom. Pour exécuter le fichier original, consultez interop/mfv_call.m dans le dépôt. MATLAB et un fichier de confiance sont requis.</p>')
+                return
+            }
+            if(!bytes&&uri.scheme==='file'&&!uri.authority&&/\.mat$/i.test(uri.path)&&
+                (await workspace.fs.stat(uri)).size>32*1024*1024){
+                let closed=false
+                const listener=panel.onDidDispose(()=>{closed=true})
+                try{
+                    const index=await inspectLargeMat(uri.fsPath,()=>closed)
+                    if(closed)return
+                    const fr=vscode.env?.language?.startsWith('fr')??true
+                    const summary=fr?'Lecture partielle · MAT niveau 5 · aperçu 8 × 6 maximum · import indisponible':'Partial read · MAT Level 5 · preview up to 8 × 6 · import unavailable'
+                    const details=fr?'blocs compressés ignorés · autres blocs ignorés · octets lus':'skipped compressed blocks · other skipped blocks · bytes read'
+                    const notice=summary+'<br>'+details+'<br>'+index.compressed+' · '+index.other+' · '+index.readBytes
+                        +(index.partial?(fr?' · index incomplet':' · incomplete index'):'')
+                    showInteractive(panel,title+'<p>'+notice+'</p><div id="mat-browser"><nav><input id="mat-search" type="search" aria-label="Filter" placeholder="'+(fr?'Filtrer':'Filter')+'"><select id="mat-mode" aria-label="Type"><option value="">'+(fr?'Tout':'All')+'</option><option value="preview">'+(fr?'Aperçu':'Preview')+'</option><option value="complex">'+(fr?'Complexes':'Complex')+'</option></select><strong id="mat-total"></strong></nav>'+
+                        index.entries.map(e=>'<article data-mode="metadata '+(e.preview?'preview ':'')+(e.complex?'complex':'')+'"><h2>'+escape(e.name)+' <small>'+e.shape.join(' × ')+' · '+escape(e.kind)+(e.complex?' · complex':'')+'</small></h2>'+(e.preview?'<pre>'+escape(e.preview)+'</pre>':'')+'</article>').join('')+'</div>')
+                }finally{listener.dispose()}
                 return
             }
             const data = bytes??await file(uri)
