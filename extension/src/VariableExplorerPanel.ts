@@ -51,7 +51,7 @@ export class VariableExplorerPanel {
         }
         const panel = vscode.window.createWebviewPanel(
             'mfvVariableExplorer',
-            'Variables MATLAB',
+            vscode.env?.language?.startsWith('fr') ? 'Variables MATLAB' : 'MATLAB Variables',
             { viewColumn: vscode.ViewColumn.Two, preserveFocus: true },
             {
                 enableScripts:           true,
@@ -94,7 +94,7 @@ export class VariableExplorerPanel {
         const fr=vscode.env?.language?.startsWith('fr')??true
         const rowsJson = JSON.stringify(this.vars).replace(/</g, '\\u003c')
         return /* html */`<!DOCTYPE html>
-<html lang="fr">
+<html lang="${fr?'fr':'en'}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy"
@@ -171,21 +171,21 @@ td.name button{font:inherit;background:transparent;color:inherit;text-decoration
 </head>
 <body>
 <div id="toolbar">
-  <input id="search" type="text" placeholder="Filtrer…" oninput="filter()">
+  <input id="search" type="search" aria-label="${fr?'Filtrer les variables':'Filter variables'}" placeholder="${fr?'Filtrer…':'Filter…'}">
   <span id="count">0 variables</span>
 </div>
 <table id="tbl">
   <thead>
     <tr>
-      <th onclick="sort('name')"  class="sort-asc">Nom</th>
-      <th onclick="sort('class')">Type</th>
-      <th onclick="sort('size')">Taille</th>
-      <th onclick="sort('bytes')">Octets</th>
+      <th class="sort-asc" aria-sort="ascending"><button data-key="name">${fr?'Nom':'Name'}</button></th>
+      <th><button data-key="class">Type</button></th>
+      <th><button data-key="size">${fr?'Taille':'Size'}</button></th>
+      <th><button data-key="bytes">${fr?'Octets':'Bytes'}</button></th>
     </tr>
   </thead>
   <tbody id="body"></tbody>
 </table>
-<div id="empty" style="display:none">Aucune variable dans le workspace.</div>
+<div id="empty" style="display:none">${fr?'Aucune variable à afficher.':'No variables to display.'}</div>
 
 <section id="matrix" hidden aria-live="polite"></section>
 <script nonce="${nonce}">
@@ -241,18 +241,21 @@ function render(vars) {
   document.getElementById('count').textContent = rows.length + ' variable' + (rows.length!==1?'s':'')
 }
 
-function filter() { render(allVars) }
+document.getElementById('search').addEventListener('input',()=>render(allVars))
+document.querySelectorAll('thead button').forEach(b=>b.addEventListener('click',()=>sort(b.dataset.key)))
 
 function sort(key) {
   if (sortKey === key) { sortDir *= -1 }
   else { sortKey = key; sortDir = 1 }
   document.querySelectorAll('thead th').forEach(th => {
     th.classList.remove('sort-asc','sort-desc')
+    th.removeAttribute('aria-sort')
   })
   const cols = ['name','class','size','bytes']
   const idx  = cols.indexOf(key)
   const th   = document.querySelectorAll('thead th')[idx]
   th.classList.add(sortDir === 1 ? 'sort-asc' : 'sort-desc')
+  th.setAttribute('aria-sort',sortDir === 1 ? 'ascending' : 'descending')
   render(allVars)
 }
 
