@@ -18,3 +18,15 @@ Seuls les projets locaux approuvés utilisent les dossiers supplémentaires. Auc
 La navigation reconnaît les déclarations usuelles, appels entre parenthèses et poignées simples. Elle ignore les commentaires et chaînes. La distinction entre indexation et appel reste heuristique. Une signature intégrée peut masquer celle d’un fichier homonyme. La recherche de références se limite à 1 000 résultats et à 8 millions de caractères de documents ouverts. Les suggestions de fichiers sont limitées à 256 entrées et examinent les 4 096 premiers éléments par répertoire. Les fichiers proposés peuvent être des scripts. L’analyse conserve les [limites de taille et de couverture](analyse-046.md).
 
 [Tests unitaires](../extension/test/navigation.cjs) · [Scénario VS Code](../extension/test/host047.cjs) · [Débogage](debug-047.md) · [Tests de scripts](tests-047.md)
+
+## Relecture des trois scripts publics
+
+Les [trois sources et leurs empreintes Git](analyse-046.md) ont été contrôlées à nouveau le 18 décembre 2026, sans exécution ni chargement de leurs dépendances. Les 58 occurrences restantes sont des informations. Une baisse du nombre de diagnostics ne suffit pas à démontrer que le script tourne.
+
+| Script | 0.46.0 | 0.47.0 | Exemples restant à vérifier |
+|---|---:|---:|---|
+| ex_matlab_basics.m | 17 | 13 | strcat, strsplit, legend, exportgraphics |
+| Coax_CylinderCoords.m | 39 | 39 | CleanupSimPath, InitCylindricalFDTD |
+| d19_DBTexample.m | 6 | 6 | staticDetectorGeo, headPhantom, Ax |
+
+Le contrôle réutilise analyzeCompatibility avec le catalogue functions, sans autres noms de fonctions ou fichiers binaires. Les déclarations sont recherchées dans chaque script pris séparément.

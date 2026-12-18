@@ -1,5 +1,32 @@
 # Performances de MATLAB Free
 
+## Version 0.47.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74
+
+[MATLAB et Simulink](%https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) · [Mesures brutes](benchmark-0.47.0.json) · [Contrôle Windows](performances-047.md) · [Rapport interactif](performances-047.html)
+
+Temps en millisecondes, médiane puis 95ᵉ percentile sur 31 passages à chaud. Le banc vérifie 149 800 valeurs finales. Rust mesure le moteur seul. Les colonnes Portable, Natif et Auto incluent le transport avec le worker, sans activation de VS Code ni rendu. Les paquets de mesure et de livraison suivent deux compilations distinctes du commit 069633f. Les scripts à entrée fixe peuvent bénéficier du cache. Les temps des différents runners ne mesurent pas une évolution entre versions.
+
+| Scénario | Valeurs | MATLAB | Rust | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|---:|
+| matrix | 16384 | 0,6570 / 0,6840 | 0,0315 / 0,0321 | 0,1680 / 0,2122 | 0,2366 / 0,4128 | 0,1969 / 0,4335 |
+| large | 65536 | 3,0520 / 3,1015 | 0,1117 / 0,1290 | 0,2760 / 0,3188 | 0,2803 / 0,4772 | 0,2953 / 0,4821 |
+| power | 4096 | 0,1840 / 0,1975 | 0,0117 / 0,0121 | 0,1539 / 0,2126 | 0,1597 / 0,3275 | 0,1404 / 0,2061 |
+| fourier | 8192 | 0,3130 / 0,3400 | 0,0707 / 0,0784 | 0,2784 / 0,6207 | 0,2734 / 0,4193 | 0,2894 / 0,4538 |
+| filtering | 16384 | 0,6820 / 0,7030 | 0,1997 / 0,2142 | 0,4327 / 0,8843 | 0,5302 / 0,6837 | 0,5521 / 0,7039 |
+| singular | 40 | 0,1590 / 0,1855 | 0,0047 / 0,0050 | 0,1104 / 0,1714 | 0,1568 / 0,3364 | 0,1430 / 0,3750 |
+| response | 2001 | 1,7690 / 1,9995 | 0,2301 / 0,2452 | 0,5361 / 0,6038 | 0,4082 / 0,5759 | 0,3991 / 0,5511 |
+| simulation | 201 | 71,6250 / 76,3635 | 0,0333 / 0,0359 | 0,2853 / 0,5637 | 0,2425 / 0,4801 | 0,2770 / 0,5371 |
+| drift | 16384 | 1,1910 / 1,2220 | 0,2285 / 0,2455 | 0,9140 / 0,9480 | 0,3850 / 0,5609 | 0,3973 / 0,5761 |
+| sweep | 8192 | 0,8380 / 0,8815 | 0,1230 / 0,1345 | 0,4421 / 0,9977 | 0,3042 / 0,4751 | 0,3297 / 0,4986 |
+| solve | 48 | 0,5900 / 0,6320 | 0,0216 / 0,0219 | 0,2191 / 0,2639 | 0,2004 / 0,4170 | 0,1674 / 0,3939 |
+| vector | 3072 | 0,0790 / 0,0925 | 0,0154 / 0,0159 | 0,1438 / 1,0349 | 0,1662 / 0,4488 | 0,1721 / 0,3420 |
+| changing | 8192 | 0,8810 / 0,9070 | 0,1473 / 0,1682 | 0,5351 / 1,3450 | 0,3054 / 0,5135 | 0,3129 / 0,4675 |
+| primefft | 997 | 0,5930 / 0,6315 | 0,0350 / 0,0358 | 0,2753 / 1,2589 | 0,2003 / 0,3650 | 0,2090 / 0,3780 |
+| varysvd | 40 | 0,6110 / 0,6360 | 0,1272 / 0,1372 | 0,4946 / 0,6456 | 0,3035 / 0,5275 | 0,3318 / 0,4952 |
+| rankpair | 41 | 0,8200 / 0,8585 | 0,1286 / 0,1370 | 0,5018 / 0,9871 | 0,3307 / 0,4734 | 0,3024 / 0,5138 |
+
+Les produits vectoriels restent plus rapides sous MATLAB que via les trois workers. Le portable garde un temps médian plus court sur 15 cas, mais son 95ᵉ percentile ne gagne que sur 7 cas. La simulation porte sur un modèle de décroissance très court dont la durée côté Simulink inclut les frais de lancement. Ce résultat ne se généralise pas aux autres modèles.
+
 ## Version 0.46.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74
 
 [Résultats MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50262855396) · [Données brutes](benchmark-0.46.0.json) · [Comparaison locale des VSIX 0.45.2 et 0.46.0](performances-046.md)

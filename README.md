@@ -14,6 +14,8 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 ## Version 0.47.0 · Naviguer, déboguer et tester un projet
 
+La [compilation 0.47.0](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992581) est disponible dans les artefacts GitHub Actions. Vérifiez la version de votre extension installée avant de suivre ces exemples.
+
 - [Relier des fichiers .m](docs/projet-047.md) avec F12, les références dans les documents ouverts et l’aide à la saisie des arguments. L’analyse signale les fichiers trouvés hors du chemin de recherche.
 - [Suivre une boucle](docs/debug-047.md) avec un point d’arrêt sur une ligne du corps et inspecter les valeurs à chaque passage. Les fonctions restent indivisibles.
 - [Exécuter des scripts avec assert](docs/tests-047.md) dans l’explorateur de tests VS Code. Chaque script dispose de sa propre session Rust.
@@ -30,7 +32,7 @@ MATLAB Free fonctionne avec **VS Code bureau 1.85 ou ultérieur**. Les différen
 
 Dans le panneau **Extensions**, recherchez `@id:MariusYvard.matlab-free-vscode` ou ouvrez [MATLAB Free sur le Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode). Cliquez sur **Installer**. VS Code choisit automatiquement l’édition native compatible lorsqu’elle existe et utilise le portable sur les autres plateformes. Pour choisir une édition spécifique ou installer hors ligne, utilisez la procédure ci-dessous.
 
-1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.46.0.vsix`.
+1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.47.0.vsix`.
 2. Décompressez l’archive si nécessaire. Dans VS Code, ouvrez **Extensions → … → Installer à partir d’un VSIX** et sélectionnez le fichier.
 3. Ouvrez un dossier de confiance. La commande **MATLAB: Afficher le moteur actif** indique le moteur de la session.
 
@@ -60,15 +62,15 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 
 ## Benchmarks
 
-**Version 0.46.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74**
+**Version 0.47.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74**
 
-Chaque cellule indique le nombre de scénarios où le temps de MATLAB Free est inférieur à celui de MATLAB. Le 95ᵉ percentile indique le temps que 95 % des exécutions ne dépassent pas.
+Nombre de scénarios sur 16 où le temps de MATLAB Free est inférieur à celui de MATLAB. Le 95ᵉ percentile rend visibles les ralentissements ponctuels.
 
 | Configuration | Médiane | 95ᵉ percentile |
 |---|---:|---:|
-| VSIX portable, WebAssembly SIMD | **15/16** | 8/16 |
-| VSIX natif, choix automatique | **14/16** | 11/16 |
-| VSIX natif, Rust imposé | **13/16** | 11/16 |
+| VSIX portable, WebAssembly SIMD | **15/16** | 7/16 |
+| VSIX natif, choix automatique | **15/16** | 11/16 |
+| VSIX natif, Rust imposé | **15/16** | 12/16 |
 | Moteur Rust seul | **16/16** | 16/16 |
 
 Les trois premières lignes incluent les échanges entre TypeScript et le moteur. La dernière isole le calcul Rust. Les mesures excluent l’ouverture de VS Code et le dessin des figures. Elles portent sur une seule machine et 31 exécutions à chaud par scénario.
@@ -77,17 +79,17 @@ Les trois premières lignes incluent les échanges entre TypeScript et le moteur
 
 | Script | Portable | MATLAB |
 |---|---:|---:|
-| Produit matriciel variable, 128 × 128 | 0,6933 ms | 0,9110 ms |
-| FFT variable, 8 192 points | 0,3549 ms | 0,6460 ms |
-| SVD variable, 40 × 40 | 0,3844 ms | 0,4660 ms |
-| FFT à entrée fixe, 8 192 points | 0,2275 ms | 0,2420 ms |
-| Produits vectoriels, 1 024 paires | 0,1108 ms | 0,0610 ms |
+| Produit matriciel variable, 128 × 128 | 0,9140 ms | 1,1910 ms |
+| FFT variable, 8 192 points | 0,4421 ms | 0,8380 ms |
+| SVD variable, 40 × 40 | 0,4946 ms | 0,6110 ms |
+| FFT à entrée fixe, 8 192 points | 0,2784 ms | 0,3130 ms |
+| Produits vectoriels, 1 024 paires | 0,1438 ms | 0,0790 ms |
 
-MATLAB conserve la meilleure médiane sur les produits vectoriels. Pour la SVD fixe, le mode automatique est plus lent que MATLAB et le portable est plus rapide. La comparaison ne couvre ni les extensions concurrentes ni l’ensemble des projets MATLAB.
+MATLAB garde l’avantage sur les produits vectoriels face aux trois workers. Les résultats se limitent aux scripts indiqués.
 
-**Contrôle numérique.** Les quatre configurations ont chacune validé 360 sorties sur 89 311 valeurs. Les six sorties supplémentaires de la version 0.46.0 portent sur les variables de session et les arguments facultatifs. Le banc de performances contrôle séparément 149 800 valeurs finales.
+**Contrôle numérique.** Les quatre configurations ont chacune validé 367 sorties sur 89 355 valeurs. Les sept nouvelles sorties couvrent le tri, les indices et le texte. Le banc de performances contrôle séparément 149 800 valeurs finales.
 
-[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Données JSON](docs/benchmark-0.46.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50262855396) · [Rapport interactif Windows face à la 0.45.2](docs/performances-046.html)
+[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Données JSON](docs/benchmark-0.47.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) · [Rapport interactif Windows face à la 0.46.0](docs/performances-047.html)
 
 ### Résultats historiques de la 0.45.0 face à la 0.44.0
 

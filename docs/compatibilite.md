@@ -73,7 +73,22 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 | MEX et P-code | Identification des binaires. Interprétation limitée de certaines sources C. Aucun chargement de binaire ou déchiffrement. | [Noyaux](../core/src/kernel.rs) |
 | GPU, calcul symbolique, parallélisme | Aucun moteur GPU ou symbolique général. Quelques produits parallèles natifs et sections isolées, sans équivalence générale avec le calcul distribué. | [Pistes et licences](recherche-0.33.md) |
 
-## Priorités suivantes
+## Vérifications du 18 décembre 2026
+
+Les [compilations du commit 069633f](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992581) valident 309 tests Rust sur Linux, 87 tests par cible native et 84 en portable avec 3 tests spécifiques au natif ignorés. Les six VSIX ont été extraits des artefacts et leurs empreintes SHA-256 comparées aux journaux de compilation. Les profils de recette Windows sont séparés du profil utilisateur. Le parcours a été vérifié en anglais et, après le redémarrage du profil portable avec son pack de langue, en français avec les 30 libellés de commande.
+
+Le [scénario VS Code](../extension/test/host047.cjs) vérifie que l’analyse du dossier signale la fonction hors chemin, puis que la configuration du dossier lib permet la navigation, la complétion, les signatures et une exécution produisant 42. Dans debug047.m, les trois passages au point d’arrêt donnent k égal à 1, 3 et 4. La sortie finale vaut 8. L’explorateur de tests réel a également affiché la réussite de testSignal.m. Les essais Playwright des figures et de l’éditeur de modèles emploient un adaptateur d’hôte avec les ressources des deux VSIX de livraison utilisables sous Windows.
+
+La [référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50268992425) donne 367 sorties conformes sur 89 355 valeurs pour chacun des quatre modes Linux. Les sept nouvelles sorties de scripts047.m donnent un écart maximal nul. Le rejeu des références sur les VSIX de livraison portable et Windows x64 confirme les 367 sorties en modes WebAssembly, natif et automatique. Les modèles Simulink et Simscape restent limités aux cas couverts.
+
+## Écarts à traiter dans les projets existants
+
+- Explorer les fonctions pendant le débogage avec pile d’appels, paramètres et variables locales. Les points d’arrêt conditionnels restent à ajouter.
+- Étendre les références aux fichiers fermés, traiter les packages et distinguer plus précisément appels et indexations.
+- Étudier les tests structurés par fonctions et classes, puis les données volumineuses et les limites d’import. Le panneau Tests actuel ne prend en charge que les scripts admissibles.
+- Isoler la [réponse indicielle portable](performances-047.md) sur un poste au repos et examiner les valeurs du 95ᵉ percentile.
+
+## Autres priorités
 
 1. Réduire le p95 de la trajectoire portable et de la galerie native. Isoler l’ordonnancement du worker, le décodage et le dessin. Mesurer les lectures après transition matricielle et la SVD en cas de réutilisation du cache.
 2. Comparer les surfaces repliées et semi-transparentes sur plusieurs pilotes et densités de pixels. Mesurer le coût du premier envoi de la grille et la rotation après redimensionnement.
