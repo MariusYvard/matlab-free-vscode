@@ -17,7 +17,7 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 - [Analyser un fichier ou un dossier](docs/analyse-046.md) sans exécuter de code. Le panneau Problèmes distingue les avertissements des appels à vérifier.
 - [Déboguer un script](docs/debug-046.md) avec points d’arrêt et variables dans une session Rust isolée. Les boucles et les fonctions restent des étapes indivisibles.
 - [Réutiliser des scripts](docs/scripts-046.md) avec commentaires de bloc, nettoyage sélectif des variables et paramètres facultatifs. Essayer [la calibration](examples/scripts046.m).
-- [Comparer les performances à la 0.45.2](docs/performances-046.md). Les mesures historiques face à MATLAB ci-dessous conservent leur numéro de version.
+- [Comparer les performances à la 0.45.2](docs/performances-046.md). Les mesures Linux ci-dessous utilisent MATLAB R2025b Update 7.
 
 La publication Marketplace est distincte de la construction des VSIX. Pour tester précisément cette version, vérifier son numéro dans VS Code.
 
@@ -62,14 +62,14 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 
 ## Benchmarks
 
-**Version 0.45.0 · MATLAB R2025b Update 7 · Linux x64 · Intel Xeon 6975P-C**
+**Version 0.46.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V74**
 
 Chaque cellule indique le nombre de scénarios où le temps de MATLAB Free est inférieur à celui de MATLAB. Le 95ᵉ percentile indique le temps que 95 % des exécutions ne dépassent pas.
 
 | Configuration | Médiane | 95ᵉ percentile |
 |---|---:|---:|
-| VSIX portable, WebAssembly SIMD | **14/16** | 8/16 |
-| VSIX natif, choix automatique | **15/16** | 11/16 |
+| VSIX portable, WebAssembly SIMD | **15/16** | 8/16 |
+| VSIX natif, choix automatique | **14/16** | 11/16 |
 | VSIX natif, Rust imposé | **13/16** | 11/16 |
 | Moteur Rust seul | **16/16** | 16/16 |
 
@@ -79,19 +79,19 @@ Les trois premières lignes incluent les échanges entre TypeScript et le moteur
 
 | Script | Portable | MATLAB |
 |---|---:|---:|
-| Produit matriciel variable, 128 × 128 | 0,448 ms | 0,770 ms |
-| FFT variable, 8 192 points | 0,277 ms | 0,686 ms |
-| SVD variable, 40 × 40 | 0,265 ms | 0,491 ms |
-| FFT à entrée fixe, 8 192 points | 0,309 ms | 0,181 ms |
-| Produits vectoriels, 1 024 paires | 0,082 ms | 0,048 ms |
+| Produit matriciel variable, 128 × 128 | 0,6933 ms | 0,9110 ms |
+| FFT variable, 8 192 points | 0,3549 ms | 0,6460 ms |
+| SVD variable, 40 × 40 | 0,3844 ms | 0,4660 ms |
+| FFT à entrée fixe, 8 192 points | 0,2275 ms | 0,2420 ms |
+| Produits vectoriels, 1 024 paires | 0,1108 ms | 0,0610 ms |
 
-Les deux dernières lignes montrent les deux cas où MATLAB est plus rapide que le portable. Le mode automatique réduit la médiane de la FFT fixe à 0,174 ms. Le produit vectoriel reste plus rapide dans MATLAB.
+MATLAB conserve la meilleure médiane sur les produits vectoriels. Pour la SVD fixe, le mode automatique est plus lent que MATLAB et le portable est plus rapide. La comparaison ne couvre ni les extensions concurrentes ni l’ensemble des projets MATLAB.
 
-**Contrôle numérique.** Dans les quatre configurations, les 354 sorties comparées à MATLAB respectent les tolérances sur 89 289 valeurs. Le banc de performances contrôle séparément 149 800 valeurs finales. Ces résultats ne garantissent pas la compatibilité d’un projet complet.
+**Contrôle numérique.** Les quatre configurations ont chacune validé 360 sorties sur 89 311 valeurs. Les six sorties supplémentaires de la version 0.46.0 portent sur les variables de session et les arguments facultatifs. Le banc de performances contrôle séparément 149 800 valeurs finales.
 
-[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Rapport interactif à télécharger puis ouvrir localement](docs/performances-0.45.0.html) · [Données JSON](docs/benchmark-0.45.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50073278185)
+[Les 16 scénarios et les temps détaillés](docs/performances.md) · [Données JSON](docs/benchmark-0.46.0.json) · [Exécution de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50262855396) · [Rapport interactif Windows face à la 0.45.2](docs/performances-046.html)
 
-### Évolution depuis la 0.44.0
+### Résultats historiques de la 0.45.0 face à la 0.44.0
 
 - **SVD sur données variables.** Pour une matrice diagonale par blocs de 64 × 64 composée de huit blocs indépendants, l’accélération médiane atteint 2,07× en portable et 1,81× en natif sur cinq comparaisons Linux. Le témoin dense de même taille évolue peu.
 - **Inspection 3D.** Sur 32 768 points dans Chromium avec un Intel Arc 140V, le survol à chaud passe de 1,145 à 0,265 ms. Le premier survol passe de 2,7 à 4,2 ms sur cette série. Les rotations varient entre les essais. [Détails du rendu](docs/gpu-045.md)
