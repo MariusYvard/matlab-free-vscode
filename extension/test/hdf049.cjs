@@ -69,3 +69,23 @@ test('MAT 7.3 • invalid superblock, truncation, cycle, oversized offset and ca
     await assert.rejects(decode(chunk),/HDF5/)
     await assert.rejects(inspectHdf(async()=>{throw Error('Cancelled')},b.length),/Cancelled/)
 })
+
+// Generated from reshape(1:80,10,8) by MATLAB R2025b, test/parity/reference.m.
+// Exercise the same bounded reader as for a small dataset in a large file.
+test('MATLAB R2025b • compact HDF5 and compressed level 5 preview, malformed size',async()=>{
+    const expected=Array.from({length:8},(_,i)=>Array.from({length:6},(_,j)=>i+1+j*10).join('\t')).join('\n')
+    for(const name of ['compact049','compressed049']){
+        const file=path.join(path.dirname(sample),name+'.mat')
+        const result=await inspectLargeMat(file)
+        const entry=result.entries.find(e=>e.name==='A')
+        assert.deepEqual(entry.shape,[10,8])
+        assert.equal(entry.preview,expected)
+        if(name==='compact049'){
+            const data=await fs.readFile(file)
+            const at=data.indexOf(Buffer.from([3,0,128,2,0,0,0,0,0,0,240,63]))
+            assert.ok(at>=0)
+            data.writeUInt16LE(639,at+2)
+            await assert.rejects(decode(data),/HDF5/)
+        }
+    }
+})

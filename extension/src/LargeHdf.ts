@@ -73,7 +73,7 @@ function messages(buf:Buffer,count:number){
     }
     const space=fields.get(1),type=fields.get(3),layout=fields.get(8)
     if(!kind||!space||!type||!layout||space.length<24||space[0]!==1||space[1]!==2||
-        layout[0]!==3||layout.length<24)return
+        layout[0]!==3||layout.length<(layout[1]===0?4:24))return
     const format=scalar(type,kind)
     if(!format)return
     // MATLAB stores the column count before the row count in HDF5.
@@ -143,7 +143,12 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
         const columns:string[][]=[]
         let height=Math.min(8,rows),count=Math.min(6,cols)
         let chunk:Buffer|undefined,stride=rows,at=0
-        if(layout[1]===1&&!filter){
+        if(layout[1]===0&&!filter){
+            // Compact datasets store the payload directly in the layout message.
+            const bytes=layout.readUInt16LE(2)
+            if(bytes!==rows*cols*width||layout.length!==Math.ceil((4+bytes)/8)*8)throw invalid()
+            chunk=layout.subarray(4,4+bytes)
+        }else if(layout[1]===1&&!filter){
             if(unset(layout,2))return item
             at=offset(layout,2)
             const bytes=offset(layout,10)
