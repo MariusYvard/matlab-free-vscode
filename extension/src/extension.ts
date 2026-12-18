@@ -1,3 +1,5 @@
+import { registerDebugger } from './Debugger'
+import { registerCompatibility } from './Compatibility'
 import { BlockEditor,createDiagram,importDiagram,editorType } from './BlockEditor'
 import * as vscode from 'vscode'
 import { activatePackage, browse, unload, extensionApi } from './Addons'
@@ -22,6 +24,8 @@ export async function activate(context: vscode.ExtensionContext) {
         vscode.workspace.getConfiguration('matlabFree').get('engine') === 'wasm'
     RustSession.automatic = () => vscode.workspace.getConfiguration('matlabFree').get<string>('engine','auto') === 'auto'
     registerLanguageTools(context)
+    registerCompatibility(context)
+    registerDebugger(context)
     const rust = new RustTools()
     context.subscriptions.push(rust, window.registerCustomEditorProvider('matlab-free.files',rust))
     const status = window.createStatusBarItem(vscode.StatusBarAlignment.Right, 30)

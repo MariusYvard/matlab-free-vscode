@@ -209,29 +209,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     async run(source: string, uri?: vscode.Uri) {
         this.output.show(true)
         try {
-            const result = await this.engine.project(source, async name => {
-                const resolve=()=>{
-                    const body=lookup(name)
-                    if(!body&&compiledFile(name))throw Error(name+' · P-code ou MEX natif détecté. Activez une source compatible ou utilisez le relais MATLAB séparé.')
-                    return body
-                }
-                if (uri?.scheme !== 'file') return resolve()
-                const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
-                try {
-                    const stat = await workspace.fs.stat(sibling)
-                    if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
-                    const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
-                    return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
-                } catch {
-                    if(workspace.isTrusted&&!uri.authority){
-                        for(const ext of ['p','mexw64','mexa64','mexmaci64','mexmaca64']){
-                            const stat=await fs.lstat(join(dirname(uri.fsPath||uri.path),name+'.'+ext)).catch(()=>undefined)
-                            if(stat?.isFile()&&!lookup(name))throw Error(name+'.'+ext+' · source .m ou passerelle C compatible requise. Relais MATLAB disponible séparément.')
-                        }
-                    }
-                    return resolve()
-                }
-            },true)
+            const result = await this.engine.project(source, projectResolver(uri),true)
             const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
             this.present(report,uri,packet)
             return report
@@ -423,6 +401,32 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
             }
         } catch (e) {
             panel.webview.html = page(title + '<p>'+escape((e as Error).message)+'</p>')
+        }
+    }
+}
+
+export function projectResolver(uri?: vscode.Uri){
+    return async (name:string) => {
+        const resolve=()=>{
+            const body=lookup(name)
+            if(!body&&compiledFile(name))throw Error(name+' · P-code ou MEX natif détecté. Activez une source compatible ou utilisez le relais MATLAB séparé.')
+            return body
+        }
+        if (uri?.scheme !== 'file') return resolve()
+        const sibling = vscode.Uri.joinPath(uri, '..', name + '.m')
+        try {
+            const stat = await workspace.fs.stat(sibling)
+            if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
+            const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
+            return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
+        } catch {
+            if(workspace.isTrusted&&!uri.authority){
+                for(const ext of ['p','mexw64','mexa64','mexmaci64','mexmaca64']){
+                    const stat=await fs.lstat(join(dirname(uri.fsPath||uri.path),name+'.'+ext)).catch(()=>undefined)
+                    if(stat?.isFile()&&!lookup(name))throw Error(name+'.'+ext+' · source .m ou passerelle C compatible requise. Relais MATLAB disponible séparément.')
+                }
+            }
+            return resolve()
         }
     }
 }

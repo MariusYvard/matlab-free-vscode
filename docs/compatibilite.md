@@ -1,9 +1,12 @@
-# Compatibilité de MATLAB Free 0.45.0
+# Compatibilité de MATLAB Free 0.46.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Analyse préalable | Diagnostic lexical de fichiers .m, appels à vérifier, dépendances binaires, produits matriciels simples. Ni exécution ni validation complète des types. | [Méthode](analyse-046.md), [tests](../extension/test/compatibility.cjs) |
+| Débogage | Arrêts en tête d’instruction dans un script enregistré, variables, surveillance par nom et sortie. Un seul cadre, pas de pas à pas dans les blocs ni dans les fonctions. | [Guide](debug-046.md), [test dans VS Code](../extension/test/host046.cjs) |
+| Scripts | Commentaires de bloc, clearvars, exist pour les variables, varargin et contrôle des arguments dans les profils couverts. | [Limites](scripts-046.md), [référence](../test/parity/scripts046.m) |
 | Réductions | `sum`, `prod`, `mean`, `any`, `all` sur tableaux numériques et logiques denses jusqu’à 16 dimensions. Vecteurs d’axes et `'all'`. Options de données manquantes pour les trois premières fonctions. | [Limites](matlab-045.md), [cas MATLAB](../test/parity/reductions.m), [NumPy](../test/parity/check_reductions.py) |
 | SVD | Valeurs seules par blocs diagonaux contigus sur matrice carrée dense réelle ou complexe de 16 à 256 lignes. Le calcul des vecteurs reste général. | [Tests Rust](../core/src/linalg.rs), [spectres connus](bench-spectrum-045.cjs) |
 | Événements | Localisation des seuils encadrés de Relay avec RK4, RK4 adaptatif et TR-BDF2. Les franchissements multiples à l’intérieur d’un pas ne sont pas tous détectables. | [Limites et conventions](physique-045.md), [oscillateur](../examples/relais_hysteresis.mdl) |

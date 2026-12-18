@@ -72,7 +72,7 @@ impl Parser<'_> {
             return Err("Nombre d’arguments incorrect pour la fonction anonyme".into());
         }
         let mut frame = captured.clone();
-        frame.extend(inputs.iter().cloned().zip(args));
+        frame.extend(inputs.iter().cloned().zip(args).filter(|(id, _)| id != "~"));
         check(&frame)?;
         // Function offsets still refer to the caller's token table. Append the
         // expression after its sentinel so it can also call local functions.
@@ -87,6 +87,7 @@ impl Parser<'_> {
             return Err("Expression trop longue".into());
         }
         let mut child = Parser {
+            arity: (inputs.len(), 1),
             cache: self.cache,
             functions: self.functions.clone(),
             mex: self.mex.clone(),

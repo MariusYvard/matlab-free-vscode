@@ -13,7 +13,7 @@ const close:Record<string,string> = {')':'(',']':'[','}':'{'}
 const isCloser = (s:string) => s===')'||s===']'||s==='}'
 const isSeparator = (s:string) => s===',' || s===';'
 
-function scanLine(source:string, nesting:string[], continued:boolean) {
+export function scanLine(source:string, nesting:string[], continued:boolean) {
     // At statement boundaries a MATLAB command may contain file names,
     // shell syntax and arguments whose spacing is part of their meaning.
     let command=false
@@ -99,7 +99,7 @@ function scanLine(source:string, nesting:string[], continued:boolean) {
             (/^[\p{L}\p{N}_.]/u.test(value)&&!binary.test(value)&&!words.has(value))||value==='end'
         prev=value
     }
-    return {text:invalid?source:result,statements,more}
+    return {text:invalid?source:result,statements,more,invalid}
 }
 
 export function formatMatlab(lines:readonly string[], options:Options, first=0, last=lines.length-1,
@@ -120,7 +120,7 @@ export function formatMatlab(lines:readonly string[], options:Options, first=0, 
         const continued:boolean=more||nesting.length>0
         let indent=depth+(continued&&!/^[\])}]/.test(source)?1:0)
         const line:ReturnType<typeof scanLine>=!continued && (trimmed==='end'||trimmed==='else'||trimmed==='otherwise'||trimmed==='try')
-            ? {text:trimmed,statements:[trimmed],more:false}
+            ? {text:trimmed,statements:[trimmed],more:false,invalid:false}
             : scanLine(source,nesting,more)
         if(!source.startsWith('%'))more=line.more
         for(let j=0;j<line.statements.length;j++){

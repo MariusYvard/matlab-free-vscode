@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.45.2",
+  "version": "0.46.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -50,7 +50,7 @@
     "offline"
   ],
   "activationEvents": [
-    "onLanguage:matlab"
+    "onLanguage:matlab", "onDebugResolve:matlab-free"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -98,7 +98,26 @@
         }
       }
     },
+    "breakpoints": [{ "language": "matlab" }],
+    "debuggers": [{
+      "type": "matlab-free",
+      "label": "MATLAB Free",
+      "languages": ["matlab"],
+      "configurationAttributes": {
+        "launch": {
+          "required": ["program"],
+          "properties": {
+            "program": {"type":"string","description":"%debug.program%","default":"${file}"},
+            "stopOnEntry": {"type":"boolean","description":"%debug.stop%","default":true}
+          }
+        }
+      },
+      "initialConfigurations": [{"name":"MATLAB Free","type":"matlab-free","request":"launch","program":"${file}","stopOnEntry":true}]
+    }],
     "commands": [
+      {"command":"matlab-free.analyzeFile","title":"%command.analyzeFile%","icon":"$(checklist)"},
+      {"command":"matlab-free.analyzeFolder","title":"%command.analyzeFolder%"},
+      {"command":"matlab-free.debugFile","title":"%command.debugFile%","icon":"$(debug-alt)"},
       {"command":"matlab-free.openFile","title":"%command.openFile%"},
       {"command":"matlab-free.runtime","title":"%command.runtime%"},
       {"command":"matlab-free.inspectBinary","title":"%command.inspectBinary%"},
@@ -225,6 +244,8 @@
         }
       ],
       "explorer/context": [
+        {"command":"matlab-free.analyzeFolder","when":"explorerResourceIsFolder","group":"matlab"},
+        {"command":"matlab-free.analyzeFile","when":"resourceExtname == .m","group":"matlab"},
         {"command":"matlab-free.openFile","when":"resourceExtname =~ /^\\.(m|mat|mlx|mdl|slx|fig|ssc|mlapp|mlappinstall|mltbx|mex|mexw64|mexa64|mexmaci64|mexmaca64|p)$/i","group":"navigation@1"},
         {"command":"matlab-free.inspectBinary","when":"resourceExtname =~ /^(\\.p|\\.mexw64|\\.mexa64|\\.mexmaci64|\\.mexmaca64)$/","group":"navigation"},
         {
@@ -254,6 +275,8 @@
         }
       ],
       "editor/title": [
+        {"command":"matlab-free.debugFile","when":"editorLangId == matlab","group":"navigation@3"},
+        {"command":"matlab-free.analyzeFile","when":"editorLangId == matlab","group":"navigation@4"},
         {
           "command": "matlab-free.openMat",
           "when": "activeCustomEditorId == matlab-free.files && resourceExtname == .mat",
@@ -313,7 +336,7 @@
     "package:native": "node package-native.js",
     "package": "vsce package --no-dependencies",
     "lint": "eslint src --ext .ts",
-    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs"
+    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

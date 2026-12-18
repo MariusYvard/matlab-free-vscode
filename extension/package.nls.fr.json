@@ -1,4 +1,9 @@
 {
+  "command.analyzeFile": "MATLAB: Analyser la compatibilité du fichier",
+  "command.analyzeFolder": "MATLAB: Analyser la compatibilité du dossier",
+  "command.debugFile": "MATLAB: Déboguer le script avec MATLAB Free",
+  "debug.program": "Script MATLAB à déboguer",
+  "debug.stop": "Suspendre avant la première instruction",
   "description": "Exécutez et formatez des scripts MATLAB hors ligne dans VS Code. Explorez les fichiers MAT, tracez des figures 2D et 3D et simulez les blocs Simulink compatibles avec le moteur Rust intégré.",
   "engine.description": "Moteur des nouvelles sessions. Auto choisit selon le calcul et conserve le moteur des variables jusqu’à clear. Native privilégie le binaire fourni. Wasm impose WebAssembly.",
   "editor.blocks": "MATLAB Free · Éditeur de blocs",

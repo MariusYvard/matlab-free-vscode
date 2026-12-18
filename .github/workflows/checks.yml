@@ -65,7 +65,7 @@ jobs:
           python ../test/check_vsix.py
           npm run package:native
           python ../test/check_vsix.py "$(node -p "require('./package.json').version")" linux-x64 --smoke --thermal-ring
-          MFV_EXPECT=native node --test test/core.test.cjs
+          MFV_EXPECT=native node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs
 
       - name: Upload artifact (PR / push sans tag)
         uses: actions/upload-artifact@v4

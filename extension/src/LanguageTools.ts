@@ -4,6 +4,8 @@ import { RustSession } from './RustSession'
 import { formatMatlab } from './MatlabFormat'
 
 const signatures: Record<string,string> = {
+    exist:"exist(name,'var')",narginchk:'narginchk(min,max)',nargoutchk:'nargoutchk(min,max)',
+    clearvars:'clearvars -except name',clc:'clc',close:'close all',
     linsolve:'linsolve(A,B,opts)',lsqminnorm:'lsqminnorm(A,B,tol)',
     tril:'tril(A,k)',triu:'triu(A,k)',istril:'istril(A)',istriu:'istriu(A)',
     gradient:'[Fx,Fy,Fz] = gradient(F,h)',polyder:'p = polyder(a)',polyint:'p = polyint(a,k)',
@@ -58,7 +60,7 @@ const signatures: Record<string,string> = {
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
     cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'
 }
-const functions = new Set([...Object.keys(signatures), ...(
+export const functions = new Set([...Object.keys(signatures), ...(
     'plot3 scatter3 histogram bar stairs stem errorbar classdef properties methods class isa isobject area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
     'std min max fft2 ifft2 fftn ifftn fftshift ifftshift nnz isfinite isnan isinf logical islogical isreal isnumeric '+
     'isempty iscell isfield isstruct fieldnames cell cell2mat feval disp transpose round ceil floor'

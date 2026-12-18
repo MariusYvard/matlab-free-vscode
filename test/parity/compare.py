@@ -73,6 +73,8 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 45)):
                             'sumMiddlePages sumAll meanAll productAll outside singleton '
                             'complexSum complexMean complexProduct maskCount maskAny maskAll '
                             'globalAny globalAll missingSum missingProduct missingMean missingAll')
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 46)):
+    groups['scripts046'] = 'workspace046 default046 gain046 calibrated046 counts046 forwarded046'
 results = {}
 
 def compare(name, expected, actual):

@@ -16,11 +16,7 @@ impl<'a> Parser<'a> {
             if names.len() == 64 {
                 return Err("64 noms maximum".into());
             }
-            let name = if close == "]" && self.take("~") {
-                "~"
-            } else {
-                self.ident()?
-            };
+            let name = if self.take("~") { "~" } else { self.ident()? };
             if name != "~" && names.contains(&name) {
                 return Err(format!("Nom en double : {name}"));
             }
@@ -237,6 +233,18 @@ impl<'a> Parser<'a> {
             }
         }
         let Some(f) = self.functions.get(name).cloned() else {
+            if name == "exist" && nout == 1 {
+                return match args.as_slice() {
+                    [V::Text(id), V::Text(kind)] if kind == "var" => {
+                        Ok(vec![V::scalar(if self.vars.contains_key(id) {
+                            1.
+                        } else {
+                            0.
+                        })])
+                    }
+                    _ => Err("Seule la forme exist(nom,'var') est disponible".into()),
+                };
+            }
             if matches!(
                 name,
                 "ss" | "ssdata"
@@ -436,7 +444,8 @@ impl<'a> Parser<'a> {
         if self.calls >= 24 {
             return Err("Limite de récursion atteinte".into());
         }
-        if args.len() > f.inputs.len() || nout > f.outputs.len() {
+        let variadic = f.inputs.last() == Some(&"varargin");
+        if (!variadic && args.len() > f.inputs.len()) || nout > f.outputs.len() {
             return Err(format!(
                 "Nombre d’arguments ou de sorties incorrect pour {name}"
             ));
@@ -444,8 +453,20 @@ impl<'a> Parser<'a> {
         let mut frame = Workspace::new();
         frame.insert("nargin".into(), V::scalar(args.len() as f64));
         frame.insert("nargout".into(), V::scalar(nout as f64));
-        for (key, val) in f.inputs.iter().zip(args) {
-            frame.insert(key.to_string(), val);
+        let arity = (args.len(), nout);
+        let fixed = f.inputs.len() - usize::from(variadic);
+        let mut args = args.into_iter();
+        for (key, val) in f.inputs[..fixed].iter().zip(&mut args) {
+            if *key != "~" {
+                frame.insert(key.to_string(), val);
+            }
+        }
+        if variadic {
+            let cols = args.len();
+            frame.insert(
+                "varargin".into(),
+                V::Cells(usize::from(cols > 0), cols, args.collect()),
+            );
         }
         if let Some(object) = instance {
             frame.insert(f.outputs[0].into(), object);
@@ -457,7 +478,9 @@ impl<'a> Parser<'a> {
         self.at = f.start;
         self.calls += 1;
         let loops = std::mem::take(&mut self.loops);
+        let outer_arity = std::mem::replace(&mut self.arity, arity);
         let status = self.block(0, f.stop);
+        self.arity = outer_arity;
         self.loops = loops;
         let line = self.t[self.at.saturating_sub(1)].line;
         self.returning = false;

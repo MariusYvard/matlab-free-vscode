@@ -1,5 +1,6 @@
 pub(crate) mod analysis;
 mod charts;
+mod commands;
 mod functions;
 mod handles;
 mod reductions;
@@ -21,6 +22,7 @@ struct Token<'a> {
 }
 
 fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
+    let original = src;
     // One allocation for small selections. Keep the reservation bounded for
     // large scripts, including mostly comments and multiline string data.
     let mut out: Vec<Token> = Vec::with_capacity(src.len().min(64));
@@ -33,6 +35,38 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
         if matches!(c, b' ' | b'\t' | b'\r') {
             space = true;
             src = &src[1..];
+            continue;
+        }
+        if src.starts_with("%{")
+            && src.split('\n').next().unwrap().trim_end() == "%{"
+            && original[..original.len() - src.len()]
+                .rsplit('\n')
+                .next()
+                .unwrap()
+                .trim()
+                .is_empty()
+        {
+            // Delimiters must be alone on their physical line. Do not tokenize
+            // disabled code, including unmatched quotes and block keywords.
+            let opening = line;
+            let mut depth = 1;
+            loop {
+                let newline = src
+                    .find('\n')
+                    .ok_or_else(|| format!("Ligne {opening} — commentaire de bloc non terminé"))?;
+                src = &src[newline + 1..];
+                line += 1;
+                let row = src.split('\n').next().unwrap();
+                match row.trim() {
+                    "%{" => depth += 1,
+                    "%}" => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    src = &src[row.len()..];
+                    break;
+                }
+            }
             continue;
         }
         if c == b'%' || src.starts_with("...") {
@@ -155,6 +189,7 @@ struct Parser<'a> {
     mex: BTreeMap<String, crate::kernel::Mex>,
     missing: Option<String>,
     calls: usize,
+    arity: (usize, usize),
     returning: bool,
     t: Vec<Token<'a>>,
     at: usize,
@@ -199,10 +234,30 @@ impl<'a> Parser<'a> {
             return Ok(args);
         }
         loop {
-            if args.len() == 64 {
-                return Err("64 arguments maximum".into());
+            // Expand a comma-separated cell list only in a call argument
+            // position. Ordinary cell indexing still returns one value.
+            if self.t.get(self.at + 1).is_some_and(|t| t.s == "{")
+                && self
+                    .t
+                    .get(self.at + 4)
+                    .is_some_and(|t| matches!(t.s, "," | ")"))
+                && self.t[self.at + 2].s == ":"
+                && self.t[self.at + 3].s == "}"
+            {
+                let Some(V::Cells(_, _, values)) = self.vars.get(self.peek()) else {
+                    return Err("Un tableau de cellules est attendu pour {:}".into());
+                };
+                if args.len() + values.len() > 64 {
+                    return Err("64 arguments maximum".into());
+                }
+                args.extend_from_slice(values);
+                self.at += 4;
+            } else {
+                if args.len() == 64 {
+                    return Err("64 arguments maximum".into());
+                }
+                args.push(self.expr(0, false)?);
             }
-            args.push(self.expr(0, false)?);
             if !self.take(",") {
                 break;
             }
@@ -970,7 +1025,10 @@ impl<'a> Parser<'a> {
                 });
                 return Ok(());
             }
-            if self.calls > 0 && self.take("return") {
+            if self.take("return") {
+                if !matches!(self.peek(), "" | ";" | "," | "\n") {
+                    return Err("Séparateur attendu après return".into());
+                }
                 self.returning = true;
                 return Ok(());
             }
@@ -1006,6 +1064,8 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.at = end + 1;
+            } else if self.session_command()? {
+                // A command consumes its operands but leaves the separator.
             } else if self.take("clear") {
                 if self.take("all") || !valid_name(self.peek()) {
                     *self.cache = Default::default();
@@ -1180,6 +1240,7 @@ pub(crate) fn run(
         mex: BTreeMap::new(),
         missing: None,
         calls: 0,
+        arity: (0, 0),
         loops: 0,
         flow: None,
         returning: false,

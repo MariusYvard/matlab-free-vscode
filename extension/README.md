@@ -10,6 +10,12 @@
 
 ## English
 
+### Check and debug a script · 0.46.0
+
+Open a saved .m file. Run **MATLAB: Analyze File Compatibility** and inspect the Problems panel. Right-click a folder in Explorer to analyze multiple scripts. Unresolved calls need review. A clean report cannot guarantee execution.
+
+Open [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), set a breakpoint on the peak calculation and run **MATLAB: Debug Script with MATLAB Free**. Press F5 to continue and F10 to step. The session is isolated. Loops, conditionals and functions run as a single step.
+
 ### Plot a damped oscillation
 
 Create `oscillation.m` in a trusted folder and paste these five lines.
@@ -59,6 +65,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### Vérifier et déboguer un script · 0.46.0
+
+Lancez **MATLAB: Analyser la compatibilité du fichier** ou utilisez le menu contextuel d’un dossier. Consultez **Problèmes** avant d’exécuter le code. L’analyse peut manquer des incompatibilités.
+
+Ouvrez [debug046.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug046.m), posez un point d’arrêt sur le calcul du maximum et lancez **MATLAB: Déboguer le script avec MATLAB Free**. F5 reprend le calcul et F10 avance dans une session isolée. Les boucles, conditions et fonctions s’exécutent en une étape. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/debug-046.md)
 
 [English](#english) · [Reproduire les figures](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/figures.m) · [Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples) · [Nouveautés](https://github.com/MariusYvard/matlab-free-vscode/blob/main/extension/CHANGELOG.md)
 

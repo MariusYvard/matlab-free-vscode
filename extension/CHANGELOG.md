@@ -1,5 +1,12 @@
 # Historique
 
+## 0.46.0
+
+- Check .m files or folders before running. Review uncertain calls, MEX and P-code dependencies and simple matrix product mismatches in the Problems panel.
+- Debug a saved script with breakpoints, step over a block, inspect numeric variables and follow output in an isolated session. No stepping inside functions or loops.
+- Analyze optional arguments and run more existing scripts with block comments, clearvars, exist for variables, varargin and argument count checks.
+- En français, l’analyse des fichiers et dossiers signale les incompatibilités probables et les appels à vérifier. Le débogueur s’arrête au début des instructions du script. Les corps de boucle et les appels restent indivisibles. Le moteur reconnaît davantage de commandes d’initialisation et de fonctions à arguments facultatifs.
+
 ## 0.45.2
 
 - English and French Marketplace guide. VS Code now localizes the extension description, command titles, engine setting and block editor name. The computation engine is unchanged.

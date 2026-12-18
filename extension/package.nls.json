@@ -1,4 +1,9 @@
 {
+  "command.analyzeFile": "MATLAB: Analyze File Compatibility",
+  "command.analyzeFolder": "MATLAB: Analyze Folder Compatibility",
+  "command.debugFile": "MATLAB: Debug Script with MATLAB Free",
+  "debug.program": "MATLAB script to debug",
+  "debug.stop": "Pause before the first instruction",
   "description": "Run and format MATLAB scripts offline in VS Code. Explore MAT files, plot 2D and 3D data, and simulate supported Simulink blocks with a built-in Rust engine.",
   "engine.description": "Engine for new sessions. Auto selects an engine for the calculation and keeps variables on that engine until clear. Native prefers the bundled executable. Wasm forces WebAssembly.",
   "editor.blocks": "MATLAB Free · Block Editor",
