@@ -10,13 +10,15 @@
 
 ## English
 
-### Explore an existing project · 0.48.0
+### Explore an existing project · 0.49.0
+
+Set a conditional breakpoint on line 3 of [debug049.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug049.m) with **k == 2**. Press F11 to enter the function and Shift+F11 to inspect both outputs. Try the [package example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/project049/main049.m) in a trusted folder or run the [TestCase example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testCalibration049.m) in Testing. These features cover [specific MATLAB patterns](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md).
 
 Open [debug048.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug048.m), start the MATLAB Free debugger, press F10 and then F11. Inspect **gain** in the function frame and use Shift+F11 to return. Only direct calls in the [supported subset](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/debug-048.md) can be entered.
 
 Use Shift+F12 for references across open and closed files. F2 proposes a function rename when the search is unambiguous. Folder analysis lists likely toolbox APIs. Try [three function tests](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testStructured048.m) in the Testing panel.
 
-Select a double matrix up to 8 MiB in Variables to browse pages. For local MAT files over 32 MiB, the editor can preview uncompressed numeric Level 5 arrays in read-only mode. Compressed blocks are skipped. HDF5 v7.3 is not supported.
+Select a double matrix up to 8 MiB in Variables to browse pages. For local MAT files over 32 MiB, the editor can preview uncompressed numeric Level 5 arrays in read-only mode. Bounded previews also cover selected compressed Level 5 blocks and numeric [HDF5 v7.3 datasets](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/hdf-049.md).
 
 ### Check and debug a script
 
@@ -76,13 +78,15 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 
 ## Guide FR
 
-### Explorer un projet existant · 0.48.0
+### Explorer un projet existant · 0.49.0
+
+Posez un point d’arrêt conditionnel **k == 2** ligne 3 de [debug049.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug049.m). Entrez dans la fonction avec F11, puis revenez avec Maj+F11 pour retrouver les deux sorties. Essayez le [projet avec packages](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/project049/main049.m) dans un dossier de confiance ou lancez la [classe de tests](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testCalibration049.m) dans le panneau Tests.
 
 Ouvrez [debug048.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug048.m), lancez le débogueur, puis appuyez sur F10 et F11. Inspectez **gain** dans le cadre de la fonction et revenez au script avec Maj+F11. Seuls certains appels directs sont pris en charge.
 
 Maj+F12 inclut les fichiers fermés. F2 propose un renommage lorsque les références sont suffisamment claires. L’analyse indique les familles de fonctions susceptibles de dépendre d’une toolbox. Essayez les [trois tests structurés](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testStructured048.m) dans le panneau Tests.
 
-Cliquez sur une matrice double de 8 Mio au plus pour la parcourir par pages. Au-delà de 32 Mio, l’éditeur MAT local propose un aperçu en lecture seule des matrices numériques de niveau 5 non compressées. Les blocs compressés sont ignorés et HDF5 v7.3 reste hors périmètre.
+Cliquez sur une matrice double de 8 Mio au plus pour la parcourir par pages. Au-delà de 32 Mio, l’éditeur MAT local propose un aperçu en lecture seule des matrices numériques de niveau 5 non compressées. L’aperçu couvre aussi certains blocs compressés et certaines matrices numériques [HDF5 v7.3](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/hdf-049.md).
 
 ### Vérifier et déboguer un script
 

@@ -164,7 +164,7 @@ test('functiontests • unsupported fixtures, control flow and signatures never 
             ['testOther','verifyTrue(other,true)'],['testHook','tc.verifyThat(true,anything)'],
             ['testBranch','if false','tc.verifyTrue(false)','end'],['testUnsafe','assert=1; tc.verifyTrue(false)'],
             ['testTol',"verifyEqual(tc,3,4,'RelTol',0.1)"],['testNoChecks','x=1;']),
-        'testFixture.m':suite(['setup','x=2;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
+        'testFixture.m':suite(['setupOnce','x=2;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
     })
     await f.controller.resolveHandler()
     await f.controller.run({},token())
@@ -199,4 +199,77 @@ test('functiontests • size, scalar bounds and bounded program discovery',async
     assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),['testSuite.m › testBounds'],JSON.stringify(f.events))
     assert.equal(f.events.filter(e=>e[0]==='failed').length,2)
     assert.equal(f.events.filter(e=>e[0]==='errored').length,1)
+})
+
+test('Test Explorer • class methods and function fixtures run as individual tests',async t=>{
+    const f=setup(t,Object.fromEntries(['testCalibration049.m','testFixtures049.m'].map(file=>[
+        file,fs.readFileSync(path.resolve(__dirname,'../../examples/tests',file))
+    ])))
+    await f.controller.resolveHandler()
+    const list=[...f.items.values()]
+    assert.deepEqual(list.map(i=>i.label),[
+        'testCalibration049.m › scalesSamples','testCalibration049.m › averagesSamples',
+        'testFixtures049.m › testTotal','testFixtures049.m › testCenter'
+    ])
+    await f.controller.run({include:[list[1]]},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),[list[1].label],JSON.stringify(f.events))
+    f.events.length=0
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,4,JSON.stringify(f.events))
+})
+test('Test Explorer • setup, method and teardown state, isolation, two failures and navigation',async t=>{
+    const src=[
+        'classdef testScope < matlab.unittest.TestCase',
+        'properties','Value','end',
+        'methods (TestMethodSetup)','function before(self)','tmp=3; self.Value=tmp;','end','end',
+        'methods (Test)',
+        'function one(t)',"t.verifyTrue(exist('tmp','var')==0);",'t.Value=4;','t.verifyEqual(t.Value,5);','end',
+        'function two(t)','t.verifyEqual(t.Value,3);','end',
+        'function three(t)','t.Value=6; t.verifyEqual(t.Value,6);','end',
+        'end',
+        'methods (TestMethodTeardown)','function after(tc)',"tc.verifyEqual(tc.Value,3,'cleanup failure');",'end','end','end'
+    ].join('\r\n')
+    const f=setup(t,{'testScope.m':src})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    const failed=f.events.filter(e=>e[0]==='failed')
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),['testScope.m › two'],JSON.stringify(f.events))
+    assert.equal(failed.length,2)
+    assert.equal(failed[0][3],13)
+    assert.match(failed[0][2],/verifyEqual[\s\S]+Teardown.*cleanup failure/)
+    assert.equal(failed[1][3],24)
+    assert.match(failed[1][2],/Teardown.*cleanup failure/)
+})
+test('functiontests • failed setup prevents body and teardown still runs',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['setup','tc.TestData.n=6;', "tc.assertEqual(tc.TestData.n,7,'prepare failed');"],
+        ['testBlocked',"tc.assertTrue(false,'body ran');"],
+        ['teardown',"tc.verifyEqual(tc.TestData.n,5,'cleanup ran');"]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    const failed=f.events.filter(e=>e[0]==='failed')
+    assert.equal(failed.length,1,JSON.stringify(f.events))
+    assert.equal(failed[0][3],5)
+    assert.match(failed[0][2],/Setup.*prepare failed[\s\S]+Teardown.*cleanup ran/)
+    assert.doesNotMatch(failed[0][2],/body ran/)
+})
+test('Test Explorer • malformed suites, unsupported fixtures and synthetic access cannot pass',async t=>{
+    const variants=[
+        'methods (TestClassSetup)\nfunction init(t)\nt.x=1;\nend\nend',
+        'methods (TestMethodSetup)\nfunction init(t)\nt.x=1;\nend\nfunction other(t)\nt.x=2;\nend\nend',
+        'methods (TestMethodTeardown)\nfunction cleanup(t)\nclear all\nend\nend',
+        'methods (Test)\nfunction testA(t)\nt.verifyTrue(true);\nend\nend'
+    ]
+    const files=Object.fromEntries(variants.map((s,i)=>['testX'+i+'.m',
+        'classdef testX'+i+' < matlab.unittest.TestCase\nproperties\nx\nend\n'+s+
+        '\nmethods (Test)\nfunction testA(t)\nt.verifyTrue(true);\nend\nend\nend']))
+    files['testSuite.m']=suite(['testToken','mfvFixture0=4; tc.verifyTrue(true);'],
+        ['testProperty','tc.Other=3; tc.verifyTrue(true);'])
+    files['testContinue.m']=suite(['testA','tc.verifyTrue(true); ...','tc.verifyTrue(false);']).replace('=testSuite','=testContinue')
+    const f=setup(t,files)
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,7,JSON.stringify(f.events))
+    assert.ok(!f.events.some(e=>e[0]==='passed'))
 })

@@ -12,7 +12,15 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
-## Version 0.48.0 · Comprendre et vérifier un projet
+## Version 0.49.0 · Reprendre un projet MATLAB
+
+- [Déboguer plusieurs sorties](docs/debug-049.md) avec un point d’arrêt conditionnel et inspecter les résultats dans le script appelant.
+- [Naviguer dans les packages et dossiers privés](docs/projet-049.md) et essayer le [projet de démonstration](examples/project049/main049.m).
+- [Tester une classe](docs/tests-049.md) avec préparation et nettoyage de chaque cas.
+- [Assembler et découper du texte](docs/texte-049.md) avec `strcat` et `strsplit`.
+- [Prévisualiser de grands MAT compressés](docs/donnees-049.md) et certaines [matrices v7.3 HDF5](docs/hdf-049.md) en lecture seule.
+
+### Autres outils du projet
 
 - [Déboguer les fonctions](docs/debug-048.md) avec F11, inspecter les variables de chaque appel et revenir au script avec Maj+F11.
 - [Rechercher les références dans les fichiers fermés et préparer un renommage](docs/navigation-048.md) avec Maj+F12 et F2.
@@ -31,7 +39,7 @@ MATLAB Free fonctionne avec **VS Code bureau 1.85 ou ultérieur**. Les différen
 
 Dans le panneau **Extensions**, recherchez `@id:MariusYvard.matlab-free-vscode` ou ouvrez [MATLAB Free sur le Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode). Cliquez sur **Installer**. VS Code choisit automatiquement l’édition native compatible lorsqu’elle existe et utilise le portable sur les autres plateformes. Pour choisir une édition spécifique ou installer hors ligne, utilisez la procédure ci-dessous.
 
-1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.48.0.vsix`.
+1. Téléchargez le VSIX depuis les [versions publiées](https://github.com/MariusYvard/matlab-free-vscode/releases) ou les [compilations GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml?query=branch%3Amain). Dans **Artifacts**, l’archive sans suffixe de plateforme contient les fichiers portable et Linux x64. Le VSIX portable porte le nom `matlab-free-vscode-0.49.0.vsix`.
 2. Décompressez l’archive si nécessaire. Dans VS Code, ouvrez **Extensions → … → Installer à partir d’un VSIX** et sélectionnez le fichier.
 3. Ouvrez un dossier de confiance. La commande **MATLAB: Afficher le moteur actif** indique le moteur de la session.
 

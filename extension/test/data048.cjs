@@ -70,7 +70,7 @@ for(const le of [true,false])test('MAT • streaming preview of 40 MiB, bounded 
     await fs.truncate(target,192)
     await assert.rejects(inspectLargeMat(target),/invalid/)
 })
-test('MAT • HDF5 is identified as unsupported, compressed stream never inflated',async t=>{
+test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
     const target=await fixture(t,true)
     const head=Buffer.alloc(140)
     head.write('IM',126);head[125]=2

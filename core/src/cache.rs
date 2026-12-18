@@ -155,9 +155,17 @@ impl Cache {
                     && (op != "*" || y.cols >= 8)
                     && x.data.len() + y.data.len() + x.rows.max(x.cols) * width <= 3 * 65536
                 {
-                    if let Some((kind, left, right, result)) = &self.dense {
-                        if kind == op && same(x, left) && same(y, right) {
-                            return Ok(result.clone());
+                    if let Some((kind, left, right, result)) = &mut self.dense {
+                        if kind == op && same(y, right) {
+                            if same(x, left) {
+                                return Ok(result.clone());
+                            }
+                            if let ("*", Data::Num(previous)) = (op, &mut *result) {
+                                if x.refresh_product(left, y, previous) {
+                                    *left = x.clone();
+                                    return Ok(result.clone());
+                                }
+                            }
                         }
                     }
                     let pair = (x.clone(), y.clone());
@@ -214,6 +222,40 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dense_edits_recompute_complete_dot_products_and_preserve_aliases() {
+        let mut cache = Cache::default();
+        let mut x = Matrix::new(96, 73, |i, j| ((i + j * 13) as f64).sin()).unwrap();
+        let mut y = Matrix::new(73, 83, |i, j| ((i * 11 + j) as f64).cos()).unwrap();
+        let mut call = |a: &Matrix, b: &Matrix| {
+            cache
+                .binary(Data::Num(a.clone()), "*", Data::Num(b.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        let saved = call(&x, &y);
+        let expected = x.clone().binary("*", y.clone()).unwrap();
+        for i in [0, 15, 16, 70, 95] {
+            x.data[96 * 37 + i].re += 0.71;
+            let actual = call(&x, &y);
+            assert!(same(&actual, &x.clone().binary("*", y.clone()).unwrap()));
+            assert!(same(&saved, &expected));
+        }
+        x.data[1].re = 7.;
+        x.data[88].re = 4.;
+        assert!(same(
+            &call(&x, &y),
+            &x.clone().binary("*", y.clone()).unwrap()
+        ));
+        y.data[43].re = -8.;
+        assert!(same(
+            &call(&x, &y),
+            &x.clone().binary("*", y.clone()).unwrap()
+        ));
+        x.data[34].im = 1.;
+        assert!(same(&call(&x, &y), &x.clone().binary("*", y).unwrap()));
+    }
     #[test]
     fn shared_axis_keeps_division_and_detaches_writers() {
         let mut cache = Cache::default();

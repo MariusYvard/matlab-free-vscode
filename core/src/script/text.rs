@@ -109,6 +109,7 @@ fn replace(text: &str, pattern: &str, replacement: &str, overlap: bool) -> Resul
 
 pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
     match (name, args) {
+        ("strcat", _) => concatenate(args),
         ("lower", [x]) => transform(x, str::to_lowercase),
         ("upper", [x]) => transform(x, str::to_uppercase),
         ("strtrim", [x]) => transform(x, |s| s.trim().to_owned()),
@@ -161,4 +162,152 @@ fn compare(name: &str, value: &V, pattern: &str, ignore: bool) -> Result<V> {
         };
         f64::from(found)
     })
+}
+
+// Character vectors are trimmed before concatenation. Elements inside cell
+// arrays preserve their trailing whitespace, including scalar cell expansion.
+fn concatenate(args: &[V]) -> Result<V> {
+    if args.is_empty() {
+        return Err("strcat attend au moins un texte".into());
+    }
+    let mut shape = None;
+    let mut cells = false;
+    for arg in args {
+        match arg {
+            V::Text(_) => (),
+            V::Cells(r, c, data) => {
+                cells = true;
+                if data.len() != 1 {
+                    if shape.is_some_and(|s| s != (*r, *c)) {
+                        return Err("strcat : dimensions incompatibles".into());
+                    }
+                    shape = Some((*r, *c));
+                }
+            }
+            _ => return Err("strcat : texte ou cellules de texte attendus".into()),
+        }
+    }
+    let (r, c) = shape.unwrap_or((1, 1));
+    let mut budget = 2 * MAX;
+    let mut join = |i: usize| -> Result<V> {
+        let mut text = String::new();
+        for arg in args {
+            let part = match arg {
+                V::Text(s) => s.trim_end_matches([' ', '\n', '\r', '\t', '\x0b', '\x0c']),
+                V::Cells(_, _, entries) => {
+                    entries[if entries.len() == 1 { 0 } else { i }].text()?
+                }
+                _ => unreachable!(),
+            };
+            budget = budget
+                .checked_sub(part.len())
+                .ok_or("strcat : texte trop long")?;
+            text.push_str(part);
+        }
+        Ok(V::Text(text))
+    };
+    if !cells {
+        return join(0);
+    }
+    if r * c > crate::value::MAX_CELLS || (r * c).saturating_mul(args.len()) > MAX {
+        return Err("strcat : trop de cellules".into());
+    }
+    Ok(V::Cells(r, c, (0..r * c).map(join).collect::<Result<_>>()?))
+}
+
+pub(super) fn split(args: &[V], nout: usize) -> Result<Vec<V>> {
+    let Some((V::Text(text), rest)) = args.split_first() else {
+        return Err("strsplit attend un vecteur de caractères".into());
+    };
+    if !(1..=2).contains(&nout) {
+        return Err("strsplit : une ou deux sorties".into());
+    }
+    let mut separators = Vec::new();
+    let options = match rest {
+        [] => rest,
+        [V::Text(s), tail @ ..] => {
+            separators.push(s.as_str());
+            tail
+        }
+        [V::Cells(_, _, data), tail @ ..] if !data.is_empty() => {
+            for v in data {
+                separators.push(v.text()?);
+            }
+            tail
+        }
+        _ => return Err("strsplit : délimiteur texte attendu".into()),
+    };
+    if separators.len() > 64 || separators.iter().any(|s| s.is_empty()) {
+        return Err("strsplit : fournir de 1 à 64 délimiteurs non vides".into());
+    }
+    let mut collapse = true;
+    for pair in options.chunks(2) {
+        match pair {
+            [V::Text(key), V::Num(m)]
+                if key.eq_ignore_ascii_case("CollapseDelimiters") && m.logical =>
+            {
+                collapse = m.number()? != 0.
+            }
+            [V::Text(key), V::Text(s)]
+                if key.eq_ignore_ascii_case("DelimiterType")
+                    && s.eq_ignore_ascii_case("Simple") => {}
+            _ => return Err("strsplit : option non prise en charge".into()),
+        }
+    }
+    let mut fields = Vec::new();
+    let mut hits = Vec::new();
+    let mut at = 0;
+    let mut cursor = 0;
+    let mut last = None;
+    let mut budget = 16 * MAX;
+    while at < text.len() {
+        let tail = &text[at..];
+        let first = tail.chars().next().unwrap();
+        let mut width = 0;
+        if separators.is_empty() {
+            if first.is_whitespace() {
+                width = first.len_utf8();
+            }
+        } else {
+            for s in &separators {
+                if tail.as_bytes()[0] != s.as_bytes()[0] {
+                    continue;
+                }
+                budget = budget
+                    .checked_sub(s.len())
+                    .ok_or("strsplit : recherche trop longue")?;
+                if tail.starts_with(s) {
+                    width = s.len();
+                    break;
+                }
+            }
+        }
+        if width == 0 {
+            at += first.len_utf8();
+            continue;
+        }
+        if !(collapse && last.is_some() && cursor == at) {
+            if fields.len() + 1 >= crate::value::MAX_CELLS {
+                return Err("strsplit : trop de champs".into());
+            }
+            if let Some(start) = last {
+                if nout == 2 {
+                    hits.push(V::Text(text[start..cursor].to_owned()));
+                }
+            }
+            fields.push(V::Text(text[cursor..at].to_owned()));
+            last = Some(at);
+        }
+        at += width;
+        cursor = at;
+    }
+    fields.push(V::Text(text[cursor..].to_owned()));
+    let mut result = vec![V::Cells(1, fields.len(), fields)];
+    if nout == 2 {
+        if let Some(start) = last {
+            hits.push(V::Text(text[start..cursor].to_owned()));
+        }
+        result.push(V::Cells(1, hits.len(), hits));
+    }
+    Ok(result)
 }

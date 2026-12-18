@@ -191,6 +191,31 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if !self.sources.is_empty() && !name.contains('.') {
+            if let Some(&(_, _, owner)) = self
+                .sources
+                .iter()
+                .find(|&&(start, stop, _)| (start..stop).contains(&self.at))
+            {
+                let scoped = format!("{owner}:{name}");
+                if let Some(f) = self.functions.get(scoped.as_str()).cloned() {
+                    return self.execute_function(name, f, args, nout, None);
+                }
+                let result = self.invoke_global(name, args, nout);
+                if !owner.is_empty() && self.missing.as_deref() == Some(name) {
+                    self.missing = Some(scoped);
+                }
+                return result;
+            }
+        }
+        self.invoke_global(name, args, nout)
+    }
+
+    fn invoke_global(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if name.contains('.') && !self.functions.contains_key(name) {
+            self.missing = Some(name.to_string());
+            return Err(format!("Fonction de package inconnue : {name}"));
+        }
         if let Some(mex) = self
             .mex
             .get(name)
@@ -379,6 +404,9 @@ impl<'a> Parser<'a> {
             if name == "find" {
                 return super::find(args, nout);
             }
+            if name == "strsplit" {
+                return super::text::split(&args, nout);
+            }
             if matches!(name, "sort" | "sortrows") {
                 return super::sorting::call(name, args, nout);
             }
@@ -390,6 +418,7 @@ impl<'a> Parser<'a> {
                         | "endsWith"
                         | "strcmp"
                         | "strcmpi"
+                        | "strcat"
                         | "strtrim"
                         | "strlength"
                         | "lower"
@@ -527,6 +556,13 @@ impl<'a> Parser<'a> {
         let ids = self.names("]")?;
         self.expect("=")?;
         let name = self.ident()?;
+        let qualified;
+        let name = if self.peek() == "." && !self.vars.contains_key(name) {
+            qualified = self.qualified(name)?;
+            qualified.as_str()
+        } else {
+            name
+        };
         self.expect("(")?;
         let args = self.args()?;
         let values = self.invoke(name, args, ids.len())?;

@@ -1,0 +1,209 @@
+import {inflateSync} from 'node:zlib'
+import type {LargeEntry} from './LargeMat'
+
+// HDF5 format specification (HDF Group), versions 0/1 superblocks and
+// v1 group symbol tables. Only the provided local file can ever be read.
+type Read=(at:number,len:number)=>Promise<Buffer>
+const invalid=()=>Error('MAT v7.3 · structure HDF5 invalide ou tronquée / invalid or truncated HDF5')
+function offset(buf:Buffer,i:number){
+    if(i+8>buf.length)throw invalid()
+    const n=Number(buf.readBigUInt64LE(i))
+    if(!Number.isSafeInteger(n))throw invalid()
+    return n
+}
+const unset=(buf:Buffer,i:number)=>buf.readBigUInt64LE(i)===0xffffffffffffffffn
+const magic=(buf:Buffer,id:string)=>buf.toString('latin1',0,4)===id
+
+// Limit the accepted storage types to unpadded IEEE floats and full-width
+// integers. A name alone is not enough to distinguish character or cell data.
+function scalar(type:Buffer,kind:string){
+    if(type.length<12)return
+    const width=type.readUInt32LE(4),flags=type[1]
+    if(type.readUInt16LE(8)!==0||type.readUInt16LE(10)!==width*8)return
+    const le=!(flags&1)
+    if(type[0]===0x11){
+        if(type.length<20||(flags&0xfe)!==0x20)return
+        const format=type.subarray(12,20).toString('hex')
+        if(kind==='double'&&width===8&&type[2]===63&&format==='340b0034ff030000')
+            return {width,get:(d:DataView,i:number)=>d.getFloat64(i,le)}
+        if(kind==='single'&&width===4&&type[2]===31&&format==='170800177f000000')
+            return {width,get:(d:DataView,i:number)=>d.getFloat32(i,le)}
+        return
+    }
+    if(type[0]!==0x10||(flags&~9)!==0)return
+    const signed=!!(flags&8)
+    if(kind!==(signed?'int':'uint')+width*8&&!(kind==='logical'&&width===1&&!signed))return
+    switch(width){
+        case 1:return {width,get:(d:DataView,i:number)=>signed?d.getInt8(i):d.getUint8(i)}
+        case 2:return {width,get:(d:DataView,i:number)=>signed?d.getInt16(i,le):d.getUint16(i,le)}
+        case 4:return {width,get:(d:DataView,i:number)=>signed?d.getInt32(i,le):d.getUint32(i,le)}
+        case 8:return {width,get:(d:DataView,i:number)=>signed?d.getBigInt64(i,le):d.getBigUint64(i,le)}
+    }
+}
+
+// Object header v1. A continuation, shared message or external storage may
+// change the meaning of the dataset. Do not follow or silently ignore it.
+function messages(buf:Buffer,count:number){
+    const fields=new Map<number,Buffer>()
+    let at=0,kind=''
+    for(let i=0;i<count;i++){
+        if(at+8>buf.length)throw invalid()
+        const id=buf.readUInt16LE(at),len=buf.readUInt16LE(at+2)
+        if(len%8||at+8+len>buf.length)throw invalid()
+        if((buf[at+4]&2)||id===7||id===16)return
+        const body=buf.subarray(at+8,at+8+len)
+        at+=8+len
+        if(id===12){
+            if(len<8||body[0]!==1||body[1]!==0)return
+            const n=body.readUInt16LE(2)
+            if(!n||8+n>len||body[7+n]!==0)throw invalid()
+            const key=body.toString('latin1',8,7+n)
+            if(key==='MATLAB_empty')return
+            if(key!=='MATLAB_class')continue
+            const t=8+Math.ceil(n/8)*8
+            if(kind||body.readUInt16LE(4)!==8||body.readUInt16LE(6)!==8||
+                t+16>len||(body[t]&15)!==3||body[t+9]!==0)return
+            const width=body.readUInt32LE(t+4)
+            if(!width||width>32||t+16+width>len)return
+            kind=body.toString('latin1',t+16,t+16+width).replace(/\0+$/,'')
+        }else if([1,3,8,11].includes(id)){
+            if(fields.has(id))throw invalid()
+            fields.set(id,body)
+        }
+    }
+    const space=fields.get(1),type=fields.get(3),layout=fields.get(8)
+    if(!kind||!space||!type||!layout||space.length<24||space[0]!==1||space[1]!==2||
+        layout[0]!==3||layout.length<24)return
+    const format=scalar(type,kind)
+    if(!format)return
+    // MATLAB stores the column count before the row count in HDF5.
+    const rows=offset(space,16),cols=offset(space,8)
+    if(!rows||!cols||!Number.isSafeInteger(rows*cols*format.width))return
+    return {rows,cols,kind,layout,filter:fields.get(11),...format}
+}
+
+// Descend only the leftmost path. A missing origin is not a request to
+// synthesize fill values or read another chunk in its place.
+async function firstChunk(read:Read,tree:number,bytes:number,filter?:Buffer){
+    if(filter&&(filter.length<16||filter[0]!==1||filter[1]!==1||filter.readUInt16LE(8)!==1))return
+    for(let level=0;level<9;level++){
+        const b=await read(tree,64)
+        if(!magic(b,'TREE')||b[4]!==1)throw invalid()
+        if(!b.readUInt16LE(6)||!b.subarray(32,56).every(v=>v===0))return
+        tree=offset(b,56)
+        if(b[5])continue
+        const size=b.readUInt32LE(24),mask=b.readUInt32LE(28)
+        if(!size||size>65536||mask>1||(!filter&&mask))return
+        const data=await read(tree,size)
+        let out:Buffer
+        try{out=filter&&!mask?inflateSync(data,{maxOutputLength:bytes}):data}
+        catch{throw invalid()}
+        if(out.length!==bytes)throw invalid()
+        return out
+    }
+}
+
+export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEntry[],other:number,partial:boolean}>{
+    const base=512
+    if(!Number.isSafeInteger(size)||size<base+100)throw invalid()
+    const sb=await read(base,100)
+    if(sb.toString('hex',0,8)!=='894844460d0a1a0a')throw invalid()
+    if(sb[8]>1||sb[13]!==8||sb[14]!==8)
+        throw Error('MAT v7.3 · superbloc HDF5 non pris en charge / unsupported HDF5 superblock')
+    const p=sb[8]===0?24:28
+    const end=offset(sb,p+16)-base
+    if(offset(sb,p)!==base||end<100||end>size-base||!unset(sb,p+24))throw invalid()
+    if(sb.readUInt32LE(p+48)!==1)
+        throw Error('MAT v7.3 · groupe racine non pris en charge / unsupported root group')
+    const entries:LargeEntry[]=[]
+    let other=0,partial=false,spent=0
+    const limit=Symbol()
+    function check(at:number,len:number){
+        if(!Number.isSafeInteger(at)||at<0||len<1||len>end-at)throw invalid()
+    }
+    const load:Read=async(at,len)=>{
+        check(at,len)
+        if(len>65536||(spent+=len)>2*1024*1024-1024)throw limit
+        const bytes=await read(base+at,len)
+        if(bytes.length!==len)throw invalid()
+        return bytes
+    }
+    const heap=await load(offset(sb,p+64),32)
+    if(!magic(heap,'HEAP')||heap[4]!==0)throw invalid()
+    const names=offset(heap,24),length=offset(heap,8)
+    check(names,length)
+    async function dataset(name:string,address:number){
+        const header=await load(address,16)
+        const length=header.readUInt32LE(8)
+        if(header[0]!==1||!length||length>65536)return
+        const m=messages(await load(address+16,length),header.readUInt16LE(2))
+        if(!m)return
+        const {layout,rows,cols,width,kind,filter,get}=m
+        const item:LargeEntry={name,shape:[rows,cols],kind,complex:false}
+        const columns:string[][]=[]
+        let height=Math.min(8,rows),count=Math.min(6,cols)
+        let chunk:Buffer|undefined,stride=rows,at=0
+        if(layout[1]===1&&!filter){
+            if(unset(layout,2))return item
+            at=offset(layout,2)
+            const bytes=offset(layout,10)
+            if(bytes!==rows*cols*width)throw invalid()
+            check(at,bytes)
+        }else if(layout[1]===2&&layout[2]===3){
+            if(unset(layout,3))return item
+            const c=layout.readUInt32LE(11),r=layout.readUInt32LE(15)
+            if(!c||!r||layout.readUInt32LE(19)!==width)throw invalid()
+            if(c*r*width>65536)return item
+            chunk=await firstChunk(load,offset(layout,3),c*r*width,filter)
+            if(!chunk)return item
+            stride=r
+            height=Math.min(height,r)
+            count=Math.min(count,c)
+        }else return item
+        for(let j=0;j<count;j++){
+            const start=j*stride*width
+            const b=chunk?chunk.subarray(start,start+height*width):await load(at+start,height*width)
+            const d=new DataView(b.buffer,b.byteOffset,b.byteLength)
+            columns.push(Array.from({length:height},(_,i)=>String(get(d,i*width))))
+        }
+        item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')
+        return item
+    }
+    const seen=new Set<number>()
+    async function visit(address:number,depth:number,leaf=false):Promise<void>{
+        if(seen.has(address))throw invalid()
+        if(seen.size>=256||depth>9)throw limit
+        seen.add(address)
+        const head=await load(address,8),n=head.readUInt16LE(6)
+        if(!leaf){
+            if(!magic(head,'TREE')||head[4]!==0)throw invalid()
+            if(!n)return
+            const pointers=await load(address+24,n*16)
+            for(let i=0;i<n;i++)await visit(offset(pointers,i*16+8),depth+1,head[5]===0)
+            return
+        }
+        if(!magic(head,'SNOD')||head[4]!==1)throw invalid()
+        if(!n)return
+        const symbols=await load(address+8,n*40)
+        for(let i=0;i<n;i++){
+            if(entries.length+other>=128)throw limit
+            const pos=i*40
+            // Only ordinary root dataset entries. No symbolic links or groups.
+            if(symbols.readUInt32LE(pos+16)!==0){other++;continue}
+            const id=offset(symbols,pos)
+            if(id>=length)throw invalid()
+            const buf=await load(names+id,Math.min(length-id,64))
+            const stop=buf.indexOf(0),name=buf.toString('latin1',0,stop)
+            if(stop<1||!/^[A-Za-z]\w{0,62}$/.test(name)){other++;continue}
+            const entry=await dataset(name,offset(symbols,pos+8))
+            if(!entry)other++
+            else{
+                if(!entry.preview)partial=true
+                entries.push(entry)
+            }
+        }
+    }
+    try{await visit(offset(sb,p+56),0)}
+    catch(e){if(e!==limit)throw e;partial=true}
+    return {entries,other,partial:partial||other>0}
+}

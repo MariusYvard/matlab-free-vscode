@@ -84,7 +84,8 @@ impl Session {
         files: &BTreeMap<String, String>,
         resolve: bool,
     ) -> Result<Reply<'_>> {
-        if files.len() > 16 {
+        // The empty scope marker is metadata, not one of the source files.
+        if files.len() > 16 + usize::from(files.get(":").is_some_and(String::is_empty)) {
             return Err("Limite de 16 fichiers de fonctions".into());
         }
         // A failed selection never commits its partial assignments.

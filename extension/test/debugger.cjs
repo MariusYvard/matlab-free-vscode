@@ -317,3 +317,93 @@ test('F11 and F5 use the sibling actually requested by Rust with the correct sou
         assert.deepEqual(events.filter(e=>e.event==='output').map(e=>e.body.output),['6\n'])
     }
 })
+
+test('Conditional stop, F11 and multiple return values follow debug049.m',async t=>{
+    const {dap,events,send}=setup(require('fs').readFileSync('../examples/debug049.m','utf8'))
+    t.after(()=>dap.dispose())
+    assert.equal((await send('initialize')).supportsConditionalBreakpoints,true)
+    await send('launch',{program:file})
+    const set=await send('setBreakpoints',{source:{path:file},breakpoints:[{line:3,condition:'k == 2'}]})
+    assert.equal(set.breakpoints[0].verified,true)
+    await send('configurationDone')
+    const line=async n=>assert.equal((await send('stackTrace')).stackFrames[0]?.line,n,events.at(-1).body?.description)
+    await send('continue')
+    await line(3)
+    assert.equal((await send('evaluate',{expression:'k'})).result,'2')
+    await send('stepIn')
+    await line(9)
+    assert.equal((await send('evaluate',{expression:'y'})).result,'2')
+    await send('stepOut')
+    await line(4)
+    const {variables}=await send('variables',{variablesReference:1})
+    assert.deepEqual(variables.map(v=>v.name).sort(),['base','gap','k','total'])
+    assert.equal((await send('evaluate',{expression:'total'})).result,'12')
+    assert.equal((await send('evaluate',{expression:'gap'})).result,'8')
+    await send('continue')
+    assert.equal(events.at(-1).event,'terminated')
+    assert.deepEqual(events.filter(e=>e.event==='output').map(e=>e.body.output),['11\n','9\n','12\n','8\n','13\n','7\n'])
+})
+
+test('Conditional breakpoints are read-only and short-circuit unknown operands',async t=>{
+    const {dap,events,send}=setup('x=0;\nfor k=1:4\nx=x+k;\nend\ndisp(x)')
+    t.after(()=>dap.dispose())
+    await send('launch',{program:file,stopOnEntry:false})
+    const broken=['x=7','system(1)','x(1)','x;disp(9)','x===2','x.y','x > 1 % ok','1e999','()','x ==','x'.repeat(257),'~'.repeat(65)+'x']
+    const source={path:file}
+    const {breakpoints}=await send('setBreakpoints',{source,breakpoints:[
+        ...broken.map(condition=>({line:3,condition})),{line:3,logMessage:'msg'},{line:3,hitCondition:'5'}
+    ]})
+    assert.ok(breakpoints.every(b=>!b.verified&&b.message))
+    await send('setBreakpoints',{source,breakpoints:[
+        {line:1,condition:'0 && absent'},
+        {line:3,condition:'k == 3 && (x + 2 * k >= 9e0 || absent)'}
+    ]})
+    await send('configurationDone')
+    assert.equal(events.at(-1).body.reason,'breakpoint')
+    assert.equal((await send('evaluate',{expression:'x'})).result,'3')
+    await send('setBreakpoints',{source,breakpoints:[]})
+    await send('continue')
+    assert.deepEqual(events.filter(e=>e.event==='output').map(e=>e.body.output),['10\n'])
+})
+
+test('Unsupported scalar conditions warn once and never halt or alter the script',async t=>{
+    const {dap,events,send}=setup('A=[1 2];\nfor k=1:4\ndisp(k)\nend')
+    t.after(()=>dap.dispose())
+    await send('launch',{program:file})
+    await send('setBreakpoints',{source:{path:file},breakpoints:[{line:3,condition:'A > 1'}]})
+    await send('configurationDone')
+    await send('continue')
+    assert.equal(events.at(-1).event,'terminated')
+    assert.equal(events.filter(e=>e.body?.category==='console').length,1)
+    assert.deepEqual(events.filter(e=>e.body?.category==='stdout').map(e=>e.body.output),['1\n','2\n','3\n','4\n'])
+})
+
+test('Sibling conditional breakpoint uses local arguments and preserves ignored and complex outputs',async t=>{
+    const {dap,events,send}=setup('x=2;\n[a,~,z]=helper048(x);\ndisp(a)',
+        'function [p,q,r]=helper048(x)\np=x+1;\nq=x-1;\nr=[x+3i x];\nend')
+    t.after(()=>dap.dispose())
+    await send('launch',{program:file})
+    const source={path:path.resolve('helper048.m')}
+    const b=await send('setBreakpoints',{source,breakpoints:[{line:3,condition:'p == x+1 && ~(x ~= 2)'}]})
+    assert.equal(b.breakpoints[0].verified,true)
+    await send('configurationDone')
+    await send('continue')
+    assert.equal(events.at(-1).body?.reason,'breakpoint',events.at(-1).body?.description)
+    assert.equal((await send('stackTrace')).stackFrames[0].source.path,source.path)
+    await send('stepOut')
+    assert.equal((await send('evaluate',{expression:'a'})).result,'3')
+    assert.match((await send('evaluate',{expression:'z'})).result,/2\+3i 2/)
+    assert.deepEqual((await send('variables',{variablesReference:1})).variables.map(v=>v.name).sort(),['a','x','z'])
+})
+
+test('Missing second output preserves both caller variables without replay',async t=>{
+    const d=await stopInside(t,['a=4;b=5;','[a,b]=fail049(a);','disp(a)','function [x,y]=fail049(q)',
+        'disp(999)','x=q+1;','end'].join('\n'),[5])
+    await d.next(5)
+    await d.send('continue')
+    assert.equal(d.events.at(-1).body.reason,'exception')
+    assert.equal((await d.send('evaluate',{frameId:1,expression:'a'})).result,'4')
+    assert.equal((await d.send('evaluate',{frameId:1,expression:'b'})).result,'5')
+    await d.next()
+    assert.equal(d.output().filter(s=>s==='999\n').length,1)
+})

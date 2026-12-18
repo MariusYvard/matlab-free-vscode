@@ -1,12 +1,39 @@
 import {promises as fs} from 'node:fs'
 import type {FileHandle} from 'node:fs/promises'
 
-// File offsets are absolute. No matrix-sized allocations, decompression or execution.
+import {createInflate} from 'node:zlib'
+import {inspectHdf} from './LargeHdf'
+
+// The decompressor reads at most 64 KiB of input per element. Stop at a
+// bounded prefix even for a very high compression ratio. A prefix never
+// implies verification of the full payload or the trailing checksum.
+async function prefix(data:Buffer,complete:boolean,stopped:()=>boolean){
+    const stream=createInflate({chunkSize:8192})
+    const chunks:Buffer[]=[]
+    let length=0
+    const chunksOfInput=async function*(){
+        for(let i=0;i<data.length;i+=1024)yield data.subarray(i,i+1024)
+    }
+    const {Readable}=await import('node:stream')
+    const source=Readable.from(chunksOfInput())
+    source.pipe(stream)
+    try{
+        for await(const part of stream){
+            if(stopped())throw Error('Cancelled')
+            const chunk=part as Buffer
+            chunks.push(chunk)
+            length+=chunk.length
+            if(length>=131072)return {bytes:Buffer.concat(chunks,131072),partial:true}
+        }
+        if(!complete)throw invalid()
+        return {bytes:Buffer.concat(chunks),partial:false}
+    }finally{source.destroy();stream.destroy()}
+}
 export interface LargeEntry {
     name:string,shape:number[],kind:string,complex:boolean,preview?:string
 }
 export interface LargeIndex {
-    entries:LargeEntry[],compressed:number,other:number,partial:boolean,readBytes:number
+    format?:'HDF5',inflated?:number,entries:LargeEntry[],compressed:number,other:number,partial:boolean,readBytes:number
 }
 const kinds=['unknown','cell','struct','object','char','sparse','double','single',
     'int8','uint8','int16','uint16','int32','uint32','int64','uint64']
@@ -22,19 +49,35 @@ async function index(file:FileHandle,stopped:()=>boolean){
     const size=before.size
     if(!before.isFile()||!Number.isSafeInteger(size))throw invalid()
     const report:LargeIndex={entries:[],compressed:0,other:0,partial:false,readBytes:0}
-    const read=async(at:number,len:number,limit=size)=>{
+    const readFile=async(at:number,len:number,limit=size)=>{
         if(stopped())throw Error('Cancelled')
-        if(len<0||len>8192||at<0||at+len>limit||limit>size)throw invalid()
+        if(len<0||len>65536||!Number.isSafeInteger(at)||!Number.isSafeInteger(len)||report.readBytes+len>2*1024*1024||at<0||at+len>limit||limit>size)throw invalid()
         const data=Buffer.alloc(len)
         if((await file.read(data,0,len,at)).bytesRead!==len)throw invalid()
         report.readBytes+=len
         return data
     }
-    const header=await read(0,128)
+    const header=await readFile(0,128)
+    const finish=async()=>{
+        const after=await file.stat()
+        if(size!==after.size||before.mtimeMs!==after.mtimeMs)throw Error('MAT · fichier modifié / file changed')
+        return report
+    }
+    if(header.toString('latin1',0,19)==='MATLAB 7.3 MAT-file'){
+        const index=await inspectHdf(readFile,size)
+        Object.assign(report,index,{format:'HDF5'})
+        return finish()
+    }
+    let packed:Buffer|undefined
+    const read=async(at:number,len:number,limit=size)=>{
+        if(!packed)return readFile(at,len,limit)
+        if(at<0||len<0||at+len>Math.min(limit,packed.length))throw invalid()
+        return packed.subarray(at,at+len)
+    }
     const marker=header.toString('latin1',126)
     const le=marker==='IM'
     if((!le&&marker!=='MI')||header.readUInt16LE(124)!==(le?256:1))
-        throw Error('Aperçu volumineux réservé à MAT niveau 5. Large file preview requires MAT Level 5. HDF5 v7.3 is not supported.')
+        throw Error('MAT v5 ou v7.3 attendu / expected MAT Level 5 or MATLAB 7.3')
     const u32=(buf:Buffer,i:number)=>le?buf.readUInt32LE(i):buf.readUInt32BE(i)
     async function tag(at:number,limit:number){
         const buf=await read(at,8,limit)
@@ -61,12 +104,29 @@ async function index(file:FileHandle,stopped:()=>boolean){
             default:throw invalid()
         }
     }
-    let pos=128
+    let pos=128,attempts=0
     for(let i=0;pos<size;i++){
-        if(i>=1024||report.readBytes>2*1024*1024){report.partial=true;break}
-        const top=await tag(pos,size)
+        if(i>=1024||report.readBytes>2*1024*1024-8192){report.partial=true;break}
+        packed=undefined
+        let top=await tag(pos,size)
         pos=top.next
-        if(top.kind===15){report.compressed++;continue}
+        let truncated=false
+        if(top.kind===15){
+            if(++attempts>16||report.readBytes+65536>2*1024*1024){report.compressed++;report.partial=true;continue}
+            try{
+                const data=await readFile(top.start,Math.min(top.len,65536),top.end)
+                const unpacked=await prefix(data,top.len===data.length,stopped)
+                packed=unpacked.bytes
+                truncated=unpacked.partial
+                top=await tag(0,truncated?0x100000008:packed.length)
+                if(top.kind!==14||top.start!==8||top.end<56)throw invalid()
+                report.inflated=(report.inflated??0)+1
+                if(truncated)report.partial=true
+            }catch(e){
+                if(stopped()||(e instanceof Error&&e.message==='Cancelled'))throw Error('Cancelled')
+                report.compressed++;report.partial=true;continue
+            }
+        }
         if(top.kind!==14||!top.len){report.other++;continue}
         const flags=await tag(top.start,top.end)
         if(flags.kind!==6||flags.len!==8)throw invalid()
@@ -96,6 +156,13 @@ async function index(file:FileHandle,stopped:()=>boolean){
             }
             return {values,next:field.next}
         }
+        if(truncated && packed){
+            const field=await tag(id.next,top.end)
+            const stride=widths[field.kind]
+            if(!stride||field.len!==rows*cols*stride)throw invalid()
+            // Keep the shape but never invent missing columns or an imaginary plane.
+            if(complex||field.start+((width-1)*rows+height)*stride>packed.length)continue
+        }
         const real=await plane(id.next)
         const imag=complex?await plane(real.next):undefined
         item.preview=Array.from({length:height},(_,row)=>real.values.map((col,j)=>{
@@ -103,7 +170,5 @@ async function index(file:FileHandle,stopped:()=>boolean){
             return col[row]+(im===undefined?'':(im.startsWith('-')?'':'+')+im+'i')
         }).join('\t')).join('\n')
     }
-    const after=await file.stat()
-    if(size!==after.size||before.mtimeMs!==after.mtimeMs)throw Error('MAT · fichier modifié / file changed')
-    return report
+    return finish()
 }

@@ -5,7 +5,7 @@ import { mask } from './CompatibilityScan'
 export type Procedure={
     name:string
     inputs:string[]
-    output:string
+    outputs:string[]
     steps:Step[]
 }
 
@@ -13,13 +13,31 @@ const variable=/^[A-Za-z]\w{0,62}$/
 const literal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
 const special=/\b(?:nargin|nargout|narginchk|nargoutchk|varargin|varargout|global|persistent|return|evalin|assignin|arguments|function_handle)\b/
 
+// Keep output positions, including discarded slots. Rust rejects duplicate
+// names, dangling separators and malformed targets, so never step past them.
+function outputList(text:string,allowIgnore=false){
+    if(variable.test(text))return [text]
+    if(!text.startsWith('[')||!text.endsWith(']'))return
+    const names=text.slice(1,-1).trim().split(/\s*,\s*|\s+/)
+    if(names.length>16)return
+    const seen=new Set<string>()
+    for(const name of names){
+        if(allowIgnore&&name==='~')continue
+        if(!variable.test(name)||seen.has(name))return
+        seen.add(name)
+    }
+    return names
+}
+
 // Parsing the function body is optional. Rejecting a shape here must not reject
 // otherwise runnable scripts. Rust still validates the original definitions.
 export function localFunction(lines:string[],first:number,end:number,
     parse:(text:string)=>{steps:Step[]}):Procedure|undefined {
-    const header=/^function\s+([A-Za-z]\w{0,62})\s*=\s*([A-Za-z]\w{0,62})\s*\(([^()]*)\)\s*;?\s*(?:%.*)?$/.exec(lines[first].trim())
+    const header=/^function\s+([A-Za-z]\w{0,62}|\[[^\]]+\])\s*=\s*([A-Za-z]\w{0,62})\s*\(([^()]*)\)\s*;?\s*(?:%.*)?$/.exec(lines[first].trim())
     if(!header||!/^end\s*;?\s*(?:%.*)?$/.test(lines[end].trim()))return
     const [,output,name,params]=header
+    const outputs=outputList(output)
+    if(!outputs)return
     const inputs=params.trim()?params.split(',').map(p=>p.trim()):[]
     if(inputs.length>16||inputs.some(p=>!variable.test(p))||new Set(inputs).size!==inputs.length)return
     const body=lines.slice(first+1,end).join('\n')
@@ -34,7 +52,7 @@ export function localFunction(lines:string[],first:number,end:number,
     try{
         const {steps}=parse(body)
         for(const s of steps)if(s.line)s.line+=first+1
-        return {name,inputs,output,steps}
+        return {name,inputs,outputs,steps}
     }catch{return}
 }
 
@@ -42,7 +60,7 @@ export function localFunction(lines:string[],first:number,end:number,
 // inputs via the binary matrix protocol. A literal is parsed by Rust as well.
 export function assignment(step:Step){
     if(step.op||step.code.includes('\n'))return
-    return /^\s*([A-Za-z]\w{0,62})\s*=\s*([A-Za-z]\w{0,62})\s*\(([^()]*)\)\s*;\s*(?:%.*)?$/.exec(step.code)
+    return /^\s*([A-Za-z]\w{0,62}|\[[^\]]+\])\s*=\s*([A-Za-z]\w{0,62})\s*\(([^()]*)\)\s*;\s*(?:%.*)?$/.exec(step.code)
 }
 export function directCall(step:Step,locals:Map<string,Procedure>,vars:WorkspaceVar[]){
     const match=assignment(step)
@@ -50,6 +68,8 @@ export function directCall(step:Step,locals:Map<string,Procedure>,vars:Workspace
     const [,target,name,params]=match
     const fn=locals.get(name)
     if(!fn||vars.some(v=>v.name===name))return
+    const targets=outputList(target,true)
+    if(!targets||targets.length>fn.outputs.length)return
     const args=params.trim()?params.split(',').map(p=>p.trim()):[]
     if(args.length!==fn.inputs.length)return
     const initializers:string[]=[],copies:{from:string,to:string}[]=[]
@@ -65,5 +85,5 @@ export function directCall(step:Step,locals:Map<string,Procedure>,vars:Workspace
             !/^\d+ × \d+$/.test(v.size)||(bytes+=v.bytes)>4*1024*1024)return
         copies.push({from:arg,to:input})
     }
-    return {fn,target,copies,init:initializers.join('\n')}
+    return {fn,targets,copies,init:initializers.join('\n')}
 }

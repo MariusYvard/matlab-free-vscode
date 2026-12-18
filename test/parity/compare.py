@@ -77,6 +77,8 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 46)):
     groups['scripts046'] = 'workspace046 default046 gain046 calibrated046 counts046 forwarded046'
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 47)):
     groups['scripts047'] = 'sorted047 order047 rows047 rowOrder047 matches047 lengths047 positions047'
+if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 49)):
+    groups['scripts049'] = 'concat049 cells049 fields049 runs049 raw049 ws049 delims049'
 results = {}
 
 def compare(name, expected, actual):

@@ -1923,6 +1923,16 @@ impl Network {
         }
     }
     fn step(&mut self, x: &mut [f64], t: f64, end: f64, stiff: bool) -> Result<()> {
+        self.interval(x, t, end, stiff, false)
+    }
+    fn interval(
+        &mut self,
+        x: &mut [f64],
+        t: f64,
+        end: f64,
+        stiff: bool,
+        sampled_start: bool,
+    ) -> Result<()> {
         let h = end - t;
         if let (Some(plan), Some(solver)) = (&self.coupled, &mut self.implicit) {
             let event = t + h / 2.;
@@ -1936,13 +1946,18 @@ impl Network {
             if let Some(plan) = &self.coupled {
                 let event = t + h / 2.;
                 return advance(x, h, |fraction, state, dx| {
-                    plan.eval(
-                        &self.blocks,
-                        &mut self.values,
-                        state,
-                        t + fraction * h,
-                        event,
-                    );
+                    // A fixed-grid continuous plan does not latch discrete state.
+                    // Reuse only the right-limit sample, never an intermediate
+                    // stage, adaptive trial, or a discontinuity inside a step.
+                    if !sampled_start || fraction != 0. {
+                        plan.eval(
+                            &self.blocks,
+                            &mut self.values,
+                            state,
+                            t + fraction * h,
+                            event,
+                        );
+                    }
                     plan.rhs(&self.blocks, &self.values, state, dx);
                 });
             }
@@ -2176,8 +2191,15 @@ pub(crate) fn simulate_into(
     }
     let adaptive = system["solver"] == "adaptive";
     let mut solver = crate::adaptive::Integrator::new(4);
+    let stops: Vec<_> = model
+        .blocks
+        .iter()
+        .filter(|b| matches!(b.op, Op::Stop))
+        .map(|b| b.inputs[0])
+        .collect();
     let mut count = 0;
     for (sample, &t) in time.iter().enumerate() {
+        let sampled = start;
         let mut integrate = |from, to| {
             if let Some(locator) = &mut relays {
                 locator.advance(&mut model, &mut x, from, to, &mut solver)
@@ -2190,7 +2212,15 @@ pub(crate) fn simulate_into(
                     |v| *v,
                 )
             } else {
-                model.step(&mut x, from, to, stiff)
+                // If rounding moves the midpoint onto the next discontinuity,
+                // retain the original event-side selection.
+                model.interval(
+                    &mut x,
+                    from,
+                    to,
+                    stiff,
+                    from == sampled && from + (to - from) / 2. < to,
+                )
             }
         };
         // Split each interval at discontinuities, sample the right limit.
@@ -2218,11 +2248,7 @@ pub(crate) fn simulate_into(
             values.push(model.values[*source])
         }
         count += 1;
-        if model
-            .blocks
-            .iter()
-            .any(|b| matches!(b.op, Op::Stop) && model.values[b.inputs[0]] != 0.)
-        {
+        if stops.iter().any(|&i| model.values[i] != 0.) {
             break;
         }
     }

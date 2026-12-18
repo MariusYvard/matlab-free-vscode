@@ -50,3 +50,44 @@ export async function additionalSource(uri:Uri,name:string){
         if(text!==undefined)return {target,text}
     }
 }
+
+// Keep names as identifiers until the last step. Never concatenate a MATLAB
+// expression or a path received from the worker into a filesystem path.
+export const projectIdentifier=/^[A-Za-z]\w{0,62}(?:\.[A-Za-z]\w{0,62}){0,4}$/
+async function descend(base:Uri,parts:string[]){
+    let dir=base
+    try{
+        for(const part of parts){
+            dir=Uri.joinPath(dir,part)
+            if((await workspace.fs.stat(dir)).type!==FileType.Directory)return
+        }
+        return dir
+    }catch{return}
+}
+export async function specialDirs(file:Uri,qualifier?:string){
+    if(!workspace.isTrusted||file.scheme!=='file'||file.authority||!workspace.getWorkspaceFolder(file))return []
+    const here=Uri.joinPath(file,'..')
+    if(!qualifier){
+        const dir=await descend(here,['private'])
+        return dir?[dir]:[]
+    }
+    if(!projectIdentifier.test(qualifier))return []
+    const parts=qualifier.split('.').map(x=>'+'+x)
+    if(parts.length>4)return []
+    const dirs:Uri[]=[]
+    for(const root of [here,...await searchDirs(file)]){
+        const dir=await descend(root,parts)
+        if(dir)dirs.push(dir)
+    }
+    return dirs
+}
+
+export async function specialSource(file:Uri,name:string){
+    if(!projectIdentifier.test(name))return
+    const parts=name.split('.'),leaf=parts.pop()!
+    for(const dir of await specialDirs(file,parts.join('.'))){
+        const target=Uri.joinPath(dir,leaf+'.m')
+        const text=await readSource(target)
+        if(text!==undefined)return {text,target}
+    }
+}

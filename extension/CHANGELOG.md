@@ -1,5 +1,12 @@
 # Historique
 
+## 0.49.0
+
+- Debug supported multi-output calls and stop on scalar conditions. Navigate and execute qualified packages and private helpers in trusted local projects.
+- Run a subset of TestCase methods and function-based tests with per-test setup and teardown. Use strcat and strsplit on character vectors.
+- Preview selected compressed Level 5 variables and numeric HDF5 v7.3 arrays in large local files. Reuse unchanged product rows and the first RK4 stage on eligible fixed steps.
+- En français, le débogueur accepte plusieurs sorties et des conditions scalaires. Les projets locaux peuvent résoudre des fonctions dans +nom et private. Le panneau Tests reconnaît certaines classes et étapes de préparation et de nettoyage. Les grands fichiers MAT bénéficient de nouveaux aperçus en lecture seule.
+
 ## 0.48.0
 
 - Step into supported local and neighboring MATLAB functions, inspect each stack frame and return to the caller.

@@ -47,7 +47,7 @@ jobs:
           python ../test/check_vsix.py $version win32-x64 --smoke
           if ($LASTEXITCODE) { exit 1 }
           $env:MFV_EXPECT = 'native'
-          node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs
+          node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs test/mat049.cjs test/hdf049.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: matlab-free-vscode-win32-x64-${{ github.sha }}
@@ -87,7 +87,7 @@ jobs:
           npm ci
           npm run package:native
           python ../test/check_vsix.py "$(node -p "require('./package.json').version")" "$EXPECTED_TARGET" --smoke
-          MFV_EXPECT=native node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs
+          MFV_EXPECT=native node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs test/mat049.cjs test/hdf049.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: matlab-free-vscode-${{ matrix.target }}-${{ github.sha }}

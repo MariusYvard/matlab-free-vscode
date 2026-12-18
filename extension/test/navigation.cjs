@@ -24,7 +24,7 @@ function load(file){
     const code=buildSync({entryPoints:[path.resolve(__dirname,'../src',file+'.ts')],platform:'node',bundle:true,
         external:['vscode'],write:false}).outputFiles[0].text
     const mod={exports:{}}
-    new Function('module','require',code)(mod,key=>key==='vscode'?host:require(key))
+    new Function('module','require','__dirname',code)(mod,key=>key==='vscode'?host:require(key),path.resolve(process.env.MFV_TEST_OUT||'out'))
     return mod.exports
 }
 const {activeCall,parameters,declarations}=load('Navigation')
@@ -97,7 +97,8 @@ function providerFixture(){
         },
         async stat(uri){
             if(docs.has(uri.path))return {type:1,size:Buffer.byteLength(docs.get(uri.path))}
-            if(['/root/math','/root/alt'].includes(uri.path))return {type:2}
+            if(['/root/math','/root/alt','/root/+lab','/root/+lab/+signal','/root/private','/root/+lab/private'].includes(uri.path))return {type:2}
+            if(uri.path==='/root/+link')return {type:66}
             throw Error(uri.path)
         },
         async readFile(uri){reads.push(uri.path);return Buffer.from(docs.get(uri.path))}
@@ -113,8 +114,59 @@ function providerFixture(){
     const token={isCancellationRequested:false}
     const ref=(includeDeclaration=true)=>hooks.registerReferenceProvider.provideReferences(doc,pos,{includeDeclaration},token)
     const rename=(name='multiplyGain',file=doc)=>hooks.registerRenameProvider.provideRenameEdits(file,pos,name,token)
-    return {docs,open,reads,token,ref,rename,doc}
+    return {docs,open,reads,token,ref,rename,doc,hooks}
 }
+
+test('project • private precedence and qualified definitions without following directory links',async()=>{
+    const {docs,doc,token,hooks}=providerFixture()
+    const {specialSource}=load('ProjectPath')
+    docs.set('/root/+lab/+signal/gain.m','function y=gain(x)\ny=x*3;\nend')
+    docs.set('/root/private/gain.m','function y=gain(x)\ny=x*2;\nend')
+    docs.set('/root/gain.m','function y=gain(x)\ny=x;\nend')
+    docs.set('/root/+link/gain.m','function y=gain(x)\ny=x;\nend')
+    const define=async(source,at)=>{
+        docs.set(doc.uri.path,source)
+        const loc=await hooks.registerDefinitionProvider.provideDefinition(doc,new host.Position(0,at),token)
+        return loc?.uri.path
+    }
+    assert.equal(await define('result=lab.signal.gain(7);',20),'/root/+lab/+signal/gain.m')
+    assert.equal(await define('result=gain(7);',9),'/root/private/gain.m')
+    assert.equal(await define('lab=1;result=lab.signal.gain(7);',26),undefined)
+    assert.deepEqual(activeCall('a=lab.signal.gain(3,'),{name:'lab.signal.gain',index:1})
+    for(const bad of ['link.gain','../gain','lab..gain','lab/gain','lab.signal.gain.m','a.b.c.d.e.f'])
+        assert.equal(await specialSource(doc.uri,bad),undefined)
+    workspace.isTrusted=false
+    assert.equal(await specialSource(doc.uri,'lab.signal.gain'),undefined)
+})
+
+test('project • resolver binds private sources to their caller, including a package',async()=>{
+    const {docs,doc}=providerFixture()
+    const {projectResolver}=load('RustTools')
+    const resolve=projectResolver(doc.uri)
+    docs.set('/root/+lab/apply.m','function y=apply(x)\ny=gain(x);\nend')
+    docs.set('/root/private/gain.m','function y=gain(x)\ny=x*2;\nend')
+    docs.set('/root/+lab/private/gain.m','function y=gain(x)\ny=x*5;\nend')
+    assert.equal((await resolve.scoped('gain')).key,':gain')
+    assert.equal((await resolve.scoped('lab.apply')).key,'lab.apply')
+    assert.deepEqual(await resolve.scoped('lab.apply:gain'),{key:'lab.apply:gain',body:docs.get('/root/+lab/private/gain.m')})
+})
+
+test('project • packaged worker resolves two private files with the same name and two package outputs',async t=>{
+    const {docs,doc}=providerFixture()
+    const {projectResolver}=load('RustTools')
+    const {RustSession}=load('RustSession')
+    const session=new RustSession()
+    t.after(()=>session.dispose())
+    docs.set('/root/+lab/apply.m','function [y,original]=apply(x)\ny=gain(x);\noriginal=x;\nend')
+    docs.set('/root/private/gain.m','function y=gain(x)\ny=x*2;\nend')
+    docs.set('/root/+lab/private/gain.m','function y=gain(x)\ny=x*5;\nend')
+    const run=source=>session.project(source,projectResolver(doc.uri))
+    const source='direct=gain(6); [scaled,original]=lab.apply(6); assert(original==6); disp(scaled+direct);'
+    assert.equal((await run(source)).text,'42\n')
+    docs.delete('/root/private/gain.m')
+    await assert.rejects(run('direct=100; gain(6);'))
+    assert.equal((await run('disp(direct)')).text,'12\n')
+})
 
 test('references • closed callers, handles and declaration, excluding shadowed names, fields, comments, strings and links',async()=>{
     const {ref,reads,open}=providerFixture()

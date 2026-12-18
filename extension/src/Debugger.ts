@@ -10,6 +10,7 @@ import { projectResolver, showFigures } from './RustTools'
 import { assignment, directCall, localFunction, type Procedure } from './DebugFunctions'
 import { mask } from './CompatibilityScan'
 import { readSource } from './ProjectPath'
+import { breakpoint, type Breakpoint } from './DebugCondition'
 
 type Range = {real:Float64Array,imag?:Float64Array,index:number}
 type Request = {seq:number,command:string,arguments?:any}
@@ -81,7 +82,7 @@ class Frame {
     pc=0
     ranges=new Map<number,Range>()
     turns=new Map<number,number>()
-    constructor(readonly id:number,public steps:Step[]=[],readonly fn?:Procedure,readonly target?:string,
+    constructor(readonly id:number,public steps:Step[]=[],readonly fn?:Procedure,readonly targets?:string[],
         readonly sibling?:Sibling){}
 }
 
@@ -94,7 +95,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private readonly locals=new Map<string,Procedure>()
     private readonly innerLines=new Set<number>()
     private innerBreak=false
-    private readonly siblingLines=new Map<string,Set<number>>()
+    private readonly siblingLines=new Map<string,Map<number,Breakpoint>>()
     private get inside(){return this.innerBreak||this.siblingLines.size>0}
     private get breakpoints(){
         return this.current.sibling?this.siblingLines.get(this.current.fn!.name):this.lines
@@ -111,7 +112,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private file?:vscode.TextDocument
     private version=0
     private state:'starting'|'stopped'|'running'|'ended'='starting'
-    private lines=new Set<number>()
+    private lines=new Map<number,Breakpoint>()
     private configured=false
     private stopOnEntry=true
     private pause=false
@@ -125,6 +126,31 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             line:frame.steps[Math.min(frame.pc,frame.steps.length-1)]?.line??1,column:1}
     }
     private get location(){return this.where(this.current)}
+    private async shouldStop(point:Breakpoint){
+        if(!point.test)return true
+        const frame=this.current
+        const values=new Map<string,number>()
+        try{
+            const result=await point.test(async name=>{
+                if(values.has(name))return values.get(name)!
+                const v=frame.vars.find(item=>item.name===name)
+                if(v?.class!=='double'||v.size!=='1 × 1')throw Error('Not a real scalar')
+                const {real,imag}=await frame.engine.getMatrix(name)
+                if(imag||!Number.isFinite(real[0]))throw Error('Not a finite real scalar')
+                values.set(name,real[0])
+                return real[0]
+            })
+            return !!result
+        }catch{
+            if(!point.warned&&!this.ended()){
+                point.warned=true
+                this.event('output',{category:'console',...this.location,output:local(
+                    'Condition ignorée. Vérifiez les noms et utilisez des scalaires double réels finis.\n',
+                    'Condition skipped. Check names and use finite real double scalars.\n')})
+            }
+            return false
+        }
+    }
     private stop(reason:string,description?:string){
         this.state='stopped'
         this.event('stopped',{reason,description,threadId:1,allThreadsStopped:true})
@@ -227,7 +253,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         let next=this.pc+1, code=step.code, test=false
         const atomic=step.atomic
         if(atomic&&!once&&!this.inside&&!this.ranges.has(this.pc)&&!this.turns.has(this.pc)&&
-            !this.steps.slice(next,atomic.after).some(s=>this.breakpoints?.has(s.line))){
+            !this.steps.slice(this.pc,atomic.after).some(s=>this.breakpoints?.has(s.line))){
             // Preserve full-speed execution when continuing past a block.
             code=atomic.code
             next=atomic.after
@@ -306,8 +332,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         if((!external&&!this.locals.size)||this.frames.length>=8)return false
         const call=directCall(step,external?new Map([[external.fn.name,external.fn]]):this.locals,this.current.vars)
         if(!call)return false
-        const {fn,target,copies,init}=call
-        const frame=new Frame(++this.lastFrame,fn.steps,fn,target,external)
+        const {fn,targets,copies,init}=call
+        const frame=new Frame(++this.lastFrame,fn.steps,fn,targets,external)
         try{
             for(const {from,to} of copies){
                 if(this.ended())return false
@@ -331,16 +357,35 @@ export class ScriptDebugger implements vscode.DebugAdapter {
 
     private async leave(){
         const frame=this.current, caller=this.frames[this.frames.length-2]
-        const name=frame.fn!.output
-        const value=frame.vars.find(v=>v.name===name)
-        if(!value||!value.bytes||!['double','complex double'].includes(value.class)||
-            !/^\d+ × \d+$/.test(value.size))throw Error(local(
-                'Sortie numérique double attendue. Relancez sans entrer dans la fonction.',
-                'Expected a double output. Restart without stepping into the function.'))
-        // Never replay the original call, including after an error in the body.
-        const m=await frame.engine.getMatrix(name)
-        await caller.engine.setMatrix(frame.target!,m.rows,m.cols,m.real,m.imag)
-        const result=await caller.engine.project('% workspace'+this.definitions,projectResolver(this.file!.uri),true)
+        const outputs=frame.targets!.map((target,index)=>{
+            const name=frame.fn!.outputs[index]
+            const value=frame.vars.find(v=>v.name===name)
+            if(!value||target!=='~'&&(!value.bytes||!['double','complex double'].includes(value.class)||
+                !/^\d+ × \d+$/.test(value.size)))throw Error(local(
+                    'Sortie numérique double attendue. Relancez sans entrer dans la fonction.',
+                    'Expected a double output. Restart without stepping into the function.'))
+            return {target,name}
+        }).filter(o=>o.target!=='~')
+        // A single binary put is atomic. For multiple outputs, stage binary
+        // values under private names then commit all destinations in one Rust
+        // transaction. Never replay a body, even if a later transfer fails.
+        const staged:string[]=[],assignments:string[]=[]
+        let result
+        try{
+            for(const {target,name} of outputs){
+                const m=await frame.engine.getMatrix(name)
+                const key=outputs.length===1?target:'mfvDebug'+randomUUID().replace(/-/g,'')
+                await caller.engine.setMatrix(key,m.rows,m.cols,m.real,m.imag)
+                if(key!==target){
+                    staged.push(key)
+                    assignments.push(target+'='+key+';','clear '+key)
+                }
+            }
+            result=await caller.engine.call('run',assignments.join('\n')||'% workspace')
+        }catch(error){
+            if(staged.length&&!this.ended())await caller.engine.call('run',staged.map(k=>'clear '+k).join('\n'))
+            throw error
+        }
         caller.vars=(isFigureFrame(result)?readFigures(result).report:result).vars
         caller.previews.clear()
         caller.pc++
@@ -348,12 +393,17 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         frame.engine.dispose()
     }
 
-    private async run(mode:string){
+    private async run(mode:string,checkEntry=false){
         const depth=this.frames.length
         const once=mode==='next'||mode==='stepIn'
         this.state='running'
         this.pause=false
         try{
+            if(checkEntry){
+                const point=this.lines.get(this.steps[0].line)
+                if(point&&await this.shouldStop(point)&&!this.ended())return this.stop('breakpoint')
+                if(this.ended())return
+            }
             while(this.pc<this.steps.length){
                 if(this.changed())
                     throw Error(local('Script modifié ou fermé. Relancez le débogage.','Script edited or closed. Restart debugging.'))
@@ -377,7 +427,9 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     }else break
                 }
                 if(this.pc===this.steps.length)break
-                if(this.breakpoints?.has(this.steps[this.pc].line))return this.stop('breakpoint')
+                const point=this.breakpoints?.get(this.steps[this.pc].line)
+                if(point&&await this.shouldStop(point)&&!this.ended())return this.stop('breakpoint')
+                if(this.ended())return
                 if(this.pause)return this.stop('pause')
                 if(mode==='stepIn'||mode==='next'&&this.frames.length<=depth||
                     mode==='stepOut'&&this.frames.length<depth)return this.stop('step')
@@ -402,7 +454,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             switch(req.command){
                 case 'initialize':
                     return reply({supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
-                        supportsEvaluateForHovers:true})
+                        supportsEvaluateForHovers:true,supportsConditionalBreakpoints:true})
                 case 'launch':
                     await this.launch(a.program)
                     if(this.ended())return
@@ -414,7 +466,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     const match=file&&this.file&&resolve(file)===resolve(this.file.fileName)
                     const available=new Set(match?[...this.frames[0].steps.map(s=>s.line).filter(Boolean),...this.innerLines]:[])
                     const name=file&&basename(file,'.m')
-                    const selected=new Set<number>()
+                    const selected=new Map<number,Breakpoint>()
                     if(match){this.lines.clear();this.innerBreak=false}
                     const sibling=!match&&this.file&&name&&resolve(file)===resolve(this.file.fileName,'..',name+'.m')
                     if(sibling){
@@ -425,15 +477,18 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                         }
                     }
                     const breakpoints=(a.breakpoints??[]).map((b:any)=>{
-                        const verified=available.has(b.line)&&!b.condition&&!b.hitCondition&&!b.logMessage
-                        if(verified){
-                            if(match)this.lines.add(b.line)
-                            else selected.add(b.line)
+                        const point=breakpoint(b.condition)
+                        const verified=available.has(b.line)&&!!point&&!b.hitCondition&&!b.logMessage
+                        if(verified&&point){
+                            if(match)this.lines.set(b.line,point)
+                            else selected.set(b.line,point)
                             if(match&&this.innerLines.has(b.line))this.innerBreak=true
                         }
-                        return {line:b.line,verified,message:verified?undefined:local(
-                            'Choisissez le début d’une instruction du script, sans condition.',
-                            'Choose the start of a script statement without a condition.')}
+                        return {line:b.line,verified,message:verified?undefined:!point?local(
+                            'Condition scalaire attendue, par exemple k == 3 && x > 0. Aucun appel de fonction.',
+                            'Expected a scalar condition such as k == 3 && x > 0. No function calls.'):local(
+                            'Choisissez le début d’une instruction, sans compteur ni message.',
+                            'Choose a statement start without a hit count or log message.')}
                     })
                     if(sibling&&selected.size)this.siblingLines.set(name,selected)
                     return reply({breakpoints})
@@ -444,8 +499,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     if(!this.configured&&!this.ended()){
                         this.configured=true
                         if(this.stopOnEntry)this.stop('entry')
-                        else if(this.lines.has(this.steps[0].line))this.stop('breakpoint')
-                        else void this.run('continue')
+                        else return this.run('continue',true)
                     }
                     return
                 case 'threads':return reply({threads:[{id:1,name:'MATLAB Free'}]})

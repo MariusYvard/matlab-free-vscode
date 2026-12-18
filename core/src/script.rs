@@ -183,6 +183,8 @@ struct Class<'a> {
 }
 
 struct Parser<'a> {
+    // Loaded file token spans. Only the VS Code resolver opts into private scopes.
+    sources: Vec<(usize, usize, &'a str)>,
     cache: &'a mut crate::cache::Cache,
     classes: BTreeMap<&'a str, Class<'a>>,
     loops: usize,
@@ -594,6 +596,20 @@ impl<'a> Parser<'a> {
         Ok(V::Cells(rows, cols, column_major))
     }
 
+    fn qualified(&mut self, first: &str) -> Result<String> {
+        let mut name = first.to_owned();
+        let mut depth = 0;
+        while self.take(".") {
+            depth += 1;
+            if depth > 4 {
+                return Err("Quatre niveaux de package maximum".into());
+            }
+            name.push('.');
+            name.push_str(self.ident()?);
+        }
+        Ok(name)
+    }
+
     fn expr(&mut self, min: u8, block: bool) -> Result<V> {
         self.depth += 1;
         if self.depth > 64 {
@@ -630,6 +646,12 @@ impl<'a> Parser<'a> {
                 V::Text(s[1..s.len() - 1].replace(&quote.repeat(2), quote))
             }
             _ if self.vars.contains_key(s) => self.vars[s].clone(),
+            _ if self.peek() == "." && valid_name(s) => {
+                let name = self.qualified(s)?;
+                self.expect("(")?;
+                let args = self.args()?;
+                self.invoke(&name, args, 1)?.remove(0)
+            }
             _ if valid_name(s) && self.take("(") => {
                 let args = self.args()?;
                 self.invoke(s, args, 1)?.remove(0)
@@ -1235,6 +1257,7 @@ pub(crate) fn run(
     cache: &mut crate::cache::Cache,
 ) -> Result<Output> {
     let mut p = Parser {
+        sources: Vec::new(),
         cache,
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
@@ -1258,7 +1281,14 @@ pub(crate) fn run(
     let stop = p.definitions()?;
     // Append only validated function bodies. Their token indices share the same
     // table as local functions, but script execution still stops at the original boundary.
+    let scoped = files.get(":").is_some_and(String::is_empty);
+    if scoped {
+        p.sources.push((0, p.t.len(), ""));
+    }
     for (name, src) in files {
+        if scoped && name == ":" {
+            continue;
+        }
         if let Some(c) = src.strip_prefix("#mfv-mex-c\n") {
             if !valid_name(name) {
                 return Err("Nom de passerelle invalide".into());
@@ -1271,7 +1301,18 @@ pub(crate) fn run(
         }
         let mut tokens = lex(src.trim_start_matches('\u{feff}'))?;
         let initial = tokens.iter().position(|t| t.s != "\n").unwrap_or(0);
-        if !matches!(tokens[initial].s, "function" | "classdef") || !valid_name(name) {
+        let qualified = if scoped {
+            name.rsplit_once(':')
+                .map_or(name.as_str(), |(_, leaf)| leaf)
+        } else {
+            name.as_str()
+        };
+        let leaf = qualified.rsplit('.').next().unwrap();
+        if !matches!(tokens[initial].s, "function" | "classdef")
+            || qualified.split('.').count() > 5
+            || !qualified.split('.').all(valid_name)
+            || (leaf != name && tokens[initial].s == "classdef")
+        {
             return Err(format!("{name}.m : fichier de fonction attendu"));
         }
         if p.t.len() + tokens.len() > 100_000 {
@@ -1279,9 +1320,28 @@ pub(crate) fn run(
         }
         let start = p.t.len();
         p.t.append(&mut tokens);
+        if scoped {
+            p.sources.push((start, p.t.len(), name));
+        }
         if p.t[start + initial].s == "classdef" {
             p.at = start + initial + 1;
             p.read_class(name).map_err(|e| format!("{name}.m — {e}"))?;
+            continue;
+        }
+        // A qualified file never publishes its unqualified name. Two packages
+        // may each contain gain.m, as may the caller's own directory.
+        if leaf != name {
+            let outer = std::mem::take(&mut p.functions);
+            p.read_definitions(start + initial, true)
+                .map_err(|e| format!("{name}.m — {e}"))?;
+            let Some(f) = p.functions.remove(leaf) else {
+                return Err(format!("Fonction {leaf} absente de {name}.m"));
+            };
+            if !p.functions.is_empty() {
+                return Err(format!("{name}.m — fonction unique attendue"));
+            }
+            p.functions = outer;
+            p.functions.insert(name, f);
             continue;
         }
         p.read_definitions(start + initial, true)

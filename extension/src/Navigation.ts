@@ -1,6 +1,6 @@
 import * as vs from 'vscode'
 import {mask} from './CompatibilityScan'
-import {readSource, searchDirs} from './ProjectPath'
+import {readSource, searchDirs, specialDirs, projectIdentifier} from './ProjectPath'
 import {checkRename,search} from './FunctionSearch'
 
 type Decl={name:string, signature:string, start:number, help:string}
@@ -23,7 +23,7 @@ export function activeCall(code:string){
         const c=code[i]
         if('([{'.includes(c)){
             let name:string|undefined
-            if(c==='(')name=/(?:^|[^\w.])([a-zA-Z]\w*)\s*$/.exec(code.slice(Math.max(0,i-280),i))?.[1]
+            if(c==='(')name=/(?:^|[^\w.])([a-zA-Z]\w*(?:\.[a-zA-Z]\w*){0,4})\s*$/.exec(code.slice(Math.max(0,i-340),i))?.[1]
             stack.push({name,index:0})
         }else if(')]}'.includes(c))stack.pop()
         else if(c===','&&stack.length)stack[stack.length-1].index++
@@ -53,20 +53,28 @@ function position(text:string,offset:number){
     return new vs.Position(lines.length-1,lines[lines.length-1].length)
 }
 const identifier=/^[a-zA-Z]\w{0,255}$/
-function word(doc:vs.TextDocument,pos:vs.Position){
+function word(doc:vs.TextDocument,pos:vs.Position,allowPackage=false){
     const range=doc.getWordRangeAtPosition(pos,/[a-zA-Z]\w*/g)
     if(!range)return
-    const name=doc.getText(range),offset=doc.offsetAt(range.start)
+    let name=doc.getText(range)
+    const offset=doc.offsetAt(range.start)
     const code=mask(doc.getText())
-    if(!identifier.test(name)||code.slice(offset,offset+name.length)!==name||code[offset-1]==='.')return
+    if(!identifier.test(name)||code.slice(offset,offset+name.length)!==name)return
     const isCall=/^\s*\(/.test(code.slice(offset+name.length))||code[offset-1]==='@'
+    if(code[offset-1]==='.'){
+        if(!allowPackage||!isCall)return
+        const prefix=/(?:^|[^\w.])((?:[a-zA-Z]\w*\.){1,4})$/.exec(code.slice(Math.max(0,offset-258),offset))?.[1]
+        if(!prefix||!projectIdentifier.test(prefix+name))return
+        name=prefix+name
+    }
     if(!isCall&&!declarations(doc.getText(),code).some(d=>d.start===offset))return
     return name
 }
 const bounded=(doc:vs.TextDocument)=>doc.lineCount<50000&&doc.getText().length<=1024*1024
-async function dirs(uri:vs.Uri){
+async function dirs(uri:vs.Uri,qualifier?:string){
     if(!vs.workspace.isTrusted||uri.scheme!=='file'||uri.authority)return []
-    return [vs.Uri.joinPath(uri,'..'),...await searchDirs(uri)]
+    const special=await specialDirs(uri,qualifier)
+    return qualifier?special:[...special,vs.Uri.joinPath(uri,'..'),...await searchDirs(uri)]
 }
 async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken){
     const code=mask(text)
@@ -75,15 +83,17 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(own.length>1)return
     if(own.length)return {...own[0],uri:file,at:position(text,own[0].start),source:text,
         primary:defs[0]===own[0]&&/^\s*function\b/.test(code)}
-    for(const dir of await dirs(file)){
+    const parts=name.split('.'),leaf=parts.pop()!
+    if(parts.length&&new RegExp('\\b'+parts[0]+'\\s*(?:\\.[a-zA-Z]\\w*\\s*)*=(?!=)').test(code))return
+    for(const dir of await dirs(file,parts.join('.'))){
         if(token.isCancellationRequested)return
-        const uri=vs.Uri.joinPath(dir,name+'.m')
+        const uri=vs.Uri.joinPath(dir,leaf+'.m')
         const source=await readSource(uri)
         if(source===undefined)continue
         const code=mask(source)
         const declarationsHere=declarations(source,code)
         const fn=declarationsHere[0]
-        if(fn?.name===name&&/^\s*function\b/.test(code)&&!declarationsHere.slice(1).some(d=>d.name===name))
+        if(fn?.name===leaf&&/^\s*function\b/.test(code)&&!declarationsHere.slice(1).some(d=>d.name===leaf))
             return {...fn,uri,at:position(source,fn.start),source,primary:true}
         return
     }
@@ -98,7 +108,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
         languages.registerDefinitionProvider('matlab',{
             async provideDefinition(doc,pos,token){
                 if(!bounded(doc))return
-                const name=word(doc,pos)
+                const name=word(doc,pos,true)
                 if(!name)return
                 const fn=await resolve(doc,name,token)
                 if(fn)return new vs.Location(fn.uri,fn.at)
@@ -151,8 +161,10 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     item.sortText='0'+name
                     items.set(name,item)
                 }
-                for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
-                for(const dir of await dirs(doc.uri)){
+                const qualifier=/(?:^|[^\w.])([a-zA-Z]\w*(?:\.[a-zA-Z]\w*){0,3})\.\w*$/.exec(
+                    doc.getText().slice(Math.max(0,doc.offsetAt(pos)-330),doc.offsetAt(pos)))?.[1]
+                if(!qualifier)for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
+                for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break
                     const files=await workspace.fs.readDirectory(dir).then(v=>v,()=>[])
                     for(const [file,type] of files.slice(0,4096)){
@@ -163,7 +175,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 }
                 return [...items.values()]
             }
-        }),
+        },'.'),
         languages.registerSignatureHelpProvider('matlab',{
             async provideSignatureHelp(doc,pos,token){
                 if(!bounded(doc))return

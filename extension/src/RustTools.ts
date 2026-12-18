@@ -1,5 +1,5 @@
 import {inspectLargeMat} from './LargeMat'
-import {additionalSource} from './ProjectPath'
+import {additionalSource, specialSource, projectIdentifier} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
 import { randomBytes } from 'node:crypto'
@@ -308,7 +308,8 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     const index=await inspectLargeMat(uri.fsPath,()=>closed)
                     if(closed)return
                     const fr=vscode.env?.language?.startsWith('fr')??true
-                    const summary=fr?'Lecture partielle · MAT niveau 5 · aperçu 8 × 6 maximum · import indisponible':'Partial read · MAT Level 5 · preview up to 8 × 6 · import unavailable'
+                    const label=index.format?'MAT v7.3 HDF5':fr?'MAT niveau 5':'MAT Level 5'
+                    const summary=label+(fr?' · lecture partielle · aperçu 8 × 6 maximum · import indisponible':' · partial read · preview up to 8 × 6 · import unavailable')
                     const details=fr?'blocs compressés ignorés · autres blocs ignorés · octets lus':'skipped compressed blocks · other skipped blocks · bytes read'
                     const notice=summary+'<br>'+details+'<br>'+index.compressed+' · '+index.other+' · '+index.readBytes
                         +(index.partial?(fr?' · index incomplet':' · incomplete index'):'')
@@ -425,7 +426,8 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
 }
 
 export function projectResolver(uri?: vscode.Uri){
-    return async (name:string) => {
+    const locations=new Map<string,vscode.Uri>()
+    const ordinary=async (name:string) => {
         const resolve=()=>{
             const body=lookup(name)
             if(!body&&compiledFile(name))throw Error(name+' · P-code ou MEX natif détecté. Activez une source compatible ou utilisez le relais MATLAB séparé.')
@@ -437,11 +439,12 @@ export function projectResolver(uri?: vscode.Uri){
         try {
             const stat = await workspace.fs.stat(sibling)
             if (stat.type !== vscode.FileType.File || stat.size > 1024*1024) return
+            locations.set(name,sibling)
             const doc = workspace.textDocuments.find(d => d.uri.toString() === sibling.toString())
             return doc?.getText() ?? Buffer.from(await workspace.fs.readFile(sibling)).toString('utf8')
         } catch {
             const extra=await additionalSource(uri,name)
-            if(extra)return extra.text
+            if(extra){locations.set(name,extra.target);return extra.text}
             if(workspace.isTrusted&&!uri.authority){
                 for(const ext of ['p','mexw64','mexa64','mexmaci64','mexmaca64']){
                     const stat=await fs.lstat(join(dirname(uri.fsPath||uri.path),name+'.'+ext)).catch(()=>undefined)
@@ -451,4 +454,22 @@ export function projectResolver(uri?: vscode.Uri){
             return resolve()
         }
     }
+    if(!uri||uri.scheme!=='file'||uri.authority||!workspace.isTrusted||!workspace.getWorkspaceFolder?.(uri))return ordinary
+    const scoped=async(request:string)=>{
+        const split=request.lastIndexOf(':')
+        const name=request.slice(split+1)
+        if(!projectIdentifier.test(name))return
+        const owner=split===-1?uri:locations.get(request.slice(0,split))
+        const found=owner&&await specialSource(owner,name)
+        if(found){
+            const key=name.includes('.')?name:split===-1?':'+name:request
+            locations.set(key,found.target)
+            return {key,body:found.text}
+        }
+        if(!name.includes('.')){
+            const body=await ordinary(name)
+            if(body)return {key:name,body}
+        }
+    }
+    return Object.assign(async(name:string)=>(await scoped(name))?.body,{scoped})
 }

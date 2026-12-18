@@ -139,23 +139,40 @@ export function registerScriptTests(context:vscode.ExtensionContext){
                     active.add(engine)
                     const stop=()=>engine.dispose()
                     const listeners=[token.onCancellationRequested(stop),run.token.onCancellationRequested(stop)]
-                    try{
-                        const report=await engine.project(entry?.code??test.source,projectResolver(uri))
-                        if(cancelled()){run.skipped(item);continue}
-                        if(report.text){
-                            const text=String(report.text).slice(0,16384).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
-                            run.appendOutput(text.replace(/\r\n?|\n/g,'\r\n')+'\r\n',undefined,item)
+                    const failures:string[]=[]
+                    let firstLine:number|undefined,outputBudget=16384
+                    const execute=async(steps:{line:number,code:string}[],phase:string)=>{
+                        for(const {line,code} of steps){
+                            if(cancelled()||!workspace.isTrusted)return
+                            try{
+                                const report=await engine.project(code,projectResolver(uri))
+                                if(report.text&&outputBudget&&!cancelled()){
+                                    const text=String(report.text).slice(0,outputBudget).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
+                                    outputBudget-=text.length
+                                    run.appendOutput(text.replace(/\r\n?|\n/g,'\r\n')+'\r\n',undefined,item)
+                                }
+                            }catch(error){
+                                const text=(error as Error).message.replace(/^Ligne (\d+) —/,(_,n)=>
+                                    'Ligne '+(Number(n)+line)+' —')
+                                const location=/^Ligne (\d+) —/.exec(text)
+                                firstLine??=location?Number(location[1])-1:line
+                                failures.push(phase+text)
+                                return
+                            }
                         }
-                        run.passed(item,Date.now()-start)
-                    }catch(error){
-                        if(cancelled()){run.skipped(item);continue}
-                        const text=(error as Error).message.replace(/^Ligne (\d+) —/,(_,n)=>
-                            'Ligne '+(Number(n)+(entry?.line??0))+' —')
-                        const message=new vscode.TestMessage(text)
-                        const line=/^Ligne (\d+) —/.exec(String(message.message))
-                        if(line&&Number(line[1])>0&&Number(line[1])<=test.source.split(/\r\n?|\n/).length)
-                            message.location=new vscode.Location(uri,new vscode.Position(Number(line[1])-1,0))
-                        run.failed(item,message,Date.now()-start)
+                    }
+                    try{
+                        if(entry?.setup)await execute(entry.setup,local('Préparation','Setup')+' · ')
+                        if(!failures.length)await execute(entry?.steps??[{line:0,code:test.source}],'')
+                        if(entry?.teardown)await execute(entry.teardown,local('Nettoyage','Teardown')+' · ')
+                        if(cancelled()||!workspace.isTrusted){run.skipped(item);continue}
+                        if(!failures.length)run.passed(item,Date.now()-start)
+                        else{
+                            const message=new vscode.TestMessage(failures.join('\n'))
+                            if(firstLine!==undefined&&firstLine>=0&&firstLine<test.source.split(/\r\n?|\n/).length)
+                                message.location=new vscode.Location(uri,new vscode.Position(firstLine,0))
+                            run.failed(item,message,Date.now()-start)
+                        }
                     }finally{
                         for(const listener of listeners)listener.dispose()
                         engine.dispose()

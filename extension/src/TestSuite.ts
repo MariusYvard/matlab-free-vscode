@@ -1,0 +1,112 @@
+import {mask,statements} from './CompatibilityScan'
+
+export type Statement={s:string,text:string,line:number}
+export type Method={name:string,receiver:string,line:number,body:Statement[]}
+export type TestSuite={
+    cases:Method[]
+    setup?:Method
+    teardown?:Method
+    properties?:Set<string>
+}
+export type Issue={line:number,reason:string}
+const method=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*\)$/
+
+// A restricted grammar, never load a class or call user code at discovery.
+export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|Issue|undefined{
+    const code=mask(source)
+    const isClass=/^\s*classdef\b/.test(code)&&/\bmatlab\.unittest\.TestCase\b/.test(code)
+    if(!isClass&&(!/^\s*function\b/.test(code)||!/\bfunctiontests\s*\(/.test(code)))return
+    const loc=(a:string,b:string)=>fr?a:b
+    const bad=(row?:Statement):Issue=>({line:row?.line??0,reason:loc('Déclaration ou structure non prise en charge','Unsupported declaration or structure')+(row?' · '+row.text:'')})
+    // mask() normally hides the text following an ellipsis. Reject continuations
+    // in code, including ones that might otherwise conceal a whole assertion.
+    const visible=source.includes('...')?mask(source.replace(/\.\.\./g,'###')):code
+    let cursor=0,line=0
+    const rows:Statement[]=[]
+    for(const {s,offset} of statements(visible)){
+        if(rows.length===1024)return {line,reason:loc('Plus de 1 024 instructions','Over 1,024 statements')}
+        for(;cursor<offset;cursor++){
+            if(source[cursor]==='\n'||source[cursor]==='\r'&&source[cursor+1]!=='\n')line++
+        }
+        const text=source.slice(offset,offset+s.length)
+        if(/[\r\n]/.test(text)||s.includes('###'))return {line,reason:loc('Instruction multiligne','Multiline statement')}
+        rows.push({s,text,line})
+    }
+
+    const suite:TestSuite={cases:[]}
+    const seen=new Set<string>()
+    let index=0
+    const peek=()=>rows[index]?.s
+    function add(role:'setup'|'teardown'|'test'|'function',explicit:boolean):Issue|undefined{
+        const header=rows[index++]
+        const match=method.exec(header.s)
+        if(!match||seen.has(match[1])||seen.size>=128)return bad(header)
+        const [,name,receiver]=match
+        seen.add(name)
+        if(role==='function'){
+            if(name==='setup'||name==='teardown')role=name
+            else if(/^(?:test\w*|\w*test)$/i.test(name))role='test'
+            else return bad(header)
+        }
+        const body:Statement[]=[]
+        // Unsupported control flow belongs to this case. Keep its closing
+        // end distinct so it cannot hide or invalidate unrelated cases.
+        let depth=0
+        while(index<rows.length&&!/^function\b/.test(peek())){
+            if(peek()==='end'){
+                if(!depth)break
+                depth--
+            }else if(/^(?:if|for|while|parfor|switch|try|spmd)\b/.test(peek()))depth++
+            body.push(rows[index++])
+        }
+        if(depth)return bad(header)
+        if((peek()==='end')!==explicit)return bad(header)
+        if(explicit)index++
+        const item={name,receiver,line:header.line,body}
+        if(role==='test')suite.cases.push(item)
+        else if(suite[role])return bad(header)
+        else suite[role]=item
+    }
+    const root=rows[index++]
+    if(isClass){
+        const cls=/^classdef\s+([A-Za-z]\w*)\s*<\s*matlab\.unittest\.TestCase$/.exec(root.s)
+        if(!cls||cls[1]!==filename)return bad(root)
+        suite.properties=new Set()
+        while(index<rows.length&&peek()!=='end'){
+            const block=rows[index++]
+            if(block.s==='properties'){
+                while(index<rows.length&&peek()!=='end'){
+                    const prop=rows[index++]
+                    if(!/^[A-Za-z]\w{0,62}$/.test(prop.s)||suite.properties.has(prop.s)||
+                        suite.properties.size>=128||/^(?:verify|assert|assume|fatalAssert)/.test(prop.s))return bad(prop)
+                    suite.properties.add(prop.s)
+                }
+            }else{
+                const match=/^methods\s*\(\s*(Test|TestMethodSetup|TestMethodTeardown)\s*\)$/.exec(block.s)
+                if(!match)return bad(block)
+                const role=match[1]==='Test'?'test':match[1]==='TestMethodSetup'?'setup':'teardown'
+                while(index<rows.length&&peek()!=='end'){
+                    const issue=add(role,true)
+                    if(issue)return issue
+                }
+            }
+            if(peek()!=='end')return bad(block)
+            index++
+        }
+        if(peek()!=='end'||index!==rows.length-1)return bad(rows[index+1]??root)
+        for(const name of seen)if(suite.properties.has(name))return bad(root)
+    }else{
+        const main=/^function\s+([A-Za-z]\w*)\s*=\s*([A-Za-z]\w*)\s*(?:\(\s*\))?$/.exec(root.s)
+        const binding=/^([A-Za-z]\w*)\s*=\s*functiontests\s*\(\s*localfunctions\s*(?:\(\s*\))?\s*\)$/.exec(peek()??'')
+        if(!main||main[2]!==filename||!binding||binding[1]!==main[1])return bad(root)
+        index++
+        const explicit=peek()==='end'
+        if(explicit)index++
+        while(index<rows.length){
+            if(method.exec(peek())?.[1]===filename)return bad(rows[index])
+            const issue=add('function',explicit)
+            if(issue)return issue
+        }
+    }
+    return suite.cases.length?suite:bad(root)
+}

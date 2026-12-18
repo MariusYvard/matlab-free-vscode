@@ -1,12 +1,15 @@
-import {mask,statements} from './CompatibilityScan'
+import {mask} from './CompatibilityScan'
+import {parseSuite,type Statement,type Method} from './TestSuite'
 
+type TestStep={line:number,code:string}
 export type FunctionTest={
     name:string
     line:number
-    code?:string
+    steps?:TestStep[]
+    setup?:TestStep[]
+    teardown?:TestStep[]
     error?:string
 }
-type Statement={s:string,text:string,line:number}
 
 // Commas inside a quoted diagnostic, an array or a nested call are not
 // argument separators. Only one physical line per command is accepted.
@@ -44,7 +47,7 @@ function check(statement:Statement,receiver:string){
     const defaultMessage="'"+name+"'"
     if(kind==='True'||kind==='False'){
         if(args.length!==1&&!(args.length===2&&diagnostic.test(args[1])))return
-        return 'mfvActual=('+args[0]+'); assert(islogical(mfvActual)); assert(mfvActual=='+
+        return 'mfvActual=('+args[0]+'); assert(islogical(mfvActual)); assert(numel(mfvActual)==1); assert(mfvActual=='+
             (kind==='True'?'true':'false')+','+(args[1]??defaultMessage)+');'
     }
     let tolerance:string|undefined
@@ -73,73 +76,79 @@ function check(statement:Statement,receiver:string){
     return parts.join('; ')+';'
 }
 
-/** Recognise the standard functiontests(localfunctions) entry point without
- * running it. Do not silently drop fixtures, class methods or unsupported cases.
- * Statements stay on their original source lines for clickable Rust errors.
- */
-export function functionTests(source:string,filename:string,fr:boolean):FunctionTest[]|undefined{
-    const code=mask(source)
-    if(!/^\s*function\b/.test(code)||!/\bfunctiontests\s*\(/.test(code))return
-    const loc=(a:string,b:string)=>fr?a:b
-    const invalid=loc('Suite functiontests non prise en charge','Unsupported functiontests suite')
-    const problem=(line:number,reason:string):FunctionTest[]=>[{line,name:'functiontests',error:invalid+' · '+reason}]
-    const groups:Statement[][]=[]
-    let cursor=0,line=0,count=0
-    for(const {s,offset} of statements(code)){
-        if(++count>1024)return problem(line,loc('Plus de 1 024 instructions','Over 1,024 statements'))
-        for(;cursor<offset;cursor++){
-            if(source[cursor]==='\n'||source[cursor]==='\r'&&source[cursor+1]!=='\n')line++
+// Replace only unquoted direct property references. A private variable for each
+// field survives clearvars between stages. User variables never cross scopes.
+function bindFields(row:Statement,receiver:string,properties:Set<string>|undefined,fields:Map<string,string>){
+    const access=new RegExp('\\b'+receiver+'\\s*\\.\\s*'+(properties?'':'TestData\\s*\\.\\s*')+'([A-Za-z]\\w{0,62})\\b','g')
+    let cursor=0,text=''
+    for(const match of row.s.matchAll(access)){
+        const key=match[1]
+        if(properties&&!properties.has(key))continue
+        if(!fields.has(key)){
+            if(fields.size>=128)return
+            fields.set(key,'mfvFixture'+fields.size)
         }
-        const text=source.slice(offset,offset+s.length)
-        if(/[\r\n]/.test(text))return problem(line,loc('Instruction multiligne','Multiline statement'))
-        if(/^function\b/.test(s)){
-            if(groups.length>128)return problem(line,loc('Plus de 128 cas','Over 128 cases'))
-            groups.push([])
-        }
-        if(!groups.length)return problem(line,'function')
-        groups[groups.length-1].push({s,text,line})
+        text+=row.text.slice(cursor,match.index)+fields.get(key)
+        cursor=match.index!+match[0].length
     }
-    const root=groups.shift()
-    if(!root)return problem(0,'function')
-    const explicit=root[root.length-1].s==='end'
-    const main=/^function\s+([A-Za-z]\w*)\s*=\s*([A-Za-z]\w*)\s*(?:\(\s*\))?$/.exec(root[0].s)
-    const binding=/^([A-Za-z]\w*)\s*=\s*functiontests\s*\(\s*localfunctions\s*(?:\(\s*\))?\s*\)$/.exec(root[1]?.s??'')
-    if(!main||main[2]!==filename||!binding||binding[1]!==main[1]||root.length!==(explicit?3:2)||!groups.length)
-        return problem(root[0].line,loc('Fonction principale ou cas manquant','Invalid main function or missing cases'))
-    const seen=new Set<string>()
-    const cases:FunctionTest[]=[]
-    for(const group of groups){
-        const header=group[0]
-        const decl=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*\)$/.exec(header.s)
-        if(!decl||!/^(?:test\w*|\w*test)$/i.test(decl[1])||seen.has(decl[1])||reserved.test(decl[2]))
-            return problem(header.line,loc('Préparation, auxiliaire ou déclaration','Fixture, helper or declaration')+' · '+header.text)
-        if((group[group.length-1].s==='end')!==explicit)
-            return problem(header.line,loc('Délimiteurs end incohérents','Inconsistent end delimiters'))
-        const [,name,receiver]=decl
-        seen.add(name)
-        const receiverAccess=new RegExp('\\b'+receiver+'\\b')
-        const lines:string[]=[]
-        const item:FunctionTest={line:header.line,name}
-        let checks=0
-        for(const row of group.slice(1,explicit?-1:undefined)){
-            const assignment=/^([A-Za-z]\w*)\s*=(?!=)\s*\S/.exec(row.s)
-            const translated=check(row,receiver)
-            let instruction:string|undefined
-            if(translated){checks++;instruction=translated}
-            else if(assignment&&!reserved.test(assignment[1])&&assignment[1]!==receiver)instruction=row.text+';'
-            // Reject testCase access inside operands, synthetic references and
-            // control flow rather than accidentally skipping a verification.
-            if(!instruction||/\b(?:mfvActual|mfvExpected|return|break|continue|function|eval|evalin|assignin)\b/.test(row.s)||
-                receiverAccess.test(mask(instruction))){
-                item.error=loc('Instruction de test non prise en charge','Unsupported test statement')+' · '+row.text
-                item.line=row.line
-                break
+    if(!cursor)return row
+    text+=row.text.slice(cursor)
+    return {line:row.line,text,s:mask(text)}
+}
+
+function compile(method:Method,fixture:boolean,fields:Map<string,string>,properties:Set<string>|undefined,fr:boolean):FunctionTest{
+    const {name,receiver,line}=method
+    const invalid=(row:Statement):FunctionTest=>({line:row.line,name,error:
+        (fr?'Instruction de test non prise en charge':'Unsupported test statement')+' · '+row.text})
+    if(reserved.test(receiver)||/^mfvFixture/.test(receiver))
+        return {name,line,error:fr?'Récepteur réservé':'Reserved receiver'}
+    const receiverAccess=new RegExp('\\b'+receiver+'\\b')
+    const steps:TestStep[]=[]
+    let checks=0
+    for(const original of method.body){
+        if(/\b(?:mfvActual|mfvExpected|mfvFixture\w*|return|break|continue|function|eval|evalin|assignin)\b/.test(original.s))
+            return invalid(original)
+        const row=bindFields(original,receiver,properties,fields)
+        if(!row)return invalid(original)
+        const assignment=/^([A-Za-z]\w*)\s*=(?!=)\s*\S/.exec(row.s)
+        let code=check(row,receiver)
+        if(code)checks++
+        else if(assignment&&!reserved.test(assignment[1])&&assignment[1]!==receiver)code=row.text+';'
+        if(!code||receiverAccess.test(mask(code)))return invalid(original)
+        steps.push({line:row.line,code})
+    }
+    if(!fixture&&!checks)return {name,line,error:fr?'Aucune vérification prise en charge':'No supported verification'}
+    return {name,line,steps}
+}
+
+export function functionTests(source:string,filename:string,fr:boolean):FunctionTest[]|undefined{
+    const suite=parseSuite(source,filename,fr)
+    if(!suite)return
+    if('reason' in suite)return [{line:suite.line,name:filename,error:suite.reason}]
+    const fields=new Map<string,string>()
+    const program=(method:Method,fixture:boolean)=>compile(method,fixture,fields,suite.properties,fr)
+    const setup=suite.setup&&program(suite.setup,true)
+    const teardown=suite.teardown&&program(suite.teardown,true)
+    if(setup?.error)return [setup]
+    if(teardown?.error)return [teardown]
+    const cases=suite.cases.map(item=>program(item,false))
+    const reset='clearvars'+(fields.size?' -except '+[...fields.values()].join(' '):'')+';'
+    for(const item of cases){
+        if(!item.steps)continue
+        if(!setup&&!teardown){
+            // Preserve a single worker request for ordinary tests.
+            const lines:string[]=[]
+            for(const step of item.steps){
+                const i=step.line-item.line
+                lines[i]=(lines[i]??'')+step.code
             }
-            lines[row.line-header.line]=(lines[row.line-header.line]??'')+instruction
+            item.steps=[{line:item.line,code:lines.join('\n')}]
+        }else{
+            // The engine rolls back a failed request. Commit one statement at
+            // a time so teardown sees all prior successful property writes.
+            if(setup)item.setup=[...setup.steps!,{line:setup.line,code:reset}]
+            if(teardown)item.teardown=[{line:teardown.line,code:reset},...teardown.steps!]
         }
-        if(!item.error&&!checks)item.error=loc('Aucune vérification prise en charge','No supported verification')
-        if(!item.error)item.code=lines.join('\n')
-        cases.push(item)
     }
     return cases
 }

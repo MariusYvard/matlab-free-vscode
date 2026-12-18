@@ -6,6 +6,10 @@ import { existsSync } from 'node:fs'
 import { ScalarSession, acceptsScalars } from './ScalarSession'
 import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
+type Resolver=((name:string)=>Promise<string|undefined>) & {
+    scoped?:(request:string)=>Promise<{key:string,body:string}|undefined>
+}
+
 // The first execution always goes through Rust (including syntax validation).
 function constantSettings(source:string){
     if(source.length>512)return false
@@ -111,19 +115,24 @@ export class RustSession {
         return decodeTraces(frame,true)
     }
 
-    project(code: string, resolve: (name:string) => Promise<string | undefined>, graphics=false) {
+    project(code: string, resolve: Resolver, graphics=false) {
         const task = this.queue.then(async () => {
             const files: Record<string,string> = Object.create(null)
             // Send raw source until a dependency actually needs resolving.
             let report = await this.execute(graphics?'chartSource':'projectSource', code)
             for (;;) {
                 if (!report.missing) return report
-                const name: string = report.missing
-                if (!/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(name) || name in files || Object.keys(files).length >= 16)
+                const request: string = report.missing
+                const split=request.lastIndexOf(':')
+                const name=request.slice(split+1)
+                if (!/^[A-Za-z]\w{0,62}(?:\.[A-Za-z]\w{0,62}){0,4}$/.test(name) ||
+                    (split>=0&&(!resolve.scoped||!split||!(request.slice(0,split) in files))) ||
+                    Object.keys(files).length >= (resolve.scoped?17:16))
                     throw Error(report.error)
-                const body = await resolve(name)
-                if (!body) throw Error(report.error)
-                files[name] = body
+                const file=resolve.scoped?await resolve.scoped(request):{key:name,body:await resolve(name)}
+                if (!file?.body || file.key in files) throw Error(report.error)
+                if(resolve.scoped)files[':']=''
+                files[file.key] = file.body
                 report = await this.execute(graphics?'chartProject':'project', JSON.stringify([code,files]))
             }
         })

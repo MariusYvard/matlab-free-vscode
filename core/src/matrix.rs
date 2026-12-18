@@ -122,6 +122,54 @@ fn real_product(a: &nalgebra::DMatrix<f64>, b: &nalgebra::DMatrix<f64>) -> nalge
 }
 
 impl Matrix {
+    // A row of A*B depends only on the corresponding row of A and all of B.
+    // The caller has already checked every bit of B. Recompute the entire
+    // affected strip with the normal kernel, never a sequence of delta updates.
+    pub(crate) fn refresh_product(&self, old: &Self, b: &Self, out: &mut Self) -> bool {
+        const STRIP: usize = 16;
+        if self.rows < 64
+            || !self.rows.is_multiple_of(STRIP)
+            || self.cols < 32
+            || b.cols < 32
+            || (self.rows, self.cols, self.logical) != (old.rows, old.cols, old.logical)
+            || self.cols != b.rows
+            || (out.rows, out.cols) != (self.rows, b.cols)
+        {
+            return false;
+        }
+        let mut strip = None;
+        for (i, (x, y)) in self.data.iter().zip(&old.data).enumerate() {
+            if x.im != 0. || y.im != 0. || !x.re.is_finite() || !y.re.is_finite() {
+                return false;
+            }
+            if x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits() {
+                let at = (i % self.rows) / STRIP * STRIP;
+                if strip.is_some_and(|s| s != at) {
+                    return false;
+                }
+                strip = Some(at);
+            }
+        }
+        let Some(at) = strip else { return false };
+        if b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
+            return false;
+        }
+        let a = nalgebra::DMatrix::from_fn(STRIP, self.cols, |i, j| {
+            self.data[at + i + j * self.rows].re
+        });
+        let rows = real_product(&a, &b.packed());
+        for (dst, src) in out
+            .data
+            .as_mut_slice()
+            .chunks_exact_mut(self.rows)
+            .zip(rows.as_slice().as_chunks::<STRIP>().0)
+        {
+            for (z, &v) in dst[at..at + STRIP].iter_mut().zip(src) {
+                *z = Z::from(v);
+            }
+        }
+        true
+    }
     pub fn new<T: Into<Z>>(
         rows: usize,
         cols: usize,
