@@ -10,8 +10,8 @@ exports.run=async function(){
     assert.ok(!workspace.textDocuments.some(doc=>doc.uri.toString()===other.toString()))
     const pos=main.positionAt(main.getText().indexOf('calibrate047')+1)
     const refs=await commands.executeCommand('vscode.executeReferenceProvider',main.uri,pos)
-    assert.ok(refs.some(r=>r.uri.path===other.path&&r.range.start.line===0))
-    assert.ok(!refs.some(r=>r.uri.path===other.path&&r.range.start.line===1))
+    assert.ok(refs.some(r=>r.uri.toString()===other.toString()&&r.range.start.line===0))
+    assert.ok(!refs.some(r=>r.uri.toString()===other.toString()&&r.range.start.line===1))
     const edit=await commands.executeCommand('vscode.executeDocumentRenameProvider',main.uri,pos,'multiply048')
     for(const uri of [main.uri,other,Uri.joinPath(root,'lib','calibrate047.m')]){
         assert.ok(edit.get(uri)?.some(e=>e.newText==='multiply048'),uri.path)

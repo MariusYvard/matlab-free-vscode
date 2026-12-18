@@ -30,7 +30,8 @@ exports.run=async function(){
     const completions=await invoke('CompletionItem',call+3)
     assert.ok(completions.items.some(i=>i.label==='calibrate047'))
     const refs=await invoke('Reference',call+2)
-    assert.ok(refs.some(d=>d.uri.path===source.uri.path&&d.range.start.isEqual(source.positionAt(call))))
+    // VS Code can return a different drive-letter case for a directory walk.
+    assert.ok(refs.some(d=>d.uri.toString()===source.uri.toString()&&d.range.start.isEqual(source.positionAt(call))))
     console.log('Navigation, paths and diagnostics OK')
     const events=[]
     const tracker=debug.registerDebugAdapterTrackerFactory('matlab-free',{createDebugAdapterTracker:()=>({
