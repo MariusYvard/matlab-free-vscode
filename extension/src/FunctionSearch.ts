@@ -32,10 +32,22 @@ function packageName(target:SourceFunction){
     if(names.length>1&&projectIdentifier.test(full)&&!parts.some(p=>p.startsWith('+')))return full
 }
 
+// A private function does not gain a qualified name from a package
+// containing its owner. Only the owner and its private peers see it.
+function privateOwner(target:SourceFunction){
+    if(!target.primary||!target.uri.path.endsWith('/private/'+target.name+'.m'))return
+    const owner=vs.Uri.joinPath(target.uri,'..','..')
+    if(owner.path.split('/').includes('private'))return
+    return owner
+}
+
 export function checkRename(target:SourceFunction,replacement?:string,builtins?:ReadonlySet<string>){
+    const owner=privateOwner(target)
     if(!vs.workspace.isTrusted||!ordinary(target.uri)||!vs.workspace.getWorkspaceFolder(target.uri)||
-        /\/(?:@[^/]+|private)\//.test(target.uri.path)||/^\s*classdef\b/m.test(mask(target.source))||
-        (/\/\+/.test(target.uri.path)&&!packageName(target))||
+        /\/@[^/]+\//.test(target.uri.path)||/^\s*classdef\b/m.test(mask(target.source))||
+        (!owner&&(/\/private\//i.test(target.uri.path)||(/\/\+/.test(target.uri.path)&&!packageName(target))))||
+        (owner&&(!vs.workspace.getWorkspaceFolder(owner)||!projectIdentifier.test(target.name)||
+            (mask(target.source).match(/^\s*function\b/gm)?.length!==1)))||
         (target.primary&&!target.uri.path.endsWith('/'+target.name+'.m')))throw ambiguous()
     if(replacement===undefined)return
     const key=replacement.toLowerCase()
@@ -99,18 +111,20 @@ function qualifiedOccurrences(code:string,full:string){
 
 // Walk only plain entries under the caller's root, irrespective of editor
 // search exclusions. A rename must not silently skip an unreadable source.
-async function* projectFiles(root:vs.Uri,token:vs.CancellationToken,rename?:string){
+async function* projectFiles(root:vs.Uri,token:vs.CancellationToken,rename?:string,owner?:vs.Uri){
     const {FileType,workspace,Uri}=vs
     const queue=[root]
     let entries=0,files=0
     for(const dir of queue){
         if(token.isCancellationRequested)return
+        const visible=!owner||same(dir,owner)||same(dir,Uri.joinPath(owner,'private'))
         let children:[string,vs.FileType][]
         try{children=await workspace.fs.readDirectory(dir)}
         catch{if(rename)throw incomplete();continue}
         for(const [name,type] of children){
             if(++entries>20000||queue.length>512){if(rename)throw incomplete();return}
             if(type===FileType.Directory&&!excluded.has(name))queue.push(Uri.joinPath(dir,name))
+            if(!visible)continue
             if(rename&&conflict(name,rename))throw collision()
             if(!/\.m$/i.test(name))continue
             if(type!==FileType.File){if(rename)throw incomplete();continue}
@@ -126,6 +140,7 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
     const root=workspace.isTrusted&&ordinary(target.uri)?workspace.getWorkspaceFolder(target.uri)?.uri:undefined
     const hits:vs.Location[]=[]
     const full=packageName(target)
+    const owner=privateOwner(target)
     const seen=new Set<string>()
     const affected=new Map<vs.Uri,string>()
     let remaining=8*1024*1024
@@ -134,6 +149,10 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
         if(seen.has(uri.toString()))return
         seen.add(uri.toString())
         const own=same(uri,target.uri)
+        if(owner){
+            const dir=vs.Uri.joinPath(uri,'..')
+            if(!same(dir,owner)&&!same(dir,vs.Uri.joinPath(owner,'private')))return
+        }
         const doc=open(uri)
         if(rename&&doc?.isDirty)throw changed()
         const text=doc?.getText()??await readSource(uri)
@@ -147,7 +166,7 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
         if(!text.includes(target.name)&&!(rename&&text.includes(rename))&&!(full&&rename&&text.includes('import')))return
         const code=mask(text)
         if(rename&&new RegExp('\\b'+rename+'\\b').test(code))throw collision()
-        if(rename&&full&&/\bimport\b/.test(code)&&
+        if(rename&&(full||owner)&&/\bimport\b/.test(code)&&
             (code.includes(target.name)||code.includes('.*')))throw ambiguous()
         if(rename&&/\b(?:feval|str2func|eval|evalin|run)\s*\(/.test(code)&&
             new RegExp('["\\x27](?:\\w+\\.)*'+target.name+'(?:\\.m)?["\\x27]').test(text))throw ambiguous()
@@ -171,7 +190,7 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
         if(!offsets.length)return
         if(rename){
             if(/^\s*classdef\b/m.test(code)||/\/@[^/]+\//.test(uri.path)||
-                (!full&&/\/(?:\+[^/]+|private)\//.test(uri.path)))throw ambiguous()
+                (!full&&!owner&&/\/(?:\+[^/]+|private)\//.test(uri.path)))throw ambiguous()
             if(hits.length+offsets.length>1000)throw incomplete()
             affected.set(uri,text)
         }
@@ -186,7 +205,7 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
     }
     if(!rename||!target.primary)await inspect(target.uri)
     if(target.primary&&root){
-        for await(const uri of projectFiles(root,token,rename)){
+        for await(const uri of projectFiles(root,token,rename,owner)){
             if(token.isCancellationRequested)return []
             if(!rename&&(remaining<=0||hits.length>=1000))break
             await inspect(uri)

@@ -93,6 +93,7 @@ function providerFixture(){
         async readDirectory(dir){
             const entries=[...docs.keys()].filter(p=>path.posix.dirname(p)===dir.path).map(p=>[path.posix.basename(p),1])
             if(dir.path==='/root')entries.push(['math',2],['alt',2],['skip',66])
+            if(dir.path==='/root'&&docs.has('/root/private/applyGain.m'))entries.push(['private',2])
             if(docs.has('/root/+lab/+signal/gain.m')){
                 if(dir.path==='/root')entries.push(['+lab',2])
                 if(dir.path==='/root/+lab')entries.push(['+signal',2])
@@ -233,6 +234,57 @@ test('rename • a closed caller modified during the scan invalidates the edits'
     await assert.rejects(f.rename(),/Save/)
 })
 
+function privateFixture(){
+    const f=providerFixture()
+    const target='/root/private/applyGain.m'
+    f.docs.set(target,'function z=applyGain(x, gain)\nz=x*gain;\nend')
+    f.docs.set('/root/private/peer.m','z=applyGain(6,7);')
+    f.docs.set('/root/math/caller.m','z=applyGain(2,3);')
+    return {...f,target}
+}
+
+test('private • references and F2 isolate the owner and private peers from public and local names',async()=>{
+    const f=privateFixture()
+    const refs=await f.ref()
+    assert.deepEqual(refs.map(r=>r.uri.path),[f.target,'/root/main.m','/root/other.m','/root/other.m','/root/private/peer.m'])
+    const edit=await f.rename('privateScale')
+    assert.deepEqual(edit.move,[f.target,'/root/private/privateScale.m',{overwrite:false}])
+    assert.deepEqual(edit.edits.map(e=>e[0]),['/root/main.m','/root/other.m','/root/other.m',
+        '/root/private/privateScale.m','/root/private/peer.m'])
+    const declared=await f.hooks.registerRenameProvider.provideRenameEdits(
+        f.open(f.target),new host.Position(0,12),'privateScale',f.token)
+    assert.deepEqual(declared,edit)
+    const publicEdit=await f.rename('publicScale',f.open('/root/math/caller.m'))
+    assert.deepEqual(publicEdit.edits.map(e=>e[0]),['/root/math/publicScale.m','/root/math/caller.m'])
+    const {projectResolver}=load('RustTools')
+    const resolver=projectResolver(f.doc.uri)
+    assert.equal((await resolver.scoped('peer')).key,':peer')
+    assert.equal((await resolver.scoped(':peer:applyGain')).key,':peer:applyGain')
+})
+
+test('private • reject ambiguous renames, indexing expressions and private path leakage',async()=>{
+    const f=privateFixture()
+    f.docs.set('/root/publicScale.m','function z=publicScale(x)\nz=x;\nend')
+    await assert.rejects(f.rename('publicScale'),/already/)
+    f.docs.set('/root/other.m','import lab.*\nz=applyGain(2);')
+    await assert.rejects(f.rename('privateScale'),/Ambiguous/)
+    f.docs.set('/root/other.m','z=applyGain(2);')
+    f.docs.set(f.target,f.docs.get(f.target)+'\nfunction x=local(x)\nend')
+    await assert.rejects(f.rename('privateScale'),/Ambiguous/)
+    for(const source of ['z=applyGain(2);\napplyGain=[1,2];','function z=f(applyGain)\nz=applyGain(1);']){
+        f.docs.set('/root/main.m',source)
+        const pos=new host.Position(0,source.lastIndexOf('applyGain(')+2)
+        assert.equal(await f.hooks.registerDefinitionProvider.provideDefinition(f.doc,pos,f.token),undefined)
+        assert.equal(await f.hooks.registerRenameProvider.prepareRename(f.doc,pos,f.token),undefined)
+    }
+    settings.unshift('private')
+    try{
+        const outsider=new Uri('/root/alt/caller.m')
+        assert.deepEqual((await searchDirs(outsider)).map(d=>d.path),['/root/math'])
+        assert.equal((await additionalSource(outsider,'applyGain')).target.path,'/root/math/applyGain.m')
+    }finally{settings.shift()}
+})
+
 function packageFixture(){
     const f=providerFixture()
     const file='/root/+lab/+signal/gain.m'
@@ -313,12 +365,12 @@ test('package • apply and reverse provider edits on a disposable disk copy, co
             return entries.map(e=>[e.name,e.isFile()?1:e.isDirectory()?2:64])
         }
     }
-    async function apply(from,to){
+    async function apply(from,to,caller='/root/main049.m'){
         await refresh()
-        const doc=open('/root/main049.m')
+        const doc=open(caller)
         // The small document double reports a flat offset. Use the actual
         // line and character for range.contains on the captured edits.
-        const offset=doc.getText().indexOf(from)
+        const offset=doc.getText().lastIndexOf(from)
         const lines=doc.getText().slice(0,offset).split(/\r?\n/)
         const pos=new host.Position(lines.length-1,lines.at(-1).length)
         doc.getWordRangeAtPosition=()=>new host.Range(0,offset,0,offset+from.length)
@@ -340,5 +392,16 @@ test('package • apply and reverse provider edits on a disposable disk copy, co
     await apply('apply049','multiply050')
     assert.match(await fs.readFile(disk('/root/main049.m'),'utf8'),/lab049\.signal049\.multiply050\(6\)/)
     await apply('multiply050','apply049')
+    assert.deepEqual(await snapshot(),before)
+    const pkg='/root/+lab049/+signal049'
+    await apply('gain049','privateScale051')
+    assert.match(await fs.readFile(disk('/root/main049.m'),'utf8'),/direct = privateScale051\(6\)/)
+    assert.deepEqual(await fs.readFile(disk(pkg+'/private/gain049.m')),before[pkg+'/private/gain049.m'])
+    await apply('privateScale051','gain049')
+    assert.deepEqual(await snapshot(),before)
+    await apply('gain049','nestedScale051',pkg+'/apply049.m')
+    assert.match(await fs.readFile(disk(pkg+'/apply049.m'),'utf8'),/y = nestedScale051\(x\)/)
+    assert.deepEqual(await fs.readFile(disk('/root/private/gain049.m')),before['/root/private/gain049.m'])
+    await apply('nestedScale051','gain049',pkg+'/apply049.m')
     assert.deepEqual(await snapshot(),before)
 })

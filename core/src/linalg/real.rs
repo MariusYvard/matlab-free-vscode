@@ -3,7 +3,7 @@
 //! on the matrix and its bidiagonal form. No normal equations are formed.
 use super::M;
 
-#[inline]
+#[inline(always)]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     // Independent lanes allow vectorization without relaxed FP semantics.
     let n = a.len().min(b.len());
@@ -18,9 +18,17 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     (acc[0] + acc[2]) + (acc[1] + acc[3]) + ar.iter().zip(br).map(|(x, y)| x * y).sum::<f64>()
 }
 
-#[inline]
+#[inline(always)]
 fn add(dst: &mut [f64], src: &[f64], scale: f64) {
-    for (d, x) in dst.iter_mut().zip(src) {
+    let n = dst.len().min(src.len());
+    let (blocks, tail) = dst[..n].as_chunks_mut::<4>();
+    let (input, rest) = src[..n].as_chunks::<4>();
+    for (d, x) in blocks.iter_mut().zip(input) {
+        for j in 0..4 {
+            d[j] += scale * x[j];
+        }
+    }
+    for (d, x) in tail.iter_mut().zip(rest) {
         *d += scale * x;
     }
 }
@@ -36,6 +44,23 @@ fn reflector(v: &mut [f64]) -> Option<(f64, f64)> {
 }
 
 pub(super) fn spectrum(m: &M) -> Option<Vec<f64>> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: the CPU and OS support AVX2. Same lane order as the portable path.
+        return unsafe { spectrum_avx2(m) };
+    }
+    spectrum_impl(m)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn spectrum_avx2(m: &M) -> Option<Vec<f64>> {
+    spectrum_impl(m)
+}
+
+// Fixed-width chunks also let LLVM vectorize for NEON and wasm simd128.
+#[inline(always)]
+fn spectrum_impl(m: &M) -> Option<Vec<f64>> {
     let rows = m.rows.max(m.cols);
     let n = m.rows.min(m.cols);
     let peak = m.data.iter().map(|z| z.re.abs()).fold(0., f64::max);

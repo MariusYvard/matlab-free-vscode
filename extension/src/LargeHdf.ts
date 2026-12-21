@@ -1,5 +1,5 @@
 import {inflateSync} from 'node:zlib'
-import type {LargeEntry} from './LargeMat'
+import type {LargeEntry,MatPage} from './LargeMat'
 
 // HDF5 format specification (HDF Group), versions 0/1 superblocks and
 // v1 group symbol tables. Only the provided local file can ever be read.
@@ -82,17 +82,33 @@ function messages(buf:Buffer,count:number){
     return {rows,cols,kind,layout,filter:fields.get(11),...format}
 }
 
-// Descend only the leftmost path. A missing origin is not a request to
-// synthesize fill values or read another chunk in its place.
-async function firstChunk(read:Read,tree:number,bytes:number,filter?:Buffer){
+// V1 raw-data B-tree: keys contain the HDF column, row and byte offsets.
+// Descend to the greatest key <= the requested origin, require an exact
+// leaf match and never substitute a neighbouring chunk for missing data.
+async function readChunk(read:Read,tree:number,col:number,row:number,bytes:number,filter?:Buffer){
     if(filter&&(filter.length<16||filter[0]!==1||filter[1]!==1||filter.readUInt16LE(8)!==1))return
+    const seen=new Set<number>()
     for(let level=0;level<9;level++){
-        const b=await read(tree,64)
-        if(!magic(b,'TREE')||b[4]!==1)throw invalid()
-        if(!b.readUInt16LE(6)||!b.subarray(32,56).every(v=>v===0))return
-        tree=offset(b,56)
-        if(b[5])continue
-        const size=b.readUInt32LE(24),mask=b.readUInt32LE(28)
+        if(seen.has(tree))throw invalid()
+        seen.add(tree)
+        const head=await read(tree,24)
+        if(!magic(head,'TREE')||head[4]!==1)throw invalid()
+        const n=head.readUInt16LE(6)
+        if(!n||n>1024)return
+        const b=await read(tree+24,n*40)
+        let at=-1,previousCol=-1,previousRow=-1,exact=false
+        for(let i=0;i<n*40;i+=40){
+            const x=offset(b,i+8),y=offset(b,i+16)
+            if(x<previousCol||(x===previousCol&&y<=previousRow)||offset(b,i+24)!==0)throw invalid()
+            previousCol=x
+            previousRow=y
+            if(x<col||x===col&&y<=row){at=i;exact=x===col&&y===row}
+        }
+        if(at<0)return
+        tree=offset(b,at+32)
+        if(head[5])continue
+        if(!exact)return
+        const size=b.readUInt32LE(at),mask=b.readUInt32LE(at+4)
         if(!size||size>1024*1024||mask>1||(!filter&&mask))return
         // Never request a large extent in one operation. Preserve cancellation
         // checks and the aggregate read budget in the caller.
@@ -113,7 +129,7 @@ async function firstChunk(read:Read,tree:number,bytes:number,filter?:Buffer){
     }
 }
 
-export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEntry[],other:number,partial:boolean}>{
+export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{entries:LargeEntry[],other:number,partial:boolean}>{
     const base=512
     if(!Number.isSafeInteger(size)||size<base+100)throw invalid()
     const sb=await read(base,100)
@@ -151,8 +167,11 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
         const {layout,rows,cols,width,kind,filter,get}=m
         const item:LargeEntry={name,shape:[rows,cols],kind,complex:false}
         const columns:string[][]=[]
-        let height=Math.min(8,rows),count=Math.min(6,cols)
-        let chunk:Buffer|undefined,stride=rows,at=0
+        const row0=page?.row??0,col0=page?.col??0
+        if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
+            throw Error('MAT · hors limites / out of bounds')
+        let height=Math.min(8,rows-row0),count=Math.min(6,cols-col0)
+        let chunk:Buffer|undefined,at=0
         if(layout[1]===0&&!filter){
             // Compact datasets store the payload directly in the layout message.
             const bytes=layout.readUInt16LE(2)
@@ -169,16 +188,36 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
             const c=layout.readUInt32LE(11),r=layout.readUInt32LE(15)
             if(!c||!r||layout.readUInt32LE(19)!==width)throw invalid()
             const bytes=c*r*width
-            if(bytes>1024*1024||bytes>chunkBudget)return item
-            chunkBudget-=bytes
-            chunk=await firstChunk(load,offset(layout,3),c*r*width,filter)
-            if(!chunk)return item
-            stride=r
-            height=Math.min(height,r)
-            count=Math.min(count,c)
+            if(bytes>1024*1024)return item
+            // Preserve the one-chunk cost of discovery. Explicit requests
+            // can span chunks if the complete rectangle fits the budget.
+            const needed=Math.ceil((row0%r+height)/r)*Math.ceil((col0%c+count)/c)
+            if(!page||needed*bytes>chunkBudget){
+                height=Math.min(height,r-row0%r)
+                count=Math.min(count,c-col0%c)
+            }
+            const blocks=new Map<string,DataView>()
+            for(let j=col0;j<col0+count;j++){
+                const column:string[]=[]
+                const x=j-j%c
+                for(let i=row0;i<row0+height;i++){
+                    const y=i-i%r,key=x+','+y
+                    let block=blocks.get(key)
+                    if(!block){
+                        if(bytes>chunkBudget)return item
+                        chunkBudget-=bytes
+                        const raw=await readChunk(load,offset(layout,3),x,y,bytes,filter)
+                        if(!raw)return item
+                        block=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
+                        blocks.set(key,block)
+                    }
+                    column.push(String(get(block,((j-x)*r+i-y)*width)))
+                }
+                columns.push(column)
+            }
         }else return item
-        for(let j=0;j<count;j++){
-            const start=j*stride*width
+        if(!columns.length)for(let j=0;j<count;j++){
+            const start=((col0+j)*rows+row0)*width
             const b=chunk?chunk.subarray(start,start+height*width):await load(at+start,height*width)
             const d=new DataView(b.buffer,b.byteOffset,b.byteLength)
             columns.push(Array.from({length:height},(_,i)=>String(get(d,i*width))))
@@ -212,6 +251,7 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
             const buf=await load(names+id,Math.min(length-id,64))
             const stop=buf.indexOf(0),name=buf.toString('latin1',0,stop)
             if(stop<1||!/^[A-Za-z]\w{0,62}$/.test(name)){other++;continue}
+            if(page&&page.name!==name)continue
             const entry=await dataset(name,offset(symbols,pos+8))
             if(!entry)other++
             else{

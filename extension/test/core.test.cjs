@@ -6,6 +6,34 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.51 sensor records, cell labels and extraction in packaged engines',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    await s.call('run',readFileSync(path.join(__dirname,'../../test/parity/scripts051.m'),'utf8'))
+    for(const [name,values] of Object.entries({fields051:[7,3,0],prefix051:[4,5],suffix051:[2,3],types051:[1,0,3]})){
+        assert.deepEqual(Array.from((await s.getMatrix(name)).real),values)
+    }
+})
+
+test('0.51 interrupt excludes the in-flight write and replays committed inputs only',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const s=new RustSession(true)
+    t.after(()=>s.dispose())
+    assert.equal(s.interrupt(),false)
+    await s.call('run','saved=42;')
+    await s.project('A=[1 2;3 4];',async()=>undefined,true)
+    await s.setMatrix('B',1,2,new Float64Array([7,9]))
+    await assert.rejects(s.call('run','saved=999;noSuchVariable051;'))
+    for(let i=0;i<2;i++){
+        const pending=s.call('run','saved=0;A=zeros(32);')
+        await Promise.resolve()
+        assert.equal(s.interrupt(),true)
+        await assert.rejects(pending,/Interrupted/)
+        assert.deepEqual(Array.from((await s.getMatrix('A')).real),[1,3,2,4])
+        assert.equal((await s.call('run','disp(saved+B(2))')).text.trim(),'51')
+    }
+})
+
 test('0.50 • MATLAB label script and three changed bands on the packaged engine',async t=>{
     const s=new (bundle('RustSession').RustSession)()
     t.after(()=>s.dispose())

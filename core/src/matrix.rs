@@ -54,6 +54,32 @@ impl Elimination {
             return b;
         }
         let a = self.factors.data.as_slice();
+        // Preserve the pivot and dot-product order. Retry the original
+        // complex path on overflow, without modifying the input vector.
+        if n <= 256 && b.cols == 1 && !self.factors.complex() && !b.complex() {
+            let mut work = [0.; 256];
+            let x = &mut work[..n];
+            for (dst, src) in x.iter_mut().zip(&b.data) {
+                *dst = src.re;
+            }
+            for (k, &pivot) in self.pivots.iter().enumerate() {
+                x.swap(k, pivot);
+                let top = x[k];
+                for (value, ratio) in x[k + 1..].iter_mut().zip(&a[k * n + k + 1..(k + 1) * n]) {
+                    *value -= ratio.re * top;
+                }
+            }
+            for i in (0..n).rev() {
+                let tail: f64 = (i + 1..n).map(|k| a[k * n + i].re * x[k]).sum();
+                x[i] = (x[i] - tail) / a[i * n + i].re;
+            }
+            if x.iter().all(|v| v.is_finite()) {
+                for (dst, &src) in b.data.as_mut_slice().iter_mut().zip(x.iter()) {
+                    *dst = Z::from(src);
+                }
+                return b;
+            }
+        }
         let rhs = b.data.as_mut_slice();
         for x in rhs.chunks_exact_mut(n) {
             for (k, &pivot) in self.pivots.iter().enumerate() {
@@ -125,8 +151,14 @@ impl Matrix {
     // A row of A*B depends only on the corresponding row of A and all of B.
     // The caller has already checked every bit of B. Recompute the entire
     // affected strip with the normal kernel, never a sequence of delta updates.
-    pub(crate) fn refresh_product(&self, old: &Self, b: &Self, out: &mut Self) -> bool {
-        const STRIP: usize = 16;
+    pub(crate) fn refresh_product(
+        &self,
+        old: &Self,
+        b: &Self,
+        out: &mut Self,
+        packed: &mut Option<nalgebra::DMatrix<f64>>,
+    ) -> bool {
+        const STRIP: usize = 8;
         if self.rows < 64
             || !self.rows.is_multiple_of(STRIP)
             || self.cols < 32
@@ -160,13 +192,14 @@ impl Matrix {
             return false;
         }
         let height = used * STRIP;
-        if b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
+        if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
         }
         let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
             self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
         });
-        let rows = real_product(&a, &b.packed());
+        // Cache::binary proves the complete right operand is bit-identical.
+        let rows = real_product(&a, packed.get_or_insert_with(|| b.packed()));
         for (dst, src) in out
             .data
             .as_mut_slice()

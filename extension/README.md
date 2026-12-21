@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.51.0 · Stop and resume
+
+Use the stop icon in a MATLAB editor to interrupt an active workspace computation. On the next command, the extension replays committed inputs from memory (up to 512 operations and 16 MiB). It refuses unsafe interruption beyond that limit. This does not save a session across VS Code restarts. Inspect matrix slices in Watch and try [sensor records and text fields](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/sensors051.m).
+
 ### 0.50.0 · Follow a calculation across files
 
 Press **Shift+Enter** to run a line or selection and advance after success. Enable `matlabFree.cellShortcut` to run a **%% section** with Ctrl+Enter (Cmd+Enter on macOS). The default shortcut still runs the line or selection. Right-click for local hover help at the cursor.
@@ -85,6 +89,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.51.0 · Interrompre et reprendre
+
+Dans un éditeur MATLAB, utilisez le bouton d’arrêt pendant un calcul de la session principale. Au prochain appel, le moteur rejoue les entrées validées en mémoire (512 opérations et 16 Mio au maximum). Au-delà, l’arrêt est refusé pour préserver la session. La reprise ne persiste pas après fermeture de VS Code. Surveillez des tranches de matrices et essayez les [structures de capteurs et champs texte](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/sensors051.m).
 
 ### 0.50.0 · Suivre un calcul entre plusieurs fichiers
 

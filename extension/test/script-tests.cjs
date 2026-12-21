@@ -63,6 +63,17 @@ function setup(t,files={},trusted=true){
     t.after(()=>{for(const d of context.subscriptions)d?.dispose?.()})
     return {folder,controller,host,events,items,list,registered,probes:()=>probeCount,...mod.exports}
 }
+test('0.51 TestCase type and inequality checks report wrong types and identical arrays',async t=>{
+    const name='testTypes051.m'
+    const body=fs.readFileSync(path.resolve(__dirname,'../../examples/tests',name),'utf8')
+    for(const broken of [false,true]){
+        const f=setup(t,{[name]:broken?body.replace("'cell'","'double'").replace('[1 3 3]','[1 2 3]'):body})
+        await f.controller.resolveHandler()
+        assert.equal(f.items.size,2)
+        await f.controller.run({},token())
+        assert.equal(f.events.filter(x=>x[0]===(broken?'failed':'passed')).length,2,JSON.stringify(f.events))
+    }
+})
 test('Test Explorer • no controller or file reads before trust',t=>{
     const f=setup(t,{},false)
     assert.equal(f.registered,0)

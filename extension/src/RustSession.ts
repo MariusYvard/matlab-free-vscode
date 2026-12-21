@@ -61,6 +61,59 @@ export class RustSession {
         return task
     }
 
+    // Only the interactive workspace retains committed operations. All inputs
+    // are self-contained, including resolved project sources and binary imports.
+    private history:{operation:Operation,data:string|Uint8Array}[]=[]
+    private historyBytes=0
+    private replayable=true
+    private restore=false
+    private restoring=false
+    private remember(operation:Operation,data:string|Uint8Array){
+        const clear=typeof data==='string' && data.length<=64 &&
+            ['run','projectSource','chartSource'].includes(operation) && /^\s*clear\s*;?\s*$/.test(data)
+        if(clear||operation==='load'){
+            this.history=[]
+            this.historyBytes=0
+            this.replayable=true
+            if(clear)return
+        }
+        if(!this.replayable)return
+        this.historyBytes+=typeof data==='string'?2*data.length:data.length
+        if(this.historyBytes>16*1024*1024||this.history.length>=512){
+            this.history=[]
+            this.replayable=false
+        }else this.history.push({operation,data})
+    }
+
+    interrupt(){
+        if(!this.pending||!this.worker||this.disposed||this.restoring)return false
+        if(!this.splitFigures||!this.replayable)throw Error('Session too large for safe interruption')
+        const worker=this.worker,task=this.pending
+        this.pending=undefined
+        this.worker=undefined
+        this.literals=undefined
+        clearTimeout(task.timer)
+        this.restore=this.history.length>0 && !this.local
+        void worker.terminate()
+        task.reject(Error('MATLAB · Interrupted / Calcul interrompu'))
+        return true
+    }
+
+    private async recoverWorkspace(){
+        this.restoring=true
+        try{
+            for(const item of this.history){
+                const result=await this.dispatch(item.operation,item.data)
+                if(result?.missing)throw Error('Incomplete workspace replay')
+            }
+            this.restore=false
+        }catch(e){
+            void this.worker?.terminate()
+            this.worker=undefined
+            throw e
+        }finally{this.restoring=false}
+    }
+
     private worker?: Worker
     private local?: ScalarSession
     // At most one instance per session. A spare is cleared before reuse.
@@ -172,6 +225,7 @@ export class RustSession {
     // for the lifetime of the worker instead of recreating them per statement.
     private pending?: {
         handoff?: boolean
+        checkpoint?: Uint8Array
         literal?:string
         operation:Operation|'runtime'
         timer:NodeJS.Timeout
@@ -183,6 +237,11 @@ export class RustSession {
         if(this.worker!==worker)return
         this.literals=undefined
         this.worker=undefined
+        if(!this.restoring){
+            this.history=[]
+            this.historyBytes=0
+            this.replayable=true
+        }
         void worker.terminate()
         const request=this.pending
         this.pending=undefined
@@ -212,7 +271,10 @@ export class RustSession {
             clearTimeout(request.timer)
             // A script can fail after a successful import. The worker then
             // owns the last committed workspace, including the scalar values.
-            if(request.handoff && !message?.importFailed)this.retireScalars()
+            if(request.handoff && !message?.importFailed){
+                if(request.checkpoint)this.remember('load',request.checkpoint)
+                this.retireScalars()
+            }
             if(error)return request.reject(Error(error))
             const op=request.operation
             if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource'||op==='sequence')){
@@ -239,6 +301,7 @@ export class RustSession {
 
     private execute(operation: Operation | "runtime", data: Uint8Array | string, transfer = false): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
+        if(this.restore)return this.recoverWorkspace().then(()=>this.execute(operation,data,transfer))
         const last=this.literals
         if(last && last.operation===operation && last.source===data){
             const reply=JSON.parse(last.json)
@@ -297,6 +360,21 @@ export class RustSession {
 
     private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false, snapshot?:Uint8Array): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
+        const write=this.splitFigures && operation!=='runtime' &&
+            ['run','chartSource','projectSource','chartProject','project','sequence','load','loadCsv','loadXlsx','importTraces','putMatrix','importBinary'].includes(operation)
+        if(!write)return this.dispatch(operation,data,transfer,snapshot)
+        const copy=typeof data==='string'?data:data.length<=16*1024*1024?Uint8Array.from(data):undefined
+        return this.dispatch(operation,data,transfer,snapshot).then(reply=>{
+            if(!reply?.missing){
+                if(copy===undefined){this.history=[];this.replayable=false}
+                else this.remember(operation as Operation,copy)
+            }
+            return reply
+        })
+    }
+
+    private dispatch(operation:Operation|'runtime',data:Uint8Array|string,transfer=false,snapshot?:Uint8Array):Promise<any>{
+        if(this.disposed)throw Error('Session fermée')
         const starting=!this.worker||operation==='runtime'
         const worker=this.worker??=this.start()
         return new Promise((resolve,reject)=>{
@@ -304,6 +382,7 @@ export class RustSession {
             try{
                 if(snapshot && snapshot.buffer instanceof ArrayBuffer){
                     this.pending.handoff=true
+                    if(this.splitFigures)this.pending.checkpoint=Uint8Array.from(snapshot)
                     const buffers=[snapshot.buffer]
                     if(transfer && data instanceof Uint8Array && data.buffer instanceof ArrayBuffer)buffers.push(data.buffer)
                     worker.postMessage({operation,data,snapshot},buffers)
@@ -327,6 +406,7 @@ export class RustSession {
 
     dispose() {
         this.disposed = true
+        this.history=[]
         this.local=undefined
         this.spare=undefined
         this.literals=undefined

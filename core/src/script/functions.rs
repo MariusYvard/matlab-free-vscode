@@ -425,6 +425,8 @@ impl<'a> Parser<'a> {
                         | "str2double"
                         | "sprintf"
                         | "strtrim"
+                        | "extractBefore"
+                        | "extractAfter"
                         | "strlength"
                         | "lower"
                         | "upper"

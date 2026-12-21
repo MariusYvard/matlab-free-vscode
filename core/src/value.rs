@@ -398,6 +398,63 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             Records(_, _, v) => v[0].contains_key(args[1].text()?),
             a => a.field(args[1].text()?).is_ok(),
         }),
+        ("iscellstr", 1) => {
+            bool_value(matches!(&args[0], Cells(_,_,v) if v.iter().all(|x| matches!(x,Text(_)))))
+        }
+        ("cellstr", 1) => match args.remove(0) {
+            Text(s) => Ok(Cells(1, 1, vec![Text(s.trim_end_matches(' ').into())])),
+            Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Cells(r, c, v)),
+            _ => Err("Texte ou cellules de texte attendus".into()),
+        },
+        ("getfield", 2) => match &args[0] {
+            Record(fields) => fields
+                .get(args[1].text()?)
+                .cloned()
+                .ok_or_else(|| "Champ absent".into()),
+            _ => Err("Structure scalaire attendue".into()),
+        },
+        ("setfield", 3) => {
+            let value = args.pop().unwrap();
+            let field = args.pop().unwrap();
+            let key = field.text()?;
+            if !key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                || key.len() > 63
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                return Err("Nom de champ MATLAB attendu".into());
+            }
+            let Record(mut fields) = args.remove(0) else {
+                return Err("Structure scalaire attendue".into());
+            };
+            fields.insert(key.into(), value);
+            Ok(Record(fields))
+        }
+        ("rmfield", 2) => {
+            let field = args.pop().unwrap();
+            let keys = match &field {
+                Cells(_, _, v) => v.iter().map(Data::text).collect::<Result<Vec<_>>>()?,
+                v => vec![v.text()?],
+            };
+            let remove = |m: &mut Workspace| -> Result<()> {
+                for &k in &keys {
+                    if m.remove(k).is_none() {
+                        return Err(format!("Champ absent : {k}"));
+                    }
+                }
+                Ok(())
+            };
+            let mut out = args.remove(0);
+            match &mut out {
+                Record(m) => remove(m)?,
+                Records(_, _, v) => {
+                    for m in v {
+                        remove(m)?;
+                    }
+                }
+                _ => return Err("Structure attendue".into()),
+            }
+            Ok(out)
+        }
         ("isstruct", 1) => bool_value(matches!(args[0], Record(_) | Records(..))),
         ("iscell", 1) => bool_value(matches!(args[0], Cells(..))),
         ("ischar", 1) => bool_value(matches!(args[0], Text(_))),

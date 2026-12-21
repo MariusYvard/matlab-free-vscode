@@ -18,7 +18,9 @@ export async function searchDirs(uri:Uri){
     const seen=new Set([Uri.joinPath(uri,'..').toString()])
     next: for(const value of paths.slice(0,16)){
         const parts=relativeParts(value)
-        if(!parts)continue
+        // A private directory belongs to its parent. Treating it as a
+        // public search root leaks names to unrelated files and packages.
+        if(!parts||parts.some(part=>part.toLowerCase()==='private'))continue
         let dir=root
         for(const part of parts){
             dir=Uri.joinPath(dir,part)
@@ -68,6 +70,7 @@ export async function specialDirs(file:Uri,qualifier?:string){
     if(!workspace.isTrusted||file.scheme!=='file'||file.authority||!workspace.getWorkspaceFolder(file))return []
     const here=Uri.joinPath(file,'..')
     if(!qualifier){
+        if(here.path.endsWith('/private'))return [here]
         const dir=await descend(here,['private'])
         return dir?[dir]:[]
     }

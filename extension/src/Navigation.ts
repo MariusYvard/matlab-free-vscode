@@ -75,7 +75,9 @@ const bounded=(doc:vs.TextDocument)=>doc.lineCount<50000&&doc.getText().length<=
 async function dirs(uri:vs.Uri,qualifier?:string){
     if(!vs.workspace.isTrusted||uri.scheme!=='file'||uri.authority)return []
     const special=await specialDirs(uri,qualifier)
-    return qualifier?special:[...special,vs.Uri.joinPath(uri,'..'),...await searchDirs(uri)]
+    if(qualifier)return special
+    const here=vs.Uri.joinPath(uri,'..')
+    return [...special.filter(dir=>dir.toString()!==here.toString()),here,...await searchDirs(uri)]
 }
 // Refuse possible object dispatch when the first package segment is also
 // a local assignment, a loop variable or a function argument.
@@ -129,8 +131,14 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
         return
     }
 }
-const resolve=(doc:vs.TextDocument,name:string,token:vs.CancellationToken)=>
-    resolveText(doc.uri,doc.getText(),name,token)
+async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken){
+    const text=doc.getText()
+    // At the cursor, a possible indexing expression must not offer F2 on
+    // a same-named public/private source. The project scan still checks
+    // those ambiguous references and aborts a rename started elsewhere.
+    if(!name.includes('.')&&shadowed(mask(text),name))return
+    return resolveText(doc.uri,text,name,token)
+}
 
 export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
     builtins:ReadonlySet<string>=new Set(Object.keys(signatures))){

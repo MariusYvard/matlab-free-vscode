@@ -35,11 +35,11 @@ function argumentsOf(text:string,code:string){
 
 // Reserve names used by the generated checks. Each operand is evaluated once.
 // Shape guards must precede equality to avoid MATLAB implicit expansion.
-const reserved=/^(?:assert|ndims|size|numel|isnumeric|islogical|isfinite|isreal|all|abs|true|false|mfvActual|mfvExpected)$/
+const reserved=/^(?:assert|class|strcmp|ndims|size|numel|isnumeric|islogical|isfinite|isreal|all|abs|true|false|mfvActual|mfvExpected)$/
 const scalarChecks:Record<string,string>={GreaterThan:'>',LessThan:'<',GreaterThanOrEqual:'>=',LessThanOrEqual:'<='}
 function check(statement:Statement,receiver:string){
     const {s,text}=statement
-    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|True|False|Size|NumElements|Empty|NotEmpty|Error|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
+    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|Class|NotEqual|True|False|Size|NumElements|Empty|NotEmpty|Error|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
     if(!call)return
     const start=s.indexOf('(')+1
     const args=argumentsOf(text.slice(start,-1),call[4])
@@ -78,6 +78,10 @@ function check(statement:Statement,receiver:string){
     }
     if(args.length!==2&&!(args.length===3&&diagnostic.test(args[2])))return
     const message=args[2]??defaultMessage
+    if(kind==='Class'){
+        if(!/^'(?:double|logical|char|struct|cell)'$/.test(args[1]))return
+        return 'mfvActual=('+args[0]+'); assert(strcmp(class(mfvActual),'+args[1]+'),'+message+');'
+    }
     if(kind==='Size')args[0]='size('+args[0]+')'
     if(kind==='NumElements')args[0]='numel('+args[0]+')'
     const parts=['mfvActual=('+args[0]+')','mfvExpected=('+args[1]+')']
@@ -92,6 +96,10 @@ function check(statement:Statement,receiver:string){
     parts.push('assert(islogical(mfvActual)==islogical(mfvExpected),'+message+')',
         "assert(all(size(mfvActual)==size(mfvExpected),'all'),"+message+')')
     const compare=tolerance?'abs(mfvActual-mfvExpected)<='+tolerance:'mfvActual'+(op??'==')+'mfvExpected'
+    if(kind==='NotEqual'){
+        parts.push("assert(~all(mfvActual==mfvExpected,'all'),"+message+')')
+        return parts.join('; ')+';'
+    }
     parts.push("assert(all("+compare+",'all'),"+message+')')
     return parts.join('; ')+';'
 }

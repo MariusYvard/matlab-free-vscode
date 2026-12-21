@@ -41,6 +41,27 @@ else if (systems) {
 
 const mat=document.getElementById('mat-browser')
 if(mat){
+    const pagers=Array.from(mat.querySelectorAll<HTMLFormElement>('form[data-page]'))
+    if(pagers.length){
+        const api=acquireVsCodeApi()
+        let pending:HTMLFormElement|undefined
+        for(const pager of pagers)pager.onsubmit=event=>{
+            event.preventDefault()
+            if(pending)return
+            pending=pager
+            for(const p of pagers)p.querySelector('button')!.disabled=true
+            pager.querySelector('output')!.textContent='…'
+            const data=new FormData(pager)
+            api.postMessage({type:'matPage',id:Number(pager.dataset.page),row:Number(data.get('row'))-1,col:Number(data.get('col'))-1})
+        }
+        window.addEventListener('message',({data})=>{
+            if(!pending||data?.type!=='matResult'||data.id!==Number(pending.dataset.page))return
+            pending.querySelector('output')!.textContent=data.status
+            pending.parentElement!.querySelector('pre')!.textContent=data.preview??''
+            for(const p of pagers)p.querySelector('button')!.disabled=false
+            pending=undefined
+        })
+    }
     const search=mat.querySelector<HTMLInputElement>('#mat-search')!
     const mode=mat.querySelector<HTMLSelectElement>('#mat-mode')!
     const entries=Array.from(mat.querySelectorAll('article'),item=>({item,text:item.querySelector('h2')!.textContent!.toLowerCase()}))

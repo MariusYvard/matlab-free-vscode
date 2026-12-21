@@ -12,6 +12,7 @@ use crate::{
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
+    packed_right: Option<nalgebra::DMatrix<f64>>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
@@ -161,7 +162,7 @@ impl Cache {
                                 return Ok(result.clone());
                             }
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
-                                if x.refresh_product(left, y, previous) {
+                                if x.refresh_product(left, y, previous, &mut self.packed_right) {
                                     *left = x.clone();
                                     return Ok(result.clone());
                                 }
@@ -191,6 +192,7 @@ impl Cache {
                     } else {
                         a.binary(op, b)?
                     };
+                    self.packed_right = None;
                     self.dense = Some((op.to_owned(), pair.0, pair.1, result.clone()));
                     return Ok(result);
                 }
@@ -241,7 +243,7 @@ mod tests {
         }
         let mut partial = expected.clone();
         let original = Matrix::new(96, 73, |i, j| ((i + j * 13) as f64).sin()).unwrap();
-        assert!(x.refresh_product(&original, &y, &mut partial));
+        assert!(x.refresh_product(&original, &y, &mut partial, &mut None));
         assert!(same(&partial, &x.clone().binary("*", y.clone()).unwrap()));
         assert!(same(&partial, &call(&x, &y)));
         for i in [0, 15, 16, 70, 95] {

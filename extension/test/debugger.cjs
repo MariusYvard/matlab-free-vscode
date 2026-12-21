@@ -291,6 +291,10 @@ test('A failure in a child frame leaves the caller untouched, with no replay',as
     await d.send('continue')
     assert.equal(d.events.at(-1).body.reason,'exception')
     assert.deepEqual((await d.send('stackTrace')).stackFrames.map(x=>x.line),[6,2])
+    const info=await d.send('exceptionInfo',{threadId:1})
+    assert.equal(info.breakMode,'always')
+    assert.ok(info.details.stackTrace.includes(file+':6)'))
+    assert.ok(info.details.stackTrace.includes(file+':2)'))
     assert.equal((await d.send('evaluate',{expression:'x',frameId:1})).result,'4')
     await d.next()
     assert.equal(d.output().filter(s=>s==='999\n').length,1)
@@ -428,6 +432,48 @@ test('Qualified and private calls stop only at the resolved file, even with a pu
         await send('continue')
         assert.equal(events.at(-1).event,'terminated')
     }
+})
+
+test('0.51 locations preserve active conditions, end follows each axis and watches inspect rectangles',async t=>{
+    const {dap,events,request,send}=setup('A=[1 2 3; 4 5 6];\n% comment\nfor k=1:4\n    x=k;\nend\ndisp(x)')
+    t.after(()=>dap.dispose())
+    assert.equal((await send('initialize')).supportsBreakpointLocationsRequest,true)
+    await send('launch',{program:file})
+    const source={path:file}
+    const condition='mod(k,2)==0 && abs(A(end,end-1)-A(end)-1)==2'
+    assert.ok((await send('setBreakpoints',{source,breakpoints:[{line:4,condition}]})).breakpoints[0].verified)
+    const locations=await send('breakpointLocations',{source,line:2,endLine:5})
+    assert.deepEqual(locations.breakpoints.map(p=>p.line),[3,4])
+    await send('configurationDone')
+    await send('continue')
+    assert.equal(events.at(-1).body.reason,'breakpoint')
+    const value=async expression=>(await send('evaluate',{expression})).result
+    assert.equal(await value('k'),'2')
+    assert.equal(await value('size(A,1)*size(A,2)==numel(A)'),'1')
+    assert.equal(await value('length(A)'),'3')
+    assert.equal(await value('A(end-1)'),'3')
+    assert.equal(await value('A(A(1,1),end)'),'3')
+    assert.equal(await value('A(:, 2:3)'),'[2 3; 5 6]')
+    assert.equal(await value('A(2,:)'),'[4 5 6]')
+    assert.equal(await value('mod(-5,3)'),'1')
+    for(const expression of ['end','A(end+1)','A(1:3,:)','A(:,3:1)','A(1:2,0)','A(:,:) = 1','size(A,3)','mod(1.2,2)'])
+        assert.equal((await request('evaluate',{expression})).success,false,expression)
+    await send('continue')
+    assert.equal(await value('k'),'4')
+    await send('continue')
+    assert.equal(events.at(-1).event,'terminated')
+})
+
+test('0.51 shadowed helpers are matrix indexing and oversized selections are refused',async t=>{
+    const {dap,request,send}=setup('A=ones(12,12);\nabs=[11 12];\ndisp(A(1))')
+    t.after(()=>dap.dispose())
+    await send('launch',{program:file})
+    await send('configurationDone')
+    await send('next')
+    await send('next')
+    assert.equal((await send('evaluate',{expression:'abs(2)'})).result,'12')
+    assert.equal((await request('evaluate',{expression:'A(:,:)'})).success,false)
+    assert.equal((await send('evaluate',{expression:'numel(A)'})).result,'144')
 })
 
 test('Unsupported scalar conditions warn once and never halt or alter the script',async t=>{

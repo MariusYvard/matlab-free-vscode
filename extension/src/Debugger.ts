@@ -149,7 +149,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private reader(frame:Frame):Read{
         const values=new Map<string,Awaited<ReturnType<RustSession['getMatrix']>>>()
         let budget=inspectionBudget
-        return async(name,row,col)=>{
+        const get=async(name:string,row?:number,col?:number)=>{
             let m=values.get(name)
             if(!m){
                 const v=frame.vars.find(item=>item.name===name)
@@ -165,6 +165,49 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             if(!Number.isFinite(value))throw Error('Non-finite value')
             return value
         }
+        return Object.assign(get,{
+            has:(name:string)=>frame.vars.some(v=>v.name===name),
+            shape:(name:string):[number,number]=>{
+                const v=frame.vars.find(v=>v.name===name)
+                if(!v||!['double','complex double'].includes(v.class)||!/^\d+ × \d+$/.test(v.size))
+                    throw Error('Expected a numeric matrix')
+                const [rows,cols]=v.size.split(' × ').map(Number)
+                return [rows,cols]
+            }
+        })
+    }
+
+    // A watch may show a rectangular cut of a binary matrix. Resolve bounds
+    // before requesting any data, without executing MATLAB or a project file.
+    private async section(frame:Frame,text:string){
+        if(text.length>256||!text.includes(':'))return
+        const match=/^([A-Za-z]\w{0,62})\(\s*([\d :]+)\s*,\s*([\d :]+)\s*\)$/.exec(text)
+        if(!match)return
+        const v=frame.vars.find(item=>item.name===match[1])
+        if(!v||!expandable(v))return
+        const [rows,cols]=this.reader(frame).shape(v.name)
+        const bounds=(selector:string,length:number)=>{
+            const part=selector.trim()
+            if(part===':')return [1,length]
+            const pair=/^(\d+)(?:\s*:\s*(\d+))?$/.exec(part)
+            if(!pair)return
+            const lo=Number(pair[1]),hi=Number(pair[2]??pair[1])
+            if(lo>0&&lo<=hi&&hi<=length)return [lo,hi]
+        }
+        const r=bounds(match[2],rows),c=bounds(match[3],cols)
+        if(!r||!c||(r[1]-r[0]+1)*(c[1]-c[0]+1)>128)return
+        const matrix=await frame.engine.getMatrix(v.name)
+        const lines:string[]=[]
+        for(let i=r[0];i<=r[1];i++){
+            const cells:string[]=[]
+            for(let j=c[0];j<=c[1];j++){
+                const k=(j-1)*rows+i-1
+                const im=matrix.imag?.[k]
+                cells.push(String(matrix.real[k])+(im===undefined?'':(im<0?'':'+')+im+'i'))
+            }
+            lines.push(cells.join(' '))
+        }
+        return {result:'['+lines.join('; ')+']',type:v.class,variablesReference:0}
     }
     private async shouldStop(point:Breakpoint){
         if(point.hit&&!point.hit())return false
@@ -523,27 +566,35 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 case 'initialize':
                     return reply({supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
                         supportsEvaluateForHovers:true,supportsConditionalBreakpoints:true,
-                        supportsHitConditionalBreakpoints:true,supportsLogPoints:true,supportsExceptionInfoRequest:true})
+                        supportsHitConditionalBreakpoints:true,supportsLogPoints:true,supportsExceptionInfoRequest:true,
+                        supportsBreakpointLocationsRequest:true})
                 case 'launch':
                     await this.launch(a.program)
                     if(this.ended())return
                     this.stopOnEntry=a.stopOnEntry!==false
                     reply()
                     return this.event('initialized')
+                case 'breakpointLocations':
                 case 'setBreakpoints':{
                     const file=a.source?.path
                     const match=file&&this.file&&resolve(file)===resolve(this.file.fileName)
                     const available=new Set(match?[...this.frames[0].steps.map(s=>s.line).filter(Boolean),...this.innerLines]:[])
                     const name=file&&resolve(file)
                     const selected=new Map<number,Breakpoint>()
-                    if(match){this.lines.clear();this.innerBreak=false}
+                    const query=req.command==='breakpointLocations'
+                    if(match&&!query){this.lines.clear();this.innerBreak=false}
                     const sibling=!match&&this.file&&name&&isAbsolute(file)
                     if(sibling){
-                        this.siblingLines.delete(name)
-                        if(a.breakpoints?.length&&this.siblingLines.size<16){
+                        if(!query)this.siblingLines.delete(name)
+                        if(query||a.breakpoints?.length&&this.siblingLines.size<16){
                             const source=await this.breakpointSource(file)
                             for(const step of source?.fn.steps??[])if(step.line)available.add(step.line)
                         }
+                    }
+                    if(query){
+                        const end=a.endLine??a.line
+                        return reply({breakpoints:[...available].filter(line=>line>=a.line&&line<=end)
+                            .sort((x,y)=>x-y).map(line=>({line,column:1}))})
                     }
                     const breakpoints=(a.breakpoints??[]).map((b:any)=>{
                         const point=breakpoint(b.condition,b.hitCondition,b.logMessage)
@@ -622,6 +673,10 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     if(!frame||this.state!=='stopped')throw Error(local('Aucun arrêt actif','Not paused'))
                     const v=frame.vars.find(v=>v.name===a.expression?.trim())
                     if(v)return reply({result:await this.preview(v,frame),type:v.class,...this.referenceFor(frame,v)})
+                    if(typeof a.expression==='string'){
+                        const section=await this.section(frame,a.expression.trim())
+                        if(section)return reply(section)
+                    }
                     const expr=breakpoint(a.expression)?.test
                     if(expr)try{
                         return reply({result:String(await expr(this.reader(frame))),type:'double',variablesReference:0})

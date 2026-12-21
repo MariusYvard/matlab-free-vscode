@@ -104,6 +104,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private figure?: vscode.WebviewPanel
 
     runtime() { return this.engine.runtime() }
+    interrupt() { return this.engine.interrupt() }
 
     restart() {
         this.engine.dispose()
@@ -308,13 +309,41 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     const index=await inspectLargeMat(uri.fsPath,()=>closed)
                     if(closed)return
                     const fr=vscode.env?.language?.startsWith('fr')??true
+                    const pager=(id:number)=>{
+                        const e=index.entries[id]
+                        if(!e.preview||!/^[A-Za-z]\w{0,62}$/.test(e.name))return ''
+                        const field=(name:string,max:number,label:string)=>'<label>'+label+' <input name="'+name+'" type="number" step="1" min="1" max="'+max+'" value="1" required></label> '
+                        return '<form data-page="'+id+'">'+field('row',e.shape[0],fr?'Ligne':'Row')+field('col',e.shape[1],fr?'Colonne':'Column')+
+                            '<button type="submit">'+(fr?'Afficher':'Show')+'</button> <output aria-live="polite"></output></form>'
+                    }
+                    let busy=false
+                    const receiver=panel.webview.onDidReceiveMessage(async msg=>{
+                        if(busy||closed||msg?.type!=='matPage'||!Number.isSafeInteger(msg.id))return
+                        const e=index.entries[msg.id]
+                        if(!e?.preview)return
+                        const {row,col,id}=msg
+                        busy=true
+                        try{
+                            const result=await inspectLargeMat(uri.fsPath,()=>closed,{name:e.name,row,col})
+                            const entry=result.entries[0]
+                            if(result.entries.length!==1||!entry.preview||entry.kind!==e.kind||entry.complex!==e.complex||
+                                entry.shape.join()!==e.shape.join())throw Error('MAT')
+                            const rows=entry.preview.split('\n'),cols=rows[0].split('\t').length
+                            const status=(row+1)+'–'+(row+rows.length)+' × '+(col+1)+'–'+(col+cols)+' · '+result.readBytes+(fr?' octets lus':' bytes read')
+                            if(!closed)await panel.webview.postMessage({type:'matResult',id,status,preview:entry.preview})
+                        }catch{
+                            const status=fr?'Page indisponible. Rechargez le fichier ou vérifiez les limites.':'Page unavailable. Reload the file or check limits.'
+                            if(!closed)await panel.webview.postMessage({type:'matResult',id,status})
+                        }finally{busy=false}
+                    })
+                    panel.onDidDispose(()=>{closed=true;receiver.dispose()})
                     const label=index.format?'MAT v7.3 HDF5':fr?'MAT niveau 5':'MAT Level 5'
                     const summary=label+(fr?' · lecture partielle · aperçu 8 × 6 maximum · import indisponible':' · partial read · preview up to 8 × 6 · import unavailable')
                     const details=fr?'blocs compressés ignorés · autres blocs ignorés · octets lus':'skipped compressed blocks · other skipped blocks · bytes read'
                     const notice=summary+'<br>'+details+'<br>'+index.compressed+' · '+index.other+' · '+index.readBytes
                         +(index.partial?(fr?' · index incomplet':' · incomplete index'):'')
                     showInteractive(panel,title+'<p>'+notice+'</p><div id="mat-browser"><nav><input id="mat-search" type="search" aria-label="Filter" placeholder="'+(fr?'Filtrer':'Filter')+'"><select id="mat-mode" aria-label="Type"><option value="">'+(fr?'Tout':'All')+'</option><option value="preview">'+(fr?'Aperçu':'Preview')+'</option><option value="complex">'+(fr?'Complexes':'Complex')+'</option></select><strong id="mat-total"></strong></nav>'+
-                        index.entries.map(e=>'<article data-mode="metadata '+(e.preview?'preview ':'')+(e.complex?'complex':'')+'"><h2>'+escape(e.name)+' <small>'+e.shape.join(' × ')+' · '+escape(e.kind)+(e.complex?' · complex':'')+'</small></h2>'+(e.preview?'<pre>'+escape(e.preview)+'</pre>':'')+'</article>').join('')+'</div>')
+                        index.entries.map((e,id)=>'<article data-mode="metadata '+(e.preview?'preview ':'')+(e.complex?'complex':'')+'"><h2>'+escape(e.name)+' <small>'+e.shape.join(' × ')+' · '+escape(e.kind)+(e.complex?' · complex':'')+'</small></h2>'+pager(id)+(e.preview?'<pre>'+escape(e.preview)+'</pre>':'')+'</article>').join('')+'</div>')
                 }finally{listener.dispose()}
                 return
             }

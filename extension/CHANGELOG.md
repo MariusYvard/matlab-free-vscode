@@ -1,5 +1,12 @@
 # Historique
 
+## 0.51.0
+
+- Interrupt a running workspace request and replay committed inputs on the next request, within a bounded in-memory history.
+- Inspect matrix slices, resolve private references and test selected classes and array inequalities.
+- Add field access and removal, text extraction and cell string checks.
+- Reuse the packed right operand for sparse row edits, specialize real triangular solves and dispatch real SVD to AVX2 on supported x64 processors.
+
 ## 0.50.0
 
 - Run and advance with Shift+Enter. Optionally bind Ctrl+Enter or Cmd+Enter to the current section. Access local hover help from the editor menu.

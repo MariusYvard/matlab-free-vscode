@@ -75,6 +75,11 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
         return f(&mut Plan::new(n, inverse));
     }
     PLANS.with_borrow_mut(|plans| {
+        if let Some(last) = plans.last_mut() {
+            if last.fft.len() == n && last.inverse == inverse {
+                return f(last);
+            }
+        }
         if let Some(i) = plans
             .iter()
             .position(|p| p.fft.len() == n && p.inverse == inverse)

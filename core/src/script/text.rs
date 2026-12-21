@@ -109,6 +109,18 @@ fn replace(text: &str, pattern: &str, replacement: &str, overlap: bool) -> Resul
 
 pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
     match (name, args) {
+        ("extractBefore" | "extractAfter", [x, V::Text(sep)]) if !sep.is_empty() => {
+            transform(x, |s| {
+                s.split_once(sep.as_str())
+                    .map_or_else(String::new, |(before, after)| {
+                        if name == "extractBefore" {
+                            before.to_owned()
+                        } else {
+                            after.to_owned()
+                        }
+                    })
+            })
+        }
         ("strcat", _) => concatenate(args),
         ("str2double", [x]) => measure(x, false, |s| s.trim().parse::<f64>().unwrap_or(f64::NAN)),
         ("strjoin" | "join", [V::Cells(r, c, items), tail @ ..]) if *r == 1 || *c == 1 => {

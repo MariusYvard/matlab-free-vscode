@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.50.0",
+  "version": "0.51.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -177,6 +177,11 @@
         "icon": "$(run-all)"
       },
       {
+        "command": "matlab-free.interrupt",
+        "title": "%command.interrupt%",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "matlab-free.restart",
         "title": "%command.restart%"
       },
@@ -319,6 +324,7 @@
         }
       ],
       "editor/title": [
+        {"command":"matlab-free.interrupt","when":"editorLangId == matlab","group":"navigation@2"},
         {"command":"matlab-free.debugFile","when":"editorLangId == matlab","group":"navigation@3"},
         {"command":"matlab-free.analyzeFile","when":"editorLangId == matlab","group":"navigation@4"},
         {

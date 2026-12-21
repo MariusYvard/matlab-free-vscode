@@ -39,12 +39,15 @@ const kinds=['unknown','cell','struct','object','char','sparse','double','single
     'int8','uint8','int16','uint16','int32','uint32','int64','uint64']
 const widths=[0,1,1,2,2,4,4,4,0,8,0,0,8,8]
 const invalid=()=>new Error('MAT v5 · structure invalide ou fichier tronqué / invalid structure or truncated file')
-export async function inspectLargeMat(path:string,stopped=()=>false):Promise<LargeIndex>{
+export type MatPage={name:string,row:number,col:number}
+export async function inspectLargeMat(path:string,stopped=()=>false,page?:MatPage):Promise<LargeIndex>{
+    if(page&&(!/^[A-Za-z]\w{0,62}$/.test(page.name)||!Number.isSafeInteger(page.row)||page.row<0||
+        !Number.isSafeInteger(page.col)||page.col<0))throw Error('MAT · page invalide / invalid page')
     const handle=await fs.open(path,'r')
-    try{return await index(handle,stopped)}
+    try{return await index(handle,stopped,page)}
     finally{await handle.close()}
 }
-async function index(file:FileHandle,stopped:()=>boolean){
+async function index(file:FileHandle,stopped:()=>boolean,page?:MatPage){
     const before=await file.stat()
     const size=before.size
     if(!before.isFile()||!Number.isSafeInteger(size))throw invalid()
@@ -64,7 +67,7 @@ async function index(file:FileHandle,stopped:()=>boolean){
         return report
     }
     if(header.toString('latin1',0,19)==='MATLAB 7.3 MAT-file'){
-        const index=await inspectHdf(readFile,size)
+        const index=await inspectHdf(readFile,size,page)
         Object.assign(report,index,{format:'HDF5'})
         return finish()
     }
@@ -139,19 +142,22 @@ async function index(file:FileHandle,stopped:()=>boolean){
         const id=await tag(dims.next,top.end)
         if(id.len>1024||![1,2,16].includes(id.kind))throw invalid()
         const name=(await read(id.start,id.len)).toString('utf8')
+        if(page&&page.name!==name)continue
         const complex=!!(bits&0x800)
         const item:LargeEntry={name,shape,kind:bits&0x200?'logical':kinds[cls]??'unknown',complex}
         report.entries.push(item)
         if(cls<6||cls>15||shape.length!==2||shape.includes(0)||report.entries.length>128)continue
         const [rows,cols]=shape
-        const height=Math.min(rows,8),width=Math.min(cols,6)
+        const row0=page?.row??0,col0=page?.col??0
+        if(row0>=rows||col0>=cols)throw Error('MAT · hors limites / out of bounds')
+        const height=Math.min(rows-row0,8),width=Math.min(cols-col0,6)
         async function plane(offset:number){
             const field=await tag(offset,top.end)
             const stride=widths[field.kind]
             if(!stride||field.len!==rows*cols*stride)throw invalid()
             const values:string[][]=[]
             for(let col=0;col<width;col++){
-                const slice=await read(field.start+rows*col*stride,height*stride,field.end)
+                const slice=await read(field.start+(rows*(col0+col)+row0)*stride,height*stride,field.end)
                 values.push(Array.from({length:height},(_,j)=>String(number(slice,field.kind,j*stride))))
             }
             return {values,next:field.next}
@@ -161,7 +167,7 @@ async function index(file:FileHandle,stopped:()=>boolean){
             const stride=widths[field.kind]
             if(!stride||field.len!==rows*cols*stride)throw invalid()
             // Keep the shape but never invent missing columns or an imaginary plane.
-            if(complex||field.start+((width-1)*rows+height)*stride>packed.length)continue
+            if(complex||field.start+((col0+width-1)*rows+row0+height)*stride>packed.length)continue
         }
         const real=await plane(id.next)
         const imag=complex?await plane(real.next):undefined

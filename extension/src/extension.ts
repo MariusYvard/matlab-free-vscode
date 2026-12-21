@@ -150,6 +150,14 @@ export async function activate(context: vscode.ExtensionContext) {
     register('showVariableExplorer', () => rust.showVariables())
     register('showOutput', () => rust.output.show())
     register('clearWorkspace', () => rust.run('clear'))
+    register('interrupt', () => {
+        const stopped=rust.interrupt()
+        const fr=vscode.env.language.startsWith('fr')
+        window.setStatusBarMessage(stopped
+            ? (fr?'MATLAB · Interrompu, reprise au prochain calcul':'MATLAB · Interrupted, resume on next request')
+            : (fr?'MATLAB · Aucun calcul interruptible':'MATLAB · No interruptible calculation'),3500)
+        return stopped
+    })
     register('restart', () => rust.restart())
     updateStatus()
     return extensionApi(context.subscriptions)
