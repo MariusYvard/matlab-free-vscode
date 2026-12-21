@@ -13,7 +13,7 @@ exports.run=async function(){
     assert.ok(refs.some(r=>r.uri.toString()===other.toString()&&r.range.start.line===0))
     assert.ok(!refs.some(r=>r.uri.toString()===other.toString()&&r.range.start.line===1))
     const edit=await commands.executeCommand('vscode.executeDocumentRenameProvider',main.uri,pos,'multiply048')
-    assert.equal(edit.get(Uri.joinPath(root,'lib','calibrate047.m')),undefined)
+    assert.equal(edit.get(Uri.joinPath(root,'lib','calibrate047.m')).length,0)
     for(const uri of [main.uri,other,Uri.joinPath(root,'lib','multiply048.m')]){
         assert.ok(edit.get(uri)?.some(e=>e.newText==='multiply048'),uri.path)
     }
