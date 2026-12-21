@@ -55,7 +55,9 @@ jobs:
             gh run download "$id" -n "$name" -D "$version"
             exe=mfv-worker
             if [[ "$TARGET" = win32-x64 ]]; then exe=mfv-worker.exe; fi
-            unzip -q "$version/matlab-free-vscode-$TARGET-$version.vsix" "extension/out/$exe" -d "$version"
+            python -c 'import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extract(sys.argv[2], sys.argv[3])' "$version/matlab-free-vscode-$TARGET-$version.vsix" "extension/out/$exe" "$version"
             chmod +x "$version/extension/out/$exe"
           done
       - name: Alternate execution and compare every result
