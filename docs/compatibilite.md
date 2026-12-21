@@ -1,14 +1,18 @@
-# Compatibilité de MATLAB Free 0.52.0
+# Compatibilité de MATLAB Free 0.53.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Session numérique | Enregistrement manuel en clair, une copie par espace local approuvé. Restauration dans une session vide, 128 variables et 65 536 coefficients au total. | [Contrat](version-053.md), [tests](../extension/test/core.test.cjs) |
+| Édition de matrices | Doubles réels finis 2D, 65 536 cellules, annulation des 20 dernières modifications sur la matrice active. | [Scénario](variables-053.md), [tests](../extension/test/variables053.cjs) |
+| Packages | Imports génériques locaux au script, noms courts, F12 et complétion sous conditions. Collision non résolue refusée. | [Règles](projet-053.md), [tests](../core/tests/project053.rs) |
+| Bouclage MIMO | Cascade de deux modèles ss de même période, 16 états cumulés au plus. Retour par gain matriciel statique compatible. Pas de contrôleur dynamique arbitraire. | [Cas de parité](../test/parity/loops053.m), [tests](../core/src/control/mimo.rs) |
 | Reprise | Interruption de la demande active de la session interactive. Journal en mémoire limité à 512 entrées et 16 Mio, avec [points de reprise numériques](version-052.md) sous conditions. Les requêtes en attente restent dans la file. | [Règles et limites](version-051.md), [tests](../extension/test/core.test.cjs) |
 | Structures et cellules | [getfield et setfield imbriqués sous conditions](types-052.md), rmfield, cellstr, iscellstr et extraction avant ou après un motif littéral non vide. Pas de distinction complète des types de texte. | [Cas de parité](../test/parity/scripts051.m) |
 | Navigation | Déclarations, références et F2 sur les fonctions ordinaires, y compris les fichiers fermés. F12 et exécution de certains appels qualifiés +nom et private. [Repli public par appelant](projet-052.md) et imports explicites en tête de script simple. Les appels dynamiques restent limités. F2 privé et qualifié sous conditions, certains imports explicites pour la navigation. | [Guide](projet-050.md), [tests](../extension/test/navigation.cjs) |
 | Tests VS Code | Scripts assert, cas de functiontests(localfunctions), sous-ensemble des classes matlab.unittest.TestCase, préparation et nettoyage par cas. Préparation de suite et de classe, paramétrage numérique limité. Class et NotEqual pour certaines assertions. [Deux paramètres numériques, tolérances absolue et relative](types-052.md). | [Guide](tests-050.md), [tests](../extension/test/script-tests.cjs) |
-| Tri et texte | Tri stable avec indices. strcat et strsplit pour les vecteurs de caractères et certaines cellules. [split](../test/parity/scripts050.m) avec délimiteur texte, join et strjoin sur vecteurs de cellules, str2double sur décimaux réels, sprintf scalaire (%s, %d entier, %f et %.nf pour n de 0 à 16, %%). Séparateurs littéraux, sans expressions régulières. Pas de tri complexe ni de distinction générale entre char et string. | [Périmètre](texte-049.md), [parité](../test/parity/scripts049.m) |
+| Tri et texte | Tri stable avec indices. strcat et strsplit pour les vecteurs de caractères et certaines cellules. [split](../test/parity/scripts050.m) avec délimiteur texte, join et strjoin sur vecteurs de cellules, str2double sur décimaux réels, sprintf scalaire (%s, %d entier, %f et %.nf pour n de 0 à 16, %%). Séparateurs littéraux, sans expressions régulières. Tri complexe absent. [Distinction char et string](types-053.md) partielle pour les tableaux 2D. | [Périmètre](texte-049.md), [parité](../test/parity/scripts049.m) |
 | Analyse préalable | Diagnostic lexical de fichiers .m, dépendances candidates et indices sur 14 familles de produits. Les appels dynamiques, signatures et licences ne sont pas validés. | [Méthode](donnees-048.md), [tests](../extension/test/data048.cjs) |
 | Débogage | F11, Maj + F11, pile et variables locales. Huit cadres, jusqu’à 16 sorties nommées pour certains appels directs. [Tranches, end et dimensions](debug-051.md) en lecture seule sous conditions, compteurs, journalisation, certains appels privés et qualifiés. | [Guide](debug-050.md), [scénario VS Code](../extension/test/host049.cjs) |
 | Variables | Matrices double 2D admissibles jusqu’à 8 Mio en lecture seule, affichage par pages de 12 × 6, tri et filtre. | [Périmètre](donnees-048.md), [Playwright](../extension/test/variables-ui.cjs) |
@@ -109,7 +113,7 @@ La [référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-fr
 - Séparer calcul, ordonnancement et transfert sur les cas instables. Vérifier les produits où plusieurs bandes changent et les simulations longues.
 - Permettre le pas à pas dans les packages, puis étendre les conditions à l’indexation en lecture seule.
 - Résoudre les collisions entre homonymes privés et publics, puis suivre les références qualifiées avant d’autoriser F2.
-- Distinguer char et string puis couvrir les délimiteurs échappés et les tableaux de texte.
+- Étendre les tableaux de chaînes aux valeurs manquantes et à la persistance MAT.
 - Ajouter les préparations de suite ou de classe et préciser la localisation des échecs.
 - Étendre les contrôles sur des MAT MATLAB volumineux et couvrir davantage de dispositions HDF5 sans dépasser le budget de lecture.
 

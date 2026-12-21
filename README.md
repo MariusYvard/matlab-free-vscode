@@ -12,6 +12,14 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.53.0 · Modifier, sauvegarder et reprendre
+
+[Ouvrez la démonstration](examples/project053/main053.m) et exécutez le script. Les deux fonctions de `lab053.signal053` produisent **45**. Créez ensuite `A = [scaled 7];`, [modifiez une valeur dans Variables](docs/variables-053.md) et annulez la saisie. Dans un espace local approuvé, la palette permet de [sauvegarder la session numérique](docs/version-053.md) puis de la restaurer dans un moteur vide.
+
+- [Distinguer caractères et chaînes](docs/types-053.md) et [résoudre les collisions entre packages](docs/projet-053.md).
+- [Relier deux systèmes multivariables et fermer une boucle](test/parity/loops053.m).
+- [Comparer les six éditions](docs/performances-053.md) ou [ouvrir le rapport interactif téléchargé](docs/performances-053.html).
+
 ## Version 0.52.0 · Du fichier MAT au test paramétré
 
 [Importez une sélection](docs/mat-052.md) dans une nouvelle variable, puis [vérifiez les données d’un capteur](docs/types-052.md) avec deux paramètres et des tolérances combinées. Le moteur vérifie l’absence de conflit avant d’ajouter une matrice à la session.
@@ -99,6 +107,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.53.0 · MATLAB R2025b Update 7 · Linux x64**
+
+Sur 16 scénarios et 149 800 valeurs de contrôle, le moteur Rust seul a obtenu 16 médianes et 16 P95 inférieurs à MATLAB. Le mode automatique et le worker natif obtiennent chacun 15 médianes et 11 P95 inférieurs. WebAssembly avec worker en obtient 14 et 9. Les calculs répétés peuvent utiliser les caches. Ces mesures excluent l’activation et le rendu de VS Code.
+
+[398 sorties vérifiées par mode](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50812786040) · [Données Linux](docs/benchmark-0.53.0.json) · [Comparaisons par paire](docs/performances-053.md)
 
 **Version 0.52.0 · MATLAB R2025b Update 7 · Linux x64**
 

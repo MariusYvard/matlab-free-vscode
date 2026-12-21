@@ -1,5 +1,7 @@
 # Ouvrir un projet scientifique dans VS Code · comparaison 0.50
 
+> [Mise à jour 0.53.0 face à shinyypig](version-053.md#comparaison-avec-shinyypig) sur la saisie, la reprise et les projets.
+
 > Voir aussi la [mise à jour 0.51.0 face à shinyypig](version-051.md#comparaison-orientée-usage) pour l’arrêt, la reprise et l’inspection des données.
 
 Relevé documentaire du 21 décembre 2026. Les liens renvoient à des produits évolutifs. Les statuts concernent MATLAB Free et le scénario précis de la ligne. Les fonctionnalités annoncées par les éditeurs n’ont pas été chronométrées sur ce poste. Aucune note moyenne, part de marché ou supériorité générale ne se déduit de ces pages. P1 désigne un blocage pour reprendre un projet, P2 une perte de productivité et P3 un élargissement du périmètre.
