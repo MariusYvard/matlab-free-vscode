@@ -1,4 +1,7 @@
 {
+  "command.runAndAdvance": "MATLAB : Exécuter la ligne ou la sélection et avancer",
+  "command.functionHelp": "MATLAB : Afficher l’aide au curseur",
+  "cellShortcut.description": "Exécuter la section %% active avec Ctrl+Entrée (Cmd+Entrée sur macOS) au lieu de la sélection ou de la ligne.",
   "command.analyzeFile": "MATLAB: Analyser la compatibilité du fichier",
   "command.analyzeFolder": "MATLAB: Analyser la compatibilité du dossier",
   "command.debugFile": "MATLAB: Déboguer le script avec MATLAB Free",

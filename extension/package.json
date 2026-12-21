@@ -89,6 +89,11 @@
     "configuration": {
       "title": "MATLAB Free",
       "properties": {
+        "matlabFree.cellShortcut": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cellShortcut.description%"
+        },
         "matlabFree.sourceFolders": {
           "type": "array", "items": {"type":"string"}, "maxItems": 16,
           "scope": "resource", "default": [], "description": "%folders.description%"
@@ -141,6 +146,15 @@
       {
         "command": "matlab-free.editDiagram",
         "title": "%command.editDiagram%"
+      },
+      {
+        "command": "matlab-free.runAndAdvance",
+        "title": "%command.runAndAdvance%",
+        "icon": "$(run)"
+      },
+      {
+        "command": "matlab-free.functionHelp",
+        "title": "%command.functionHelp%"
       },
       {
         "command": "matlab-free.runSelection",
@@ -214,10 +228,21 @@
     ],
     "keybindings": [
       {
+        "command": "matlab-free.runAndAdvance",
+        "key": "shift+enter",
+        "when": "editorTextFocus && editorLangId == 'matlab' && !editorHasMultipleSelections && !suggestWidgetVisible && !inSnippetMode"
+      },
+      {
+        "command": "matlab-free.runSection",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && editorLangId == 'matlab' && config.matlabFree.cellShortcut"
+      },
+      {
         "command": "matlab-free.runSelection",
         "key": "ctrl+enter",
         "mac": "cmd+enter",
-        "when": "editorTextFocus && editorLangId == 'matlab'"
+        "when": "editorTextFocus && editorLangId == 'matlab' && !config.matlabFree.cellShortcut"
       },
       {
         "command": "matlab-free.runFile",
@@ -241,6 +266,21 @@
         }
       ],
       "editor/context": [
+        {
+          "command": "matlab-free.functionHelp",
+          "when": "editorLangId == 'matlab'",
+          "group": "navigation@9"
+        },
+        {
+          "command": "matlab-free.runSection",
+          "when": "editorLangId == 'matlab'",
+          "group": "1_run@2"
+        },
+        {
+          "command": "matlab-free.runAndAdvance",
+          "when": "editorLangId == 'matlab' && !editorHasMultipleSelections",
+          "group": "1_run@3"
+        },
         {
           "command": "matlab-free.runSelection",
           "when": "editorLangId == 'matlab'",

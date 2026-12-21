@@ -12,6 +12,8 @@
 
 ### 0.50.0 · Follow a calculation across files
 
+Press **Shift+Enter** to run a line or selection and advance after success. Enable `matlabFree.cellShortcut` to run a **%% section** with Ctrl+Enter (Cmd+Enter on macOS). The default shortcut still runs the line or selection. Right-click for local hover help at the cursor.
+
 Open [debug050](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/debug050) in a trusted folder. Set a breakpoint in the script and step into a package with F11. Expand a double matrix or watch `A(k)`. Use a hit count to stop on a specific iteration. F2 can rename a uniquely resolved package function and its file. Review references first. Dynamic calls are outside the search.
 
 The Testing view supports selected suite fixtures and numeric parameters. [Try the examples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/tests). Character vectors now support literal splitting, joining and limited scalar formatting. General string arrays and arbitrary test classes remain unsupported.
@@ -85,6 +87,8 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ## Guide FR
 
 ### 0.50.0 · Suivre un calcul entre plusieurs fichiers
+
+**Maj+Entrée** exécute la ligne ou la sélection et avance après réussite. Activez `matlabFree.cellShortcut` pour exécuter une **section %%** avec Ctrl+Entrée (Cmd+Entrée sur macOS). Par défaut ce raccourci conserve la ligne ou la sélection. Le menu contextuel propose l’aide locale au curseur.
 
 Ouvrez [debug050](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/debug050) dans un dossier de confiance. Posez un point d’arrêt dans le script, entrez dans un package avec F11, puis dépliez une matrice double ou surveillez `A(k)`. Utilisez un compteur pour vous arrêter à une itération donnée. F2 peut renommer une fonction de package résolue sans ambiguïté et son fichier. Vérifiez les références avant validation. Les appels dynamiques échappent à la recherche.
 

@@ -1,4 +1,7 @@
 {
+  "command.runAndAdvance": "MATLAB: Run Line or Selection and Advance",
+  "command.functionHelp": "MATLAB: Show Hover Help at Cursor",
+  "cellShortcut.description": "Run the current %% section with Ctrl+Enter (Cmd+Enter on macOS) instead of the current selection or line.",
   "command.analyzeFile": "MATLAB: Analyze File Compatibility",
   "command.analyzeFolder": "MATLAB: Analyze Folder Compatibility",
   "command.debugFile": "MATLAB: Debug Script with MATLAB Free",

@@ -2,6 +2,8 @@
 
 ## 0.50.0
 
+- Run and advance with Shift+Enter. Optionally bind Ctrl+Enter or Cmd+Enter to the current section. Access local hover help from the editor menu.
+
 - Step into supported package and private calls. Inspect matrix elements, watch indexed values and use hit counts and logpoints.
 - Find qualified references and rename unambiguous package functions across files. Recognize selected explicit imports in scripts.
 - Run a subset of parameterized TestCase methods, suite fixtures and expected assertion errors.

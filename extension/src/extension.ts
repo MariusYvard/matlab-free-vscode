@@ -81,6 +81,56 @@ export async function activate(context: vscode.ExtensionContext) {
         if(doc?.languageId==='matlab')return rust.parallelSections(doc.getText())
     })
 
+    // Keep the user's selection when execution fails or they edit or navigate
+    // while the engine is busy. Rapid repeats must not execute a line twice.
+    const advancing=new WeakSet<vscode.TextEditor>()
+    register('runAndAdvance',async()=>{
+        const editor=window.activeTextEditor
+        if(!editor||editor.document.languageId!=='matlab'||advancing.has(editor)||editor.selections.length!==1)return
+        const doc=editor.document,version=doc.version,selection=editor.selection
+        const source=selection.isEmpty?doc.lineAt(selection.active.line).text:doc.getText(selection)
+        const next=selection.end.line+Number(selection.isEmpty||selection.end.character!==0)
+        advancing.add(editor)
+        try{
+            const result=source.trim()?await rust.run(source,doc.uri):undefined
+            if(window.activeTextEditor===editor&&!doc.isClosed&&doc.version===version&&
+                editor.selections.length===1&&editor.selection.anchor.isEqual(selection.anchor)&&
+                editor.selection.active.isEqual(selection.active)&&next<doc.lineCount){
+                const line=doc.lineAt(next)
+                const cursor=new vscode.Position(next,line.firstNonWhitespaceCharacterIndex)
+                editor.selection=new vscode.Selection(cursor,cursor)
+                editor.revealRange(editor.selection,vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+            }
+            return result
+        }finally{advancing.delete(editor)}
+    })
+    register('functionHelp',()=>commands.executeCommand('editor.action.showHover'))
+
+    // Keep the user's selection when execution fails or they edit or navigate
+    // while the engine is busy. Rapid repeats must not execute a line twice.
+    const advancing=new WeakSet<vscode.TextEditor>()
+    register('runAndAdvance',async()=>{
+        const editor=window.activeTextEditor
+        if(!editor||editor.document.languageId!=='matlab'||advancing.has(editor)||editor.selections.length!==1)return
+        const doc=editor.document,version=doc.version,selection=editor.selection
+        const source=selection.isEmpty?doc.lineAt(selection.active.line).text:doc.getText(selection)
+        const next=selection.end.line+Number(selection.isEmpty||selection.end.character!==0)
+        advancing.add(editor)
+        try{
+            const result=source.trim()?await rust.run(source,doc.uri):undefined
+            if(window.activeTextEditor===editor&&!doc.isClosed&&doc.version===version&&
+                editor.selections.length===1&&editor.selection.anchor.isEqual(selection.anchor)&&
+                editor.selection.active.isEqual(selection.active)&&next<doc.lineCount){
+                const line=doc.lineAt(next)
+                const cursor=new vscode.Position(next,line.firstNonWhitespaceCharacterIndex)
+                editor.selection=new vscode.Selection(cursor,cursor)
+                editor.revealRange(editor.selection,vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+            }
+            return result
+        }finally{advancing.delete(editor)}
+    })
+    register('functionHelp',()=>commands.executeCommand('editor.action.showHover'))
+
     for (const name of ['runFile','runSelection','runSection','runRust']) {
         register(name, async () => {
             const editor = window.activeTextEditor
