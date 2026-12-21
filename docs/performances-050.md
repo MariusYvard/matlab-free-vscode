@@ -58,7 +58,22 @@ Médianes puis p95, en ms, dans l’ordre 0.49 → 0.50. Le cas bands modifie tr
 
 Sur les trois bandes modifiées, la médiane diminue de 19,9 % en portable avec worker et de 5,4 % en natif. Le p95 diminue dans les deux cas. En revanche le cas à une bande et le solveur ralentissent en médiane dans les deux modes. Sur la FFT complexe 997, la médiane baisse avec le worker portable mais monte en direct et en natif. La campagne ne permet pas de déclarer la régression FFT résolue.
 
-Les [paquets finaux](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50766443043) incluent les raccourcis et les menus. Leurs deux worker.js et leurs deux modules WebAssembly Windows et portable sont identiques octet par octet aux fichiers du banc. Le binaire Windows natif mesure 4 920 832 octets et diffère sur 24 octets. Les chiffres natifs restent attribués à la compilation du banc.
+Les [paquets finaux](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50774796521) incluent les raccourcis, les menus et le correctif de renommage. Leurs deux worker.js et leurs deux modules WebAssembly Windows et portable sont identiques octet par octet aux fichiers du banc. Le binaire Windows natif mesure 4 920 832 octets et diffère sur 24 octets. Les chiffres natifs restent attribués à la compilation du banc.
+
+## Exécutables Windows x64 livrés
+
+[Mesures et empreintes des exécutables](benchmark-050-native.json). La sonde Python appelle directement les deux mfv-worker.exe extraits des VSIX 0.49 et 0.50 (c4d6531) sous Windows. Elle inclut les tubes binaires, le calcul et la réponse de la commande. Elle exclut le démarrage, le worker JavaScript, la lecture de la matrice et le rendu. Ce temps ne mesure donc pas le calcul Rust seul. Les deux processus restent ouverts et l’ordre alterne à chaque passage. Chaque scénario comporte 30 passages de chauffe puis 300 chronométrés par version. Les 1 980 paires de matrices, chauffe comprise, correspondent octet par octet. La charge du poste reste variable.
+
+| Cas | Médiane 0.49 (ms) | Médiane 0.50 (ms) | P95 0.49 (ms) | P95 0.50 (ms) |
+|---|---:|---:|---:|---:|
+| bands | 0,9705 | 0,8998 | 1,8778 | 1,6352 |
+| drift | 0,5285 | 0,5465 | 0,8106 | 0,8319 |
+| primefft | 0,1022 | 0,1031 | 0,2370 | 0,2142 |
+| solve | 0,0835 | 0,0862 | 0,1856 | 0,1835 |
+| varysvd | 0,2077 | 0,2112 | 0,3515 | 0,3468 |
+| diffusion | 0,1883 | 0,1770 | 0,3666 | 0,3547 |
+
+Trois bandes changées donnent une médiane en baisse de 7,3 % et un p95 en baisse de 12,9 %. Pour une bande, les deux augmentent. La FFT 997, la SVD variable et le solveur ont des médianes légèrement plus élevées. Ces mesures n’isolent pas le gain éventuel des transferts JavaScript. Les durées de deux campagnes distinctes ne se soustraient pas pour estimer ce coût.
 
 ## WebAssembly direct
 
@@ -152,4 +167,57 @@ for(const key of ['simulation','drift','matrix','bands','primefft','solve','vary
 console.log(JSON.stringify(results))
 
 
+~~~
+
+### Sonde des exécutables Windows
+
+Enregistrer dans pipes050.py à la racine, puis exécuter `python pipes050.py native49 native50` avec les dossiers extraits.
+
+~~~python
+from pathlib import Path
+from subprocess import Popen, PIPE
+from time import perf_counter_ns
+from contextlib import ExitStack
+from hashlib import sha256
+from statistics import median, quantiles
+import json, struct, sys
+
+def call(worker, op, payload):
+    worker.stdin.write(struct.pack('<II', op, len(payload)) + payload)
+    worker.stdin.flush()
+    n, = struct.unpack('<i', worker.stdout.read(4))
+    data = worker.stdout.read(abs(n))
+    if n < 0:
+        raise ValueError(data.decode())
+    assert len(data) == n
+    return data
+
+with ExitStack() as stack:
+    paths = [Path(p) / 'extension/out/mfv-worker.exe' for p in sys.argv[1:]]
+    assert len(paths) == 2
+    workers = [stack.enter_context(Popen([path], stdin=PIPE, stdout=PIPE)) for path in paths]
+    for worker in workers:
+        assert worker.stdout.read(4) == b'MFV1'
+    results = {'exe_sha256': [sha256(p.read_bytes()).hexdigest() for p in paths], 'cases': {}}
+    for key in ['bands', 'drift', 'primefft', 'solve', 'varysvd', 'diffusion']:
+        script = Path('test/perf', key + '.m').read_bytes()
+        times = [[], []]
+        digest = sha256()
+        for i in range(330):
+            source = f'pass={i+1};\n'.encode() + script
+            outputs = []
+            for j in ([1, 0] if i % 2 else [0, 1]):
+                t = perf_counter_ns()
+                call(workers[j], 0, source)
+                dt = (perf_counter_ns() - t) / 1e6
+                if i >= 30:
+                    times[j].append(dt)
+                outputs.append(call(workers[j], 30, b'answer'))
+            assert len(outputs[0]) > 100 and outputs[0] == outputs[1], (key, i)
+            digest.update(outputs[0])
+        results['cases'][key] = {
+            'digest': digest.hexdigest(),
+            'ms': [{'p50': median(t), 'p95': quantiles(t, n=100, method='inclusive')[94], 'raw': t} for t in times]
+        }
+print(json.dumps(results))
 ~~~

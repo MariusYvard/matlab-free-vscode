@@ -5,7 +5,10 @@
 1. Copier [project049](../examples/project049) dans un nouveau dossier et ouvrir la copie dans VS Code. La recherche multifichier suppose un dossier local de confiance. Enregistrer les fichiers avant F2.
 2. Dans [main049.m](../examples/project049/main049.m), placer le curseur sur `apply049` dans `lab049.signal049.apply049(6)`. Le survol affiche la signature et, quand elle existe, la première ligne d’aide commentée. F12 rejoint la déclaration.
 3. Utiliser Maj+F12 sur le nom dans l’appel ou dans la déclaration. Vérifier les correspondances avant F2. Le nom proposé `multiply050` remplace le dernier segment, le nom de la déclaration et celui du fichier dans `+lab049/+signal049`. Les deux fichiers `private/gain049.m` restent distincts.
-4. Enregistrer, vérifier le résultat du script (42), puis annuler dans VS Code et enregistrer les fichiers restaurés.
+4. Ouvrir `multiply050.m`, vérifier que la déclaration porte le nouveau nom, enregistrer ce document et enregistrer les autres modifications. Vérifier le résultat du script (42).
+5. Annuler le renommage dans VS Code. Ouvrir `apply049.m` à son emplacement initial et enregistrer la déclaration restaurée ainsi que le script appelant. Vérifier les deux fichiers sur disque.
+
+Sous VS Code 1.151.1, une sauvegarde globale immédiate a pu laisser sur disque une déclaration différente du nom de fichier. Le contrôle automatisé ouvre et enregistre explicitement la fonction après le déplacement et après son annulation.
 
 ## Portée et limites
 

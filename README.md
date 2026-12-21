@@ -22,6 +22,10 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 - [Exemple de conversion et d’assemblage de texte](examples/labels050.m) et [limites du moteur](docs/compatibilite.md).
 - [Mesures 0.49 / 0.50](docs/performances-050.md) et [comparatif des outils VS Code](docs/comparatif-050.md).
 
+Les cinq éditions natives et WebAssembly peuvent recalculer jusqu’à quatre bandes d’un produit matriciel réel. Le worker natif évite aussi une copie de certaines réponses binaires fragmentées. Sous Windows, trois bandes modifiées sont plus rapides en médiane sur les deux moteurs avec worker. Une seule bande et le solveur ralentissent dans la même campagne.
+
+[Six VSIX et tests par plateforme](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50774796521) · [Contrôle Marketplace sans envoi](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50776257253)
+
 ## Version 0.49.0 · Reprendre un projet MATLAB
 
 - [Déboguer plusieurs sorties](docs/debug-049.md) avec un point d’arrêt conditionnel et inspecter les résultats dans le script appelant.
