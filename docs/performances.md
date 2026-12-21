@@ -1,5 +1,20 @@
 # Performances de MATLAB Free
 
+## Version 0.55.0 · MATLAB R2025b Update 7 · Linux x64
+
+[Référence MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50848157355) · [Données brutes, section matlab](benchmark-055.json) · [Paires 0.54 et 0.55](performances-055.md) · [Rapport hors ligne](performances-055.html)
+
+Sur AMD EPYC 7763, les contrôles du banc portent sur 149 800 valeurs. Les nombres indiquent combien des 16 scénarios sont plus rapides que MATLAB sur chaque campagne. La 0.54 a tourné sur un autre hôte, AMD EPYC 9V45. Pour évaluer une régression entre versions, consulter les mesures alternées sur un même hôte.
+
+| Configuration | Médiane 0.54 | Médiane 0.55 | P95 0.54 | P95 0.55 |
+|---|---:|---:|---:|---:|
+| Rust seul | 16 | 16 | 16 | 16 |
+| Sélection automatique | 15 | 14 | 12 | 11 |
+| Worker natif | 15 | 13 | 12 | 12 |
+| Worker WebAssembly | 14 | 14 | 9 | 8 |
+
+En médiane le worker natif reste derrière MATLAB sur les produits vectoriels, la puissance matricielle et la SVD fixe. La sélection automatique passe devant sur la puissance. Le portable reste derrière sur les produits vectoriels et la FFT fixe. La mesure exclut le lancement complet de VS Code et les vues graphiques. Les scénarios répétés à l’identique peuvent profiter des caches.
+
 ## Version 0.54.0 · MATLAB R2025b Update 7 · Linux x64
 
 [Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50826687320) · [Données](benchmark-0.54.0.json) · [Six éditions](performances-054.md) · [Rapport hors ligne](performances-054.html)

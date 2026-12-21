@@ -12,6 +12,18 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.55.0 · Reprendre et comparer une expérience
+
+Avec un dossier local approuvé, lancez le script ci-dessous, enregistrez la session avec la palette de commandes et redémarrez le moteur. Restaurez la sauvegarde dans une session vide puis exécutez `disp(ismissing(labels))`. La deuxième position est la seule manquante.
+
+```matlab
+labels = ["vitesse", "", "<missing>"];
+labels(2) = missing;
+mesures = [12 14; 15 18];
+```
+
+[Explorer une méthode d’instance](examples/project055/main055.m) · [Simuler deux canaux en boucle fermée](examples/feedback055.m) · [Nouveautés et limites](docs/version-055.md) · [Architecture](docs/architecture-055.md)
+
 ## Version 0.54.0 · Explorer et fiabiliser les mesures
 
 - [Ouvrez le projet de démonstration](examples/project054/main054.m) et utilisez F12 sur le constructeur puis sur la méthode statique `gain`. La navigation fonctionne sans exécuter la classe.
@@ -113,6 +125,10 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.55.0 · MATLAB R2025b · Linux x64**
+
+[Comparaison des six éditions](docs/performances-055.md) · [Rapport interactif à télécharger](docs/performances-055.html) · [Données brutes](docs/benchmark-055.json)
 
 **Version 0.54.0 · MATLAB R2025b Update 7 · Linux x64**
 

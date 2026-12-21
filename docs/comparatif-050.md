@@ -1,5 +1,7 @@
 # Ouvrir un projet scientifique dans VS Code · comparaison 0.50
 
+> [Mise à jour 0.55.0](version-055.md#portée) sur les méthodes d’instance, la restauration de sessions mixtes et les cellules MAT. La comparaison de temps avec shinyypig reste à faire.
+
 > [Mise à jour 0.54.0 face à shinyypig](version-054.md#comparaison-avec-shinyypig) sur les classes, les données manquantes et l’inspection complexe.
 
 > [Mise à jour 0.53.0 face à shinyypig](version-053.md#comparaison-avec-shinyypig) sur la saisie, la reprise et les projets.

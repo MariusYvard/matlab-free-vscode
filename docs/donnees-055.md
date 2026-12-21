@@ -26,3 +26,14 @@ save('cells055.mat','C','padding','-v7.3')
 ## Contrôles reproductibles
 
 Dans `extension`, exécuter `node --test --test-name-pattern "classes •|MAT 7.3" test/navigation.cjs test/data048.cjs test/hdf049.cjs`. Les tests de navigation utilisent une doublure VS Code. Le [fichier de cellules](../test/fixtures/cells055.mat) provient d’un [générateur h5py](../test/fixtures/cells055.py), à lancer dans un répertoire vierge avec une copie du script. Le générateur utilise la création exclusive et ne remplace aucun fichier. Les essais couvrent les références contiguës et gzip, l’ordre des dimensions, les pages, les références nulles, circulaires et invalides ainsi que le refus d’import. Ces données synthétiques ne démontrent pas la couverture générale des MAT produits par MATLAB.
+
+## Contrôle sur un fichier MATLAB réel
+
+Le [script de référence](../test/parity/reference.m) exécuté avec [MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50848157355) a créé cells055.mat. Sur une copie Windows, inspectLargeMat a lu 3 300 octets pour rendre le tableau suivant.
+
+| Colonne 1 | Colonne 2 |
+|---|---|
+| double [2×3] | single [1×1] |
+| logical [1×1] | double complex [10×8] |
+
+La fenêtre démarrant en (2,2) a lu 2 380 octets et renvoyé la dernière description. Le contrôle a comparé les empreintes des fichiers. Il appelle directement le lecteur TypeScript. La petite taille du fichier ne déclenche pas automatiquement la vue réservée aux grands MAT dans VS Code.
