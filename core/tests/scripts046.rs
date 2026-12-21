@@ -29,9 +29,12 @@ fn disabled_blocks_are_skipped_lexically_and_keep_physical_line_numbers() {
     assert_eq!(s.run(code).unwrap()["text"], "5\n");
     assert!(s.run("x=1;\n%{\nanything").unwrap_err().contains("Ligne 2"));
     assert!(s
-        .run("%{\n--\n%}\ny=missing;")
+        .run("%{\n--\n%}\ny=undefined_after_block_046;")
         .unwrap_err()
         .contains("Ligne 4"));
+    // missing is now a valid scalar. Keep its original spelling covered
+    // alongside the line-number failure for the unbound identifier.
+    s.run("%{\n--\n%}\ny=missing;").unwrap();
     assert_eq!(s.run("disp(x);").unwrap()["text"], "5\n");
 }
 
