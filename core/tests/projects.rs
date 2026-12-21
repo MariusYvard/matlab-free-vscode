@@ -50,12 +50,19 @@ fn multichannel_shapes_and_figures() {
             .collect::<Vec<_>>(),
         ["301", "2", "2", "2", "2", "81"]
     );
+    // A compatible dynamic return path is valid since 0.54. At DC,
+    // the closed-loop gain must satisfy (I + K*K)*F = K.
+    s.run("f=feedback(G,G);").unwrap();
+    s.run("K=dcgain(G);F=dcgain(f);assert(norm((eye(2)+K*K)*F-K)<1e-10);")
+        .unwrap();
     for code in [
         "H=ss([1 0;0 1],[1;2],eye(2),0);",
         "y=lsim(G,[1 2],t);",
         "y=step(Gd,[0 0.3]);",
         "x=c2d(Gd,0.2);",
-        "f=feedback(G,G);",
+        "f=feedback(G,Gd);",
+        "f=feedback(G,G,0);",
+        "J=ss(A,B,C,eye(2));f=feedback(J,J,1);",
         "y=lsim(G,zeros(301,2),t,[1 2 3]);",
     ] {
         assert!(s.run(code).is_err(), "{code}");

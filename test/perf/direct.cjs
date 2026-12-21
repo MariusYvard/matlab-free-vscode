@@ -1,54 +1,46 @@
-// Compare trusted VSIX engines via the public WASM ABI, without Node Worker scheduling.
-// Use compare.cjs and the numerical suite separately to validate complete workspaces.
-const fs=require('node:fs')
-const path=require('node:path')
-const {performance}=require('node:perf_hooks')
+// Run at repository root with two extracted portable VSIX directories.
+// Time Core.call without Node worker scheduling. Check every returned byte
+// outside the clock. Varying horizons must miss any exact-request cache.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
 const {createHash}=require('node:crypto')
-const files=process.argv.slice(2)
-if(files.length!==2)throw Error('Provide two mfv_core.wasm files')
-const modules=files.map(file=>fs.readFileSync(file))
-const builds=modules.map(buf=>createHash('sha256').update(buf).digest('hex'))
-const engines=modules.map(buf=>new WebAssembly.Module(buf))
-function session(module){
-    const api=new WebAssembly.Instance(module).exports
-    return bytes=>{
-        const offset=api.reserve(bytes.length)
-        new Uint8Array(api.memory.buffer,offset,bytes.length).set(bytes)
-        const n=api.process(0)
-        if(n<0)throw Error(Buffer.from(api.memory.buffer,api.output(),-n).toString())
+const {buildSync}=require(path.resolve('extension/node_modules/esbuild'))
+const code=buildSync({entryPoints:['extension/src/Core.ts'],bundle:true,platform:'node',write:false}).outputFiles[0].text
+const results={}
+for(const key of ['simulation','varysim','drift','matrix','bands','primefft','solve','varysvd','diffusion']){
+ const simulation=key==='simulation'||key==='varysim'
+ const src=simulation?'':fs.readFileSync('test/perf/'+key+'.m','utf8')
+ const engines=process.argv.slice(2).map(p=>{
+    const mod={}
+    new Function('module','require','__dirname',code)(mod,require,path.resolve(p,'extension/out'))
+    return new mod.exports.Core()
+ })
+ assert.equal(engines.length,2)
+ const models=engines.map(e=>JSON.stringify([e.call('diagram',fs.readFileSync('examples/feedback.mdl')).systems[0],2,0.01,1]))
+ assert.equal(models[0],models[1])
+ const times=[[],[]],digests=[createHash('sha256'),createHash('sha256')]
+ for(let i=0;i<330;i++){
+    const input='pass='+(i+1)+';\n'+src
+    const requests=key==='varysim'?models.map(model=>{
+        const args=JSON.parse(model)
+        args[1]=2+i*0.01
+        return JSON.stringify(args)
+    }):models
+    const outputs=[]
+    for(const j of (i%2?[1,0]:[0,1])){
+        const t=performance.now()
+        const res=simulation?engines[j].call('simulateBinary',requests[j]):engines[j].call('run',input)
+        const ms=performance.now()-t
+        if(i>=30)times[j].push(ms)
+        outputs[j]=Buffer.from(simulation?res:engines[j].call('getMatrix','answer'))
+        assert.ok(outputs[j].length>100)
+        digests[j].update(outputs[j])
     }
+    assert.ok(outputs[0].equals(outputs[1]))
+ }
+ results[key]={digest:digests.map(h=>h.digest('hex')),ms:times.map(raw=>{
+    const sorted=raw.slice().sort((a,b)=>a-b)
+    const pct=q=>{const x=(sorted.length-1)*q,k=Math.floor(x);return sorted[k]+(sorted[k+1]-sorted[k])*(x-k)}
+    return {p50:pct(.50),p95:pct(.95),raw}
+ })}
 }
-const fft=fs.readFileSync(path.join(__dirname,'fourier.m'),'utf8')
-function stats(raw){
-    const sorted=[...raw].sort((a,b)=>a-b)
-    return {p50:sorted[15],p95:(sorted[28]+sorted[29])/2,raw}
-}
-const matrix=fs.readFileSync(path.join(__dirname,'matrix.m'),'utf8')
-const prep=matrix.split('answer=')[0]
-const cases={}
-for(const [name,source,batch,setup] of [
-    ['workspace','z=1+1;',64,'a=ones(1,262144);'],
-    ['inputs',prep,4],
-    ['matrix',matrix,4],
-    ['multiply','answer=A*B;',4,prep],
-    ['complex','answer=C*D;',32,'C=reshape(1:1536,48,32)+1i; D=reshape(1:1024,32,32)-2i;'],
-    ['singular',fs.readFileSync(path.join(__dirname,'singular.m'),'utf8'),8],
-    ['small','answer=[1 2; 3 4]*[3 2; 1 4];',128],
-    ['fftOnly','answer=fft(x);',8,fft.split('answer=')[0]],
-    ['fourier',fft,4],
-    ['filtering',fs.readFileSync(path.join(__dirname,'filtering.m'),'utf8'),4],
-]){
-    const input=Buffer.from(source)
-    const calls=engines.map(session)
-    if(setup)for(const call of calls)call(Buffer.from(setup))
-    const times=[[],[]]
-    for(let i=0;i<36;i++)for(const k of i%2?[1,0]:[0,1]){
-        const start=performance.now()
-        for(let j=0;j<batch;j++)calls[k](input)
-        if(i>=5)times[k].push((performance.now()-start)/batch)
-    }
-    const [old,current]=times.map(stats)
-    cases[name]={batch,old,current,speedup:old.p50/current.p50}
-    console.error(name,old.p50.toFixed(5),current.p50.toFixed(5),cases[name].speedup.toFixed(2)+'x')
-}
-console.log(JSON.stringify({node:process.version,platform:process.platform,unit:'ms',builds,cases},null,2))
+console.log(JSON.stringify(results))
