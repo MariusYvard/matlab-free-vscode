@@ -1,5 +1,27 @@
 # Performances de MATLAB Free
 
+## Version 0.52.0 · MATLAB R2025b Update 7 · Linux x64
+
+[Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50804642274) · [Données Linux](benchmark-0.52.0.json) · [Comparaisons entre versions](performances-052.md)
+
+Le banc du commit 578217d porte sur 16 scénarios et 149 800 valeurs. Il mesure les temps chauds sur AMD EPYC 9V74, hors éditeur et rendu. Les scripts fixes peuvent profiter des caches. Nombre de durées inférieures à MATLAB, médiane puis P95. Le processeur diffère du 9V45 utilisé en 0.51.0. Pour estimer les gains de version, utiliser les campagnes appariées.
+
+| Configuration | 0.51.0 | 0.52.0 |
+|---|---:|---:|
+| Rust seul | 16 / 16 | 16 / 16 |
+| Worker WebAssembly | 15 / 8 | 14 / 8 |
+| Worker natif | 15 / 11 | 14 / 11 |
+| Automatique | 15 / 12 | 14 / 11 |
+
+Le produit vectoriel reste derrière MATLAB dans les trois modes avec worker. La SVD fixe est également plus lente en natif et en automatique, la FFT fixe en portable. Les mesures des deux scénarios à entrées variables ciblés dans cette version sont exprimées en millisecondes.
+
+| Scénario | MATLAB | Rust seul | WebAssembly avec worker | Natif avec worker | Automatique |
+|---|---:|---:|---:|---:|---:|
+| FFT complexe de longueur 997 | 0,501 | 0,030 | 0,254 | 0,155 | 0,153 |
+| SVD variable 40 × 40 | 0,503 | 0,099 | 0,403 | 0,254 | 0,277 |
+
+Le [contrôle de parité](../test/parity/scripts052.m) ajoute indépendamment une FFT de 1 009 points, son inverse et une SVD 31 × 29. Les erreurs absolues maximales du fichier comparison.json archivé sont respectivement de 1,75 × 10⁻¹³, 3,25 × 10⁻¹⁵ et 8 × 10⁻¹⁵ au plus.
+
 ## Version 0.51.0 · MATLAB R2025b Update 7 · Linux x64
 
 [Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50787219664) · [Données brutes](benchmark-0.51.0.json) · [Mesures appariées](performances-051.md)

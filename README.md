@@ -12,6 +12,14 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.52.0 · Du fichier MAT au test paramétré
+
+[Importez une sélection](docs/mat-052.md) dans une nouvelle variable, puis [vérifiez les données d’un capteur](docs/types-052.md) avec deux paramètres et des tolérances combinées. Le moteur vérifie l’absence de conflit avant d’ajouter une matrice à la session.
+
+- [Ouvrir un script avec un import et deux fonctions homonymes](examples/project052/main052.m).
+- [Comprendre la reprise d’une longue session numérique](docs/version-052.md).
+- [Comparer les six éditions](docs/performances-052.md) et [ouvrir le rapport interactif hors ligne](docs/performances-052.html).
+
 ## Version 0.51.0 · Reprendre un calcul et explorer ses résultats
 
 Utilisez le bouton d’arrêt dans l’éditeur MATLAB pendant un calcul de la session principale. Au prochain appel, le moteur rejoue les entrées validées dans la limite de 512 opérations et 16 Mio. Les détails et exceptions figurent dans le [guide 0.51](docs/version-051.md).
@@ -91,6 +99,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.52.0 · MATLAB R2025b Update 7 · Linux x64**
+
+Sur [16 scénarios](docs/performances.md), le calcul Rust seul a une médiane et un P95 plus bas que MATLAB dans les 16 cas. En incluant les échanges, chacun des trois modes a une médiane plus basse dans 14 cas. Activation de VS Code et dessin exclus. Les scripts fixes peuvent profiter des caches.
+
+[Parité sur 390 sorties](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50804642274) · [Mesures Linux](docs/benchmark-0.52.0.json) · [Comparaisons 0.51 et 0.52](docs/performances-052.md)
 
 **Version 0.51.0 · MATLAB R2025b Update 7 · Linux x64**
 
