@@ -173,7 +173,7 @@ impl Matrix {
             .chunks_exact_mut(self.rows)
             .zip(rows.as_slice().chunks_exact(height))
         {
-            for (&at, band) in bands[..used].iter().zip(src.chunks_exact(STRIP)) {
+            for (&at, band) in bands[..used].iter().zip(src.as_chunks::<STRIP>().0) {
                 for (z, &v) in dst[at..at + STRIP].iter_mut().zip(band) {
                     *z = Z::from(v);
                 }
