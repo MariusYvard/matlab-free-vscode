@@ -16,7 +16,14 @@ exports.run=async function(){
     editor.selection=new v.Selection(0,0,2,0)
     assert.equal((await advance()).text.trim(),'42')
     assert.equal(editor.selection.active.line,2)
-    editor.selection=new v.Selection(6,0,6,0)
+    // Flush the preceding selection change through the workbench before
+    // issuing another navigation. Direct property writes can be acknowledged
+    // by the renderer while the last command is still awaiting the worker.
+    await commands.executeCommand('cursorBottom')
+    for(let i=0;i<100&&editor.selection.active.line!==6;i++){
+        await new Promise(resolve=>setTimeout(resolve,20))
+    }
+    assert.equal(editor.selection.active.line,6)
     assert.equal((await advance()).text.trim(),'99')
     assert.equal(editor.selection.active.line,6)
     console.log('0.50.0 untitled editor, selection, advance, session, section and EOF OK')
