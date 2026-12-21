@@ -187,8 +187,12 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 const hits=await search(fn,(uri,text,symbol)=>resolveText(uri,text,symbol,token),true,token,newName)
                 if(token.isCancellationRequested||!hits.some(h=>h.uri.toString()===doc.uri.toString()&&h.range.contains(pos)))return
                 const edit=new vs.WorkspaceEdit()
-                for(const h of hits)edit.replace(h.uri,h.range,newName)
-                if(fn.primary)edit.renameFile(fn.uri,vs.Uri.joinPath(fn.uri,'..',newName+'.m'),{overwrite:false})
+                // The command API can group resource operations ahead of text
+                // edits. Move first and address every edit by its post-move URI.
+                const source=fn.uri.toString()
+                const target=fn.primary?vs.Uri.joinPath(fn.uri,'..',newName+'.m'):fn.uri
+                if(fn.primary)edit.renameFile(fn.uri,target,{overwrite:false})
+                for(const h of hits)edit.replace(h.uri.toString()===source?target:h.uri,h.range,newName)
                 return edit
             }
         }),

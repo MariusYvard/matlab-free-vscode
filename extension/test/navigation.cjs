@@ -72,7 +72,7 @@ function providerFixture(){
     class WorkspaceEdit{
         edits=[]
         replace(uri,range,name){this.edits.push([uri.path,range.start.line,range.start.character,name])}
-        renameFile(from,to,options){this.move=[from.path,to.path,options]}
+        renameFile(from,to,options){assert.equal(this.edits.length,0);this.move=[from.path,to.path,options]}
     }
     function open(p){
         const doc={uri:new Uri(p),lineCount:4,languageId:'matlab',isDirty:false,
@@ -252,7 +252,7 @@ test('package • F2 from call or declaration targets qualified calls and handle
         [f.file,0,11],['/root/main.m',0,13],['/root/other.m',1,14]
     ])
     const edit=await f.renamePackage()
-    assert.deepEqual(edit.edits.map(e=>e[0]),['/root/main.m','/root/other.m',f.file])
+    assert.deepEqual(edit.edits.map(e=>e[0]),['/root/main.m','/root/other.m','/root/+lab/+signal/scale.m'])
     assert.deepEqual(edit.move,[f.file,'/root/+lab/+signal/scale.m',{overwrite:false}])
     assert.deepEqual(await f.renamePackage(f.open(f.file),new host.Position(0,12)),edit)
 })
@@ -324,15 +324,18 @@ test('package • apply and reverse provider edits on a disposable disk copy, co
         doc.getWordRangeAtPosition=()=>new host.Range(0,offset,0,offset+from.length)
         const edit=await hooks.registerRenameProvider.provideRenameEdits(doc,pos,to,token)
         assert.equal(edit.edits.length,2)
+        const [oldFile,newFile]=edit.move
+        await assert.rejects(fs.stat(disk(newFile)),e=>e.code==='ENOENT')
+        await fs.rename(disk(oldFile),disk(newFile))
+        await refresh()
         for(const [p,line,column,name] of edit.edits){
+            assert.notEqual(p,oldFile)
             const source=docs.get(p)
             const at=source.split('\n').slice(0,line).reduce((n,s)=>n+s.length+1,0)+column
             assert.equal(source.slice(at,at+from.length),from)
             await fs.writeFile(disk(p),source.slice(0,at)+name+source.slice(at+from.length))
         }
-        const [oldFile,newFile]=edit.move
-        await assert.rejects(fs.stat(disk(newFile)),e=>e.code==='ENOENT')
-        await fs.rename(disk(oldFile),disk(newFile))
+
     }
     await apply('apply049','multiply050')
     assert.match(await fs.readFile(disk('/root/main049.m'),'utf8'),/lab049\.signal049\.multiply050\(6\)/)
