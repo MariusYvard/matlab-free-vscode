@@ -1,8 +1,8 @@
 // Conditions never reach a JavaScript evaluator, MATLAB parser or file resolver.
-// The only operation on a paused Rust session is a read of a named scalar.
-type Read = (name:string)=>Promise<number>
+// Only named doubles or their elements may be read from a paused Rust session.
+export type Read = (name:string,row?:number,col?:number)=>Promise<number>
 type Expression = (read:Read)=>Promise<number>
-export type Breakpoint = {test?:Expression,warned?:boolean}
+export type Breakpoint = {test?:Expression,warned?:boolean,hit?:()=>boolean,log?:(read:Read)=>Promise<string>}
 
 const operators=new Map<string,[number,(x:number,y:number)=>number]>([
     ['||',[1,(x,y)=>Number(!!x||!!y)]],
@@ -16,10 +16,41 @@ const operators=new Map<string,[number,(x:number,y:number)=>number]>([
 
 // Bound both parsing and work per stop. Invalid or incomplete input must not
 // degrade to an unconditional breakpoint. Whitespace never joins tokens.
-export function breakpoint(condition:unknown):Breakpoint|undefined{
+export function breakpoint(condition:unknown,count?:unknown,message?:unknown):Breakpoint|undefined{
+    const point=predicate(condition)
+    if(!point)return
+    if(count!==undefined&&count!==''){
+        if(typeof count!=='string'||count.length>32)return
+        const match=/^\s*(>=|==|%)?\s*([1-9]\d{0,8})\s*$/.exec(count)
+        if(!match)return
+        const [,op,value]=match,n=Number(value)
+        let hits=0
+        point.hit=()=>op==='%'?++hits%n===0:op==='>='?++hits>=n:++hits===n
+    }
+    if(message!==undefined){
+        if(typeof message!=='string'||!message||message.length>512||/[\x00-\x1f]/.test(message))return
+        const parts=message.split(/(\{[^{}]*\})/)
+        if(parts.length>17)return
+        const fields:Expression[]=[]
+        for(const [i,p] of parts.entries()){
+            if(i%2===0){if(/[{}]/.test(p))return;continue}
+            const expr=predicate(p.slice(1,-1))?.test
+            if(!expr)return
+            fields.push(expr)
+        }
+        point.log=async read=>{
+            let result=parts[0]
+            for(const [i,expr] of fields.entries())result+=String(await expr(read))+parts[2*i+2]
+            return result
+        }
+    }
+    return point
+}
+
+function predicate(condition:unknown):Breakpoint|undefined{
     if(condition===undefined||condition==='')return {}
     if(typeof condition!=='string'||condition.length>256)return
-    const token=/[ \t]*([A-Za-z]\w{0,62}|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|&&|\|\||~=|==|<=|>=|[()+*/~<>-])/y
+    const token=/[ \t]*([A-Za-z]\w{0,62}|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|&&|\|\||~=|==|<=|>=|[(),+*/~<>-])/y
     const text=condition.trimEnd(),tokens:string[]=[]
     while(token.lastIndex<text.length){
         const next=token.exec(text)
@@ -43,7 +74,20 @@ export function breakpoint(condition:unknown):Breakpoint|undefined{
                 return first==='~'?Number(!x):first==='-'?-x:x
             }
         }else if(/^[A-Za-z]/.test(first)){
-            left=read=>read(first)
+            if(tokens[at]==='('){
+                if(/^(system|eval|evalin|assignin|feval|run|delete|load|save)$/.test(first))return
+                at++
+                const row=parse(1)
+                if(!row)return
+                let col:Expression|undefined
+                if(tokens[at]===','){
+                    at++
+                    col=parse(1)
+                    if(!col)return
+                }
+                if(tokens[at++]!==')')return
+                left=async read=>read(first,await row(read),await col?.(read))
+            }else left=read=>read(first)
         }else{
             const n=Number(first)
             if(!Number.isFinite(n))return

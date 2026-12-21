@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { RustSession } from './RustSession'
 import { projectResolver } from './RustTools'
 import { mask, statements } from './CompatibilityScan'
-import { functionTests } from './FunctionTests'
+import { functionTests, type TestStep, type FunctionTest } from './FunctionTests'
 
 const {workspace}=vscode
 const local=(fr:string,en:string)=>vscode.env.language.startsWith('fr')?fr:en
@@ -107,76 +107,111 @@ export function registerScriptTests(context:vscode.ExtensionContext){
             const cancelled=()=>disposed||token.isCancellationRequested||run.token.isCancellationRequested
             try{
                 for(const item of selected)run.enqueued(item)
-                let remaining=maxBytes,previous=''
-                let test:Awaited<ReturnType<typeof readTest>>|undefined
+                let remaining=maxBytes
+                const groups=new Map<string,vscode.TestItem[]>()
                 for(const item of selected){
-                    if(cancelled()){run.skipped(item);continue}
-                    const uri=item.uri!
-                    run.started(item)
-                    const start=Date.now()
-                    const key=uri.toString()
-                    if(previous!==key){
-                        test=await readTest(uri,remaining).catch(()=>undefined)
-                        if(test)remaining-=test.bytes
-                        previous=key
+                    const key=item.uri!.toString()
+                    if(!groups.has(key))groups.set(key,[])
+                    groups.get(key)!.push(item)
+                }
+                for(const [key,items] of groups){
+                    if(cancelled()){for(const item of items)run.skipped(item);continue}
+                    const uri=items[0].uri!
+                    const test=await readTest(uri,remaining).catch(()=>undefined)
+                    if(test)remaining-=test.bytes
+                    const safe=()=>workspace.isTrusted&&!workspace.textDocuments.some(doc=>doc.uri.toString()===key&&doc.isDirty)
+                    type Failure={line:number,text:string}
+                    type Case={item:vscode.TestItem,entry:FunctionTest,start:number,duration:number,errors:Failure[],budget:number}
+                    const ready:Case[]=[]
+                    for(const item of items){
+                        if(cancelled()){run.skipped(item);continue}
+                        const entry=test?.suite?.find(c=>item.id===key+'::'+c.name)??
+                            (test?.line!==undefined&&item.id===key?{line:test.line,name:'',steps:[{line:0,code:test.source}]}:undefined)
+                        if(!entry||!safe()){
+                            run.errored(item,new vscode.TestMessage(local(
+                                'Vérifiez le script enregistré et actualisez les tests.',
+                                'Check the saved script and refresh tests.')))
+                        }else if(entry.error){
+                            const message=new vscode.TestMessage(entry.error)
+                            message.location=new vscode.Location(uri,new vscode.Position(entry.line,0))
+                            run.errored(item,message)
+                        }else ready.push({item,entry,start:0,duration:0,errors:[],budget:16384})
                     }
-                    if(cancelled()){run.skipped(item);continue}
-                    const entry=test?.suite?.find(c=>item.id===key+'::'+c.name)
-                    if(!test||(!entry&&(test.line===undefined||item.id!==key))||!workspace.isTrusted||
-                        workspace.textDocuments.some(doc=>doc.uri.toString()===key&&doc.isDirty)){
-                        run.errored(item,new vscode.TestMessage(local(
-                            'Vérifiez le script enregistré et actualisez les tests.',
-                            'Check the saved script and refresh tests.')))
-                        continue
-                    }
-                    if(entry?.error){
-                        const message=new vscode.TestMessage(entry.error)
-                        message.location=new vscode.Location(uri,new vscode.Position(entry.line,0))
-                        run.errored(item,message)
-                        continue
-                    }
-                    const engine=new RustSession()
-                    active.add(engine)
-                    const stop=()=>engine.dispose()
-                    const listeners=[token.onCancellationRequested(stop),run.token.onCancellationRequested(stop)]
-                    const failures:string[]=[]
-                    let firstLine:number|undefined,outputBudget=16384
-                    const execute=async(steps:{line:number,code:string}[],phase:string)=>{
-                        for(const {line,code} of steps){
-                            if(cancelled()||!workspace.isTrusted)return
-                            try{
-                                const report=await engine.project(code,projectResolver(uri))
-                                if(report.text&&outputBudget&&!cancelled()){
-                                    const text=String(report.text).slice(0,outputBudget).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
-                                    outputBudget-=text.length
-                                    run.appendOutput(text.replace(/\r\n?|\n/g,'\r\n')+'\r\n',undefined,item)
+                    if(!ready.length||!test)continue
+                    const lineCount=test.source.split(/\r\n?|\n/).length
+                    const shared=ready[0].entry.shared
+                    // A normal case owns its engine. Only shared fixtures need
+                    // one engine across the selection, with a reset per case.
+                    for(const batch of shared?[ready]:ready.map(c=>[c])){
+                        if(cancelled()||!safe()){for(const c of batch)run.skipped(c.item);continue}
+                        const engine=new RustSession()
+                        active.add(engine)
+                        const stop=()=>engine.dispose()
+                        const listeners=[token.onCancellationRequested(stop),run.token.onCancellationRequested(stop)]
+                        const execute=async(c:Case,steps:TestStep[],phase:string):Promise<Failure|undefined>=>{
+                            for(const {line,code,expectedId} of steps){
+                                if(cancelled()||!safe())return
+                                try{
+                                    const report=await engine.project(code,projectResolver(uri))
+                                    if(expectedId)return {line,text:phase+local('Erreur attendue absente','Expected error not thrown')+' · '+expectedId}
+                                    if(report.text&&c.budget&&!cancelled()){
+                                        const text=String(report.text).slice(0,c.budget).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'')
+                                        c.budget-=text.length
+                                        run.appendOutput(text.replace(/\r\n?|\n/g,'\r\n')+'\r\n',undefined,c.item)
+                                    }
+                                }catch(error){
+                                    if(expectedId&&(error as Error).message.startsWith('Ligne 1 — '+expectedId+' — '))continue
+                                    const text=(error as Error).message.replace(/^Ligne (\d+) —/,(_,n)=>
+                                        'Ligne '+(Number(n)+line)+' —')
+                                    const location=/^Ligne (\d+) —/.exec(text)
+                                    return {line:location?Number(location[1])-1:line,text:phase+text}
                                 }
-                            }catch(error){
-                                const text=(error as Error).message.replace(/^Ligne (\d+) —/,(_,n)=>
-                                    'Ligne '+(Number(n)+line)+' —')
-                                const location=/^Ligne (\d+) —/.exec(text)
-                                firstLine??=location?Number(location[1])-1:line
-                                failures.push(phase+text)
-                                return
                             }
                         }
-                    }
-                    try{
-                        if(entry?.setup)await execute(entry.setup,local('Préparation','Setup')+' · ')
-                        if(!failures.length)await execute(entry?.steps??[{line:0,code:test.source}],'')
-                        if(entry?.teardown)await execute(entry.teardown,local('Nettoyage','Teardown')+' · ')
-                        if(cancelled()||!workspace.isTrusted){run.skipped(item);continue}
-                        if(!failures.length)run.passed(item,Date.now()-start)
-                        else{
-                            const message=new vscode.TestMessage(failures.join('\n'))
-                            if(firstLine!==undefined&&firstLine>=0&&firstLine<test.source.split(/\r\n?|\n/).length)
-                                message.location=new vscode.Location(uri,new vscode.Position(firstLine,0))
-                            run.failed(item,message,Date.now()-start)
+                        try{
+                            let suiteFailure:Failure|undefined
+                            for(const c of batch){
+                                if(cancelled()||!safe())break
+                                run.started(c.item)
+                                c.start=Date.now()
+                                if(shared&&c===batch[0])suiteFailure=await execute(c,shared.before,local('Préparation de suite','Suite setup')+' · ')
+                                if(suiteFailure)c.errors.push(suiteFailure)
+                                else{
+                                    const stage=async(steps:TestStep[],phase:string)=>{
+                                        const failure=await execute(c,steps,phase)
+                                        if(failure)c.errors.push(failure)
+                                    }
+                                    if(shared)await stage([shared.restore],local('Restauration','Restore')+' · ')
+                                    if(!c.errors.length){
+                                        if(c.entry.setup)await stage(c.entry.setup,local('Préparation','Setup')+' · ')
+                                        if(!c.errors.length)await stage(c.entry.steps!,'')
+                                        if(c.entry.teardown)await stage(c.entry.teardown,local('Nettoyage','Teardown')+' · ')
+                                    }
+                                }
+                                c.duration=Date.now()-c.start
+                            }
+                            if(shared&&!suiteFailure){
+                                const last=batch[batch.length-1]
+                                const failure=await execute(last,shared.after,local('Nettoyage de suite','Suite teardown')+' · ')
+                                if(failure)for(const c of batch)c.errors.push(failure)
+                                last.duration=Date.now()-last.start
+                            }
+                            for(const {item,errors,duration} of batch){
+                                if(cancelled()||!safe()){run.skipped(item);continue}
+                                if(!errors.length)run.passed(item,duration)
+                                else{
+                                    const message=new vscode.TestMessage(errors.map(f=>f.text).join('\n'))
+                                    const firstLine=errors[0].line
+                                    if(firstLine>=0&&firstLine<lineCount)
+                                        message.location=new vscode.Location(uri,new vscode.Position(firstLine,0))
+                                    run.failed(item,message,duration)
+                                }
+                            }
+                        }finally{
+                            for(const listener of listeners)listener.dispose()
+                            engine.dispose()
+                            active.delete(engine)
                         }
-                    }finally{
-                        for(const listener of listeners)listener.dispose()
-                        engine.dispose()
-                        active.delete(engine)
                     }
                 }
             }finally{run.end()}

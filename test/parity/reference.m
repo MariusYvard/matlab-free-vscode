@@ -1,12 +1,15 @@
 function reference
 % Fixed inputs only. No project hooks, user paths or external model files.
 fprintf('MATLAB %s on %s\n', version, computer);
-for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm","spectral_cycle","norm_lanes","norm_scale","derivatives","coordinates","systems","orientations","cumulative","reductions","scripts046","scripts047","scripts049"]
+for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm","spectral_cycle","norm_lanes","norm_scale","derivatives","coordinates","systems","orientations","cumulative","reductions","scripts046","scripts047","scripts049","scripts050"]
     generate(group);
 end
 A = reshape(1:80,10,8);
 save('preview049.mat','A','-v7.3','-nocompression');
 save('compressed049.mat','A','-v7');
+A = reshape(1:4194312,524289,8);
+save('large050.mat','A','-v7.3','-nocompression');
+save('chunks050.mat','A','-v7.3');
 dynamic;
 ramp_reference;
 pulse_reference;

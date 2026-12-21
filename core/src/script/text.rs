@@ -110,6 +110,41 @@ fn replace(text: &str, pattern: &str, replacement: &str, overlap: bool) -> Resul
 pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
     match (name, args) {
         ("strcat", _) => concatenate(args),
+        ("str2double", [x]) => measure(x, false, |s| s.trim().parse::<f64>().unwrap_or(f64::NAN)),
+        ("strjoin" | "join", [V::Cells(r, c, items), tail @ ..]) if *r == 1 || *c == 1 => {
+            let delim = match tail {
+                [] => " ",
+                [V::Text(s)] => s,
+                _ => return Err("Séparateur texte attendu".into()),
+            };
+            let mut out = String::new();
+            for (i, item) in items.iter().enumerate() {
+                let s = item.text()?;
+                let sep = if i == 0 { "" } else { delim };
+                if out.len() + s.len() + sep.len() > 2 * MAX {
+                    return Err("Texte trop long".into());
+                }
+                out.push_str(sep);
+                out.push_str(s);
+            }
+            let value = V::Text(out);
+            Ok(if name == "join" {
+                V::Cells(1, 1, vec![value])
+            } else {
+                value
+            })
+        }
+        ("split", [V::Text(_), V::Text(_)]) => {
+            let mut params = args.to_vec();
+            params.push(V::Text("CollapseDelimiters".into()));
+            params.push(V::Num(M::scalar(0.).typed(true)));
+            let mut result = split(&params, 1)?;
+            let V::Cells(_, n, parts) = result.remove(0) else {
+                unreachable!()
+            };
+            Ok(V::Cells(n, 1, parts))
+        }
+        ("sprintf", [V::Text(fmt), values @ ..]) => format_text(fmt, values),
         ("lower", [x]) => transform(x, str::to_lowercase),
         ("upper", [x]) => transform(x, str::to_uppercase),
         ("strtrim", [x]) => transform(x, |s| s.trim().to_owned()),
@@ -310,4 +345,72 @@ pub(super) fn split(args: &[V], nout: usize) -> Result<Vec<V>> {
         result.push(V::Cells(1, hits.len(), hits));
     }
     Ok(result)
+}
+
+// Deliberately bounded subset. Never interpret a user format as a native
+// format string or cast non-integral values for a decimal conversion.
+fn format_text(fmt: &str, values: &[V]) -> Result<V> {
+    let mut args = values.iter();
+    let mut out = String::new();
+    let mut chars = fmt.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push(match chars.next() {
+                Some('n') => '\n',
+                Some('t') => '\t',
+                Some('r') => '\r',
+                Some('\\') => '\\',
+                _ => return Err("Échappement non pris en charge".into()),
+            }),
+            '%' if chars.peek() == Some(&'%') => {
+                chars.next();
+                out.push('%');
+            }
+            '%' => {
+                let mut precision = None;
+                if chars.peek() == Some(&'.') {
+                    chars.next();
+                    let mut n = chars
+                        .next()
+                        .and_then(|x| x.to_digit(10))
+                        .ok_or("Précision attendue")?;
+                    while let Some(d) = chars.peek().and_then(|x| x.to_digit(10)) {
+                        n = 10 * n + d;
+                        if n > 16 {
+                            return Err("Précision maximale 16".into());
+                        }
+                        chars.next();
+                    }
+                    precision = Some(n as usize);
+                }
+                let arg = args.next().ok_or("Valeur manquante pour sprintf")?;
+                match chars.next() {
+                    Some('s') if precision.is_none() => out.push_str(arg.text()?),
+                    Some('d') if precision.is_none() => {
+                        let x = arg.clone().number()?;
+                        if x.fract() != 0. {
+                            return Err("Entier attendu pour %d".into());
+                        }
+                        out.push_str(&format!("{:.0}", x + 0.));
+                    }
+                    Some('f') => {
+                        let x = arg.clone().number()?;
+                        if !x.is_finite() {
+                            return Err("Nombre fini attendu".into());
+                        }
+                        out.push_str(&format!("{:.*}", precision.unwrap_or(6), x));
+                    }
+                    _ => return Err("Format sprintf non pris en charge".into()),
+                }
+            }
+            _ => out.push(c),
+        }
+        if out.len() > 2 * MAX {
+            return Err("Texte trop long".into());
+        }
+    }
+    if args.next().is_some() {
+        return Err("Répétition de format non prise en charge".into());
+    }
+    Ok(V::Text(out))
 }

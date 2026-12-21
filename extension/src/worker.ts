@@ -3,6 +3,7 @@ import { Core, encode, Operation } from './Core'
 import { Native } from './Native'
 
 type Request = { operation: Operation, data: Uint8Array | string }
+const profile=workerData?.profile===true
 const compact=workerData?.scriptText===true
 const shortSource=workerData?.shortSource===true
 const compactSequence=workerData?.compactSequence===true
@@ -180,9 +181,13 @@ async function automatic(request: Request | {operation:'runtime'}) {
 
 // Both engines create a detached-from-session Uint8Array for binary exports.
 // Transfer its standalone backing store instead of cloning it a second time.
-function respond(reply: { result?: unknown, error?: string }) {
+function respond(reply: { result?: unknown, error?: string },trace?:number[]) {
+    if(trace){
+        trace.push(performance.now())
+        Object.assign(reply,{trace})
+    }
     const data = reply.result
-    if(shortSource && typeof data==='string'){
+    if(!trace && shortSource && typeof data==='string'){
         parentPort!.postMessage(data)
     }else if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
         typeof data.figureHeader==='string' && 'values' in data && data.values instanceof ArrayBuffer) {
@@ -201,13 +206,14 @@ if (!MFV_TARGET || workerData?.wasm) {
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
     parentPort!.on('message', message => {
         try {
+            const trace=profile?[performance.now()]:undefined
             const {operation,data}=unpack(message)
             if(message.snapshot!==undefined){
                 try { core.call('load',message.snapshot) }
                 catch(e){ return parentPort!.postMessage({error:(e as Error).message,importFailed:true}) }
             }
-            const result = operation === 'runtime' ? info : core.call(operation, data)
-            respond({result})
+            const result = operation === 'runtime' ? info : core.call(operation, data,trace)
+            respond({result},trace)
         } catch (e) {
             parentPort!.postMessage({error: (e as Error).message})
         }
@@ -215,7 +221,9 @@ if (!MFV_TARGET || workerData?.wasm) {
 } else {
     let queue = Promise.resolve()
     parentPort!.on('message', message => {
+        const trace=profile?[performance.now()]:undefined
         queue = queue.then(async () => {
+            trace?.push(performance.now())
             try {
                 const request=unpack(message)
                 if(message.snapshot!==undefined){
@@ -225,7 +233,7 @@ if (!MFV_TARGET || workerData?.wasm) {
                         if('error' in reply)return parentPort!.postMessage({error:reply.error,importFailed:true})
                     } catch(e) {return parentPort!.postMessage({error:(e as Error).message,importFailed:true})}
                 }
-                respond(await (workerData?.auto ? automatic(request) : executeNative(request)))
+                respond(await (workerData?.auto ? automatic(request) : executeNative(request)),trace)
             }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         })

@@ -164,7 +164,7 @@ test('functiontests • unsupported fixtures, control flow and signatures never 
             ['testOther','verifyTrue(other,true)'],['testHook','tc.verifyThat(true,anything)'],
             ['testBranch','if false','tc.verifyTrue(false)','end'],['testUnsafe','assert=1; tc.verifyTrue(false)'],
             ['testTol',"verifyEqual(tc,3,4,'RelTol',0.1)"],['testNoChecks','x=1;']),
-        'testFixture.m':suite(['setupOnce','x=2;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
+        'testFixture.m':suite(['setupOnce','x=2;'],['setupOnce','x=3;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
     })
     await f.controller.resolveHandler()
     await f.controller.run({},token())
@@ -256,7 +256,7 @@ test('functiontests • failed setup prevents body and teardown still runs',asyn
 })
 test('Test Explorer • malformed suites, unsupported fixtures and synthetic access cannot pass',async t=>{
     const variants=[
-        'methods (TestClassSetup)\nfunction init(t)\nt.x=1;\nend\nend',
+        'methods (TestClassSetup)\nfunction init(t)\nt.x=1;\nend\nfunction duplicate(t)\nt.x=2;\nend\nend',
         'methods (TestMethodSetup)\nfunction init(t)\nt.x=1;\nend\nfunction other(t)\nt.x=2;\nend\nend',
         'methods (TestMethodTeardown)\nfunction cleanup(t)\nclear all\nend\nend',
         'methods (Test)\nfunction testA(t)\nt.verifyTrue(true);\nend\nend'
@@ -272,4 +272,71 @@ test('Test Explorer • malformed suites, unsupported fixtures and synthetic acc
     await f.controller.run({},token())
     assert.equal(f.events.filter(e=>e[0]==='errored').length,7,JSON.stringify(f.events))
     assert.ok(!f.events.some(e=>e[0]==='passed'))
+})
+
+test('Test Explorer • class and suite fixtures, numeric parameter selection, independent rerun',async t=>{
+    const f=setup(t,Object.fromEntries(['testCoefficients050.m','testSuite050.m'].map(file=>[
+        file,fs.readFileSync(path.resolve(__dirname,'../../examples/tests',file))
+    ])))
+    await f.controller.resolveHandler()
+    const list=[...f.items.values()]
+    assert.equal(list.length,5,JSON.stringify(list))
+    assert.match(list[1].label,/scale \[gain=4 #2\]/)
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,5,JSON.stringify(f.events))
+    f.events.length=0
+    await f.controller.run({include:[list[1]]},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),[list[1].label],JSON.stringify(f.events))
+})
+test('Test Explorer • shared failures are attributed to every selected case, with source line',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['setupOnce','tc.TestData.n=6;', "tc.assertEqual(tc.TestData.n,7,'prepare failed');"],
+        ['testBlocked',"tc.assertTrue(false,'body ran');"],
+        ['testOther','tc.verifyTrue(true);'],
+        ['teardownOnce',"tc.verifyEqual(tc.TestData.n,5,'cleanup ran');"]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    const failed=f.events.filter(e=>e[0]==='failed')
+    assert.equal(failed.length,2,JSON.stringify(f.events))
+    for(const result of failed){
+        assert.equal(result[3],5)
+        assert.match(result[2],/Suite setup.*prepare failed/)
+        assert.doesNotMatch(result[2],/body ran/)
+    }
+    fs.writeFileSync(f.list[0].fsPath,fs.readFileSync(f.list[0].fsPath,'utf8').replace('n,7','n,6'))
+    f.events.length=0
+    await f.controller.run({},token())
+    const cleanup=f.events.filter(e=>e[0]==='failed')
+    assert.equal(cleanup.length,2,JSON.stringify(f.events))
+    assert.match(cleanup[0][2],/body ran[\s\S]+Suite teardown.*cleanup ran/)
+    assert.match(cleanup[1][2],/Suite teardown.*cleanup ran/)
+    assert.equal(cleanup[1][3],14)
+})
+test('Test Explorer • rejects executable, oversized and unknown parameter lists',async t=>{
+    const variants=['{1,sin(2)}','{'+Array(33).fill('1').join(',')+'}','{1,Inf}','{1}']
+    const f=setup(t,Object.fromEntries(variants.map((values,i)=>['testX'+i+'.m',
+        'classdef testX'+i+' < matlab.unittest.TestCase\nproperties(TestParameter)\nx='+values+
+        '\nend\nmethods(Test)\nfunction check(tc,'+(i===3?'y':'x')+')\ntc.verifyTrue(true);\nend\nend\nend'])))
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,4,JSON.stringify(f.events))
+})
+test('Test Explorer • matching, wrong, absent and unsupported expected errors',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['testExact',"tc.assertError(@() assert(false, 'A:B','condition'), 'A:B');","tc.verifyTrue(true);"],
+        ['testWrong',"tc.verifyError(@() assert(false, 'A:BB','condition'), 'A:B');"],
+        ['testMissing',"tc.verifyError(@() assert(true, 'A:B','condition'), 'A:B');"],
+        ['testUnsupported',"tc.verifyError(@() other(2), 'A:B');"],
+        ['testContinue',"tc.assertError(@() assert(false, 'A:B','condition'), 'A:B');","tc.verifyTrue(false,'continued');"]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,1,JSON.stringify(f.events))
+    const failures=f.events.filter(e=>e[0]==='failed')
+    assert.equal(failures.length,3,JSON.stringify(f.events))
+    assert.match(failures[0][2],/A:BB/)
+    assert.match(failures[1][2],/Expected error not thrown/)
+    assert.match(failures[2][2],/continued/)
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,1)
 })

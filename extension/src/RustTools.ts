@@ -425,7 +425,12 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 }
 
-export function projectResolver(uri?: vscode.Uri){
+type SourceReader=(name:string)=>Promise<string|undefined>
+type ScopedReader=SourceReader & {
+    scoped:(request:string)=>Promise<{key:string,body:string}|undefined>
+    locations:Map<string,vscode.Uri>
+}
+export function projectResolver(uri?: vscode.Uri):SourceReader|ScopedReader{
     const locations=new Map<string,vscode.Uri>()
     const ordinary=async (name:string) => {
         const resolve=()=>{
@@ -471,5 +476,5 @@ export function projectResolver(uri?: vscode.Uri){
             if(body)return {key:name,body}
         }
     }
-    return Object.assign(async(name:string)=>(await scoped(name))?.body,{scoped})
+    return Object.assign(async(name:string)=>(await scoped(name))?.body,{scoped,locations})
 }

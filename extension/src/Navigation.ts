@@ -60,11 +60,12 @@ function word(doc:vs.TextDocument,pos:vs.Position,allowPackage=false){
     const offset=doc.offsetAt(range.start)
     const code=mask(doc.getText())
     if(!identifier.test(name)||code.slice(offset,offset+name.length)!==name)return
-    const isCall=/^\s*\(/.test(code.slice(offset+name.length))||code[offset-1]==='@'
+    let isCall=/^\s*\(/.test(code.slice(offset+name.length))||code[offset-1]==='@'
     if(code[offset-1]==='.'){
-        if(!allowPackage||!isCall)return
+        if(!allowPackage)return
         const prefix=/(?:^|[^\w.])((?:[a-zA-Z]\w*\.){1,4})$/.exec(code.slice(Math.max(0,offset-258),offset))?.[1]
         if(!prefix||!projectIdentifier.test(prefix+name))return
+        isCall=isCall||code[offset-prefix.length-1]==='@'
         name=prefix+name
     }
     if(!isCall&&!declarations(doc.getText(),code).some(d=>d.start===offset))return
@@ -76,6 +77,31 @@ async function dirs(uri:vs.Uri,qualifier?:string){
     const special=await specialDirs(uri,qualifier)
     return qualifier?special:[...special,vs.Uri.joinPath(uri,'..'),...await searchDirs(uri)]
 }
+// Refuse possible object dispatch when the first package segment is also
+// a local assignment, a loop variable or a function argument.
+function shadowed(code:string,name:string){
+    if(new RegExp('\\b'+name+'[ \\t]*(?:\\.[a-zA-Z]\\w*[ \\t]*)*=(?!=)').test(code))return true
+    const word=new RegExp('\\b'+name+'\\b')
+    for(const m of code.matchAll(/\[([^\[\]\r\n]*)\]\s*=(?!=)|(?:^[ \t]*function\b[^(;\r\n]*\(|@\s*\()([^()\r\n]*)|\b(?:global|persistent|catch)\s+([^;\r\n]*)/gm)){
+        if(word.test(m[1]??m[2]??m[3]))return true
+    }
+    return new RegExp('\\b'+name+'[ \\t]*\\([^();\\n\\r]*\\)[ \\t]*=(?!=)').test(code)
+}
+
+// Only simple leading imports in scripts have a single unambiguous scope.
+function imports(code:string){
+    if(/^\s*(?:classdef|function)\b/m.test(code))return []
+    const names:string[]=[]
+    for(const line of code.split(/\r?\n/)){
+        if(!line.trim())continue
+        const name=/^\s*import\s+([\w.]+)\s*;?\s*$/.exec(line)?.[1]
+        if(!name||!name.includes('.')||!projectIdentifier.test(name))break
+        names.push(name)
+        if(names.length>=32)break
+    }
+    return names
+}
+
 async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken){
     const code=mask(text)
     const defs=declarations(text,code)
@@ -83,8 +109,13 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(own.length>1)return
     if(own.length)return {...own[0],uri:file,at:position(text,own[0].start),source:text,
         primary:defs[0]===own[0]&&/^\s*function\b/.test(code)}
+    if(!name.includes('.')&&code.includes('import')){
+        const aliases=imports(code).filter(s=>s.endsWith('.'+name))
+        if(aliases.length>1||aliases.length&&shadowed(code,name))return
+        if(aliases.length)name=aliases[0]
+    }
     const parts=name.split('.'),leaf=parts.pop()!
-    if(parts.length&&new RegExp('\\b'+parts[0]+'\\s*(?:\\.[a-zA-Z]\\w*\\s*)*=(?!=)').test(code))return
+    if(parts.length&&shadowed(code,parts[0]))return
     for(const dir of await dirs(file,parts.join('.'))){
         if(token.isCancellationRequested)return
         const uri=vs.Uri.joinPath(dir,leaf+'.m')
@@ -105,6 +136,18 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
     builtins:ReadonlySet<string>=new Set(Object.keys(signatures))){
     const {languages,workspace}=vs
     ctx.subscriptions.push(
+        languages.registerHoverProvider('matlab',{
+            async provideHover(doc,pos,token){
+                if(!bounded(doc)||token.isCancellationRequested)return
+                const name=word(doc,pos,true)
+                if(!name||builtins.has(name))return
+                const fn=await resolve(doc,name,token)
+                if(!fn||token.isCancellationRequested)return
+                const content=new vs.MarkdownString().appendCodeblock(fn.signature,'matlab')
+                if(fn.help)content.appendText(fn.help)
+                return new vs.Hover(content,doc.getWordRangeAtPosition(pos,/[a-zA-Z]\w*/g))
+            }
+        }),
         languages.registerDefinitionProvider('matlab',{
             async provideDefinition(doc,pos,token){
                 if(!bounded(doc))return
@@ -117,17 +160,17 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
         languages.registerReferenceProvider('matlab',{
             async provideReferences(doc,pos,options,token){
                 if(!bounded(doc))return []
-                const name=word(doc,pos)
+                const name=word(doc,pos,true)
                 if(!name)return []
                 const fn=await resolve(doc,name,token)
                 if(!fn)return []
-                return search(fn,(uri,text)=>resolveText(uri,text,name,token),options.includeDeclaration,token)
+                return search(fn,(uri,text,symbol)=>resolveText(uri,text,symbol,token),options.includeDeclaration,token)
             }
         }),
         languages.registerRenameProvider('matlab',{
             async prepareRename(doc,pos,token){
                 if(!bounded(doc)||token.isCancellationRequested)return
-                const name=word(doc,pos)
+                const name=word(doc,pos,true)
                 if(!name)return
                 const fn=await resolve(doc,name,token)
                 if(!fn)return
@@ -136,12 +179,12 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
             },
             async provideRenameEdits(doc,pos,newName,token){
                 if(!bounded(doc)||token.isCancellationRequested)return
-                const name=word(doc,pos)
+                const name=word(doc,pos,true)
                 if(!name)return
                 const fn=await resolve(doc,name,token)
                 if(!fn)return
                 checkRename(fn,newName,builtins)
-                const hits=await search(fn,(uri,text)=>resolveText(uri,text,name,token),true,token,newName)
+                const hits=await search(fn,(uri,text,symbol)=>resolveText(uri,text,symbol,token),true,token,newName)
                 if(token.isCancellationRequested||!hits.some(h=>h.uri.toString()===doc.uri.toString()&&h.range.contains(pos)))return
                 const edit=new vs.WorkspaceEdit()
                 for(const h of hits)edit.replace(h.uri,h.range,newName)
@@ -163,7 +206,10 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 }
                 const qualifier=/(?:^|[^\w.])([a-zA-Z]\w*(?:\.[a-zA-Z]\w*){0,3})\.\w*$/.exec(
                     doc.getText().slice(Math.max(0,doc.offsetAt(pos)-330),doc.offsetAt(pos)))?.[1]
-                if(!qualifier)for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
+                if(!qualifier){
+                    for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
+                    for(const name of imports(mask(doc.getText())))offer(name.split('.').pop()!,name)
+                }
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break
                     const files=await workspace.fs.readDirectory(dir).then(v=>v,()=>[])

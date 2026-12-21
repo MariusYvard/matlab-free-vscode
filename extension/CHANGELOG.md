@@ -1,5 +1,13 @@
 # Historique
 
+## 0.50.0
+
+- Step into supported package and private calls. Inspect matrix elements, watch indexed values and use hit counts and logpoints.
+- Find qualified references and rename unambiguous package functions across files. Recognize selected explicit imports in scripts.
+- Run a subset of parameterized TestCase methods, suite fixtures and expected assertion errors.
+- Add character-vector split, cell joins, decimal conversion and limited scalar formatting. Recompute up to four changed row bands of dense products.
+- Read larger origin chunks in selected HDF5 previews. Add optional worker timings for diagnostics.
+
 ## 0.49.0
 
 - Debug supported multi-output calls and stop on scalar conditions. Navigate and execute qualified packages and private helpers in trusted local projects.

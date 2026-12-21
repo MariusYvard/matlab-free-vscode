@@ -236,6 +236,14 @@ mod tests {
         };
         let saved = call(&x, &y);
         let expected = x.clone().binary("*", y.clone()).unwrap();
+        for i in [95, 4, 33, 39] {
+            x.data[96 * 13 + i].re -= 0.125;
+        }
+        let mut partial = expected.clone();
+        let original = Matrix::new(96, 73, |i, j| ((i + j * 13) as f64).sin()).unwrap();
+        assert!(x.refresh_product(&original, &y, &mut partial));
+        assert!(same(&partial, &x.clone().binary("*", y.clone()).unwrap()));
+        assert!(same(&partial, &call(&x, &y)));
         for i in [0, 15, 16, 70, 95] {
             x.data[96 * 37 + i].re += 0.71;
             let actual = call(&x, &y);

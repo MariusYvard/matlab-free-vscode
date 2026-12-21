@@ -93,8 +93,18 @@ async function firstChunk(read:Read,tree:number,bytes:number,filter?:Buffer){
         tree=offset(b,56)
         if(b[5])continue
         const size=b.readUInt32LE(24),mask=b.readUInt32LE(28)
-        if(!size||size>65536||mask>1||(!filter&&mask))return
-        const data=await read(tree,size)
+        if(!size||size>1024*1024||mask>1||(!filter&&mask))return
+        // Never request a large extent in one operation. Preserve cancellation
+        // checks and the aggregate read budget in the caller.
+        let data:Buffer
+        if(size<=65536)data=await read(tree,size)
+        else{
+            data=Buffer.allocUnsafe(size)
+            for(let i=0;i<size;i+=65536){
+                const part=await read(tree+i,Math.min(65536,size-i))
+                part.copy(data,i)
+            }
+        }
         let out:Buffer
         try{out=filter&&!mask?inflateSync(data,{maxOutputLength:bytes}):data}
         catch{throw invalid()}
@@ -116,7 +126,7 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
     if(sb.readUInt32LE(p+48)!==1)
         throw Error('MAT v7.3 · groupe racine non pris en charge / unsupported root group')
     const entries:LargeEntry[]=[]
-    let other=0,partial=false,spent=0
+    let other=0,partial=false,spent=0,chunkBudget=2*1024*1024
     const limit=Symbol()
     function check(at:number,len:number){
         if(!Number.isSafeInteger(at)||at<0||len<1||len>end-at)throw invalid()
@@ -158,7 +168,9 @@ export async function inspectHdf(read:Read,size:number):Promise<{entries:LargeEn
             if(unset(layout,3))return item
             const c=layout.readUInt32LE(11),r=layout.readUInt32LE(15)
             if(!c||!r||layout.readUInt32LE(19)!==width)throw invalid()
-            if(c*r*width>65536)return item
+            const bytes=c*r*width
+            if(bytes>1024*1024||bytes>chunkBudget)return item
+            chunkBudget-=bytes
             chunk=await firstChunk(load,offset(layout,3),c*r*width,filter)
             if(!chunk)return item
             stride=r

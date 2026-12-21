@@ -1,15 +1,17 @@
 import {mask,statements} from './CompatibilityScan'
 
 export type Statement={s:string,text:string,line:number}
-export type Method={name:string,receiver:string,line:number,body:Statement[]}
+export type Method={name:string,receiver:string,line:number,body:Statement[],parameter?:string}
 export type TestSuite={
     cases:Method[]
     setup?:Method
     teardown?:Method
+    setupOnce?:Method
+    teardownOnce?:Method
     properties?:Set<string>
 }
 export type Issue={line:number,reason:string}
-const method=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*\)$/
+const method=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*(?:,\s*([A-Za-z]\w{0,62})\s*)?\)$/
 
 // A restricted grammar, never load a class or call user code at discovery.
 export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|Issue|undefined{
@@ -37,14 +39,16 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
     const seen=new Set<string>()
     let index=0
     const peek=()=>rows[index]?.s
-    function add(role:'setup'|'teardown'|'test'|'function',explicit:boolean):Issue|undefined{
+    const parameters=new Map<string,string[]>()
+    function add(role:'setup'|'teardown'|'setupOnce'|'teardownOnce'|'test'|'function',explicit:boolean):Issue|undefined{
         const header=rows[index++]
         const match=method.exec(header.s)
         if(!match||seen.has(match[1])||seen.size>=128)return bad(header)
-        const [,name,receiver]=match
+        const [,name,receiver,parameter]=match
+        if(parameter&&(!isClass||role!=='test'||parameter===receiver))return bad(header)
         seen.add(name)
         if(role==='function'){
-            if(name==='setup'||name==='teardown')role=name
+            if(name==='setup'||name==='teardown'||name==='setupOnce'||name==='teardownOnce')role=name
             else if(/^(?:test\w*|\w*test)$/i.test(name))role='test'
             else return bad(header)
         }
@@ -62,7 +66,7 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
         if(depth)return bad(header)
         if((peek()==='end')!==explicit)return bad(header)
         if(explicit)index++
-        const item={name,receiver,line:header.line,body}
+        const item={name,receiver,line:header.line,body,parameter}
         if(role==='test')suite.cases.push(item)
         else if(suite[role])return bad(header)
         else suite[role]=item
@@ -74,7 +78,16 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
         suite.properties=new Set()
         while(index<rows.length&&peek()!=='end'){
             const block=rows[index++]
-            if(block.s==='properties'){
+            if(/^properties\s*\(\s*TestParameter\s*\)$/.test(block.s)){
+                while(index<rows.length&&peek()!=='end'){
+                    const prop=rows[index++]
+                    const p=/^([A-Za-z]\w{0,62})\s*=\s*\{([^{}]+)\}$/.exec(prop.s)
+                    if(!p||parameters.has(p[1])||parameters.size>=32)return bad(prop)
+                    const values=p[2].split(',').map(s=>s.trim())
+                    if(values.length>32||values.some(v=>v.length>48||!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v)||!Number.isFinite(Number(v))))return bad(prop)
+                    parameters.set(p[1],values)
+                }
+            }else if(block.s==='properties'){
                 while(index<rows.length&&peek()!=='end'){
                     const prop=rows[index++]
                     if(!/^[A-Za-z]\w{0,62}$/.test(prop.s)||suite.properties.has(prop.s)||
@@ -82,9 +95,10 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
                     suite.properties.add(prop.s)
                 }
             }else{
-                const match=/^methods\s*\(\s*(Test|TestMethodSetup|TestMethodTeardown)\s*\)$/.exec(block.s)
+                const match=/^methods\s*\(\s*(Test|TestMethodSetup|TestMethodTeardown|TestClassSetup|TestClassTeardown)\s*\)$/.exec(block.s)
                 if(!match)return bad(block)
-                const role=match[1]==='Test'?'test':match[1]==='TestMethodSetup'?'setup':'teardown'
+                const role=match[1]==='Test'?'test':match[1]==='TestMethodSetup'?'setup':
+                    match[1]==='TestMethodTeardown'?'teardown':match[1]==='TestClassSetup'?'setupOnce':'teardownOnce'
                 while(index<rows.length&&peek()!=='end'){
                     const issue=add(role,true)
                     if(issue)return issue
@@ -94,7 +108,28 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
             index++
         }
         if(peek()!=='end'||index!==rows.length-1)return bad(rows[index+1]??root)
-        for(const name of seen)if(suite.properties.has(name))return bad(root)
+        for(const name of seen)if(suite.properties.has(name)||parameters.has(name))return bad(root)
+        for(const name of parameters.keys())if(suite.properties.has(name))return bad(root)
+        // Expand only data literals. Keep declarations order-independent and
+        // bound the total translated input, not just the number of methods.
+        const expanded:Method[]=[]
+        let statementsLeft=4096,bytesLeft=1024*1024
+        for(const item of suite.cases){
+            const key=item.parameter
+            if(!key){expanded.push(item);continue}
+            const values=parameters.get(key)
+            if(!values)return bad({s:'',line:item.line,text:key})
+            statementsLeft-=values.length*(item.body.length+1)
+            bytesLeft-=values.length*item.body.reduce((n,row)=>n+row.text.length,0)
+            if(statementsLeft<0||bytesLeft<0)return bad(root)
+            for(const [i,value] of values.entries()){
+                const text=key+'='+value
+                expanded.push({...item,name:item.name+' ['+key+'='+value+' #'+(i+1)+']',
+                    body:[{s:text,text,line:item.line},...item.body]})
+            }
+        }
+        if(expanded.length>128)return bad(root)
+        suite.cases=expanded
     }else{
         const main=/^function\s+([A-Za-z]\w*)\s*=\s*([A-Za-z]\w*)\s*(?:\(\s*\))?$/.exec(root.s)
         const binding=/^([A-Za-z]\w*)\s*=\s*functiontests\s*\(\s*localfunctions\s*(?:\(\s*\))?\s*\)$/.exec(peek()??'')

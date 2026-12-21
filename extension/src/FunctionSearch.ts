@@ -1,9 +1,9 @@
 import * as vs from 'vscode'
 import {mask} from './CompatibilityScan'
-import {readSource} from './ProjectPath'
+import {projectIdentifier,readSource} from './ProjectPath'
 
 export type SourceFunction={name:string,uri:vs.Uri,start:number,primary:boolean,source:string}
-type Resolver=(uri:vs.Uri,text:string)=>Promise<SourceFunction|undefined>
+type Resolver=(uri:vs.Uri,text:string,name:string)=>Promise<SourceFunction|undefined>
 const excluded=new Set(['.git','.hg','.svn','node_modules','target','slprj','codegen'])
 const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
     'parfor persistent return spmd switch try while arguments methods properties events enumeration '+
@@ -20,9 +20,22 @@ const same=(a:vs.Uri,b:vs.Uri)=>a.toString()===b.toString()
 const conflict=(file:string,name:string)=>file.split('.')[0].toLowerCase()===name.toLowerCase()&&
     /\.(?:m|p|mex\w*)$/i.test(file)
 
+// Derive the namespace from the actual declaration, so F2 from the declaration
+// and F2 from a caller construct the same set of edits.
+function packageName(target:SourceFunction){
+    if(!target.primary)return
+    const parts=target.uri.path.split('/')
+    parts.pop()
+    const names=[target.name]
+    while(parts.length&&parts[parts.length-1].startsWith('+'))names.unshift(parts.pop()!.slice(1))
+    const full=names.join('.')
+    if(names.length>1&&projectIdentifier.test(full)&&!parts.some(p=>p.startsWith('+')))return full
+}
+
 export function checkRename(target:SourceFunction,replacement?:string,builtins?:ReadonlySet<string>){
     if(!vs.workspace.isTrusted||!ordinary(target.uri)||!vs.workspace.getWorkspaceFolder(target.uri)||
-        /\/(?:[+@][^/]+|private)\//.test(target.uri.path)||/^\s*classdef\b/m.test(mask(target.source))||
+        /\/(?:@[^/]+|private)\//.test(target.uri.path)||/^\s*classdef\b/m.test(mask(target.source))||
+        (/\/\+/.test(target.uri.path)&&!packageName(target))||
         (target.primary&&!target.uri.path.endsWith('/'+target.name+'.m')))throw ambiguous()
     if(replacement===undefined)return
     const key=replacement.toLowerCase()
@@ -64,6 +77,26 @@ function locations(text:string,uri:vs.Uri,offsets:number[],width:number){
     })
 }
 
+// Keep the prefix intact. A dotted field without parentheses might be a
+// property or a zero-argument call. Do not silently skip it during rename.
+function qualifiedOccurrences(code:string,full:string){
+    const leaf=full.slice(full.lastIndexOf('.')+1)
+    const pattern=new RegExp('\\b'+full.split('.').join('[ \\t]*\\.[ \\t]*')+'\\b','g')
+    const offsets:number[]=[]
+    let uncertain=false
+    for(const match of code.matchAll(pattern)){
+        const i=match.index!,end=i+match[0].length
+        let before=i-1,after=end
+        while(before>=0&&/[ \t]/.test(code[before]))before--
+        while(after<code.length&&/[ \t]/.test(code[after]))after++
+        if(code[before]==='.')continue
+        if(match[0]!==full||(code[before]!=='@'&&code[after]!=='('))uncertain=true
+        else offsets.push(end-leaf.length)
+        if(offsets.length>1000)break
+    }
+    return {offsets,uncertain}
+}
+
 // Walk only plain entries under the caller's root, irrespective of editor
 // search exclusions. A rename must not silently skip an unreadable source.
 async function* projectFiles(root:vs.Uri,token:vs.CancellationToken,rename?:string){
@@ -92,6 +125,7 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
     const {workspace}=vs
     const root=workspace.isTrusted&&ordinary(target.uri)?workspace.getWorkspaceFolder(target.uri)?.uri:undefined
     const hits:vs.Location[]=[]
+    const full=packageName(target)
     const seen=new Set<string>()
     const affected=new Map<vs.Uri,string>()
     let remaining=8*1024*1024
@@ -110,21 +144,34 @@ export async function search(target:SourceFunction,resolve:Resolver,include:bool
         remaining-=Buffer.byteLength(text)
         if(remaining<0){if(rename)throw incomplete();return}
         if(own&&text!==target.source){if(rename)throw changed();return}
-        if(!text.includes(target.name)&&!(rename&&text.includes(rename)))return
+        if(!text.includes(target.name)&&!(rename&&text.includes(rename))&&!(full&&rename&&text.includes('import')))return
         const code=mask(text)
         if(rename&&new RegExp('\\b'+rename+'\\b').test(code))throw collision()
+        if(rename&&full&&/\bimport\b/.test(code)&&
+            (code.includes(target.name)||code.includes('.*')))throw ambiguous()
         if(rename&&/\b(?:feval|str2func|eval|evalin|run)\s*\(/.test(code)&&
-            new RegExp('["\\x27]'+target.name+'(?:\\.m)?["\\x27]').test(text))throw ambiguous()
+            new RegExp('["\\x27](?:\\w+\\.)*'+target.name+'(?:\\.m)?["\\x27]').test(text))throw ambiguous()
         if(!code.includes(target.name))return
-        const match=own?target:await resolve(uri,text)
-        if(!match||!same(match.uri,target.uri)||match.start!==target.start)return
-        const {offsets,uncertain}=occurrences(code,target.name,own?target.start:-1)
-        if(rename&&(uncertain||/^\s*classdef\b/m.test(code)||/\/(?:[+@][^/]+|private)\//.test(uri.path)))
-            throw ambiguous()
-        if(uncertain)offsets.length=0
+        const matches=(fn?:SourceFunction)=>fn&&same(fn.uri,target.uri)&&fn.start===target.start
+        const offsets:number[]=[]
+        if(full){
+            const qualified=qualifiedOccurrences(code,full)
+            if(rename&&qualified.uncertain)throw ambiguous()
+            if(qualified.offsets.length){
+                if(matches(await resolve(uri,text,full)))offsets.push(...qualified.offsets)
+                else if(rename)throw ambiguous()
+            }
+        }
+        const bare=occurrences(code,target.name,own?target.start:-1)
+        if(own||((bare.offsets.length||bare.uncertain)&&matches(await resolve(uri,text,target.name)))){
+            if(rename&&bare.uncertain)throw ambiguous()
+            if(!bare.uncertain)offsets.push(...bare.offsets)
+        }
         if(own&&include)offsets.push(target.start)
         if(!offsets.length)return
         if(rename){
+            if(/^\s*classdef\b/m.test(code)||/\/@[^/]+\//.test(uri.path)||
+                (!full&&/\/(?:\+[^/]+|private)\//.test(uri.path)))throw ambiguous()
             if(hits.length+offsets.length>1000)throw incomplete()
             affected.set(uri,text)
         }

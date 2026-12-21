@@ -6,6 +6,26 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.50 • MATLAB label script and three changed bands on the packaged engine',async t=>{
+    const s=new (bundle('RustSession').RustSession)()
+    t.after(()=>s.dispose())
+    const script=name=>readFileSync(path.join(__dirname,'../../test',name),'utf8')
+    await s.call('run',script('parity/scripts050.m'))
+    for(const [name,values] of Object.entries({split050:[1,0,4,0],label050:[1],join050:[1],values050:[1.25,-3,200],cell050:[7]})){
+        assert.deepEqual(Array.from((await s.getMatrix(name)).real),values)
+    }
+    const source=script('perf/bands.m')
+    for(const pass of [1,2,3]){
+        await s.call('run','pass='+pass+';\n'+source)
+        const result=(await s.getMatrix('answer')).real
+        for(const [i,k,v] of [[2,40,pass/36],[71,19,-pass],[117,0,pass/7],[24,-1,0]]){
+            let expected=0
+            for(let j=0;j<128;j++)expected+=(j===k?v:Math.sin(i+128*j+1))*Math.cos(j+1)
+            assert.ok(Math.abs(result[i]-expected)<1e-10)
+        }
+    }
+})
+
 test('0.45 repeatable matrix assignments survive reads but never mask a write',async t=>{
     const s=new (bundle('RustSession').RustSession)()
     t.after(()=>s.dispose())

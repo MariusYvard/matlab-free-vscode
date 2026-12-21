@@ -93,6 +93,10 @@ function providerFixture(){
         async readDirectory(dir){
             const entries=[...docs.keys()].filter(p=>path.posix.dirname(p)===dir.path).map(p=>[path.posix.basename(p),1])
             if(dir.path==='/root')entries.push(['math',2],['alt',2],['skip',66])
+            if(docs.has('/root/+lab/+signal/gain.m')){
+                if(dir.path==='/root')entries.push(['+lab',2])
+                if(dir.path==='/root/+lab')entries.push(['+signal',2])
+            }
             return entries
         },
         async stat(uri){
@@ -227,4 +231,111 @@ test('rename • a closed caller modified during the scan invalidates the edits'
         return bytes
     }
     await assert.rejects(f.rename(),/Save/)
+})
+
+function packageFixture(){
+    const f=providerFixture()
+    const file='/root/+lab/+signal/gain.m'
+    f.docs.set(file,'function y=gain(x)\n% Scale an input\n y=x*3;\nend')
+    f.docs.set('/root/gain.m','function y=gain(x)\n y=x;\nend')
+    f.docs.set('/root/main.m','z=lab.signal.gain(4); y=gain(9);')
+    f.docs.set('/root/other.m',"s='lab.signal.gain(7)';\r\nf=@lab.signal.gain; % lab.signal.gain(3)")
+    const pos=new host.Position(0,14)
+    const refs=()=>f.hooks.registerReferenceProvider.provideReferences(f.doc,pos,{includeDeclaration:true},f.token)
+    const renamePackage=(doc=f.doc,position=pos)=>f.hooks.registerRenameProvider.provideRenameEdits(doc,position,'scale',f.token)
+    return {...f,file,refs,renamePackage}
+}
+test('package • F2 from call or declaration targets qualified calls and handles only',async()=>{
+    const f=packageFixture()
+    const refs=await f.refs()
+    assert.deepEqual(refs.map(r=>[r.uri.path,r.range.start.line,r.range.start.character]),[
+        [f.file,0,11],['/root/main.m',0,13],['/root/other.m',1,14]
+    ])
+    const edit=await f.renamePackage()
+    assert.deepEqual(edit.edits.map(e=>e[0]),['/root/main.m','/root/other.m',f.file])
+    assert.deepEqual(edit.move,[f.file,'/root/+lab/+signal/scale.m',{overwrite:false}])
+    assert.deepEqual(await f.renamePackage(f.open(f.file),new host.Position(0,12)),edit)
+})
+test('package • object shadowing, import, dynamic references and uncertain syntax block F2',async()=>{
+    for(const source of ['lab=struct();z=lab.signal.gain(1);','function y=f(lab)\ny=lab.signal.gain(1);\nend',
+        '[lab,k]=other(); lab.signal.gain(1);','import lab.signal.*','lab.signal.gain;', 'lab.signal. gain(1);',
+        "f=str2func('lab.signal.gain');"]){
+        const f=packageFixture()
+        f.docs.set('/root/other.m',source)
+        await assert.rejects(f.renamePackage(),/Ambiguous/,source)
+    }
+})
+test('package • simple script import resolves a short name and rejects ambiguous imports',async()=>{
+    const f=packageFixture()
+    const name='import lab.signal.gain\n'
+    const resolve=async prefix=>{
+        f.docs.set(f.doc.uri.path,prefix+'z=gain(4);')
+        return f.hooks.registerDefinitionProvider.provideDefinition(f.doc,new host.Position(0,prefix.length+3),f.token)
+    }
+    assert.equal((await resolve(name)).uri.path,f.file)
+    assert.equal(await resolve(name+'import alt.gain\n'),undefined)
+    assert.equal(await resolve(name+'gain=1;\n'),undefined)
+})
+
+test('package • apply and reverse provider edits on a disposable disk copy, compare all bytes',async t=>{
+    const fs=require('node:fs/promises')
+    const folder=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'mfv-project050-'))
+    t.after(()=>fs.rm(folder,{recursive:true,force:true}))
+    await fs.cp(path.resolve(__dirname,'../../examples/project049'),folder,{recursive:true})
+    const disk=p=>{
+        assert.ok(p.startsWith('/root/')&&!p.includes('..'))
+        return path.join(folder,p.slice(6))
+    }
+    const {docs,open,hooks,token}=providerFixture()
+    docs.clear()
+    const snapshot=async()=>{
+        const files={}
+        for(const entry of await fs.readdir(folder,{recursive:true})){
+            const p='/root/'+entry.replaceAll('\\','/')
+            if((await fs.stat(disk(p))).isFile())files[p]=await fs.readFile(disk(p))
+        }
+        return files
+    }
+    const before=await snapshot()
+    const refresh=async()=>{
+        docs.clear()
+        for(const [p,bytes] of Object.entries(await snapshot()))docs.set(p,bytes.toString())
+        workspace.textDocuments=[]
+    }
+    workspace.fs={
+        async stat(uri){
+            const s=await fs.lstat(disk(uri.path))
+            return {size:s.size,type:s.isFile()?1:s.isDirectory()?2:64}
+        },
+        async readFile(uri){return fs.readFile(disk(uri.path))},
+        async readDirectory(uri){
+            const entries=await fs.readdir(disk(uri.path+'/'),{withFileTypes:true})
+            return entries.map(e=>[e.name,e.isFile()?1:e.isDirectory()?2:64])
+        }
+    }
+    async function apply(from,to){
+        await refresh()
+        const doc=open('/root/main049.m')
+        // The small document double reports a flat offset. Use the actual
+        // line and character for range.contains on the captured edits.
+        const offset=doc.getText().indexOf(from)
+        const lines=doc.getText().slice(0,offset).split(/\r?\n/)
+        const pos=new host.Position(lines.length-1,lines.at(-1).length)
+        doc.getWordRangeAtPosition=()=>new host.Range(0,offset,0,offset+from.length)
+        const edit=await hooks.registerRenameProvider.provideRenameEdits(doc,pos,to,token)
+        assert.equal(edit.edits.length,2)
+        for(const [p,line,column,name] of edit.edits){
+            const source=docs.get(p)
+            const at=source.split('\n').slice(0,line).reduce((n,s)=>n+s.length+1,0)+column
+            assert.equal(source.slice(at,at+from.length),from)
+            await fs.writeFile(disk(p),source.slice(0,at)+name+source.slice(at+from.length))
+        }
+        const [oldFile,newFile]=edit.move
+        await assert.rejects(fs.stat(disk(newFile)),e=>e.code==='ENOENT')
+        await fs.rename(disk(oldFile),disk(newFile))
+    }
+    await apply('apply049','multiply050')
+    assert.match(await fs.readFile(disk('/root/main049.m'),'utf8'),/lab049\.signal049\.multiply050\(6\)/)
+    await apply('multiply050','apply049')
+    assert.deepEqual(await snapshot(),before)
 })

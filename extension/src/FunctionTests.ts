@@ -1,13 +1,15 @@
 import {mask} from './CompatibilityScan'
 import {parseSuite,type Statement,type Method} from './TestSuite'
 
-type TestStep={line:number,code:string}
+export type TestStep={line:number,code:string,expectedId?:string}
+export type SharedSteps={before:TestStep[],restore:TestStep,after:TestStep[]}
 export type FunctionTest={
     name:string
     line:number
     steps?:TestStep[]
     setup?:TestStep[]
     teardown?:TestStep[]
+    shared?:SharedSteps
     error?:string
 }
 
@@ -37,7 +39,7 @@ const reserved=/^(?:assert|ndims|size|numel|isnumeric|islogical|isfinite|isreal|
 const scalarChecks:Record<string,string>={GreaterThan:'>',LessThan:'<',GreaterThanOrEqual:'>=',LessThanOrEqual:'<='}
 function check(statement:Statement,receiver:string){
     const {s,text}=statement
-    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|True|False|Size|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
+    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|True|False|Size|NumElements|Empty|NotEmpty|Error|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
     if(!call)return
     const start=s.indexOf('(')+1
     const args=argumentsOf(text.slice(start,-1),call[4])
@@ -45,6 +47,23 @@ function check(statement:Statement,receiver:string){
     const [, ,name,kind]=call
     const diagnostic=/^'(?:[^']|'')*'$/
     const defaultMessage="'"+name+"'"
+    if(kind==='Error'){
+        // The engine reports an explicit identifier for assert(cond,id,msg).
+        // General MATLAB exceptions have no equivalent identifier yet.
+        const id=/^'([A-Za-z]\w*(?::[A-Za-z]\w*)+)'$/
+        if(args.length!==2||!id.test(args[1]))return
+        const body=args[0].replace(/^@\s*\(\s*\)\s*/,'')
+        if(body===args[0]||!/^assert\s*\(.*\)$/.test(mask(body)))return
+        const operands=body.slice(body.indexOf('(')+1,-1)
+        const inner=argumentsOf(operands,mask(operands))
+        if(!inner||inner.length!==3||!id.test(inner[1])||!diagnostic.test(inner[2]))return
+        return {code:body+';',expectedId:args[1].slice(1,-1)}
+    }
+    if(kind==='Empty'||kind==='NotEmpty'){
+        if(args.length!==1&&!(args.length===2&&diagnostic.test(args[1])))return
+        return 'mfvActual=('+args[0]+'); assert(numel(mfvActual)'+(kind==='Empty'?'==0':'>0')+','+
+            (args[1]??defaultMessage)+');'
+    }
     if(kind==='True'||kind==='False'){
         if(args.length!==1&&!(args.length===2&&diagnostic.test(args[1])))return
         return 'mfvActual=('+args[0]+'); assert(islogical(mfvActual)); assert(numel(mfvActual)==1); assert(mfvActual=='+
@@ -60,6 +79,7 @@ function check(statement:Statement,receiver:string){
     if(args.length!==2&&!(args.length===3&&diagnostic.test(args[2])))return
     const message=args[2]??defaultMessage
     if(kind==='Size')args[0]='size('+args[0]+')'
+    if(kind==='NumElements')args[0]='numel('+args[0]+')'
     const parts=['mfvActual=('+args[0]+')','mfvExpected=('+args[1]+')']
     const op=scalarChecks[kind]
     for(const n of ['mfvActual','mfvExpected']){
@@ -114,8 +134,8 @@ function compile(method:Method,fixture:boolean,fields:Map<string,string>,propert
         let code=check(row,receiver)
         if(code)checks++
         else if(assignment&&!reserved.test(assignment[1])&&assignment[1]!==receiver)code=row.text+';'
-        if(!code||receiverAccess.test(mask(code)))return invalid(original)
-        steps.push({line:row.line,code})
+        if(!code||receiverAccess.test(mask(typeof code==='string'?code:code.code)))return invalid(original)
+        steps.push({line:row.line,...(typeof code==='string'?{code}:code)})
     }
     if(!fixture&&!checks)return {name,line,error:fr?'Aucune vérification prise en charge':'No supported verification'}
     return {name,line,steps}
@@ -127,15 +147,36 @@ export function functionTests(source:string,filename:string,fr:boolean):Function
     if('reason' in suite)return [{line:suite.line,name:filename,error:suite.reason}]
     const fields=new Map<string,string>()
     const program=(method:Method,fixture:boolean)=>compile(method,fixture,fields,suite.properties,fr)
+    // Keep an immutable suite snapshot in Rust. Only fields assigned by the
+    // suite fixture are copied into a case. Never reuse the previous case.
+    const once=suite.setupOnce&&program(suite.setupOnce,true)
+    if(once?.error)return [once]
+    const initial=[...fields.values()].filter(n=>once?.steps?.some(step=>new RegExp('^'+n+'\\s*=(?!=)').test(step.code)))
+    const finish=suite.teardownOnce&&program(suite.teardownOnce,true)
+    if(finish?.error)return [finish]
+    const sharedName=(name:string)=>name.replace('mfvFixture','mfvFixtureShared')
+    const keep=(names:string[])=>'clearvars'+(names.length?' -except '+names.join(' '):'')+';'
+    let shared:SharedSteps|undefined
+    if(once||finish){
+        const line=once?.line??finish!.line
+        const copy=(save:boolean)=>initial.map(n=>save?sharedName(n)+'='+n+';':n+'='+sharedName(n)+';').join('')
+        const reset={line,code:keep(initial.map(sharedName))+copy(false)}
+        shared={
+            before:[...(once?.steps??[]),...(initial.length?[{line,code:copy(true)}]:[])],
+            restore:reset,
+            after:finish?[reset,...finish.steps!]:[]
+        }
+    }
     const setup=suite.setup&&program(suite.setup,true)
     const teardown=suite.teardown&&program(suite.teardown,true)
     if(setup?.error)return [setup]
     if(teardown?.error)return [teardown]
     const cases=suite.cases.map(item=>program(item,false))
-    const reset='clearvars'+(fields.size?' -except '+[...fields.values()].join(' '):'')+';'
+    const reset=keep([...fields.values(),...initial.map(sharedName)])
     for(const item of cases){
         if(!item.steps)continue
-        if(!setup&&!teardown){
+        item.shared=shared
+        if(!setup&&!teardown&&!item.steps.some(step=>step.expectedId)){
             // Preserve a single worker request for ordinary tests.
             const lines:string[]=[]
             for(const step of item.steps){

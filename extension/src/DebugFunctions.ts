@@ -60,14 +60,14 @@ export function localFunction(lines:string[],first:number,end:number,
 // inputs via the binary matrix protocol. A literal is parsed by Rust as well.
 export function assignment(step:Step){
     if(step.op||step.code.includes('\n'))return
-    return /^\s*([A-Za-z]\w{0,62}|\[[^\]]+\])\s*=\s*([A-Za-z]\w{0,62})\s*\(([^()]*)\)\s*;\s*(?:%.*)?$/.exec(step.code)
+    return /^\s*([A-Za-z]\w{0,62}|\[[^\]]+\])\s*=\s*([A-Za-z]\w{0,62}(?:\.[A-Za-z]\w{0,62}){0,4})\s*\(([^()]*)\)\s*;\s*(?:%.*)?$/.exec(step.code)
 }
 export function directCall(step:Step,locals:Map<string,Procedure>,vars:WorkspaceVar[]){
     const match=assignment(step)
     if(!match)return
     const [,target,name,params]=match
     const fn=locals.get(name)
-    if(!fn||vars.some(v=>v.name===name))return
+    if(!fn||vars.some(v=>v.name===name.split('.')[0]))return
     const targets=outputList(target,true)
     if(!targets||targets.length>fn.outputs.length)return
     const args=params.trim()?params.split(',').map(p=>p.trim()):[]

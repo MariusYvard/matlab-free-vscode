@@ -7,13 +7,16 @@ const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { session } = require('./worker.cjs')
 const { performance } = require('node:perf_hooks')
+const current=process.env.MFV_COMPARE==='050'
 const cases = {
+    // Cold must remain first for the paired warm-case loop.
     cold:'Démarrage et premier scalaire', scalar:'Scalaire à chaud', script:'Boucle et condition',
     matrix:'Produit 128 × 128', large:'Produit 256 × 256', power:'Puissance matricielle',
     fourier:'FFT fixe', filtering:'Filtrage', singular:'SVD fixe', response:'Réponse indicielle',
     simulation:'Boucle de rétroaction MDL', drift:'Produit variable', sweep:'FFT à une fréquence variable',
     solve:'Système linéaire', vector:'Produits vectoriels', changing:'FFT à deux fréquences variables',
-    primefft:'FFT complexe 997', varysvd:'SVD variable', rankpair:'SVD et rang'
+    primefft:'FFT complexe 997', varysvd:'SVD variable', rankpair:'SVD et rang',
+    ...(current?{bands:'Produit à trois bandes variables',diffusion:'Diffusion périodique'}:{})
 }
 const script = key => fs.readFileSync(path.join(__dirname,key+'.m'),'utf8')
 const model = fs.readFileSync(path.join(__dirname,'../../examples/feedback.mdl'))
@@ -227,7 +230,7 @@ async function main(args){
     const [oldWasm,newWasm,oldNative,newNative,out]=args
     if(!out)throw Error('Usage: node compare046.cjs old-wasm new-wasm old-win new-win report.html')
     const reports=[oldWasm,newWasm,oldNative,newNative].map(info)
-    assert.deepEqual(reports.map(x=>x.version),['0.45.2','0.46.0','0.45.2','0.46.0'])
+    assert.deepEqual(reports.map(x=>x.version),current?['0.49.0','0.50.0','0.49.0','0.50.0']:['0.45.2','0.46.0','0.45.2','0.46.0'])
     assert.equal(process.platform+'-'+process.arch,'win32-x64')
     codecs()
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',dateStyle:'long'}).format(new Date())
@@ -236,7 +239,9 @@ async function main(args){
     for(const [engine,roots] of [['wasm',[oldWasm,newWasm]],['native',[oldNative,newNative]]]) {
         data[engine]=await compare(roots,engine)
     }
-    fs.writeFileSync(out,render(data))
+    if(current)fs.writeFileSync(path.join(path.dirname(out),'benchmark-050.json'),JSON.stringify(data))
+    const report=render(data)
+    fs.writeFileSync(out,current?report.replaceAll('0.45.2','0.49.0').replaceAll('0.46.0','0.50.0').replaceAll('performances-046','performances-050').replaceAll('matlab-free-046','matlab-free-050'):report)
     for(const engine of ['wasm','native']){
         const {samples,rss}=data[engine]
         const warm=Object.values(samples).slice(1)

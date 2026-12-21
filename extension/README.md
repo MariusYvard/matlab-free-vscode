@@ -10,6 +10,12 @@
 
 ## English
 
+### 0.50.0 · Follow a calculation across files
+
+Open [debug050](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/debug050) in a trusted folder. Set a breakpoint in the script and step into a package with F11. Expand a double matrix or watch `A(k)`. Use a hit count to stop on a specific iteration. F2 can rename a uniquely resolved package function and its file. Review references first. Dynamic calls are outside the search.
+
+The Testing view supports selected suite fixtures and numeric parameters. [Try the examples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/tests). Character vectors now support literal splitting, joining and limited scalar formatting. General string arrays and arbitrary test classes remain unsupported.
+
 ### Explore an existing project · 0.49.0
 
 Set a conditional breakpoint on line 3 of [debug049.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug049.m) with **k == 2**. Press F11 to enter the function and Shift+F11 to inspect both outputs. Try the [package example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/project049/main049.m) in a trusted folder or run the [TestCase example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/tests/testCalibration049.m) in Testing. These features cover [specific MATLAB patterns](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md).
@@ -77,6 +83,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.50.0 · Suivre un calcul entre plusieurs fichiers
+
+Ouvrez [debug050](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/debug050) dans un dossier de confiance. Posez un point d’arrêt dans le script, entrez dans un package avec F11, puis dépliez une matrice double ou surveillez `A(k)`. Utilisez un compteur pour vous arrêter à une itération donnée. F2 peut renommer une fonction de package résolue sans ambiguïté et son fichier. Vérifiez les références avant validation. Les appels dynamiques échappent à la recherche.
+
+Le panneau Tests accepte certains paramètres numériques et préparatifs de suite. [Essayer les exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/tests). Les nouvelles opérations de découpage, assemblage et formatage scalaire ciblent les vecteurs de caractères. Les tableaux string et les classes de tests générales restent hors périmètre.
 
 ### Explorer un projet existant · 0.49.0
 

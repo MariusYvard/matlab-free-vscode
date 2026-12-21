@@ -9,8 +9,12 @@ import type { WorkspaceVar } from './VariableExplorerPanel'
 import { projectResolver, showFigures } from './RustTools'
 import { assignment, directCall, localFunction, type Procedure } from './DebugFunctions'
 import { mask } from './CompatibilityScan'
-import { readSource } from './ProjectPath'
-import { breakpoint, type Breakpoint } from './DebugCondition'
+import { projectIdentifier, readSource } from './ProjectPath'
+import { breakpoint, type Breakpoint, type Read } from './DebugCondition'
+
+const inspectionBudget=4*1024*1024
+const expandable=(v:WorkspaceVar)=>['double','complex double'].includes(v.class)&&
+    /^\d+ × \d+$/.test(v.size)&&v.size!=='1 × 1'&&v.bytes>0&&v.bytes<=inspectionBudget
 
 type Range = {real:Float64Array,imag?:Float64Array,index:number}
 type Request = {seq:number,command:string,arguments?:any}
@@ -98,7 +102,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private readonly siblingLines=new Map<string,Map<number,Breakpoint>>()
     private get inside(){return this.innerBreak||this.siblingLines.size>0}
     private get breakpoints(){
-        return this.current.sibling?this.siblingLines.get(this.current.fn!.name):this.lines
+        return this.current.sibling?this.siblingLines.get(resolve(this.current.sibling.doc.fileName)):this.lines
     }
     private get current(){return this.frames[this.frames.length-1]}
     private get engine(){return this.current.engine}
@@ -117,6 +121,10 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private stopOnEntry=true
     private pause=false
     private failed=false
+    private exception?:string
+    private reference=1000000
+    private readonly children=new Map<number,{frame:Frame,v:WorkspaceVar}>()
+    private readonly references=new Map<WorkspaceVar,number>()
     private panel?:vscode.WebviewPanel
     private send(data:object){this.messages.fire({seq:++this.seq,...data})}
     private event(event:string,body?:object){this.send({type:'event',event,body})}
@@ -126,27 +134,53 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             line:frame.steps[Math.min(frame.pc,frame.steps.length-1)]?.line??1,column:1}
     }
     private get location(){return this.where(this.current)}
-    private async shouldStop(point:Breakpoint){
-        if(!point.test)return true
-        const frame=this.current
-        const values=new Map<string,number>()
-        try{
-            const result=await point.test(async name=>{
-                if(values.has(name))return values.get(name)!
+    private referenceFor(frame:Frame,v:WorkspaceVar){
+        if(!expandable(v))return {variablesReference:0}
+        let ref=this.references.get(v)
+        if(!ref){
+            ref=++this.reference
+            this.references.set(v,ref)
+            this.children.set(ref,{frame,v})
+        }
+        const [rows,cols]=v.size.split(' × ').map(Number)
+        return {variablesReference:ref,indexedVariables:rows*cols}
+    }
+    // One binary read per matrix per expression, even inside a log template.
+    private reader(frame:Frame):Read{
+        const values=new Map<string,Awaited<ReturnType<RustSession['getMatrix']>>>()
+        let budget=inspectionBudget
+        return async(name,row,col)=>{
+            let m=values.get(name)
+            if(!m){
                 const v=frame.vars.find(item=>item.name===name)
-                if(v?.class!=='double'||v.size!=='1 × 1')throw Error('Not a real scalar')
-                const {real,imag}=await frame.engine.getMatrix(name)
-                if(imag||!Number.isFinite(real[0]))throw Error('Not a finite real scalar')
-                values.set(name,real[0])
-                return real[0]
-            })
-            return !!result
+                if(v?.class!=='double'||!v.bytes||(row===undefined?v.size!=='1 × 1':
+                    !/^\d+ × \d+$/.test(v.size))||(budget-=v.bytes)<0)throw Error('Not a readable double')
+                m=await frame.engine.getMatrix(name)
+                values.set(name,m)
+            }
+            const r=row??1,c=col??1
+            if(m.imag||row===undefined&&m.real.length!==1||!Number.isSafeInteger(r)||!Number.isSafeInteger(c)||
+                r<1||c<1||c>m.cols||r>(col===undefined?m.real.length:m.rows))throw Error('Invalid index')
+            const value=m.real[(c-1)*m.rows+r-1]
+            if(!Number.isFinite(value))throw Error('Non-finite value')
+            return value
+        }
+    }
+    private async shouldStop(point:Breakpoint){
+        if(point.hit&&!point.hit())return false
+        const read=this.reader(this.current)
+        try{
+            if(point.test&&!await point.test(read))return false
+            if(!point.log)return true
+            const output=await point.log(read)
+            if(!this.ended())this.event('output',{category:'console',...this.location,output:output+'\n'})
+            return false
         }catch{
             if(!point.warned&&!this.ended()){
                 point.warned=true
                 this.event('output',{category:'console',...this.location,output:local(
-                    'Condition ignorée. Vérifiez les noms et utilisez des scalaires double réels finis.\n',
-                    'Condition skipped. Check names and use finite real double scalars.\n')})
+                    'Expression ignorée. Vérifiez les noms, indices et valeurs double réelles finies (4 Mio maximum).\n',
+                    'Expression skipped. Check names, indices and finite real doubles (4 MiB maximum).\n')})
             }
             return false
         }
@@ -196,15 +230,16 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         return frame.previews.get(v.name)!
     }
 
+    private get owner(){return this.current.sibling?.doc.uri??this.file!.uri}
+    private get visibleDefinitions(){return this.current.sibling?'':this.definitions}
     private project(code:string){
-        return this.engine.project(code+this.definitions,projectResolver(this.file!.uri),true)
+        return this.engine.project(code+this.visibleDefinitions,projectResolver(this.owner),true)
     }
 
-    // Only a single matching function in the script's own folder is eligible.
-    // Never open arbitrary paths supplied by a breakpoint request.
-    private async sibling(name:string,expected?:string):Promise<Sibling|undefined>{
-        if(!/^[A-Za-z]\w{0,62}$/.test(name)||this.locals.has(name))return
-        const uri=vscode.Uri.joinPath(this.file!.uri,'..',name+'.m')
+    // The target URI always comes from project resolution or a validated
+    // identifier beside the caller, never directly from a DAP file argument.
+    private async sibling(name:string,uri:vscode.Uri,expected?:string):Promise<Sibling|undefined>{
+        if(!projectIdentifier.test(name))return
         const source=await readSource(uri)
         if(!source||expected!==undefined&&expected!==source)return
         const lines=source.split(/\r?\n/)
@@ -216,10 +251,29 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         while(last>=0&&!code[last].trim())last--
         if(first<0||last<=first||code.slice(first+1).some(line=>/^\s*function\b/.test(line)))return
         const fn=localFunction(lines,first,last,plan)
-        if(fn?.name!==name)return
+        if(!fn||fn.name!==name.split('.').pop())return
+        fn.name=name
         const doc=await vscode.workspace.openTextDocument(uri)
         if(doc.getText()!==source)return
         return {doc,version:doc.version,fn}
+    }
+
+    private async breakpointSource(file:string){
+        const parts=resolve(file).split(/[\\/]/)
+        const leaf=parts.pop()!
+        if(!leaf.endsWith('.m'))return
+        let name=leaf.slice(0,-2)
+        while(parts.length&&parts[parts.length-1].startsWith('+'))name=parts.pop()!.slice(1)+'.'+name
+        if(!projectIdentifier.test(name)||this.locals.has(name))return
+        const resolver=projectResolver(this.file!.uri)
+        if('scoped' in resolver){
+            const found=await resolver.scoped(name)
+            const target=found&&resolver.locations.get(found.key)
+            if(target&&resolve(target.fsPath)===resolve(file))return this.sibling(name,target,found!.body)
+        }else if(!name.includes('.')){
+            const target=vscode.Uri.joinPath(this.file!.uri,'..',leaf)
+            if(target.fsPath&&resolve(target.fsPath)===resolve(file))return this.sibling(name,target)
+        }
     }
 
     private changed(){
@@ -281,22 +335,33 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         }
         let result
         const requested=(into||this.siblingLines.size)&&assignment(step)?.[2]
-        if(requested&&(into||this.siblingLines.has(requested))&&this.frames.length<8){
+        if(requested&&this.frames.length<8){
             // Rust takes precedence for built-ins, indexing and local definitions.
             // Suspend only when the engine actually asks for this missing name.
             // Do not call getMatrix inside project()'s serialized resolver.
-            const resolve=projectResolver(this.file!.uri)
+            const lookup=projectResolver(this.owner)
             let external:Sibling|undefined
             const suspend=Symbol()
             try{
-                result=await this.engine.project(code+this.definitions,async name=>{
-                    const source=await resolve(name)
-                    if(source&&name===requested){
-                        external=await this.sibling(name,source)
-                        if(external)throw suspend
+                const check=async(name:string,target?:vscode.Uri,source?:string)=>{
+                    if(!source||name!==requested||!target?.fsPath||
+                        !into&&!this.siblingLines.has(resolve(target.fsPath)))return
+                    external=await this.sibling(name,target,source)
+                    if(external)throw suspend
+                }
+                const resolver='scoped' in lookup?Object.assign((name:string)=>lookup(name),{
+                    scoped:async(name:string)=>{
+                        const found=await lookup.scoped(name)
+                        if(found)await check(name,lookup.locations.get(found.key),found.body)
+                        return found
                     }
+                }):async(name:string)=>{
+                    const source=await lookup(name)
+                    if(source&&/^[A-Za-z]\w{0,62}$/.test(name))
+                        await check(name,vscode.Uri.joinPath(this.owner,'..',name+'.m'),source)
                     return source
-                },true)
+                }
+                result=await this.engine.project(code+this.visibleDefinitions,resolver,true)
             }catch(e){
                 if(e!==suspend||!external)throw e
                 if(await this.enter(step,external))return 0
@@ -329,7 +394,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     }
 
     private async enter(step:Step,external?:Sibling){
-        if((!external&&!this.locals.size)||this.frames.length>=8)return false
+        if((!external&&(this.current.sibling||!this.locals.size))||this.frames.length>=8)return false
         const call=directCall(step,external?new Map([[external.fn.name,external.fn]]):this.locals,this.current.vars)
         if(!call)return false
         const {fn,targets,copies,init}=call
@@ -340,8 +405,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 const m=await this.engine.getMatrix(from)
                 await frame.engine.setMatrix(to,m.rows,m.cols,m.real,m.imag)
             }
-            const result=await frame.engine.project((init||'% inputs')+this.definitions,
-                projectResolver(this.file!.uri),true)
+            const result=await frame.engine.project((init||'% inputs')+(external?'':this.definitions),
+                projectResolver(external?.doc.uri??this.owner),true)
             frame.vars=(isFigureFrame(result)?readFigures(result).report:result).vars
             if(this.ended())return false
             this.frames.push(frame)
@@ -394,6 +459,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     }
 
     private async run(mode:string,checkEntry=false){
+        this.children.clear()
+        this.references.clear()
         const depth=this.frames.length
         const once=mode==='next'||mode==='stepIn'
         this.state='running'
@@ -441,6 +508,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             if(this.ended())return
             this.failed=true
             const message=(e as Error).message
+            this.exception=message
             this.event('output',{category:'stderr',output:message+'\n',...this.location})
             this.stop('exception',message)
         }
@@ -454,7 +522,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             switch(req.command){
                 case 'initialize':
                     return reply({supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
-                        supportsEvaluateForHovers:true,supportsConditionalBreakpoints:true})
+                        supportsEvaluateForHovers:true,supportsConditionalBreakpoints:true,
+                        supportsHitConditionalBreakpoints:true,supportsLogPoints:true,supportsExceptionInfoRequest:true})
                 case 'launch':
                     await this.launch(a.program)
                     if(this.ended())return
@@ -465,35 +534,42 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     const file=a.source?.path
                     const match=file&&this.file&&resolve(file)===resolve(this.file.fileName)
                     const available=new Set(match?[...this.frames[0].steps.map(s=>s.line).filter(Boolean),...this.innerLines]:[])
-                    const name=file&&basename(file,'.m')
+                    const name=file&&resolve(file)
                     const selected=new Map<number,Breakpoint>()
                     if(match){this.lines.clear();this.innerBreak=false}
-                    const sibling=!match&&this.file&&name&&resolve(file)===resolve(this.file.fileName,'..',name+'.m')
+                    const sibling=!match&&this.file&&name&&isAbsolute(file)
                     if(sibling){
                         this.siblingLines.delete(name)
                         if(a.breakpoints?.length&&this.siblingLines.size<16){
-                            const source=await this.sibling(name)
+                            const source=await this.breakpointSource(file)
                             for(const step of source?.fn.steps??[])if(step.line)available.add(step.line)
                         }
                     }
                     const breakpoints=(a.breakpoints??[]).map((b:any)=>{
-                        const point=breakpoint(b.condition)
-                        const verified=available.has(b.line)&&!!point&&!b.hitCondition&&!b.logMessage
+                        const point=breakpoint(b.condition,b.hitCondition,b.logMessage)
+                        const verified=available.has(b.line)&&!!point
                         if(verified&&point){
                             if(match)this.lines.set(b.line,point)
                             else selected.set(b.line,point)
                             if(match&&this.innerLines.has(b.line))this.innerBreak=true
                         }
                         return {line:b.line,verified,message:verified?undefined:!point?local(
-                            'Condition scalaire attendue, par exemple k == 3 && x > 0. Aucun appel de fonction.',
-                            'Expected a scalar condition such as k == 3 && x > 0. No function calls.'):local(
-                            'Choisissez le début d’une instruction, sans compteur ni message.',
-                            'Choose a statement start without a hit count or log message.')}
+                            'Vérifiez la condition, le compteur (3, >=3, %3) et le message ({A(1)}).',
+                            'Check condition, hit count (3, >=3, %3) and log message ({A(1)}).'):local(
+                            'Choisissez le début d’une instruction prise en charge.',
+                            'Choose the start of a supported statement.')}
                     })
                     if(sibling&&selected.size)this.siblingLines.set(name,selected)
                     return reply({breakpoints})
                 }
                 case 'setExceptionBreakpoints':return reply({breakpoints:[]})
+                case 'exceptionInfo':
+                    if(!this.exception)throw Error(local('Aucune exception','No exception'))
+                    return reply({exceptionId:'MATLAB Free',breakMode:'always',description:this.exception,
+                        details:{message:this.exception,stackTrace:this.frames.slice().reverse().map(f=>{
+                            const {source,line}=this.where(f)
+                            return (f.fn?.name??source.name)+' ('+source.path+':'+line+')'
+                        }).join('\n')}})
                 case 'configurationDone':
                     reply()
                     if(!this.configured&&!this.ended()){
@@ -517,20 +593,41 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                         variablesReference:frame.id,expensive:false,namedVariables:frame.vars.length}]})
                 }
                 case 'variables':{
+                    const child=this.children.get(a.variablesReference)
+                    if(child&&this.state==='stopped'){
+                        if(a.filter==='named')return reply({variables:[]})
+                        const {frame,v}=child
+                        const m=await frame.engine.getMatrix(v.name)
+                        const start=Number.isSafeInteger(a.start)&&a.start>=0?a.start:0
+                        const count=Number.isSafeInteger(a.count)&&a.count>0?Math.min(a.count,1024):1024
+                        const variables=[]
+                        for(let i=start;i<Math.min(m.real.length,start+count);i++){
+                            const name='('+(i%m.rows+1)+','+(Math.floor(i/m.rows)+1)+')'
+                            const value=String(m.real[i])+(m.imag?((m.imag[i]<0?'':'+')+m.imag[i]+'i'):'')
+                            variables.push({name,value,type:v.class,variablesReference:0,evaluateName:v.name+name})
+                        }
+                        return reply({variables})
+                    }
                     const frame=this.frames.find(f=>f.id===a.variablesReference)
                     if(this.state!=='stopped'||!frame)return reply({variables:[]})
                     const start=a.start??0, vars=frame.vars.slice(start,a.count?start+a.count:undefined)
                     const variables=await Promise.all(vars.map(async(v,i)=>({
                         name:v.name,type:v.class,value:i<64?await this.preview(v,frame):v.size+' '+v.class,
-                        variablesReference:0,evaluateName:v.name
+                        ...this.referenceFor(frame,v),evaluateName:v.name
                     })))
                     return reply({variables})
                 }
                 case 'evaluate':{
                     const frame=this.frames.find(f=>f.id===(a.frameId??this.current.id))
-                    const v=frame?.vars.find(v=>v.name===a.expression?.trim())
-                    if(!frame||!v||this.state!=='stopped')throw Error(local('Indiquez un nom de variable du cadre.','Enter a variable name from this frame.'))
-                    return reply({result:await this.preview(v,frame),type:v.class,variablesReference:0})
+                    if(!frame||this.state!=='stopped')throw Error(local('Aucun arrêt actif','Not paused'))
+                    const v=frame.vars.find(v=>v.name===a.expression?.trim())
+                    if(v)return reply({result:await this.preview(v,frame),type:v.class,...this.referenceFor(frame,v)})
+                    const expr=breakpoint(a.expression)?.test
+                    if(expr)try{
+                        return reply({result:String(await expr(this.reader(frame))),type:'double',variablesReference:0})
+                    }catch{ /* no evaluation through the runtime */ }
+                    throw Error(local('Variable ou expression scalaire en lecture seule attendue.',
+                        'Expected a variable or read-only scalar expression.'))
                 }
                 case 'pause':this.pause=true;return reply()
                 case 'next':case 'continue':case 'stepIn':case 'stepOut':

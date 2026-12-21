@@ -47,7 +47,7 @@ function setup(source,neighbor){
         assert.equal(r.success,true,r.message)
         return r.body
     }
-    return {plan,dap,events,doc,send,request}
+    return {plan,dap,events,doc,send,request,host}
 }
 test('Debug boundaries respect continuations, comments, indexed end and nested blocks',t=>{
     const {plan,dap}=setup('')
@@ -348,10 +348,10 @@ test('Conditional breakpoints are read-only and short-circuit unknown operands',
     const {dap,events,send}=setup('x=0;\nfor k=1:4\nx=x+k;\nend\ndisp(x)')
     t.after(()=>dap.dispose())
     await send('launch',{program:file,stopOnEntry:false})
-    const broken=['x=7','system(1)','x(1)','x;disp(9)','x===2','x.y','x > 1 % ok','1e999','()','x ==','x'.repeat(257),'~'.repeat(65)+'x']
+    const broken=['x=7','system(1)','x(1,)','x;disp(9)','x===2','x.y','x > 1 % ok','1e999','()','x ==','x'.repeat(257),'~'.repeat(65)+'x']
     const source={path:file}
     const {breakpoints}=await send('setBreakpoints',{source,breakpoints:[
-        ...broken.map(condition=>({line:3,condition})),{line:3,logMessage:'msg'},{line:3,hitCondition:'5'}
+        ...broken.map(condition=>({line:3,condition})),{line:3,logMessage:'msg {x=2}'},{line:3,hitCondition:'5.1'}
     ]})
     assert.ok(breakpoints.every(b=>!b.verified&&b.message))
     await send('setBreakpoints',{source,breakpoints:[
@@ -364,6 +364,70 @@ test('Conditional breakpoints are read-only and short-circuit unknown operands',
     await send('setBreakpoints',{source,breakpoints:[]})
     await send('continue')
     assert.deepEqual(events.filter(e=>e.event==='output').map(e=>e.body.output),['10\n'])
+})
+
+test('Read-only indexing, watches, paged children, hit counts and logpoints',async t=>{
+    const {dap,events,request,send}=setup('A=[1 2; 3 4];\nx=0;\nfor k=1:4\nx=x+k;\ndisp(x)\nend')
+    t.after(()=>dap.dispose())
+    const caps=await send('initialize')
+    assert.ok(caps.supportsLogPoints&&caps.supportsHitConditionalBreakpoints)
+    await send('launch',{program:file})
+    const points=await send('setBreakpoints',{source:{path:file},breakpoints:[
+        {line:4,logMessage:'k={k} A={A(k)}',hitCondition:'%2'},
+        {line:5,hitCondition:'3',condition:'A(k)==A(1,2) && x(1)==6'}
+    ]})
+    assert.deepEqual(points.breakpoints.map(b=>b.verified),[true,true])
+    await send('configurationDone')
+    await send('continue')
+    assert.equal(events.at(-1).body.reason,'breakpoint')
+    assert.equal((await send('evaluate',{expression:'A(2, k-1) + A(2)'})).result,'7')
+    for(const expression of ['A(0)','A(1.5)','A(3,1)','A(5)','A(1)=20','sin(1)','A(1:2)','A(1,1,1)'])
+        assert.equal((await request('evaluate',{expression})).success,false,expression)
+    const {variablesReference,indexedVariables}=await send('evaluate',{expression:'A'})
+    assert.equal(indexedVariables,4)
+    const page=await send('variables',{variablesReference,start:1,count:2})
+    assert.deepEqual(page.variables.map(v=>[v.evaluateName,v.value]),[['A(2,1)','3'],['A(1,2)','2']])
+    await send('continue')
+    assert.equal(events.at(-1).event,'terminated')
+    assert.deepEqual(events.filter(e=>e.body?.category==='console').map(e=>e.body.output),['k=2 A=3\n','k=4 A=4\n'])
+    assert.deepEqual(events.filter(e=>e.body?.category==='stdout').map(e=>e.body.output),['1\n','3\n','6\n','10\n'])
+})
+
+test('Qualified and private calls stop only at the resolved file, even with a public homonym',async t=>{
+    for(const [name,target] of [['pkg.tools.twice','+pkg/+tools/twice.m'],['twice','private/twice.m']]){
+        const {doc,dap,host,events,send}=setup('x=4;\ny='+name+'(x);\ndisp(y)')
+        t.after(()=>dap.dispose())
+        const uri=fsPath=>({scheme:'file',fsPath,toString:()=>fsPath})
+        doc.uri=uri(file)
+        const helper=(f,s)=>({uri:uri(path.resolve(f)),fileName:path.resolve(f),version:1,
+            getText:()=>'function y=twice(x)\ny=x*'+s+';\nend'})
+        const actual=helper(target,2),shadow=helper('twice.m',5)
+        const docs=[doc,actual,shadow]
+        host.FileType={File:1,Directory:2}
+        host.Uri.joinPath=(u,...parts)=>uri(path.resolve(u.fsPath,...parts))
+        Object.assign(host.workspace,{textDocuments:docs,getWorkspaceFolder:()=>({uri:uri(path.resolve('.'))}),
+            getConfiguration:()=>({get:()=>[]}),openTextDocument:async u=>docs.find(d=>d.fileName===u.fsPath)})
+        host.workspace.fs.stat=async u=>{
+            if(actual.fileName.startsWith(u.fsPath+path.sep))return {type:2}
+            const d=docs.find(d=>d.fileName===u.fsPath)
+            if(!d)throw Error('missing')
+            return {type:1,size:d.getText().length}
+        }
+        await send('launch',{program:file})
+        const set=f=>send('setBreakpoints',{source:{path:f.fileName},breakpoints:[{line:2}]})
+        if(name==='twice')assert.equal((await set(shadow)).breakpoints[0].verified,false)
+        assert.equal((await set(actual)).breakpoints[0].verified,true)
+        await send('configurationDone')
+        await send('continue')
+        assert.equal(events.at(-1).body?.reason,'breakpoint',events.at(-1).body?.description)
+        const {stackFrames}=await send('stackTrace')
+        assert.deepEqual(stackFrames.map(f=>[f.source.path,f.line]),[[actual.fileName,2],[file,2]])
+        assert.equal(stackFrames[0].name,name)
+        await send('stepOut')
+        assert.equal((await send('evaluate',{expression:'y'})).result,'8')
+        await send('continue')
+        assert.equal(events.at(-1).event,'terminated')
+    }
 })
 
 test('Unsupported scalar conditions warn once and never halt or alter the script',async t=>{

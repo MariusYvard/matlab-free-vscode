@@ -137,35 +137,46 @@ impl Matrix {
         {
             return false;
         }
-        let mut strip = None;
+        // Pack up to four disjoint bands. Keep a fixed stack budget and
+        // fall back early when a dense recomputation is cheaper.
+        let mut bands = [0; 4];
+        let mut used = 0;
         for (i, (x, y)) in self.data.iter().zip(&old.data).enumerate() {
             if x.im != 0. || y.im != 0. || !x.re.is_finite() || !y.re.is_finite() {
                 return false;
             }
             if x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits() {
                 let at = (i % self.rows) / STRIP * STRIP;
-                if strip.is_some_and(|s| s != at) {
-                    return false;
+                if !bands[..used].contains(&at) {
+                    if used == bands.len() || (used + 1) * STRIP > self.rows / 2 {
+                        return false;
+                    }
+                    bands[used] = at;
+                    used += 1;
                 }
-                strip = Some(at);
             }
         }
-        let Some(at) = strip else { return false };
+        if used == 0 {
+            return false;
+        }
+        let height = used * STRIP;
         if b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
         }
-        let a = nalgebra::DMatrix::from_fn(STRIP, self.cols, |i, j| {
-            self.data[at + i + j * self.rows].re
+        let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
+            self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
         });
         let rows = real_product(&a, &b.packed());
         for (dst, src) in out
             .data
             .as_mut_slice()
             .chunks_exact_mut(self.rows)
-            .zip(rows.as_slice().as_chunks::<STRIP>().0)
+            .zip(rows.as_slice().chunks_exact(height))
         {
-            for (z, &v) in dst[at..at + STRIP].iter_mut().zip(src) {
-                *z = Z::from(v);
+            for (&at, band) in bands[..used].iter().zip(src.chunks_exact(STRIP)) {
+                for (z, &v) in dst[at..at + STRIP].iter_mut().zip(band) {
+                    *z = Z::from(v);
+                }
             }
         }
         true

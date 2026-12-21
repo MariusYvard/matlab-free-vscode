@@ -35,7 +35,7 @@ jobs:
           products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox Optimization_Toolbox Image_Processing_Toolbox
       - uses: matlab-actions/run-command@v3
         with:
-          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); cd('test/parity'); reference; divider; cd('../perf'); measure
+          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); cd('test/parity'); reference; divider; cd('../perf'); measure
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -53,6 +53,7 @@ jobs:
           rustup target add wasm32-unknown-unknown --toolchain stable
           rustup default stable
           (cd extension && npm ci && npm run package)
+          node extension/test/large050.cjs test/parity
           MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
       - name: Verify the native VSIX against the same MATLAB outputs
         run: |

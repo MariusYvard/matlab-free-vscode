@@ -79,7 +79,7 @@ export class Core {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
-    call(operation: Operation, data: Uint8Array | string = '') {
+    call(operation: Operation, data: Uint8Array | string = '', trace?:number[]) {
         const index = operations.indexOf(operation)
         if(index < 0) throw Error('Opération inconnue')
         if(typeof data==='string' && data.length<=4096){
@@ -92,7 +92,9 @@ export class Core {
             const address = this.api.reserve(input.length)
             new Uint8Array(this.api.memory.buffer, address, input.length).set(input)
         }
+        trace?.push(performance.now())
         const n = this.api.process(index)
+        trace?.push(performance.now())
         const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
         if (n < 0) throw Error(output.toString())
         if(this.compactSequence&&operation==='sequence'&&output.length<=65536)return output.toString()

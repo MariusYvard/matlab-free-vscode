@@ -77,7 +77,9 @@ export class Native {
                     this.pending = undefined
                     return
                 }
-                this.body = Buffer.allocUnsafe(size)
+                // A fragmented binary frame can be transferred as soon as it
+                // is complete. Keep tiny replies in the normal Node pool.
+                this.body = size >= 1024 ? Buffer.allocUnsafeSlow(size) : Buffer.allocUnsafe(size)
                 continue
             }
             clearTimeout(this.timer)
@@ -104,7 +106,7 @@ export class Native {
         if (!binaryReply(operation,bytes)) return { result: JSON.parse(bytes.toString()) }
         // A complete, dedicated body can be handed directly to the port.
         // Never transfer a slice of a pipe chunk or the shared Buffer pool.
-        const owned = bytes.byteLength === bytes.buffer.byteLength && bytes.byteOffset === 0 && bytes.length >= 8192
+        const owned = bytes.byteLength === bytes.buffer.byteLength && bytes.byteOffset === 0 && bytes.length >= 1024
         return { result: owned ? bytes : Uint8Array.from(bytes) }
     }
 }

@@ -7,6 +7,8 @@ import { formatMatlab } from './MatlabFormat'
 const signatures: Record<string,string> = {
     sort:'[B,I] = sort(A,dim,direction)',sortrows:'[B,I] = sortrows(A,columns)',
     contains:'contains(str,pattern)',startsWith:'startsWith(str,pattern)',endsWith:'endsWith(str,pattern)',
+    strjoin:"result = strjoin(parts,delimiter)",join:"result = join(parts,delimiter)",
+    split:"parts = split(text,delimiter)",str2double:"numbers = str2double(text)",sprintf:"text = sprintf(format,...)",
     strcat:'result = strcat(a,b,...)',strsplit:'[fields,matches] = strsplit(text,delimiter)',
     strcmpi:'strcmpi(a,b)',strcmp:'strcmp(a,b)',strtrim:'strtrim(str)',strlength:'strlength(str)',
     lower:'lower(str)',upper:'upper(str)',replace:'replace(str,old,new)',strrep:'strrep(str,old,new)',strfind:'strfind(str,pattern)',
