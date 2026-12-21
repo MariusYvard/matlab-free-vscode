@@ -408,3 +408,18 @@ test('Test Explorer • distinguishes double-quoted string from char',async t=>{
         ['testSuite.m › testExact','testSuite.m › testArray'],JSON.stringify(f.events))
     assert.deepEqual(f.events.filter(e=>e[0]==='failed').map(e=>e[1]),['testSuite.m › testWrong'])
 })
+
+test('Test Explorer • distinguishes missing labels and samples from valid measurements',async t=>{
+    const name='testMissing054.m'
+    const body=fs.readFileSync(path.resolve(__dirname,'../../examples/tests',name),'utf8')
+    for(const broken of [false,true]){
+        const source=broken?body.replace('[3 2 0]','[3 1 0]').replace('[1 -1 3]','[1 0 3]'):body
+        const f=setup(t,{[name]:source})
+        await f.controller.resolveHandler()
+        assert.equal(f.items.size,2)
+        await f.controller.run({},token())
+        const result=broken?'failed':'passed'
+        assert.deepEqual(f.events.filter(e=>e[0]===result).map(e=>e[1]),
+            [name+' › sensorLabels',name+' › sensorReadings'],JSON.stringify(f.events))
+    }
+})

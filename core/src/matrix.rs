@@ -105,147 +105,11 @@ pub fn count(n: f64) -> Result<usize> {
     Ok(n as usize)
 }
 
-// Split only large products along complete columns. Each thread writes a
-// disjoint output view, with the original inner dimension and no reduction.
-fn real_product(a: &nalgebra::DMatrix<f64>, b: &nalgebra::DMatrix<f64>) -> nalgebra::DMatrix<f64> {
-    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-    if a.nrows().is_multiple_of(4) && b.ncols().is_multiple_of(4) && a.ncols() >= 16 {
-        return tiles::multiply(a, b);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    if a.len() * b.ncols()
-        >= (if cfg!(windows) {
-            12_000_000
-        } else {
-            24_000_000
-        })
-        && b.ncols() >= 64
-    {
-        let workers = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(4);
-        if workers > 1 {
-            let rows = a.nrows();
-            let cols = b.ncols().div_ceil(workers);
-            let mut out = nalgebra::DMatrix::zeros(rows, b.ncols());
-            std::thread::scope(|scope| {
-                let fill = |(i, dst): (usize, &mut [f64])| {
-                    let n = dst.len() / rows;
-                    let view = b.columns(i * cols, n);
-                    nalgebra::DMatrixViewMut::from_slice(dst, rows, n).gemm(1., a, &view, 0.);
-                };
-                let mut groups = out.as_mut_slice().chunks_mut(rows * cols).enumerate();
-                let first = groups.next().unwrap();
-                for group in groups {
-                    scope.spawn(move || fill(group));
-                }
-                fill(first);
-            });
-            return out;
-        }
-    }
-    a * b
-}
-
-// Reduce bitwise differences without a branch per coefficient. In particular,
-// signed zeros and NaN payloads must not alias as cache keys.
-#[inline]
-pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
-    let mut diff = 0u64;
-    for (x, y) in a.iter().zip(b) {
-        diff |= x.re.to_bits() ^ y.re.to_bits();
-        diff |= x.im.to_bits() ^ y.im.to_bits();
-    }
-    diff == 0
-}
+mod product;
+use product::real_product;
+pub(crate) use product::same_block;
 
 impl Matrix {
-    // A row of A*B depends only on the corresponding row of A and all of B.
-    // The caller has already checked every bit of B. Recompute the entire
-    // affected strip with the normal kernel, never a sequence of delta updates.
-    pub(crate) fn refresh_product(
-        &self,
-        old: &Self,
-        b: &Self,
-        out: &mut Self,
-        packed: &mut Option<nalgebra::DMatrix<f64>>,
-    ) -> bool {
-        const STRIP: usize = 8;
-        if self.rows < 64
-            || !self.rows.is_multiple_of(STRIP)
-            || self.cols < 32
-            || b.cols < 32
-            || (self.rows, self.cols, self.logical) != (old.rows, old.cols, old.logical)
-            || self.cols != b.rows
-            || (out.rows, out.cols) != (self.rows, b.cols)
-        {
-            return false;
-        }
-        // Pack up to four disjoint bands. Keep a fixed stack budget and
-        // fall back early when a dense recomputation is cheaper.
-        let mut bands = [0; 4];
-        let mut used = 0;
-        // A successful refresh certifies both inputs as finite and real.
-        // On later passes only changed strips can invalidate that invariant.
-        let certified = packed.is_some();
-        let stride = self.rows / STRIP;
-        for (i, (x, y)) in self
-            .data
-            .as_chunks::<STRIP>()
-            .0
-            .iter()
-            .zip(old.data.as_chunks::<STRIP>().0)
-            .enumerate()
-        {
-            if certified && same_block(x, y) {
-                continue;
-            }
-            if x.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
-                return false;
-            }
-            if !certified {
-                if y.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
-                    return false;
-                }
-                if same_block(x, y) {
-                    continue;
-                }
-            }
-            let at = (i % stride) * STRIP;
-            if !bands[..used].contains(&at) {
-                if used == bands.len() || (used + 1) * STRIP > self.rows / 2 {
-                    return false;
-                }
-                bands[used] = at;
-                used += 1;
-            }
-        }
-        if used == 0 {
-            return false;
-        }
-        let height = used * STRIP;
-        if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
-            return false;
-        }
-        let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
-            self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
-        });
-        // Cache::binary proves the complete right operand is bit-identical.
-        let rows = real_product(&a, packed.get_or_insert_with(|| b.packed()));
-        for (dst, src) in out
-            .data
-            .as_mut_slice()
-            .chunks_exact_mut(self.rows)
-            .zip(rows.as_slice().chunks_exact(height))
-        {
-            for (&at, band) in bands[..used].iter().zip(src.as_chunks::<STRIP>().0) {
-                for (z, &v) in dst[at..at + STRIP].iter_mut().zip(band) {
-                    *z = Z::from(v);
-                }
-            }
-        }
-        true
-    }
     pub fn new<T: Into<Z>>(
         rows: usize,
         cols: usize,
@@ -630,8 +494,18 @@ impl Matrix {
             // Do not turn a non-binary division into two roundings. Real
             // sample grids can use contiguous divisions by the same scalar.
             if y.im == 0. && a.data.len() >= 128 && !a.complex() {
-                for v in &mut a.data {
-                    *v = Z::from(v.re / y.re);
+                // Divide real samples only and keep the exact scalar rounding.
+                if a.data.shared() {
+                    a.data = a.data.iter().map(|z| Z::from(z.re / y.re)).collect();
+                } else {
+                    let (groups, tail) = a.data.as_mut_slice().as_chunks_mut::<4>();
+                    for group in groups {
+                        let values = group.map(|z| z.re / y.re);
+                        *group = values.map(Z::from);
+                    }
+                    for v in tail {
+                        *v = Z::from(v.re / y.re);
+                    }
                 }
             } else {
                 for v in &mut a.data {

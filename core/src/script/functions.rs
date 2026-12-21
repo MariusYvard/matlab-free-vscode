@@ -302,12 +302,13 @@ impl<'a> Parser<'a> {
                             v.as_char_option();
                         }
                     }
-                    "string" | "isstring" | "isStringScalar" | "ischar" | "isa" | "class"
-                    | "cellstr" | "numel" | "size" | "length" | "isempty" | "ndims"
-                    | "contains" | "startsWith" | "endsWith" | "strcmp" | "strcmpi" | "strcat"
-                    | "strjoin" | "join" | "split" | "str2double" | "sprintf" | "strtrim"
-                    | "extractBefore" | "extractAfter" | "strlength" | "lower" | "upper"
-                    | "replace" | "strrep" | "strfind" => {}
+                    "ismissing" | "anymissing" | "fillmissing" | "string" | "isstring"
+                    | "isStringScalar" | "ischar" | "isa" | "class" | "cellstr" | "numel"
+                    | "size" | "length" | "isempty" | "ndims" | "contains" | "startsWith"
+                    | "endsWith" | "strcmp" | "strcmpi" | "strcat" | "strjoin" | "join"
+                    | "split" | "str2double" | "sprintf" | "strtrim" | "extractBefore"
+                    | "extractAfter" | "strlength" | "lower" | "upper" | "replace" | "strrep"
+                    | "strfind" => {}
                     _ => {
                         for v in &mut args {
                             v.as_char_option();

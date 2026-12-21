@@ -13,6 +13,7 @@ struct Plan {
     inverse: bool,
     scratch: Vec<Z>,
     twiddles: Vec<Z>,
+    lane: Vec<Z>,
 }
 
 impl Plan {
@@ -29,6 +30,7 @@ impl Plan {
             inverse,
             scratch,
             twiddles: Vec::new(),
+            lane: Vec::new(),
         }
     }
 
@@ -225,14 +227,17 @@ fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
         if stride == 1 {
             plan.batch(data);
         } else {
-            let mut lane = vec![Z::default(); n];
+            // The lane is overwritten in full before every invocation.
+            // Reuse it for strided transforms on the same thread.
+            plan.lane.resize(n, Z::default());
+            let lane = &mut plan.lane;
             for page in data.chunks_exact_mut(stride * n) {
                 for j in 0..stride {
                     for (dst, src) in lane.iter_mut().zip(page[j..].iter().step_by(stride)) {
                         *dst = *src;
                     }
-                    plan.run(&mut lane);
-                    for (dst, src) in page[j..].iter_mut().step_by(stride).zip(&lane) {
+                    plan.fft.process_with_scratch(lane, &mut plan.scratch);
+                    for (dst, src) in page[j..].iter_mut().step_by(stride).zip(lane.iter()) {
                         *dst = *src;
                     }
                 }
@@ -310,6 +315,26 @@ fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
             }
         }
     }
+}
+
+// RustFFT writes all output bins. A reusable plan owns its scratch even
+// when alternating real, complex and inverse transforms.
+fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
+    let mut out = vec![Z::default(); src.len()];
+    with_plan(n, inverse, |plan| {
+        let need = plan.fft.get_immutable_scratch_len();
+        if need > plan.scratch.len() {
+            plan.scratch.resize(need, Z::default());
+        }
+        plan.fft
+            .process_immutable_with_scratch(src, &mut out, &mut plan.scratch);
+    });
+    if inverse {
+        for z in &mut out {
+            *z /= n as f64;
+        }
+    }
+    out
 }
 
 pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
@@ -411,6 +436,18 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             mirror_spectrum(&mut m.data, dims[..d].iter().product(), dims[d]);
         }
         let n = dims[d];
+        // AArch64: retain the in-place NEON plan for individual odd lanes.
+        // For small contiguous batches use a single read-only plan call.
+        if (257..=32768).contains(&n)
+            && n % 2 == 1
+            && m.data.len() < 131072
+            && (!cfg!(target_arch = "aarch64") || n != m.data.len())
+            && dims[..d].iter().all(|&x| x == 1)
+            && m.data.shared()
+        {
+            m.data = shared_odd(&m.data, n, inverse).into();
+            continue;
+        }
         if !inverse
             && dims[..d].iter().product::<usize>() == 1
             && (128..=65536).contains(&n)
@@ -427,24 +464,6 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
                     real_fft(lane, true);
                 }
             }
-        } else if (257..=32768).contains(&n) && n % 2 == 1 && n == m.data.len() && m.data.shared() {
-            // Bluestein and Rader accept a read-only input. Do not copy
-            // the entire shared lane just to transform it in place.
-            let mut out = vec![Z::default(); n];
-            with_plan(n, inverse, |plan| {
-                let need = plan.fft.get_immutable_scratch_len();
-                if need > plan.scratch.len() {
-                    plan.scratch.resize(need, Z::default());
-                }
-                plan.fft
-                    .process_immutable_with_scratch(&m.data, &mut out, &mut plan.scratch);
-            });
-            if inverse {
-                for z in &mut out {
-                    *z /= n as f64;
-                }
-            }
-            m.data = out.into();
         } else {
             axis(&mut m.data, dims[..d].iter().product(), n, inverse);
         }
@@ -460,6 +479,29 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_odd_batches_match_column_plans_and_recover_inverse() {
+        for n in [257, 315, 997] {
+            let original: Vec<_> = (0..3 * n)
+                .map(|k| Z::new((k % 31) as f64, (k % 17) as f64))
+                .collect();
+            let mut expected = original.clone();
+            for lane in expected.chunks_mut(n) {
+                axis(lane, 1, n, false);
+            }
+            let transformed = shared_odd(&original, n, false);
+            assert!(transformed
+                .iter()
+                .zip(expected)
+                .all(|(v, w)| (*v - w).norm() < 1e-8));
+            let out = shared_odd(&transformed, n, true);
+            assert!(out
+                .iter()
+                .zip(original)
+                .all(|(v, w)| (*v - w).norm() < 1e-10));
+        }
+    }
+
     #[test]
     fn independent_and_mirrored_bins_agree_with_complex_fft() {
         for n in [64, 66, 128, 130, 1000, 8192] {

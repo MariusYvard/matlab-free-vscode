@@ -24,6 +24,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Verify the shared operation registry
+        run: python ../test/protocol.py
+
       - name: Check Rust and build native CLI
         working-directory: core
         run: |

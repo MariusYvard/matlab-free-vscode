@@ -2,6 +2,7 @@
 use super::{column, period, record, vector, Matrix, Result, Spectrum, Value, V, Z};
 use nalgebra::DMatrix as M;
 use serde_json::json;
+use std::ops::AddAssign;
 
 pub(crate) fn multi(value: Option<&V>) -> bool {
     matches!(value, Some(V::Record(r)) if r.contains_key("A") &&
@@ -106,6 +107,50 @@ impl System {
             b,
             c,
             d: &next.d * &self.d,
+            ts: self.ts,
+        }
+        .checked()
+    }
+
+    // Close u = r + sign*(Ck*z + Dk*y) and y = C*x + D*u.
+    // Solve once for the external inputs and both sets of state columns.
+    fn dynamic_feedback(&self, controller: Self, sign: f64) -> Result<Self> {
+        let (p, m) = self.d.shape();
+        let (n, k) = (self.a.nrows(), controller.a.nrows());
+        if controller.d.shape() != (m, p)
+            || sign.abs() != 1.
+            || n + k > 16
+            || self.ts != controller.ts
+        {
+            return Err(
+                "Retour dynamique MIMO incompatible (signe, dimensions, période ou 16 états)"
+                    .into(),
+            );
+        }
+        let eye = M::identity(m, m);
+        let direct = &eye - (&controller.d * &self.d) * sign;
+        let mut u = M::zeros(m, m + n + k);
+        u.columns_mut(0, m).copy_from(&eye);
+        u.columns_mut(m, n)
+            .copy_from(&((&controller.d * &self.c) * sign));
+        u.columns_mut(m + n, k).copy_from(&(controller.c * sign));
+        if direct.iter().any(|x| !x.is_finite()) || !direct.lu().solve_mut(&mut u) {
+            return Err("Boucle algébrique MIMO singulière".into());
+        }
+        let mut y = &self.d * &u;
+        y.columns_mut(m, n).add_assign(&self.c);
+        let mut states = M::zeros(n + k, m + n + k);
+        states.rows_mut(0, n).copy_from(&(&self.b * u));
+        states.rows_mut(n, k).copy_from(&(controller.b * &y));
+        states.view_mut((0, m), (n, n)).add_assign(&self.a);
+        states
+            .view_mut((n, m + n), (k, k))
+            .add_assign(&controller.a);
+        Self {
+            a: states.columns(m, n + k).into_owned(),
+            b: states.columns(0, m).into_owned(),
+            c: y.columns(m, n + k).into_owned(),
+            d: y.columns(0, m).into_owned(),
             ts: self.ts,
         }
         .checked()
@@ -297,8 +342,13 @@ pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> 
             } else {
                 -1.
             };
-            let gain = dense(args.remove(0).matrix()?)?;
-            Ok(vec![sys.feedback(gain, sign)?.export()?])
+            let feedback = args.remove(0);
+            let result = if matches!(feedback, V::Record(_)) {
+                sys.dynamic_feedback(System::read(feedback)?, sign)?
+            } else {
+                sys.feedback(dense(feedback.matrix()?)?, sign)?
+            };
+            Ok(vec![result.export()?])
         }
         ("ss", 0, 1) => Ok(vec![sys.export()?]),
         ("ssdata", 0, 1..=5) => {
@@ -430,6 +480,26 @@ mod tests053 {
             ts: 0.,
         }
     }
+    #[test]
+    fn dynamic_feedback_checks_poles_direct_loops_and_periods() {
+        let diagonal = |rate, feed, ts| System {
+            a: M::identity(2, 2) * rate,
+            b: M::identity(2, 2),
+            c: M::identity(2, 2),
+            d: M::identity(2, 2) * feed,
+            ts,
+        };
+        let plant = diagonal(-2., 0., 0.);
+        let closed = plant.dynamic_feedback(diagonal(-3., 0., 0.), -1.).unwrap();
+        assert_eq!(closed.a[(0, 2)], -1.);
+        assert_eq!(closed.a[(2, 0)], 1.);
+        assert_eq!(closed.a[(2, 2)], -3.);
+        assert!(plant.dynamic_feedback(diagonal(0.5, 0., 0.1), -1.).is_err());
+        assert!(diagonal(-2., 1., 0.)
+            .dynamic_feedback(diagonal(-3., 1., 0.), 1.)
+            .is_err());
+    }
+
     #[test]
     fn rejects_singular_static_loop_and_checks_feedthrough() {
         assert!(plant().feedback(M::identity(2, 2), 1.).is_err());

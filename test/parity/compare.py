@@ -78,6 +78,8 @@ if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 46)):
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 47)):
     groups['scripts047'] = 'sorted047 order047 rows047 rowOrder047 matches047 lengths047 positions047'
 if not any(os.environ.get(f'MFV_BASELINE_0{v}') == '1' for v in range(32, 49)):
+    groups['feedback054'] = 'low054 high054 spec054 disc054'
+    groups['scripts054'] = 'mask054 same054 transformed054 numeric054'
     groups['loops053'] = 'static053 return053 response053 chain053'
     groups['scripts053'] = 'kinds053 lengths053 matches053 values053'
     groups['scripts052'] = 'nested052 series052 cells052 flags052 bins052 recover052 sv052'

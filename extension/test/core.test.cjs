@@ -15,6 +15,24 @@ test('0.51 sensor records, cell labels and extraction in packaged engines',async
     }
 })
 
+test('0.54 stopping a pending dependency does not discard the worker or commit late data',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    await s.call('run','A=[40 2];')
+    let notify,finish
+    const started=new Promise(resolve=>{notify=resolve})
+    const pending=s.project('A=latefile054(5);',()=>new Promise(resolve=>{finish=resolve;notify()}))
+    await started
+    const original=s.worker
+    assert.ok(original)
+    assert.equal(s.interrupt(),true)
+    await assert.rejects(pending,/Interrupted/)
+    finish('function y=latefile054(x)\ny=0;\nend')
+    assert.equal((await s.call('run','disp(sum(A))')).text.trim(),'42')
+    assert.equal(s.worker,original)
+    assert.equal(s.interrupt(),false)
+})
+
 test('0.53 numeric snapshots validate before replacing an empty workspace',async t=>{
     const {RustSession}=bundle('RustSession')
     const a=new RustSession(true),b=new RustSession(true)

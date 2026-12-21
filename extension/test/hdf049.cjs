@@ -90,3 +90,4 @@ test('MATLAB R2025b • compact HDF5 and compressed level 5 preview, malformed s
     }
 })
 require('./hdf051.cjs')
+require('./hdf054.cjs')

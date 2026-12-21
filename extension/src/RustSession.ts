@@ -87,7 +87,24 @@ export class RustSession {
         }else this.history.push({operation,data})
     }
 
+    // A project may be waiting for VS Code to locate a file. Reject the
+    // pending read without killing a healthy worker or replaying variables.
+    private cancelRead?: () => void
+
+    private async readDependency<T>(read:Promise<T>):Promise<T>{
+        const cancelled=new Promise<never>((_,reject)=>{
+            this.cancelRead=()=>reject(Error('MATLAB · Interrupted / Calcul interrompu'))
+        })
+        try{return await Promise.race([read,cancelled])}
+        finally{this.cancelRead=undefined}
+    }
+
     interrupt(){
+        if(this.cancelRead&&!this.disposed){
+            this.cancelRead()
+            this.cancelRead=undefined
+            return true
+        }
         if(!this.pending||!this.worker||this.disposed||this.restoring)return false
         if(!this.splitFigures||!this.replayable)throw Error('Session too large for safe interruption')
         const worker=this.worker,task=this.pending
@@ -210,7 +227,7 @@ export class RustSession {
                 const request: string = report.missing
                 if(request.startsWith('*')){
                     if(!resolve.scoped||!resolve.wildcard||':' in files||request.length>2049)throw Error(report.error)
-                    inventory=(await resolve.wildcard(request.slice(1).split(','))).map(name=>'*'+name)
+                    inventory=(await this.readDependency(resolve.wildcard(request.slice(1).split(',')))).map(name=>'*'+name)
                     files[':']=metadata()
                     if(files[':'].length>65536)throw Error('Inventaire d’imports trop grand / Import inventory too large')
                     report=await this.execute(graphics?'chartProject':'project',JSON.stringify([code,files]))
@@ -222,7 +239,7 @@ export class RustSession {
                     (split>=0&&(!resolve.scoped||!split||!(request.slice(0,split) in files))) ||
                     (!resolve.scoped && Object.keys(files).length >= 16))
                     throw Error(report.error)
-                const file=resolve.scoped?await resolve.scoped(request):{key:name,body:await resolve(name)}
+                const file=resolve.scoped?await this.readDependency(resolve.scoped(request)):{key:name,body:await this.readDependency(resolve(name))}
                 if (!file?.body) throw Error(report.error)
                 const exists=file.key in files
                 if(resolve.scoped){

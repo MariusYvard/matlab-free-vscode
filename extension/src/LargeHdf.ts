@@ -41,19 +41,50 @@ function scalar(type:Buffer,kind:string){
     }
 }
 
-// Object header v1. A continuation, shared message or external storage may
-// change the meaning of the dataset. Do not follow or silently ignore it.
-function messages(buf:Buffer,count:number){
+// Compound datatype v1: two packed IEEE fields, independent byte order.
+// Each member has an eight-byte padded name, an offset, 28 bytes of
+// dimensional metadata (scalar here), then a 20-byte float descriptor.
+function numericType(type:Buffer,kind:string){
+    if(type[0]!==0x16){
+        const plain=scalar(type,kind)
+        return plain&&{...plain,imag:undefined}
+    }
+    if(type.length!==128||type.readUInt32LE(0)!==0x216||!['single','double'].includes(kind))return
+    const width=type.readUInt32LE(4)
+    const member=(at:number,name:string,position:number)=>{
+        if(type.toString('latin1',at,at+8)!==name+'\0\0\0\0'||type.readUInt32LE(at+8)!==position||
+            !type.subarray(at+12,at+40).every(x=>x===0))return
+        const field=scalar(type.subarray(at+40,at+60),kind)
+        if(!field||field.width*2!==width)return
+        return field.get
+    }
+    const real=member(8,'real',0),im=member(68,'imag',width/2)
+    if(!real||!im)return
+    return {width,get:real,imag:(d:DataView,i:number)=>Number(im(d,i+width/2))}
+}
+
+// One bounded v1 continuation within the same file. Reject chains, shared
+// messages and external storage rather than silently ignoring them.
+async function messages(buf:Buffer,count:number,read:Read,address:number){
     const fields=new Map<number,Buffer>()
     let at=0,kind=''
+    let tail:Buffer|undefined,continued=false
     for(let i=0;i<count;i++){
+        if(at===buf.length&&tail){buf=tail;tail=undefined;at=0}
         if(at+8>buf.length)throw invalid()
         const id=buf.readUInt16LE(at),len=buf.readUInt16LE(at+2)
         if(len%8||at+8+len>buf.length)throw invalid()
-        if((buf[at+4]&2)||id===7||id===16)return
+        if((buf[at+4]&2)||id===7)return
         const body=buf.subarray(at+8,at+8+len)
         at+=8+len
-        if(id===12){
+        if(id===16){
+            if(continued||len!==16)return
+            const start=offset(body,0),length=offset(body,8)
+            if(!length||length%8||length>65536)return
+            if(start<address+16+buf.length&&start+length>address)throw invalid()
+            tail=await read(start,length)
+            continued=true
+        }else if(id===12){
             if(len<8||body[0]!==1||body[1]!==0)return
             const n=body.readUInt16LE(2)
             if(!n||8+n>len||body[7+n]!==0)throw invalid()
@@ -71,10 +102,11 @@ function messages(buf:Buffer,count:number){
             fields.set(id,body)
         }
     }
+    if(tail||at!==buf.length)return
     const space=fields.get(1),type=fields.get(3),layout=fields.get(8)
     if(!kind||!space||!type||!layout||space.length<24||space[0]!==1||space[1]!==2||
         layout[0]!==3||layout.length<(layout[1]===0?4:24))return
-    const format=scalar(type,kind)
+    const format=numericType(type,kind)
     if(!format)return
     // MATLAB stores the column count before the row count in HDF5.
     const rows=offset(space,16),cols=offset(space,8)
@@ -162,15 +194,24 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         const header=await load(address,16)
         const length=header.readUInt32LE(8)
         if(header[0]!==1||!length||length>65536)return
-        const m=messages(await load(address+16,length),header.readUInt16LE(2))
+        const m=await messages(await load(address+16,length),header.readUInt16LE(2),load,address)
         if(!m)return
-        const {layout,rows,cols,width,kind,filter,get}=m
-        const item:LargeEntry={name,shape:[rows,cols],kind,complex:false}
+        const {layout,rows,cols,width,kind,filter,get,imag}=m
+        const item:LargeEntry={name,shape:[rows,cols],kind,complex:!!imag}
         const columns:string[][]=[]
         const row0=page?.row??0,col0=page?.col??0
         if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
             throw Error('MAT · hors limites / out of bounds')
         const selection=page?.selection
+        function consume(data:DataView,pos:number,column:string[]){
+            const value=get(data,pos)
+            if(imag){
+                const im=imag(data,pos)
+                if(selection)selection.putPair(Number(value),im)
+                else column.push(String(value)+(im<0?'':'+')+im+'i')
+            }else if(selection)selection.put(value)
+            else column.push(String(value))
+        }
         let height=selection?.rows??Math.min(8,rows-row0),count=selection?.cols??Math.min(6,cols-col0)
         if(height>rows-row0||count>cols-col0)throw invalid()
         let chunk:Buffer|undefined,at=0
@@ -214,20 +255,21 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
                         block=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
                         blocks.set(key,block)
                     }
-                    const value=get(block,((j-x)*r+i-y)*width)
-                    if(selection)selection.put(value)
-                    else column.push(String(value))
+                    consume(block,((j-x)*r+i-y)*width,column)
                 }
                 columns.push(column)
             }
         }else return item
         if(!columns.length)for(let j=0;j<count;j++){
             const start=((col0+j)*rows+row0)*width
-            const b=chunk?chunk.subarray(start,start+height*width):await load(at+start,height*width)
-            const d=new DataView(b.buffer,b.byteOffset,b.byteLength)
-            if(selection){
-                for(let i=0;i<height;i++)selection.put(get(d,i*width))
-            }else columns.push(Array.from({length:height},(_,i)=>String(get(d,i*width))))
+            const column:string[]=[]
+            for(let k=0;k<height*width;k+=65536){
+                const len=Math.min(65536,height*width-k)
+                const b=chunk?chunk.subarray(start+k,start+k+len):await load(at+start+k,len)
+                const d=new DataView(b.buffer,b.byteOffset,b.byteLength)
+                for(let i=0;i<len;i+=width)consume(d,i,column)
+            }
+            if(!selection)columns.push(column)
         }
         if(selection)return item
         item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')

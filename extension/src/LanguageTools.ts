@@ -1,4 +1,4 @@
-import {registerNavigation} from './Navigation'
+import {classOutline,registerNavigation} from './Navigation'
 import {toolboxNames} from './Addons'
 import * as vscode from 'vscode'
 import { RustSession } from './RustSession'
@@ -146,6 +146,17 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
         }),
         vscode.languages.registerDocumentSymbolProvider('matlab',{
             provideDocumentSymbols(doc){
+                const cls=doc.lineCount<50000?classOutline(doc.getText()):undefined
+                if(cls&&!cls.hasHelpers){
+                    const symbol=(name:string,kind:vscode.SymbolKind,line:number,last:number)=>{
+                        const title=doc.lineAt(line).range
+                        return new vscode.DocumentSymbol(name,'',kind,new vscode.Range(title.start,doc.lineAt(last).range.end),title)
+                    }
+                    const parent=symbol(cls.name,vscode.SymbolKind.Class,cls.line,cls.last)
+                    parent.children=cls.methods.map(m=>symbol(m.name,m.name===cls.name?
+                        vscode.SymbolKind.Constructor:vscode.SymbolKind.Method,m.line,m.last))
+                    return [parent]
+                }
                 const headings:{line:number,name:string,kind:vscode.SymbolKind}[]=[]
                 let comment=false
                 for(let line=0;line<doc.lineCount;line++){

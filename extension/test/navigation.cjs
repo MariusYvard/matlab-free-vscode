@@ -20,6 +20,10 @@ const workspace={isTrusted:true,textDocuments:[],getWorkspaceFolder:()=>({uri:ro
         readFile:async u=>Buffer.from(files.get(u.path))
     }}
 const host={workspace,Uri,FileType:{File:1,Directory:2},
+    MarkdownString:class{appendCodeblock(text){this.code=text;return this}appendText(help){this.help=help;return this}},
+    Hover:class{constructor(contents){this.contents=contents}},
+    SignatureInformation:class{constructor(label,help){Object.assign(this,{label,help})}},
+    ParameterInformation:class{constructor(label){this.label=label}},SignatureHelp:class{},
     CompletionItem:class{constructor(label){this.label=label}},CompletionItemKind:{Function:3}}
 function load(file){
     const code=buildSync({entryPoints:[path.resolve(__dirname,'../src',file+'.ts')],platform:'node',bundle:true,
@@ -371,6 +375,60 @@ test('package • simple script import resolves a short name and rejects ambiguo
     assert.equal((await resolve(name)).uri.path,f.file)
     assert.equal(await resolve(name+'import alt.gain\n'),undefined)
     assert.equal(await resolve(name+'gain=1;\n'),undefined)
+})
+
+const sensorClass=[
+    '% Sensor','classdef (Sealed) Sensor','    methods','        function obj = Sensor()','        end',
+    '        function y = read(obj)','            y = 1;','        end','    end',
+    '    methods (Static, Access = public)','        function y = gain(x)','            % Calibration',
+    '            if x > 0','                y = 7*x;','            end','        end','    end',
+    '    methods (Static, Access = private)','        function y = hidden(x)','            y=x;','        end','    end','end'
+].join('\r\n')
+
+test('classes • class outline preserves ranges, attributes, CRLF and excludes nested functions',()=>{
+    const {classOutline}=load('Navigation')
+    const source=sensorClass.replace('y = 7*x;','y = 7*x;\r\nfunction z = nested()\r\nz=0;\r\nend')
+    const cls=classOutline(source)
+    assert.equal(cls.name,'Sensor')
+    assert.equal(cls.last,25)
+    assert.deepEqual(cls.methods.map(m=>[m.name,m.exposed]),[['Sensor',false],['read',false],['gain',true],['hidden',false]])
+    assert.equal(cls.methods[2].help,'Calibration')
+    assert.equal(classOutline(source+'\r\nfunction z=local()\nend').hasHelpers,true)
+    for(const m of cls.methods)assert.equal(source.slice(m.start,m.start+m.name.length),m.name)
+    assert.equal(classOutline(source.slice(0,-3)),undefined)
+    assert.equal(classOutline('x="classdef Sensor";'),undefined)
+})
+
+test('classes • constructors, static methods, package imports and shadowing use read-only navigation',async()=>{
+    const f=providerFixture()
+    const target='/root/+lab/Sensor.m'
+    f.docs.set(target,sensorClass)
+    const locate=async(text,name,hook='registerDefinitionProvider')=>{
+        f.docs.set(f.doc.uri.path,text)
+        const pos=new host.Position(0,text.lastIndexOf(name)+1)
+        const provider=f.hooks[hook]
+        return (provider.provideDefinition??provider.prepareRename)(f.doc,pos,f.token)
+    }
+    const constructor=await locate('s=lab.Sensor();','Sensor')
+    assert.equal(constructor.uri.path,target)
+    assert.equal(constructor.range.line,3)
+    const method=await locate('z=lab.Sensor.gain(6);','gain')
+    assert.equal(method.uri.path,target)
+    assert.equal(method.range.line,10)
+    const hover=await f.hooks.registerHoverProvider.provideHover(f.doc,new host.Position(0,14),f.token)
+    assert.equal(hover.contents.help,'Calibration')
+    assert.equal(hover.contents.code,'y = gain(x)')
+    const signature=await f.hooks.registerSignatureHelpProvider.provideSignatureHelp(f.doc,new host.Position(0,18),f.token)
+    assert.equal(signature.signatures[0].parameters[0].label,'x')
+    assert.equal((await locate('import lab.Sensor\nz=Sensor.gain(6);','gain')).uri.path,target)
+    assert.equal(await locate('lab.Sensor.hidden(2);','hidden'),undefined)
+    assert.equal(await locate('lab.Sensor.read(2);','read'),undefined)
+    assert.equal(await locate('lab=1;lab.Sensor.gain(2);','gain'),undefined)
+    assert.equal(await locate('z=lab.Sensor.gain(6);','gain','registerRenameProvider'),undefined)
+    f.docs.set(f.doc.uri.path,'lab.Sensor.')
+    const items=await f.hooks.registerCompletionItemProvider.provideCompletionItems(f.doc,new host.Position(0,11),f.token)
+    assert.deepEqual(items.map(item=>item.label),['gain'])
+    assert.equal(items[0].documentation,'Calibration')
 })
 
 test('wildcards • F12 and completion suppress ambiguous short names and prefer explicit imports',async()=>{

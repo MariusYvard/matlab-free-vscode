@@ -22,7 +22,9 @@ pub enum Data {
     Tensor(Vec<usize>, Matrix),
     Records(usize, usize, Vec<Workspace>),
     Text(String),
-    // A dense string array holds only Text leaves, in column-major order.
+    Missing,
+    // String leaves are Text or Missing. Neither empty text nor the literal
+    // '<missing>' is a sentinel. Storage follows MATLAB column-major order.
     Strings(usize, usize, Vec<Data>),
     Record(Workspace),
     Object(String, Workspace),
@@ -64,7 +66,9 @@ impl Data {
     }
     pub(crate) fn as_char_option(&mut self) {
         if let Self::Strings(1, 1, v) = self {
-            *self = v.remove(0);
+            if matches!(v[0], Self::Text(_)) {
+                *self = v.remove(0);
+            }
         }
     }
     pub fn shape(&self) -> (usize, usize) {
@@ -73,7 +77,7 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
             Self::Strings(r, c, _) | Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
-            Self::Handle(_) | Self::Record(_) | Self::Object(..) => (1, 1),
+            Self::Missing | Self::Handle(_) | Self::Record(_) | Self::Object(..) => (1, 1),
             Self::Empty => (0, 0),
         }
     }
@@ -91,6 +95,7 @@ impl Data {
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
             Self::Strings(..) => "string",
+            Self::Missing => "missing",
         }
     }
     pub fn bytes(&self) -> usize {
@@ -104,7 +109,7 @@ impl Data {
             Self::Object(_, v) | Self::Record(v) => v.values().map(Self::bytes).sum(),
             Self::Strings(_, _, v) | Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
-            Self::Handle(_) | Self::Empty => 0,
+            Self::Missing | Self::Handle(_) | Self::Empty => 0,
         }
     }
     pub fn weight(&self, depth: usize) -> Result<usize> {
@@ -132,7 +137,7 @@ impl Data {
                     captured.values().try_fold(body.len() + 1, add)
                 }
             },
-            Self::Empty => Ok(1),
+            Self::Missing | Self::Empty => Ok(1),
         }
     }
     fn brief(&self) -> String {
@@ -185,7 +190,13 @@ impl Data {
                             out.push('\t');
                         }
                         let remaining = 4096usize.saturating_sub(out.len());
-                        out.extend(v[i + j * rows].text().unwrap_or("").chars().take(remaining));
+                        out.extend(
+                            v[i + j * rows]
+                                .text()
+                                .unwrap_or("<missing>")
+                                .chars()
+                                .take(remaining),
+                        );
                     }
                     out.push('\n');
                 }
@@ -204,6 +215,7 @@ impl Data {
                 }
                 out
             }
+            Self::Missing => "<missing>\n".into(),
             Self::Empty => "[]\n".into(),
         }
     }
@@ -544,10 +556,64 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             bool_value(exists(args[1].text()?))
         }
+        ("missing", 0) => Ok(Missing),
+        ("ismissing" | "anymissing", 1) => {
+            let input = &args[0];
+            let (r, c) = input.shape();
+            let missing = |k: usize| match input {
+                Missing => true,
+                Strings(_, _, v) => matches!(v[k], Missing),
+                Num(m) => m.data[k].re.is_nan() || m.data[k].im.is_nan(),
+                _ => false,
+            };
+            if !matches!(input, Missing | Strings(..) | Num(_)) || r == 0 || c == 0 {
+                return Err("Chaînes ou matrice numérique dense non vide attendues".into());
+            }
+            if name == "anymissing" {
+                return bool_value((0..r * c).any(missing));
+            }
+            Ok(Num(Matrix::new(r, c, |i, j| {
+                f64::from(missing(i + j * r))
+            })?
+            .typed(true)))
+        }
+        ("fillmissing", 3) if args[1].text()? == "constant" => {
+            let replacement = args.pop().unwrap();
+            let mut out = args.remove(0);
+            match &mut out {
+                Strings(_, _, items) => {
+                    let text = replacement.text()?;
+                    let mut budget = 2 * MAX;
+                    for item in items {
+                        let fill = matches!(item, Missing);
+                        let len = if fill { text.len() } else { item.text()?.len() };
+                        budget = budget
+                            .checked_sub(len + 9)
+                            .ok_or("Résultat texte trop long")?;
+                        if fill {
+                            *item = Text(text.into());
+                        }
+                    }
+                }
+                Num(m) if !m.logical && !m.complex() => {
+                    let scalar = replacement.number()?;
+                    for z in m.data.as_mut_slice() {
+                        if z.re.is_nan() {
+                            z.re = scalar;
+                        }
+                    }
+                }
+                _ => return Err("Tableau string ou matrice réelle attendue".into()),
+            }
+            Ok(out)
+        }
         ("isstring", 1) => bool_value(matches!(args[0], Strings(..))),
         ("isStringScalar", 1) => bool_value(matches!(args[0], Strings(1, 1, _))),
         ("char", 1) if matches!(args[0], Strings(1, 1, _) | Text(_)) => {
             args[0].as_char_option();
+            if matches!(args[0], Strings(..)) {
+                return Err("Conversion char d’une chaîne manquante non prise en charge".into());
+            }
             Ok(args.remove(0))
         }
         ("strings", 0..=2) => {
@@ -560,7 +626,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         ("string", 1) => match args.remove(0) {
             v @ Strings(..) => Ok(v),
-            v @ Text(_) => Ok(Strings(1, 1, vec![v])),
+            v @ (Text(_) | Missing) => Ok(Strings(1, 1, vec![v])),
             Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Strings(r, c, v)),
             Num(m) if m.data.len() <= MAX_CELLS && !m.complex() => {
                 let mut v = Vec::with_capacity(m.data.len());
@@ -568,6 +634,8 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
                     let x = z.re;
                     if m.logical {
                         v.push(Text((x != 0.).to_string()));
+                    } else if x.is_nan() {
+                        v.push(Missing);
                     } else if x.fract() == 0. && x.abs() < 1e5 {
                         v.push(Text((x + 0.).to_string()));
                     } else {
@@ -582,7 +650,14 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             bool_value(matches!(&args[0], Cells(_,_,v) if v.iter().all(|x| matches!(x,Text(_)))))
         }
         ("cellstr", 1) => match args.remove(0) {
-            Strings(r, c, v) => Ok(Cells(r, c, v)),
+            Strings(r, c, mut v) => {
+                for item in &mut v {
+                    if matches!(item, Missing) {
+                        *item = Text(String::new());
+                    }
+                }
+                Ok(Cells(r, c, v))
+            }
             Text(s) => Ok(Cells(1, 1, vec![Text(s.trim_end_matches(' ').into())])),
             Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Cells(r, c, v)),
             _ => Err("Texte ou cellules de texte attendus".into()),

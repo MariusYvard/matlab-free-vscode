@@ -10,6 +10,12 @@
 
 ## English
 
+### 0.54.0 · Inspect scientific projects
+
+Explore public static methods and constructors with Go to Definition, signature help and hover. Inspect supported HDF5 complex arrays. Test missing sensor values with `ismissing`, `anymissing` and constant `fillmissing`. Connect two small state-space models with dynamic `feedback`.
+
+All six editions share the updated matrix and FFT kernels. Standalone binary simulations reuse one bounded result only on an identical request. Interrupting a pending project file lookup leaves the engine and workspace intact. Class navigation does not imply class execution.
+
 ### 0.53.0 · Work across sessions
 
 In a trusted local workspace use **MATLAB: Save Numeric Session** and **Restore Numeric Session** after restart. Each save replaces the previous local snapshot (1–128 numeric variables, 65,536 values total). Restore requires an empty session. Delete the saved session from the Command Palette. Snapshots are unencrypted and exclude scripts, figures and breakpoints.
@@ -99,6 +105,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.54.0 · Explorer les projets scientifiques
+
+Accédez aux méthodes statiques publiques et aux constructeurs avec F12, le survol et l’aide à la signature. Inspectez les matrices complexes HDF5 prises en charge. Traitez les données de capteurs manquantes avec `ismissing`, `anymissing` et `fillmissing` par constante. Reliez deux petits modèles d’état par retour dynamique avec `feedback`.
+
+Les six éditions bénéficient des évolutions matricielles et FFT. Le moteur peut réutiliser le dernier résultat borné d’une simulation binaire autonome si la requête est identique. Un arrêt pendant la recherche d’un fichier de projet conserve le moteur et la session. L’exécution générale des classes reste à développer.
 
 ### 0.53.0 · Reprendre sa session
 

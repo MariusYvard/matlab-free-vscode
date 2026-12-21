@@ -1,5 +1,13 @@
 # Historique
 
+## 0.54.0
+
+- Group sparse matrix edits into a single panel, reuse strided FFT storage and handle contiguous odd-length batches.
+- Specialize single-state RK4, cache one bounded standalone binary simulation and support dynamic MIMO feedback.
+- Cancel pending dependency resolution while retaining the current worker and committed session.
+- Navigate class constructors and public static methods. Handle missing numeric samples and string labels in supported operations and TestCase scenarios.
+- Preview and import supported real/imag compound HDF5 matrices.
+
 ## 0.53.0
 
 - Save, restore and delete an opt-in, workspace-local numeric snapshot with pre-commit verification.

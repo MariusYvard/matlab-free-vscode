@@ -4,6 +4,12 @@ use super::{Result, M, MAX, V};
 
 pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
     match (a, b) {
+        (a @ V::Strings(..), V::Missing) => {
+            join_literal(a, V::Strings(1, 1, vec![V::Missing]), vertical)
+        }
+        (V::Missing, b @ V::Strings(..)) => {
+            join_literal(V::Strings(1, 1, vec![V::Missing]), b, vertical)
+        }
         (V::Strings(r, c, mut x), V::Strings(h, w, y)) => {
             if x.len() + y.len() > crate::value::MAX_CELLS
                 || x.iter()
@@ -36,7 +42,7 @@ pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
 pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
     let parts = |v: V| match v {
         V::Strings(r, c, v) => Ok((r, c, v)),
-        v @ V::Text(_) => Ok((1, 1, vec![v])),
+        v @ (V::Text(_) | V::Missing) => Ok((1, 1, vec![v])),
         _ => Err("Chaîne attendue"),
     };
     let (r, c, x) = parts(a)?;
@@ -51,7 +57,7 @@ pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
     if matches!(op, "==" | "~=") {
         let mut result = M::new(shape.0, shape.1, |_, _| 0.)?;
         for (i, z) in result.data.as_mut_slice().iter_mut().enumerate() {
-            let same = x[i % x.len()].text()? == y[i % y.len()].text()?;
+            let same = matches!((&x[i%x.len()],&y[i%y.len()]), (V::Text(l),V::Text(r)) if l==r);
             z.re = f64::from(same == (op == "=="));
         }
         return Ok(V::Num(result.typed(true)));
@@ -62,6 +68,10 @@ pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
     let mut budget = 2 * MAX;
     let mut out = Vec::with_capacity(shape.0 * shape.1);
     for i in 0..shape.0 * shape.1 {
+        if matches!(x[i % x.len()], V::Missing) || matches!(y[i % y.len()], V::Missing) {
+            out.push(V::Missing);
+            continue;
+        }
         let l = x[i % x.len()].text()?;
         let r = y[i % y.len()].text()?;
         budget = budget
@@ -76,7 +86,13 @@ fn transform(value: &V, f: impl Fn(&str) -> String) -> Result<V> {
     if let V::Strings(r, c, data) | V::Cells(r, c, data) = value {
         let out = data
             .iter()
-            .map(|item| Ok(V::Text(f(item.text()?))))
+            .map(|item| {
+                if matches!(value, V::Strings(..)) && matches!(item, V::Missing) {
+                    Ok(V::Missing)
+                } else {
+                    Ok(V::Text(f(item.text()?)))
+                }
+            })
             .collect::<Result<Vec<_>>>()?;
         Ok(if matches!(value, V::Strings(..)) {
             V::Strings(*r, *c, out)
@@ -92,7 +108,15 @@ fn measure(value: &V, logical: bool, f: impl Fn(&str) -> f64) -> Result<V> {
     let m = if let V::Strings(r, c, data) | V::Cells(r, c, data) = value {
         let mut m = M::new(*r, *c, |_, _| 0.)?;
         for (z, item) in m.data.as_mut_slice().iter_mut().zip(data) {
-            z.re = f(item.text()?);
+            z.re = if matches!(value, V::Strings(..)) && matches!(item, V::Missing) {
+                if logical {
+                    0.
+                } else {
+                    f64::NAN
+                }
+            } else {
+                f(item.text()?)
+            };
         }
         m
     } else {

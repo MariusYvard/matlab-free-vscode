@@ -120,7 +120,75 @@ async function imports(file:vs.Uri,code:string){
     return aliases
 }
 
-async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken){
+type Member=Decl & {line:number,last:number,exposed:boolean}
+
+// Keep class navigation independent of execution and rename. Only direct,
+// public static methods are callable through a class name. Nested functions
+// and code following the class must not be exposed as methods.
+export function classOutline(text:string){
+    if(text.length>1024*1024||!text.includes('classdef'))return
+    const code=mask(text)
+    if(!/^\s*classdef\b/.test(code))return
+    const lines=code.split(/\r?\n/)
+    if(lines.length>50000)return
+    const first=lines.findIndex(s=>s.trim())
+    const header=/^\s*classdef\s+(?:\([^)]*\)\s*)?([a-zA-Z]\w*)\b/.exec(lines[first])
+    if(!header)return
+    const name=header[1]
+    const start=code.indexOf(lines[first])+header[0].length-name.length
+    const methods:Member[]=[]
+    const stack=['classdef']
+    let exposed=false,offset=code.indexOf(lines[first])+lines[first].length+1
+    for(let i=first+1;i<lines.length;i++){
+        if(code[offset-1]==='\r')offset++
+        const row=lines[i].trim()
+        const at=offset
+        offset+=lines[i].length+1
+        if(!row)continue
+        if(/^end\s*[;,]?\s*$/.test(row)){
+            if(stack.length===3&&stack[2]==='function')methods[methods.length-1].last=i
+            stack.pop()
+            if(!stack.length)return {name,start,line:first,last:i,methods,hasHelpers:!!code.slice(offset).trim()}
+        }else if(stack.length===1){
+            const block=/^(methods|events|properties|enumeration)\b(?:\s*\(([^()]*)\))?\s*$/.exec(row)
+            if(!block)return
+            const attributes=(block[2]??'').split(',').map(s=>s.trim())
+            exposed=attributes.some(s=>/^Static(?:\s*=\s*true)?$/.test(s))&&
+                attributes.every(s=>/^(?:Static(?:\s*=\s*true)?|Access\s*=\s*public|Sealed)$/.test(s))
+            stack.push(block[1])
+        }else if(stack.length===2&&stack[1]==='methods'){
+            if(!/^function\b/.test(row))continue
+            const decl=declarations(lines[i],lines[i])[0]
+            if(!decl||methods.length>=256)return
+            const help=text.slice(at+lines[i].length,at+lines[i].length+600).match(/^\r?\n\s*%[ \t]*([^\r\n]+)/)?.[1]??''
+            methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed})
+            stack.push('function')
+        }else if(stack.length>=3&&/^(?:function|if|for|parfor|while|switch|try|arguments|spmd)\b/.test(row)){
+            stack.push('block')
+        }
+    }
+}
+
+async function findClass(file:vs.Uri,code:string,path:string,token:vs.CancellationToken){
+    if(!projectIdentifier.test(path)||shadowed(code,path.split('.')[0]))return
+    if(!path.includes('.')&&code.includes('import')){
+        const aliases=await imports(file,code)
+        if(!aliases||aliases.has(path)&&!aliases.get(path))return
+        path=aliases.get(path)??path
+    }
+    const parts=path.split('.'),name=parts.pop()!
+    for(const dir of await dirs(file,parts.join('.'))){
+        if(token.isCancellationRequested)return
+        const uri=vs.Uri.joinPath(dir,name+'.m')
+        const source=await readSource(uri)
+        if(source===undefined)continue
+        const cls=classOutline(source)
+        if(cls?.name===name)return {cls,source,uri}
+        return
+    }
+}
+
+async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken,classes=false){
     const code=mask(text)
     const defs=declarations(text,code)
     const own=defs.filter(d=>d.name===name)
@@ -146,18 +214,34 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
         const code=mask(source)
         const declarationsHere=declarations(source,code)
         const fn=declarationsHere[0]
+        if(classes&&/^\s*classdef\b/.test(code)){
+            const cls=classOutline(source)
+            if(!cls||cls.name!==leaf)return
+            const constructors=cls.methods.filter(m=>m.name===leaf)
+            if(constructors.length>1)return
+            const decl=constructors[0]??{name:leaf,signature:'classdef '+leaf,start:cls.start,help:''}
+            return {...decl,uri,at:position(source,decl.start),source,primary:false}
+        }
         if(fn?.name===leaf&&/^\s*function\b/.test(code)&&!declarationsHere.slice(1).some(d=>d.name===leaf))
             return {...fn,uri,at:position(source,fn.start),source,primary:true}
         return
     }
+    if(classes&&parts.length){
+        const owner=await findClass(file,code,parts.join('.'),token)
+        if(!owner)return
+        const {cls,source,uri}=owner
+        const matches=cls.methods.filter(m=>m.name===leaf)
+        if(matches.length===1&&matches[0].exposed)
+            return {...matches[0],uri,at:position(source,matches[0].start),source,primary:false}
+    }
 }
-async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken){
+async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken,classes=false){
     const text=doc.getText()
     // At the cursor, a possible indexing expression must not offer F2 on
     // a same-named public/private source. The project scan still checks
     // those ambiguous references and aborts a rename started elsewhere.
     if(!name.includes('.')&&shadowed(mask(text),name))return
-    return resolveText(doc.uri,text,name,token)
+    return resolveText(doc.uri,text,name,token,classes)
 }
 
 export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
@@ -169,7 +253,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!bounded(doc)||token.isCancellationRequested)return
                 const name=word(doc,pos,true)
                 if(!name||builtins.has(name))return
-                const fn=await resolve(doc,name,token)
+                const fn=await resolve(doc,name,token,true)
                 if(!fn||token.isCancellationRequested)return
                 const content=new vs.MarkdownString().appendCodeblock(fn.signature,'matlab')
                 if(fn.help)content.appendText(fn.help)
@@ -181,7 +265,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!bounded(doc))return
                 const name=word(doc,pos,true)
                 if(!name)return
-                const fn=await resolve(doc,name,token)
+                const fn=await resolve(doc,name,token,true)
                 if(fn)return new vs.Location(fn.uri,fn.at)
             }
         }),
@@ -249,6 +333,13 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                         else blocked.add(name)
                     }
                 }
+                if(qualifier){
+                    const owner=await findClass(doc.uri,mask(doc.getText()),qualifier,token)
+                    for(const m of owner?.cls.methods??[]){
+                        if(m.exposed&&owner?.cls.methods.filter(other=>other.name===m.name).length===1)
+                            offer(m.name,m.signature,m.help)
+                    }
+                }
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break
                     const files=await workspace.fs.readDirectory(dir).then(v=>v,()=>[])
@@ -268,7 +359,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!call?.name)return
                 const own=declarations(doc.getText()).find(d=>d.name===call.name)
                 const native=Object.prototype.hasOwnProperty.call(signatures,call.name)?signatures[call.name]:undefined
-                const fn=own??(!native?await resolve(doc,call.name,token):undefined)
+                const fn=own??(!native?await resolve(doc,call.name,token,true):undefined)
                 const label=fn?.signature??native
                 if(!label||!label.includes('('))return
                 const info=new vs.SignatureInformation(label,fn?.help)

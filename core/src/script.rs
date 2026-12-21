@@ -743,6 +743,7 @@ impl<'a> Parser<'a> {
                 let args = self.args()?;
                 self.invoke(s, args, 1)?.remove(0)
             }
+            "missing" => V::Missing,
             "pi" => V::scalar(std::f64::consts::PI),
             "eps" => V::scalar(f64::EPSILON),
             "true" => V::boolean(true),
@@ -995,7 +996,11 @@ impl<'a> Parser<'a> {
             V::Strings(_, _, items) if !brace && ix.len() == 1 => {
                 self.expect("=")?;
                 let value = self.expr(0, false)?;
-                items[ix[0]] = V::Text(value.text()?.into());
+                items[ix[0]] = match value {
+                    V::Missing => V::Missing,
+                    V::Strings(1, 1, mut v) => v.remove(0),
+                    v => V::Text(v.text()?.into()),
+                };
                 Ok(())
             }
             V::Cells(_, _, cells) if brace && ix.len() == 1 => {
@@ -1016,7 +1021,10 @@ impl<'a> Parser<'a> {
             }
             V::Num(m) if !brace => {
                 self.expect("=")?;
-                let value = self.expr(0, false)?.matrix()?;
+                let value = match self.expr(0, false)? {
+                    V::Missing if !m.logical => M::scalar(f64::NAN),
+                    v => v.matrix()?,
+                };
                 if value.data.len() != 1
                     && (value.data.len() != ix.len()
                         || (nr > 1 && nc > 1 && (value.rows != nr || value.cols != nc)))

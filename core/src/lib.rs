@@ -44,6 +44,7 @@ type Result<T> = std::result::Result<T, String>;
 pub struct Session {
     vars: Workspace,
     cache: cache::Cache,
+    simulation_frame: simulation::FrameCache,
 }
 
 // Keep the workspace borrowed while serializing the response. The WASM
@@ -416,14 +417,11 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
         }
         13 => figure(bytes)?,
         14 | 27 => {
+            if op == 27 {
+                return session.simulation_frame.run(bytes);
+            }
             let (system, duration, step, input): (Value, f64, f64, f64) =
                 serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            if op == 27 {
-                let mut columns = vec![];
-                let report =
-                    simulation::simulate_into(&system, duration, step, input, Some(&mut columns))?;
-                return binary::traces(report, columns);
-            }
             simulate(&system, duration, step, input)?
         }
         11 => script::analysis::analyze(text()?),

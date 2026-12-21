@@ -26,7 +26,15 @@ impl Buffer {
     pub fn complex(&self) -> bool {
         match self {
             Self::Scalar(z) => z.im != 0.,
-            Self::Dense(v) => *v.1.get_or_init(|| v.0.iter().any(|z| z.im != 0.)),
+            Self::Dense(v) => *v.1.get_or_init(|| {
+                // Check contiguous runs without a data-dependent branch per
+                // coefficient. Both signs of zero classify as real.
+                let (blocks, tail) = v.0.as_chunks::<8>();
+                blocks.iter().any(|chunk| {
+                    let bits = chunk.iter().fold(0u64, |acc, z| acc | z.im.to_bits());
+                    bits << 1 != 0
+                }) || tail.iter().any(|z| z.im != 0.)
+            }),
         }
     }
     pub fn as_slice(&self) -> &[Z] {

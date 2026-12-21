@@ -7,10 +7,11 @@ const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { session } = require('./worker.cjs')
 const { performance } = require('node:perf_hooks')
-const v53=process.env.MFV_COMPARE==='053'
-const latest=v53||process.env.MFV_COMPARE==='052'
-const next=latest||process.env.MFV_COMPARE==='051'
-const current=next||process.env.MFV_COMPARE==='050'
+const series=process.env.MFV_COMPARE||'046'
+if(!/^(046|05[0-4])$/.test(series))throw Error('Unsupported MFV_COMPARE '+series)
+const current=series!=='046'
+const prior=current?'0.'+(Number(series)-1)+'.0':'0.45.2'
+const candidate='0.'+Number(series)+'.0'
 const cases = {
     // Cold must remain first for the paired warm-case loop.
     cold:'Démarrage et premier scalaire', scalar:'Scalaire à chaud', script:'Boucle et condition',
@@ -19,6 +20,7 @@ const cases = {
     simulation:'Boucle de rétroaction MDL', drift:'Produit variable', sweep:'FFT à une fréquence variable',
     solve:'Système linéaire', vector:'Produits vectoriels', changing:'FFT à deux fréquences variables',
     primefft:'FFT complexe 997', varysvd:'SVD variable', rankpair:'SVD et rang',
+    ...(series==='054'?{varysim:'Simulation à horizon variable'}:{}),
     ...(current?{bands:'Produit à trois bandes variables',diffusion:'Diffusion périodique'}:{})
 }
 const script = key => fs.readFileSync(path.join(__dirname,key+'.m'),'utf8')
@@ -112,7 +114,7 @@ async function compare(roots,engine) {
     samples.cold={...first,timing:cold.map(stats)}
     for(const key of Object.keys(cases).slice(1)){
         const times=[[],[]], record={maxAbs:0,verified:0}
-        const sim=key==='simulation'
+        const sim=key==='simulation'||key==='varysim'
         const source=sim ? '' : text[key]??script(key)
         const variable=/\bpass\b/.test(source)
         await session(workerOf(roots[0]),a=>session(workerOf(roots[1]),async b=>{
@@ -122,10 +124,16 @@ async function compare(roots,engine) {
             for(let block=0;block<rounds;block++){
                 for(let i=0;i<warmup+repeat;i++){
                     const input=variable?'pass='+(i+1)+';\n'+source:source
+                    // A distinct horizon at every step prevents identical-request reuse.
+                    const requests=key==='varysim'?models.map(m=>{
+                        const args=JSON.parse(m)
+                        args[1]=2+(block*(warmup+repeat)+i)*0.01
+                        return JSON.stringify(args)
+                    }):models
                     const results=[]
                     for(const h of pairOrder(block+i)){
                         const t=performance.now()
-                        const reply=sim ? binary.exports.decodeTraces(await calls[h]('simulateBinary',models[h])) : await calls[h]('run',input)
+                        const reply=sim ? binary.exports.decodeTraces(await calls[h]('simulateBinary',requests[h])) : await calls[h]('run',input)
                         const elapsed=performance.now()-t
                         if(i>=warmup)times[h].push(elapsed)
                         if(sim)results[h]={rows:reply.time.length,cols:reply.traces.length+1,planes:[reply.time,...reply.traces.map(t=>t.values)]}
@@ -233,7 +241,7 @@ async function main(args){
     const [oldWasm,newWasm,oldNative,newNative,out]=args
     if(!out)throw Error('Usage: node compare046.cjs old-wasm new-wasm old-win new-win report.html')
     const reports=[oldWasm,newWasm,oldNative,newNative].map(info)
-    assert.deepEqual(reports.map(x=>x.version),v53?['0.52.0','0.53.0','0.52.0','0.53.0']:latest?['0.51.0','0.52.0','0.51.0','0.52.0']:next?['0.50.0','0.51.0','0.50.0','0.51.0']:current?['0.49.0','0.50.0','0.49.0','0.50.0']:['0.45.2','0.46.0','0.45.2','0.46.0'])
+    assert.deepEqual(reports.map(x=>x.version),[prior,candidate,prior,candidate])
     assert.equal(process.platform+'-'+process.arch,'win32-x64')
     codecs()
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',dateStyle:'long'}).format(new Date())
@@ -242,9 +250,10 @@ async function main(args){
     for(const [engine,roots] of [['wasm',[oldWasm,newWasm]],['native',[oldNative,newNative]]]) {
         data[engine]=await compare(roots,engine)
     }
-    if(current)fs.writeFileSync(path.join(path.dirname(out),v53?'benchmark-053.json':latest?'benchmark-052.json':next?'benchmark-051.json':'benchmark-050.json'),JSON.stringify(data))
-    const report=render(data)
-    fs.writeFileSync(out,v53?report.replaceAll('0.45.2','0.52.0').replaceAll('0.46.0','0.53.0').replaceAll('performances-046','performances-053').replaceAll('matlab-free-046','matlab-free-053'):latest?report.replaceAll('0.45.2','0.51.0').replaceAll('0.46.0','0.52.0').replaceAll('performances-046','performances-052').replaceAll('matlab-free-046','matlab-free-052'):next?report.replaceAll('0.45.2','0.50.0').replaceAll('0.46.0','0.51.0').replaceAll('performances-046','performances-051').replaceAll('matlab-free-046','matlab-free-051'):current?report.replaceAll('0.45.2','0.49.0').replaceAll('0.46.0','0.50.0').replaceAll('performances-046','performances-050').replaceAll('matlab-free-046','matlab-free-050'):report)
+    if(current)fs.writeFileSync(path.join(path.dirname(out),'benchmark-'+series+'.json'),JSON.stringify(data))
+    const report=render(data).replaceAll('0.45.2',prior).replaceAll('0.46.0',candidate)
+        .replaceAll('performances-046','performances-'+series).replaceAll('matlab-free-046','matlab-free-'+series)
+    fs.writeFileSync(out,report)
     for(const engine of ['wasm','native']){
         const {samples,rss}=data[engine]
         const warm=Object.values(samples).slice(1)
