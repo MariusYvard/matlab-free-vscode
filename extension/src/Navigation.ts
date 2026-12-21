@@ -1,6 +1,6 @@
 import * as vs from 'vscode'
 import {mask} from './CompatibilityScan'
-import {readSource, searchDirs, specialDirs, projectIdentifier} from './ProjectPath'
+import {readSource, searchDirs, specialDirs, projectIdentifier, wildcardNames} from './ProjectPath'
 import {checkRename,search} from './FunctionSearch'
 
 type Decl={name:string, signature:string, start:number, help:string}
@@ -91,17 +91,33 @@ function shadowed(code:string,name:string){
 }
 
 // Only simple leading imports in scripts have a single unambiguous scope.
-function imports(code:string){
-    if(/^\s*(?:classdef|function)\b/m.test(code))return []
-    const names:string[]=[]
+async function imports(file:vs.Uri,code:string){
+    const aliases=new Map<string,string|undefined>()
+    if(/^\s*(?:classdef|function)\b/m.test(code))return aliases
+    const packages:string[]=[]
+    let count=0
     for(const line of code.split(/\r?\n/)){
         if(!line.trim())continue
-        const name=/^\s*import\s+([\w.]+)\s*;?\s*$/.exec(line)?.[1]
-        if(!name||!name.includes('.')||!projectIdentifier.test(name))break
-        names.push(name)
-        if(names.length>=32)break
+        if(!/^\s*import\s+/.test(line))break
+        const name=/^\s*import\s+([\w.]+\*?)\s*;?\s*$/.exec(line)?.[1]
+        if(!name||!name.includes('.')||++count>32)return
+        if(name.endsWith('.*'))packages.push(name.slice(0,-2))
+        else{
+            const leaf=name.split('.').pop()!
+            if(!projectIdentifier.test(name)||aliases.has(leaf))return
+            aliases.set(leaf,name)
+        }
     }
-    return names
+    if(packages.length){
+        const explicit=new Set(aliases.keys())
+        try{
+            for(const full of await wildcardNames(file,packages)){
+                const leaf=full.split('.').pop()!
+                if(!explicit.has(leaf))aliases.set(leaf,aliases.has(leaf)?undefined:full)
+            }
+        }catch{return}
+    }
+    return aliases
 }
 
 async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken){
@@ -112,9 +128,13 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(own.length)return {...own[0],uri:file,at:position(text,own[0].start),source:text,
         primary:defs[0]===own[0]&&/^\s*function\b/.test(code)}
     if(!name.includes('.')&&code.includes('import')){
-        const aliases=imports(code).filter(s=>s.endsWith('.'+name))
-        if(aliases.length>1||aliases.length&&shadowed(code,name))return
-        if(aliases.length)name=aliases[0]
+        const aliases=await imports(file,code)
+        if(!aliases)return
+        if(aliases.has(name)){
+            const full=aliases.get(name)
+            if(!full||shadowed(code,name))return
+            name=full
+        }
     }
     const parts=name.split('.'),leaf=parts.pop()!
     if(parts.length&&shadowed(code,parts[0]))return
@@ -208,8 +228,9 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
             async provideCompletionItems(doc,pos,token){
                 if(!bounded(doc))return []
                 const items=new Map<string,vs.CompletionItem>()
+                const blocked=new Set<string>()
                 const offer=(name:string,label:string,help?:string)=>{
-                    if(items.has(name))return
+                    if(items.has(name)||blocked.has(name)||items.size>=256)return
                     const item=new vs.CompletionItem(name,vs.CompletionItemKind.Function)
                     item.detail=label
                     item.documentation=help
@@ -220,7 +241,13 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     doc.getText().slice(Math.max(0,doc.offsetAt(pos)-330),doc.offsetAt(pos)))?.[1]
                 if(!qualifier){
                     for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
-                    for(const name of imports(mask(doc.getText())))offer(name.split('.').pop()!,name)
+                    const code=mask(doc.getText())
+                    const aliases=await imports(doc.uri,code)
+                    if(!aliases||token.isCancellationRequested)return [...items.values()]
+                    for(const [name,full] of aliases){
+                        if(full)offer(name,full)
+                        else blocked.add(name)
+                    }
                 }
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break

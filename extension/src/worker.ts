@@ -18,7 +18,7 @@ const splitFigures=workerData?.splitFigures===true
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','chartSource','chartProject','projectSource','project','load','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
+const changes = new Set<Operation>(['run','chartSource','chartProject','projectSource','project','load','restoreCheckpoint','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
 const journal: Request[] = []
 let size = 0
 
@@ -54,7 +54,7 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
                 const reply = await native.request(operation, input,compact,compactSequence)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
                     const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(typeof data==='string'?data:Buffer.from(input).toString())
-                    if (clear || operation === 'load') journal.length = size = 0
+                    if (clear || operation === 'load' || operation === 'restoreCheckpoint') journal.length = size = 0
                     if (!clear) {
                         // The message port already cloned incoming byte arrays.
                         const owned = input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length

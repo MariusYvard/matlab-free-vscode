@@ -10,6 +10,12 @@
 
 ## English
 
+### 0.53.0 · Work across sessions
+
+In a trusted local workspace use **MATLAB: Save Numeric Session** and **Restore Numeric Session** after restart. Each save replaces the previous local snapshot (1–128 numeric variables, 65,536 values total). Restore requires an empty session. Delete the saved session from the Command Palette. Snapshots are unencrypted and exclude scripts, figures and breakpoints.
+
+Edit individual real matrix values in Variables and undo recent edits. Resolve unambiguous wildcard package imports, index 2-D string arrays and connect small state-space models with `series` and static matrix `feedback`.
+
 ### 0.52.0 · Select data and resume work
 
 Import a bounded rectangle from supported large MAT files into a new double matrix. Existing variables are protected. Eligible numeric workspaces now use verified in-memory checkpoints during long sessions. Explore [nested fields](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/types-052.md) and [private functions](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/projet-052.md).
@@ -93,6 +99,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.53.0 · Reprendre sa session
+
+Dans un espace local approuvé, lancez **MATLAB: Enregistrer la session numérique**, puis **Restaurer la session numérique** après redémarrage. Chaque sauvegarde remplace la précédente (1 à 128 variables numériques, 65 536 valeurs au total). La restauration exige une session vide. La palette permet de supprimer la sauvegarde locale. Elle est en clair et exclut scripts, figures et points d’arrêt.
+
+Modifiez une valeur de matrice réelle dans Variables et annulez les dernières saisies. Utilisez les imports génériques de packages sans ambiguïté, indexez des tableaux de chaînes 2D et reliez de petits modèles d’état avec `series` et un retour matriciel statique `feedback`.
 
 ### 0.52.0 · Importer une sélection et reprendre son travail
 

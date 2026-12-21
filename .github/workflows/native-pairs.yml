@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: Successful 0.51.0 main build ID
-        required: true
-        default: '50787219677'
-      candidate:
         description: Successful 0.52.0 main build ID
+        required: true
+        default: '50804642185'
+      candidate:
+        description: Successful 0.53.0 main build ID
         required: true
 permissions:
   contents: read
@@ -42,9 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.51.0 0.52.0; do
+          for version in 0.52.0 0.53.0; do
             id="$OLD"
-            if [[ "$version" = 0.52.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.53.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and .event=="push" and .conclusion=="success"
@@ -59,12 +59,38 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as archive:
               archive.extract(sys.argv[2], sys.argv[3])' "$version/matlab-free-vscode-$TARGET-$version.vsix" "extension/out/$exe" "$version"
             chmod +x "$version/extension/out/$exe"
+            if [[ "$TARGET" = win32-x64 ]]; then
+              gh run download "$id" -n "matlab-free-vscode-$sha" -D "portable-$version"
+              for base in "$version" "portable-$version"; do
+                suffix=""
+                if [[ "$base" = "$version" ]]; then suffix="-$TARGET"; fi
+                python -c 'import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extractall(sys.argv[2],["extension/package.json","extension/out/mfv_core.wasm","extension/out/worker.js"])' "$base/matlab-free-vscode$suffix-$version.vsix" "$base"
+              done
+            fi
           done
       - name: Alternate execution and compare every result
         shell: bash
-        run: python test/perf/pipes051.py 0.51.0 0.52.0 > results.json
+        run: python test/perf/pipes051.py 0.52.0 0.53.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}
           path: results.json
+          if-no-files-found: error
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: '24'
+      - name: Compare worker round trips on a separate Windows host
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm ci --prefix extension --ignore-scripts --no-audit --no-fund
+          MFV_COMPARE=053 node test/perf/compare046.cjs portable-0.52.0 portable-0.53.0 0.52.0 0.53.0 bench.html
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: workers-win
+          path: benchmark-053.json
           if-no-files-found: error

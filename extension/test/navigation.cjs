@@ -19,7 +19,8 @@ const workspace={isTrusted:true,textDocuments:[],getWorkspaceFolder:()=>({uri:ro
             throw Error(u.path)},
         readFile:async u=>Buffer.from(files.get(u.path))
     }}
-const host={workspace,Uri,FileType:{File:1,Directory:2}}
+const host={workspace,Uri,FileType:{File:1,Directory:2},
+    CompletionItem:class{constructor(label){this.label=label}},CompletionItemKind:{Function:3}}
 function load(file){
     const code=buildSync({entryPoints:[path.resolve(__dirname,'../src',file+'.ts')],platform:'node',bundle:true,
         external:['vscode'],write:false}).outputFiles[0].text
@@ -370,6 +371,80 @@ test('package • simple script import resolves a short name and rejects ambiguo
     assert.equal((await resolve(name)).uri.path,f.file)
     assert.equal(await resolve(name+'import alt.gain\n'),undefined)
     assert.equal(await resolve(name+'gain=1;\n'),undefined)
+})
+
+test('wildcards • F12 and completion suppress ambiguous short names and prefer explicit imports',async()=>{
+    const f=packageFixture()
+    const wildcard='import lab.signal.*;\n'
+    const resolve=async prefix=>{
+        f.docs.set(f.doc.uri.path,prefix+'z=gain(4);')
+        return f.hooks.registerDefinitionProvider.provideDefinition(f.doc,new host.Position(0,prefix.length+3),f.token)
+    }
+    workspace.asRelativePath=uri=>uri.path
+    const complete=async prefix=>{
+        f.docs.set(f.doc.uri.path,prefix+'z=ga')
+        const items=await f.hooks.registerCompletionItemProvider.provideCompletionItems(f.doc,new host.Position(0,prefix.length+4),f.token)
+        return items.find(item=>item.label==='gain')
+    }
+    assert.equal((await resolve(wildcard)).uri.path,f.file)
+    assert.equal((await complete(wildcard)).detail,'lab.signal.gain')
+    f.docs.set('/root/+lab/gain.m','function y=gain(x)\ny=x;\nend')
+    const conflict=wildcard+'import lab.*\n'
+    assert.equal(await resolve(conflict),undefined)
+    assert.equal(await complete(conflict),undefined)
+    assert.equal((await resolve(conflict+'import lab.signal.gain\n')).uri.path,f.file)
+    assert.equal(await resolve('import link.*\n'),undefined)
+})
+
+test('wildcards • bounded inventory rejects invalid, missing, oversized or untrusted package scans',async()=>{
+    const f=packageFixture()
+    const {wildcardNames}=load('ProjectPath')
+    const names=packages=>wildcardNames(f.doc.uri,packages)
+    assert.ok((await names(['lab.signal'])).includes('lab.signal.gain'))
+    for(const bad of [['../lab'],['lab.*'],['missing'],['lab','lab'],['link']])await assert.rejects(names(bad))
+    for(let i=0;i<257;i++)f.docs.set('/root/+lab/f'+i+'.m','')
+    await assert.rejects(names(['lab']),/oversized/)
+    workspace.isTrusted=false
+    try{await assert.rejects(names(['lab.signal']))}finally{workspace.isTrusted=true}
+})
+
+test('wildcards • project replay stores the inventory and loads only requested dependencies',async t=>{
+    const {doc,docs,reads}=packageFixture()
+    const {projectResolver}=load('RustTools')
+    const {RustSession}=load('RustSession')
+    const session=new RustSession()
+    t.after(()=>session.dispose())
+    docs.set('/root/+lab/+signal/unused.m','function y=unused(x)\ny=x;\nend')
+    const requests=['*lab.signal','lab.signal.gain','gain']
+    const frames=[]
+    session.execute=async(operation,payload)=>{
+        if(operation==='project')frames.push(JSON.parse(payload)[1])
+        return requests.length?{missing:requests.shift()}:{text:'42'}
+    }
+    await session.project('import lab.signal.*\ndisp(gain(14))',projectResolver(doc.uri))
+    const inventory='v2\n*lab.signal.gain\n*lab.signal.unused'
+    assert.deepEqual(frames[0],{':':inventory})
+    assert.equal(frames[1][':'],inventory)
+    assert.equal(frames[2][':'],inventory+'\n:gain')
+    assert.equal(frames[2]['lab.signal.gain'],docs.get('/root/+lab/+signal/gain.m'))
+    assert.ok(!reads.includes('/root/+lab/+signal/unused.m'))
+})
+
+test('wildcards • packaged worker resolves imported names without leaking them into the next script',async t=>{
+    const {doc,docs}=packageFixture()
+    const {projectResolver}=load('RustTools')
+    const {RustSession}=load('RustSession')
+    const session=new RustSession(true)
+    t.after(()=>session.dispose())
+    docs.set('/root/+lab/+signal/gain.m','function y=gain(x)\ny=x*7;\nend')
+    docs.set('/root/+lab/gain.m','function y=gain(x)\ny=x;\nend')
+    const run=source=>session.project(source,projectResolver(doc.uri))
+    const src='import lab.signal.*\nz=gain(6);disp(z);'
+    assert.equal((await run(src)).text,'42\n')
+    await assert.rejects(run('import lab.*\n'+src),/Ambiguous import/)
+    assert.equal((await run('disp(z);')).text,'42\n')
+    assert.equal((await run('disp(gain(6));')).text,'6\n')
+    assert.equal((await run('import lab.*\ndisp(gain(6));')).text,'6\n')
 })
 
 test('package • apply and reverse provider edits on a disposable disk copy, compare all bytes',async t=>{

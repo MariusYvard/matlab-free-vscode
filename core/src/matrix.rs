@@ -147,6 +147,18 @@ fn real_product(a: &nalgebra::DMatrix<f64>, b: &nalgebra::DMatrix<f64>) -> nalge
     a * b
 }
 
+// Reduce bitwise differences without a branch per coefficient. In particular,
+// signed zeros and NaN payloads must not alias as cache keys.
+#[inline]
+pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
+    let mut diff = 0u64;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x.re.to_bits() ^ y.re.to_bits();
+        diff |= x.im.to_bits() ^ y.im.to_bits();
+    }
+    diff == 0
+}
+
 impl Matrix {
     // A row of A*B depends only on the corresponding row of A and all of B.
     // The caller has already checked every bit of B. Recompute the entire
@@ -173,19 +185,39 @@ impl Matrix {
         // fall back early when a dense recomputation is cheaper.
         let mut bands = [0; 4];
         let mut used = 0;
-        for (i, (x, y)) in self.data.iter().zip(&old.data).enumerate() {
-            if x.im != 0. || y.im != 0. || !x.re.is_finite() || !y.re.is_finite() {
+        // A successful refresh certifies both inputs as finite and real.
+        // On later passes only changed strips can invalidate that invariant.
+        let certified = packed.is_some();
+        let stride = self.rows / STRIP;
+        for (i, (x, y)) in self
+            .data
+            .as_chunks::<STRIP>()
+            .0
+            .iter()
+            .zip(old.data.as_chunks::<STRIP>().0)
+            .enumerate()
+        {
+            if certified && same_block(x, y) {
+                continue;
+            }
+            if x.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
                 return false;
             }
-            if x.re.to_bits() != y.re.to_bits() || x.im.to_bits() != y.im.to_bits() {
-                let at = (i % self.rows) / STRIP * STRIP;
-                if !bands[..used].contains(&at) {
-                    if used == bands.len() || (used + 1) * STRIP > self.rows / 2 {
-                        return false;
-                    }
-                    bands[used] = at;
-                    used += 1;
+            if !certified {
+                if y.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
+                    return false;
                 }
+                if same_block(x, y) {
+                    continue;
+                }
+            }
+            let at = (i % stride) * STRIP;
+            if !bands[..used].contains(&at) {
+                if used == bands.len() || (used + 1) * STRIP > self.rows / 2 {
+                    return false;
+                }
+                bands[used] = at;
+                used += 1;
             }
         }
         if used == 0 {
@@ -703,11 +735,13 @@ fn grid_trig(a: &mut Matrix, cosine: bool) -> bool {
     for block in a.data.chunks(BLOCK) {
         let base = block[0].re;
         // A non-finite argument or anchor also fails the ordered comparison.
-        if !block
-            .iter()
-            .zip(offsets.iter())
-            .all(|(x, offset)| (x.im == 0.) & (((x.re - base) - offset).abs() <= 1e-10))
-        {
+        // Combine predicates inside a block, then branch once. The comparisons
+        // reject NaN and infinity before any sample is overwritten.
+        let mut valid = true;
+        for (x, offset) in block.iter().zip(offsets.iter()) {
+            valid &= (x.im == 0.) & (((x.re - base) - offset).abs() <= 1e-10);
+        }
+        if !valid {
             return false;
         }
     }

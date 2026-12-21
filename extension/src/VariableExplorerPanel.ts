@@ -1,4 +1,4 @@
-import {matrixWindow, type MatrixData} from './MatrixWindow'
+import {matrixWindow,cellIndex,editableMatrix,parseCellNumber,pageRows,pageCols,type MatrixData} from './MatrixWindow'
 import {randomBytes} from 'node:crypto'
 import * as vscode from 'vscode'
 
@@ -8,6 +8,9 @@ export interface WorkspaceVar {
     size:  string
     bytes: number
 }
+type Change={row:number,col:number,value:number}
+type Edit=(name:string,expected:MatrixData,row:number,col:number,value:number,active:()=>boolean)=>Promise<MatrixData>
+type Cache={name:string,value:MatrixData,history:Change[],id:number,row:number,col:number}
 
 export class VariableExplorerPanel {
     private static instance: VariableExplorerPanel | null = null
@@ -16,18 +19,62 @@ export class VariableExplorerPanel {
 
     private fetch?: (name:string)=>Promise<MatrixData>
     private revision=0
-    private cache?:{name:string,value:MatrixData}
+    private cache?:Cache
+    private edit?:Edit
+    private pending=false
+    private sequence=0
+    private async change(msg:any){
+        const cache=this.cache
+        if(!cache||!this.edit||this.pending||msg.revision!==this.revision||
+            msg.name!==cache.name||msg.id!==cache.id||!editableMatrix(cache.value))return
+        const {id,name}=cache,revision=this.revision
+        const active=()=>this.revision===revision&&this.cache===cache&&vscode.workspace?.isTrusted===true
+        const undo=msg.type==='undoCell'
+        const change=undo?cache.history[cache.history.length-1]:
+            {row:msg.row,col:msg.col,value:parseCellNumber(msg.text)}
+        this.pending=true
+        try{
+            if(!change||change.value===undefined||!active())throw Error('Invalid edit')
+            const {row,col,value}=change
+            const index=cellIndex(cache.value,row,col)
+            if(!undo&&(row<cache.row||row>=cache.row+pageRows||col<cache.col||col>=cache.col+pageCols))
+                throw Error('Outside the current page')
+            const previous=cache.value.real[index]
+            const next=await this.edit(name,cache.value,row,col,value,active)
+            if(!active())return
+            if(undo)cache.history.pop()
+            else{
+                cache.history.push({row,col,value:previous})
+                if(cache.history.length>20)cache.history.shift()
+            }
+            cache.value=next
+            cache.row=Math.floor(row/pageRows)*pageRows
+            cache.col=Math.floor(col/pageCols)*pageCols
+            const view=matrixWindow(next,cache.row,cache.col)
+            await this.panel.webview.postMessage({type:'matrixPage',name,id,revision,nextRevision:++this.revision,
+                ...view,editable:true,canUndo:!!cache.history.length,changed:{row,col,undo}})
+        }catch{
+            if(this.revision!==revision)return
+            this.cache=undefined
+            await this.panel.webview.postMessage({type:'editRejected',name,id,revision})
+        }finally{this.pending=false}
+    }
     private async preview(msg:any){
-        if(msg?.type!=='matrix'||!this.fetch||msg.revision!==this.revision)return
+        if(msg?.type==='editCell'||msg?.type==='undoCell')return this.change(msg)
+        if(msg?.type!=='matrix'||!this.fetch||msg.revision!==this.revision||this.pending||
+            !Number.isSafeInteger(msg.id)||msg.id<1)return
         const item=this.vars.find(v=>v.name===msg.name)
         if(!item||item.class!=='double'||!(item.bytes>0&&item.bytes<=8*1024*1024))return
         const reply={revision:this.revision,id:msg.id,name:item.name}
+        const seq=++this.sequence
         try{
             const m=this.cache?.name===item.name?this.cache.value:await this.fetch(item.name)
-            if(this.revision!==reply.revision)return
+            if(this.revision!==reply.revision||seq!==this.sequence)return
             const view=matrixWindow(m,msg.row,msg.col)
-            this.cache={name:item.name,value:m}
-            await this.panel.webview.postMessage({...reply,type:'matrixPage',...view})
+            const history=this.cache?.name===item.name?this.cache.history:[]
+            this.cache={name:item.name,value:m,row:msg.row,col:msg.col,id:msg.id,history}
+            const editable=!!this.edit&&vscode.workspace?.isTrusted===true&&editableMatrix(m)
+            await this.panel.webview.postMessage({...reply,type:'matrixPage',...view,editable,canUndo:!!history.length})
         }catch{
             if(this.revision===reply.revision)void this.panel.webview.postMessage({...reply,type:'unavailable'})
         }
@@ -43,9 +90,12 @@ export class VariableExplorerPanel {
         this.render()
     }
 
-    static show(fetch?:(name:string)=>Promise<MatrixData>): VariableExplorerPanel {
+    static show(fetch?:(name:string)=>Promise<MatrixData>,edit?:Edit): VariableExplorerPanel {
         if (VariableExplorerPanel.instance) {
-            if(fetch)VariableExplorerPanel.instance.fetch=fetch
+            if(fetch){
+                VariableExplorerPanel.instance.fetch=fetch
+                VariableExplorerPanel.instance.edit=edit
+            }
             VariableExplorerPanel.instance.panel.reveal(vscode.ViewColumn.Two, true)
             return VariableExplorerPanel.instance
         }
@@ -61,6 +111,7 @@ export class VariableExplorerPanel {
         )
         VariableExplorerPanel.instance = new VariableExplorerPanel(panel)
         VariableExplorerPanel.instance.fetch=fetch
+        VariableExplorerPanel.instance.edit=edit
         return VariableExplorerPanel.instance
     }
 
@@ -166,6 +217,12 @@ button:disabled{opacity:.55;cursor:default}
 #matrix{padding:10px;border-top:1px solid var(--vscode-panel-border);position:sticky;bottom:0;background:var(--vscode-editor-background);overflow:auto;max-height:58vh}
 #matrix th{position:static} #matrix td{text-align:right;font-family:var(--vscode-editor-font-family);white-space:nowrap;user-select:text}
 #matrix nav{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:8px} #matrix strong{margin-right:auto}
+#matrix td button{font:inherit;text-align:right;min-width:100%;padding:3px 4px;color:inherit;background:transparent}
+#matrix td button:hover,#matrix td button:focus-visible{background:var(--vscode-list-hoverBackground,#343434)}
+#editor{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px}
+#editor input{font:inherit;max-width:100%;padding:4px;background:var(--vscode-input-background,#333);color:var(--vscode-input-foreground,#eee);border:1px solid var(--vscode-input-border,#777)}
+#editor button[type=submit]{background:var(--vscode-button-background,#007acc);color:var(--vscode-button-foreground,white)}
+#edit-status{display:block;color:var(--vscode-descriptionForeground,#aaa);margin-bottom:5px}
 td.name button{font:inherit;background:transparent;color:inherit;text-decoration:underline;padding:2px}
 </style>
 </head>
@@ -260,13 +317,24 @@ function sort(key) {
 }
 
 const panel=document.getElementById('matrix')
+let editing=false
 function load(name,row,col){
+  if(editing)return
   panel.hidden=false;panel.textContent=name+' …';api.postMessage({type:'matrix',revision,id:++request,name,row,col})
 }
 window.addEventListener('message',e=>{
   const m=e.data;if(m?.id!==request||m.revision!==revision)return
+  if(m.type==='editRejected'){
+    editing=false
+    panel.textContent=fr?'Modification refusée. Vérifiez la valeur et rechargez la matrice.':'Edit rejected. Check the value and reload the matrix.'
+    const retry=document.createElement('button')
+    retry.textContent=fr?'Recharger':'Reload';retry.onclick=()=>load(m.name,0,0)
+    panel.append(' ',retry);retry.focus();return
+  }
   if(m.type==='unavailable'){panel.textContent=fr?'Aperçu réservé aux matrices 2D.':'Preview requires a 2D matrix.';return}
   if(m.type!=='matrixPage')return
+  if(m.nextRevision!==undefined)revision=m.nextRevision
+  editing=false
   const nav=document.createElement('nav'),title=document.createElement('strong'),table=document.createElement('table')
   title.textContent=m.name+' · '+m.rows+' × '+m.cols;nav.append(title)
   function button(label,disabled,click){const b=document.createElement('button');b.textContent=label;b.disabled=disabled;b.onclick=click;nav.append(b)}
@@ -274,15 +342,59 @@ window.addEventListener('message',e=>{
   button(fr?'↓ Lignes':'↓ Rows',m.row+12>=m.rows,()=>load(m.name,m.row+12,m.col))
   button(fr?'← Colonnes':'← Columns',!m.col,()=>load(m.name,m.row,m.col-6))
   button(fr?'→ Colonnes':'→ Columns',m.col+6>=m.cols,()=>load(m.name,m.row,m.col+6))
+  const status=document.createElement('span');status.id='edit-status';status.setAttribute('role','status')
+  function submit(change){
+    if(editing)return
+    editing=true
+    panel.querySelectorAll('button,input').forEach(el=>el.disabled=true)
+    status.textContent=fr?'Enregistrement…':'Saving…'
+    api.postMessage({...change,revision,id:request,name:m.name})
+  }
+  if(m.editable)button(fr?'Annuler la modification':'Undo edit',!m.canUndo,()=>submit({type:'undoCell'}))
   button(fr?'Fermer':'Close',false,()=>{panel.hidden=true;request++})
+  const slot=document.createElement('div')
+  status.textContent=m.editable?(fr?'Sélectionnez une cellule pour la modifier.':'Select a cell to edit it.'):(fr?'Lecture seule':'Read only')
+  if(m.changed)status.textContent=m.changed.undo?(fr?'Modification annulée.':'Edit undone.'):(fr?'Valeur enregistrée.':'Value saved.')
+  function edit(row,col,cell){
+    const form=document.createElement('form'),label=document.createElement('label'),input=document.createElement('input')
+    const save=document.createElement('button'),cancel=document.createElement('button')
+    form.id='editor';input.id='cell-value';input.type='text';input.maxLength=64;input.value=cell.textContent
+    label.htmlFor=input.id;label.textContent=m.name+'('+(row+1)+', '+(col+1)+')'
+    save.type='submit';save.textContent=fr?'Enregistrer':'Save'
+    cancel.type='button';cancel.textContent=fr?'Abandonner':'Cancel'
+    cancel.onclick=()=>{slot.replaceChildren();cell.focus()}
+    input.onkeydown=e=>{if(e.key==='Escape')cancel.click()}
+    input.oninput=()=>input.setCustomValidity('')
+    form.onsubmit=e=>{
+      e.preventDefault()
+      const text=input.value.trim()
+      if(!/^[-+]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:[eE][-+]?[0-9]+)?$/.test(text)||!Number.isFinite(Number(text))){
+        input.setCustomValidity(fr?'Entrez un nombre réel fini.':'Enter a finite real number.');input.reportValidity();return
+      }
+      submit({type:'editCell',row,col,text})
+    }
+    form.append(label,input,save,cancel);slot.replaceChildren(form);input.focus();input.select()
+  }
   const header=table.insertRow();function th(r,label){const t=document.createElement('th');t.textContent=label;r.append(t)}
   th(header,'#');m.cells[0].forEach((_,j)=>th(header,m.col+j+1))
-  m.cells.forEach((values,i)=>{const r=table.insertRow();th(r,m.row+i+1);values.forEach(v=>r.insertCell().textContent=v)})
-  panel.replaceChildren(nav,table);panel.scrollTop=0
+  let focus
+  m.cells.forEach((values,i)=>{
+    const r=table.insertRow();th(r,m.row+i+1)
+    values.forEach((v,j)=>{
+      const td=r.insertCell()
+      if(!m.editable){td.textContent=v;return}
+      const row=m.row+i,col=m.col+j,b=document.createElement('button')
+      b.textContent=v;b.dataset.cell=row+','+col
+      b.setAttribute('aria-label',(fr?'Modifier ':'Edit ')+m.name+'('+(row+1)+', '+(col+1)+') = '+v)
+      b.onclick=()=>edit(row,col,b);td.append(b)
+      if(m.changed?.row===row&&m.changed?.col===col)focus=b
+    })
+  })
+  panel.replaceChildren(nav,status,slot,table);panel.scrollTop=0;focus?.focus()
 })
 window.addEventListener('message', e => {
   if (e.data?.type === 'update' && e.data.vars) {
-    revision=e.data.revision;panel.hidden=true;request++
+    revision=e.data.revision;panel.hidden=true;request++;editing=false
     allVars = e.data.vars
     render(allVars)
   }

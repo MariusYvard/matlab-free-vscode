@@ -74,6 +74,71 @@ impl System {
             self.ts,
         ))
     }
+    fn checked(self) -> Result<Self> {
+        if [&self.a, &self.b, &self.c, &self.d]
+            .iter()
+            .any(|m| m.iter().any(|x| !x.is_finite()))
+        {
+            return Err("Connexion MIMO non finie".into());
+        }
+        Ok(self)
+    }
+    // series(P,Q) means Q after P, with states ordered [x_P; x_Q].
+    fn cascade(&self, next: Self) -> Result<Self> {
+        let (n, k) = (self.a.nrows(), next.a.nrows());
+        if self.ts != next.ts || n + k > 16 || next.b.ncols() != self.c.nrows() {
+            return Err(
+                "Connexion série MIMO incompatible (dimensions, période ou 16 états)".into(),
+            );
+        }
+        let mut a = M::zeros(n + k, n + k);
+        a.view_mut((0, 0), (n, n)).copy_from(&self.a);
+        a.view_mut((n, 0), (k, n)).copy_from(&(&next.b * &self.c));
+        a.view_mut((n, n), (k, k)).copy_from(&next.a);
+        let mut b = M::zeros(n + k, self.b.ncols());
+        b.rows_mut(0, n).copy_from(&self.b);
+        b.rows_mut(n, k).copy_from(&(&next.b * &self.d));
+        let mut c = M::zeros(next.c.nrows(), n + k);
+        c.columns_mut(0, n).copy_from(&(&next.d * &self.c));
+        c.columns_mut(n, k).copy_from(&next.c);
+        Self {
+            a,
+            b,
+            c,
+            d: &next.d * &self.d,
+            ts: self.ts,
+        }
+        .checked()
+    }
+
+    // Eliminate u = r + sign*K*(C*x + D*u) with a single pivoted solve.
+    fn feedback(&self, gain: M<f64>, sign: f64) -> Result<Self> {
+        let (outputs, inputs) = self.d.shape();
+        if gain.shape() != (inputs, outputs) || sign.abs() != 1. {
+            return Err("Dimensions ou signe de rétroaction MIMO invalides".into());
+        }
+        let k = gain * sign;
+        let identity = M::identity(inputs, inputs);
+        let direct = &identity - &k * &self.d;
+        let mut rhs = M::zeros(inputs, inputs + self.a.nrows());
+        rhs.columns_mut(0, inputs).copy_from(&identity);
+        rhs.columns_mut(inputs, self.a.nrows())
+            .copy_from(&(&k * &self.c));
+        if direct.iter().any(|x| !x.is_finite()) || !direct.lu().solve_mut(&mut rhs) {
+            return Err("Boucle algébrique MIMO singulière".into());
+        }
+        let external = rhs.columns(0, inputs);
+        let internal = rhs.columns(inputs, self.a.nrows());
+        Self {
+            a: &self.a + &self.b * internal,
+            b: &self.b * external,
+            c: &self.c + &self.d * internal,
+            d: &self.d * external,
+            ts: self.ts,
+        }
+        .checked()
+    }
+
     fn zoh(mut self, ts: f64) -> Result<Self> {
         if self.ts != 0. {
             return Err("Système continu attendu".into());
@@ -223,6 +288,18 @@ impl System {
 pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let sys = System::read(args.remove(0))?;
     match (name, args.len(), nout) {
+        ("series", 1, 1) => Ok(vec![sys
+            .cascade(System::read(args.remove(0))?)?
+            .export()?]),
+        ("feedback", 1 | 2, 1) => {
+            let sign = if args.len() == 2 {
+                args.pop().unwrap().number()?
+            } else {
+                -1.
+            };
+            let gain = dense(args.remove(0).matrix()?)?;
+            Ok(vec![sys.feedback(gain, sign)?.export()?])
+        }
         ("ss", 0, 1) => Ok(vec![sys.export()?]),
         ("ssdata", 0, 1..=5) => {
             let mut out = vec![
@@ -339,4 +416,39 @@ pub(super) fn plots(name: &str, mut args: Vec<V>) -> Result<Vec<Value>> {
         plot["layout"] = json!([p * per, commands, slot]);
     }
     Ok(plots)
+}
+
+#[cfg(test)]
+mod tests053 {
+    use super::*;
+    fn plant() -> System {
+        System {
+            a: -M::identity(2, 2),
+            b: M::identity(2, 2),
+            c: M::identity(2, 2),
+            d: M::identity(2, 2),
+            ts: 0.,
+        }
+    }
+    #[test]
+    fn rejects_singular_static_loop_and_checks_feedthrough() {
+        assert!(plant().feedback(M::identity(2, 2), 1.).is_err());
+        assert!(plant().feedback(M::identity(3, 3), -1.).is_err());
+        let sys = plant().feedback(M::identity(2, 2), -1.).unwrap();
+        assert_eq!(sys.a, -1.5 * M::identity(2, 2));
+        for matrix in [sys.b, sys.c, sys.d] {
+            assert_eq!(matrix, 0.5 * M::identity(2, 2));
+        }
+    }
+    #[test]
+    fn cascade_checks_period_and_state_order() {
+        let mut next = plant();
+        next.ts = 0.1;
+        assert!(plant().cascade(next).is_err());
+        let result = plant().cascade(plant()).unwrap();
+        assert_eq!(result.a[(2, 0)], 1.);
+        assert_eq!(result.a[(0, 2)], 0.);
+        assert_eq!(result.b.shape(), (4, 2));
+        assert_eq!(result.c.shape(), (2, 4));
+    }
 }

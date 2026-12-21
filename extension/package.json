@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.52.0",
+  "version": "0.53.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -180,6 +180,18 @@
         "command": "matlab-free.interrupt",
         "title": "%command.interrupt%",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "matlab-free.checkpoint",
+        "title": "%command.checkpoint%"
+      },
+      {
+        "command": "matlab-free.restoreCheckpoint",
+        "title": "%command.restoreCheckpoint%"
+      },
+      {
+        "command": "matlab-free.forgetCheckpoint",
+        "title": "%command.forgetCheckpoint%"
       },
       {
         "command": "matlab-free.restart",

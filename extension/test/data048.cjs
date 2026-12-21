@@ -13,6 +13,7 @@ const {inspectLargeMat}=load('LargeMat')
 const {matrixWindow}=load('MatrixWindow')
 const {analyzeCompatibility}=load('CompatibilityScan')
 const {Dependencies}=load('Dependencies')
+require('./variables053.cjs')
 test('dependencies • file edges, optional products, aliases, fields, comments, variables and shadowing',()=>{
     const report=new Dependencies(false)
     const source="A=fft(x); tf(1,[1 1]); fmincon(x); dsp.FIRFilter(); helper(x); % fsolve(x)\n'lsim(x)'; obj.pca(x); fit=1; fit(1);\nfunction y=butter(x)\ny=x;\nend"

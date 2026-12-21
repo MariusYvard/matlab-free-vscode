@@ -1,5 +1,13 @@
 # Historique
 
+## 0.53.0
+
+- Save, restore and delete an opt-in, workspace-local numeric snapshot with pre-commit verification.
+- Edit real matrix entries with guarded undo. Resolve wildcard package imports and flag collisions.
+- Distinguish string arrays from character data for a documented subset of operations.
+- Cascade small MIMO state-space systems and close loops with a static gain matrix.
+- Reduce copying for shared odd-length transforms and compare cached matrix regions by blocks on native and portable engines.
+
 ## 0.52.0
 
 - Compact eligible numeric histories into checked in-memory snapshots for faster recovery.

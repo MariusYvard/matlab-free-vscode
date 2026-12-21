@@ -360,6 +360,23 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
             return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
                 .map_err(|e| e.to_string())
         }
+        // Restore only a complete numeric session exported by this engine.
+        // Leave the active state untouched on every validation failure.
+        35 => {
+            if !session.vars.is_empty() {
+                return Err("MFV_NOT_EMPTY".into());
+            }
+            if !(128..=2 * 1024 * 1024).contains(&bytes.len()) {
+                return Err("MFV_INVALID_CHECKPOINT".into());
+            }
+            let mut candidate = Session::default();
+            let response = candidate.open(bytes, true)?;
+            if candidate.checkpoint().as_deref() != Some(bytes) {
+                return Err("MFV_INVALID_CHECKPOINT".into());
+            }
+            *session = candidate;
+            response
+        }
         1 | 2 => session.open(bytes, op == 2)?,
         3 if bytes == b"checkpoint-v1" => {
             return Ok(session.checkpoint().unwrap_or_else(|| vec![0]))

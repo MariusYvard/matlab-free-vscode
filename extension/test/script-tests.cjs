@@ -395,3 +395,16 @@ test('Test Explorer • duplicate, unknown and oversized parameter pairs are rej
         assert.ok(!f.events.some(e=>e[0]==='passed'))
     }
 })
+
+test('Test Explorer • distinguishes double-quoted string from char',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['testExact',`tc.assertClass("rpm",'string');`,`tc.verifyClass('rpm','char');`],
+        ['testWrong',`tc.verifyClass('rpm','string');`],
+        ['testArray',`tc.verifyClass(["a","b"],'string');`]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),
+        ['testSuite.m › testExact','testSuite.m › testArray'],JSON.stringify(f.events))
+    assert.deepEqual(f.events.filter(e=>e[0]==='failed').map(e=>e[1]),['testSuite.m › testWrong'])
+})

@@ -1,6 +1,6 @@
 import {inspectLargeMat} from './LargeMat'
 import {handleMatImport,matImportControls} from './MatImport'
-import {additionalSource, specialSource, projectIdentifier} from './ProjectPath'
+import {additionalSource, specialSource, projectIdentifier, wildcardNames} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
 import { randomBytes } from 'node:crypto'
@@ -224,7 +224,11 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     showVariables() {
-        VariableExplorerPanel.show(name=>this.engine.getMatrix(name))
+        VariableExplorerPanel.show(name=>this.engine.getMatrix(name),
+            (name,expected,row,col,value,active)=>{
+                const engine=this.engine
+                return engine.editCell(name,expected,row,col,value,()=>engine===this.engine&&active())
+            })
         VariableExplorerPanel.update(this.vars)
     }
 
@@ -265,6 +269,16 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const bytes = await this.engine.call(/\.xlsx$/i.test(uri.path) ? 'saveXlsx' : 'saveCsv',name)
         await workspace.fs.writeFile(uri,bytes)
         window.setStatusBarMessage('Matrice enregistrée',4000)
+    }
+
+    async snapshot():Promise<Uint8Array> {
+        return this.engine.call('save','checkpoint-v1')
+    }
+
+    async restoreSnapshot(data:Uint8Array) {
+        const result=await this.engine.call('restoreCheckpoint',data)
+        this.vars=result.vars
+        VariableExplorerPanel.update(this.vars)
     }
 
     async save() {
@@ -470,6 +484,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
 type SourceReader=(name:string)=>Promise<string|undefined>
 type ScopedReader=SourceReader & {
     scoped:(request:string)=>Promise<{key:string,body:string}|undefined>
+    wildcard:(packages:string[])=>Promise<string[]>
     locations:Map<string,vscode.Uri>
 }
 export function projectResolver(uri?: vscode.Uri):SourceReader|ScopedReader{
@@ -518,5 +533,6 @@ export function projectResolver(uri?: vscode.Uri):SourceReader|ScopedReader{
             if(body)return {key:name,body}
         }
     }
-    return Object.assign(async(name:string)=>(await scoped(name))?.body,{scoped,locations})
+    return Object.assign(async(name:string)=>(await scoped(name))?.body,
+        {scoped,locations,wildcard:(packages:string[])=>wildcardNames(uri,packages)})
 }

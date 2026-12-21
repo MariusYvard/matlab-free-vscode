@@ -1,4 +1,5 @@
 import { Worker } from 'worker_threads'
+import {editableMatrix,cellIndex,type MatrixData} from './MatrixWindow'
 import { join } from 'path'
 import type { Operation } from './Core'
 import { Core, sequenceSource } from './Core'
@@ -8,6 +9,7 @@ import { decodeTraces, decodeMatrix, matrixFrame } from './Binary'
 
 type Resolver=((name:string)=>Promise<string|undefined>) & {
     scoped?:(request:string)=>Promise<{key:string,body:string}|undefined>
+    wildcard?:(packages:string[])=>Promise<string[]>
 }
 
 // The first execution always goes through Rust (including syntax validation).
@@ -71,7 +73,7 @@ export class RustSession {
     private remember(operation:Operation,data:string|Uint8Array){
         const clear=typeof data==='string' && data.length<=64 &&
             ['run','projectSource','chartSource'].includes(operation) && /^\s*clear\s*;?\s*$/.test(data)
-        if(clear||operation==='load'){
+        if(clear||operation==='load'||operation==='restoreCheckpoint'){
             this.history=[]
             this.historyBytes=0
             this.replayable=true
@@ -162,6 +164,27 @@ export class RustSession {
         return decodeMatrix(await this.enqueue('getMatrix',name),name)
     }
 
+    // Both operations must occupy the same queue slot. Another script may
+    // already be queued when the user confirms an edit from an old preview.
+    async editCell(name:string,expected:MatrixData,row:number,col:number,value:number,active:()=>boolean){
+        if(!/^[A-Za-z]\w{0,62}$/.test(name)||!Number.isFinite(value)||!editableMatrix(expected)||!active())
+            throw Error('Invalid matrix edit')
+        const index=cellIndex(expected,row,col)
+        const {rows,cols}=expected
+        const real=expected.real.slice()
+        const task=this.queue.then(async()=>{
+            if(!active())throw Error('Stale matrix')
+            const current=decodeMatrix(await this.execute('getMatrix',name),name)
+            if(!active()||current.imag||current.rows!==rows||current.cols!==cols||
+                !real.every((v,i)=>Object.is(v,current.real[i])))throw Error('Stale matrix')
+            real[index]=value
+            await this.execute('putMatrix',matrixFrame(name,rows,cols,real),true)
+            return {rows,cols,real}
+        })
+        this.queue=task.then(()=>{},()=>{})
+        return task
+    }
+
     async traceFrame(request:string):Promise<Uint8Array> {
         const bytes=await this.enqueue('simulateBinary',request)
         if(!(bytes instanceof Uint8Array)) throw Error('Trame de simulation absente')
@@ -178,11 +201,21 @@ export class RustSession {
         const task = this.queue.then(async () => {
             const files: Record<string,string> = Object.create(null)
             const routes=new Set<string>()
+            let inventory:string[]=[]
+            const metadata=()=>'v2\n'+[...inventory,...routes].join('\n')
             // Send raw source until a dependency actually needs resolving.
             let report = await this.execute(graphics?'chartSource':'projectSource', code)
             for (;;) {
                 if (!report.missing) return report
                 const request: string = report.missing
+                if(request.startsWith('*')){
+                    if(!resolve.scoped||!resolve.wildcard||':' in files||request.length>2049)throw Error(report.error)
+                    inventory=(await resolve.wildcard(request.slice(1).split(','))).map(name=>'*'+name)
+                    files[':']=metadata()
+                    if(files[':'].length>65536)throw Error('Inventaire d’imports trop grand / Import inventory too large')
+                    report=await this.execute(graphics?'chartProject':'project',JSON.stringify([code,files]))
+                    continue
+                }
                 const split=request.lastIndexOf(':')
                 const name=request.slice(split+1)
                 if (!/^[A-Za-z]\w{0,62}(?:\.[A-Za-z]\w{0,62}){0,4}$/.test(name) ||
@@ -200,7 +233,7 @@ export class RustSession {
                         if(routes.has(route)||routes.size>=64||(exists&&files[name]!==file.body))throw Error(report.error)
                         routes.add(route)
                     }else if(exists)throw Error(report.error)
-                    files[':']='v2\n'+[...routes].join('\n')
+                    files[':']=metadata()
                     if(files[':'].length>65536||(!exists&&Object.keys(files).length>=17))throw Error(report.error)
                 }else if(exists)throw Error(report.error)
                 files[file.key] = file.body
@@ -340,7 +373,7 @@ export class RustSession {
         }
         if(this.local){
             if(operation==='runtime')return Promise.resolve({engine:'wasm',last:'wasm',reason:'WebAssembly · scalaires locaux'})
-            if(operation==='save')return Promise.resolve(this.local.save())
+            if(operation==='save'&&data!=='checkpoint-v1')return Promise.resolve(this.local.save())
             if(operation==='getMatrix' && typeof data==='string')return Promise.resolve(this.local.matrix(data))
         }
         if((this.empty||this.local)&&source!==undefined&&acceptsScalars(source,this.local?.names)){
@@ -379,7 +412,7 @@ export class RustSession {
     private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false, snapshot?:Uint8Array): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
         const write=this.splitFigures && operation!=='runtime' &&
-            ['run','chartSource','projectSource','chartProject','project','sequence','load','loadCsv','loadXlsx','importTraces','putMatrix','importBinary'].includes(operation)
+            ['run','chartSource','projectSource','chartProject','project','sequence','load','restoreCheckpoint','loadCsv','loadXlsx','importTraces','putMatrix','importBinary'].includes(operation)
         if(!write)return this.dispatch(operation,data,transfer,snapshot)
         const copy=typeof data==='string'?data:data.length<=16*1024*1024?Uint8Array.from(data):undefined
         return this.dispatch(operation,data,transfer,snapshot).then(reply=>{

@@ -134,8 +134,7 @@ impl<'a> Parser<'a> {
                             match v {
                                 "true" | "false" if !neg => V::boolean(v == "true"),
                                 _ if !neg && v.starts_with(['\'', '"']) && v.len() >= 2 => {
-                                    let q = &v[..1];
-                                    V::Text(v[1..v.len() - 1].replace(&q.repeat(2), q))
+                                    V::quoted(v)
                                 }
                                 _ => V::scalar(
                                     v.parse::<f64>()
@@ -192,12 +191,14 @@ impl<'a> Parser<'a> {
 
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         if self.calls == 0 && !self.imports.is_empty() && !self.vars.contains_key(name) {
-            if let Some(full) = self
+            let mut candidates = self
                 .imports
                 .iter()
-                .find(|s| s.rsplit('.').next() == Some(name))
-                .cloned()
-            {
+                .filter(|s| s.rsplit('.').next() == Some(name));
+            if let Some(full) = candidates.next().cloned() {
+                if let Some(other) = candidates.next() {
+                    return Err(format!("Import ambigu / Ambiguous import: {full}, {other}"));
+                }
                 return self.invoke_global(&full, args, nout);
             }
         }
@@ -286,6 +287,34 @@ impl<'a> Parser<'a> {
             }
         }
         let Some(f) = self.functions.get(name).cloned() else {
+            let mut args = args;
+            // Keep MATLAB option names compatible with both quote styles.
+            if args.iter().any(|arg| matches!(arg, V::Strings(1, 1, _))) {
+                match name {
+                    "setfield" => {
+                        let n = args.len().saturating_sub(1);
+                        for v in &mut args[..n] {
+                            v.as_char_option();
+                        }
+                    }
+                    "struct" => {
+                        for v in args.iter_mut().step_by(2) {
+                            v.as_char_option();
+                        }
+                    }
+                    "string" | "isstring" | "isStringScalar" | "ischar" | "isa" | "class"
+                    | "cellstr" | "numel" | "size" | "length" | "isempty" | "ndims"
+                    | "contains" | "startsWith" | "endsWith" | "strcmp" | "strcmpi" | "strcat"
+                    | "strjoin" | "join" | "split" | "str2double" | "sprintf" | "strtrim"
+                    | "extractBefore" | "extractAfter" | "strlength" | "lower" | "upper"
+                    | "replace" | "strrep" | "strfind" => {}
+                    _ => {
+                        for v in &mut args {
+                            v.as_char_option();
+                        }
+                    }
+                }
+            }
             if name == "exist" && nout == 1 {
                 return match args.as_slice() {
                     [V::Text(id), V::Text(kind)] if kind == "var" => {

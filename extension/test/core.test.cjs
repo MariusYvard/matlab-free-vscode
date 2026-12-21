@@ -15,6 +15,25 @@ test('0.51 sensor records, cell labels and extraction in packaged engines',async
     }
 })
 
+test('0.53 numeric snapshots validate before replacing an empty workspace',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const a=new RustSession(true),b=new RustSession(true)
+    t.after(()=>{a.dispose();b.dispose()})
+    await a.call('run','x=7;')
+    const scalar=await a.call('save','checkpoint-v1')
+    assert.ok(scalar.length>=128)
+    await b.call('restoreCheckpoint',scalar)
+    assert.equal((await b.call('run','disp(x)')).text.trim(),'7')
+    await a.call('run','A=[1+2i 3;4 5];')
+    const bytes=await a.call('save','checkpoint-v1')
+    await assert.rejects(b.call('restoreCheckpoint',bytes),/MFV_NOT_EMPTY/)
+    assert.equal((await b.call('run','disp(x)')).text.trim(),'7')
+    await b.call('run','clear')
+    await assert.rejects(b.call('restoreCheckpoint',bytes.slice(0,-12)))
+    await b.call('restoreCheckpoint',bytes)
+    assert.equal((await b.call('run','disp(x+imag(A(1)))')).text.trim(),'9')
+})
+
 test('0.52 • bounded numeric snapshots survive interruption past 512 writes',async t=>{
     const s=new (bundle('RustSession').RustSession)(true)
     t.after(()=>s.dispose())

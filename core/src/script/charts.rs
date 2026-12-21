@@ -9,6 +9,9 @@ fn finite(m: &M) -> Result<Vec<f64>> {
 
 impl Parser<'_> {
     pub(super) fn chart(&mut self, cmd: &str, mut args: Vec<V>) -> Result<()> {
+        for arg in &mut args {
+            arg.as_char_option();
+        }
         if cmd == "subplot" && args.len() == 3 {
             let mut d = [0; 3];
             for (slot, arg) in d.iter_mut().zip(args) {

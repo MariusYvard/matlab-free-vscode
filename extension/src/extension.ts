@@ -1,3 +1,6 @@
+import { promises as fs } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { registerScriptTests } from './ScriptTests'
 import { registerDebugger } from './Debugger'
 import { registerCompatibility } from './Compatibility'
@@ -145,6 +148,49 @@ export async function activate(context: vscode.ExtensionContext) {
     register('exportTable', () => rust.exportTable())
     register('openMat', uri => rust.load(uri))
     register('saveMat', () => rust.save())
+    let saving=false
+    for(const action of ['checkpoint','restoreCheckpoint','forgetCheckpoint']){
+        register(action,async()=>{
+            const tr=(en:string,fr:string)=>vscode.env.language.startsWith('fr')?fr:en
+            const dir=context.storageUri
+            if(!vscode.workspace.isTrusted||dir?.scheme!=='file')
+                throw Error(tr('Open a trusted local workspace.','Ouvrez un espace de travail local approuvé.'))
+            if(saving)throw Error(tr('Session storage in use.','Enregistrement de session en cours.'))
+            const target=join(dir.fsPath,'numeric-session-v1.mat')
+            saving=true
+            try{
+                if(action==='checkpoint'){
+                    const bytes=await rust.snapshot()
+                    if(bytes.length<128||bytes.length>2097152)
+                        throw Error(tr('Save 1–128 numeric variables, up to 65,536 values.','Enregistrez 1 à 128 variables numériques, au plus 65 536 valeurs.'))
+                    await fs.mkdir(dir.fsPath,{recursive:true})
+                    const tmp=target+'.'+randomUUID()
+                    try{
+                        await fs.writeFile(tmp,bytes,{flag:'wx',mode:0o600})
+                        await fs.rename(tmp,target)
+                    }finally{await fs.unlink(tmp).catch(()=>{})}
+                    window.setStatusBarMessage(tr('Numeric session saved','Session numérique enregistrée'),4000)
+                }else if(action==='restoreCheckpoint'){
+                    const handle=await fs.open(target,'r')
+                    try{
+                        const bytes=Buffer.alloc(2097153)
+                        const {bytesRead}=await handle.read(bytes)
+                        if(bytesRead>2097152)throw Error('MFV_INVALID_CHECKPOINT')
+                        await rust.restoreSnapshot(bytes.subarray(0,bytesRead))
+                    }finally{await handle.close()}
+                    window.setStatusBarMessage(tr('Numeric session restored','Session numérique restaurée'),4000)
+                }else{
+                    const yes=tr('Delete','Supprimer')
+                    if(await window.showWarningMessage(tr('Delete the saved numeric session?','Supprimer la session numérique enregistrée ?'),{modal:true},yes)===yes)
+                        await fs.unlink(target)
+                }
+            }catch(e){
+                if((e as NodeJS.ErrnoException).code==='ENOENT')throw Error(tr('No saved session.','Aucune session enregistrée.'))
+                if(String(e).includes('MFV_NOT_EMPTY'))throw Error(tr('Restore requires an empty session.','La restauration exige une session vide.'))
+                throw e
+            }finally{saving=false}
+        })
+    }
     register('extractMlx', uri => rust.extract(uri))
     register('rustVariables', () => rust.showVariables())
     register('showVariableExplorer', () => rust.showVariables())

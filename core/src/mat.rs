@@ -885,6 +885,12 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                     .into(),
             )
         }
+        Data::Strings(..) => {
+            return Err(
+                "Export MAT de string non pris en charge. Convertissez avec cellstr ou char."
+                    .into(),
+            )
+        }
         Data::Handle(_) => {
             return Err(
                 "Export MAT des fonctions non pris en charge. Retirez la variable avec clear nom."

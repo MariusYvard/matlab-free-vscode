@@ -404,8 +404,13 @@ impl<'a> Parser<'a> {
             V::Num(m) if !brace => Ok(V::Num(
                 M::new(rows, cols, |r, c| m.data[ids[c * rows + r]])?.typed(m.logical),
             )),
-            V::Cells(_, _, cells) if brace && ids.len() == 1 => Ok(cells[ids[0]].clone()),
-            V::Cells(_, _, cells) if !brace && ids.len() <= MAX_CELLS => {
+            V::Cells(_, _, cells) | V::Strings(_, _, cells) if brace && ids.len() == 1 => {
+                Ok(cells[ids[0]].clone())
+            }
+            V::Strings(_, _, ref cells) | V::Cells(_, _, ref cells)
+                if !brace && ids.len() <= MAX_CELLS =>
+            {
+                let string = matches!(a, V::Strings(..));
                 let mut weight = 0;
                 let mut result = Vec::new();
                 for i in ids {
@@ -415,7 +420,11 @@ impl<'a> Parser<'a> {
                     }
                     result.push(cells[i].clone())
                 }
-                Ok(V::Cells(rows, cols, result))
+                Ok(if string {
+                    V::Strings(rows, cols, result)
+                } else {
+                    V::Cells(rows, cols, result)
+                })
             }
             _ => Err("Indexation incompatible. Les accolades extraient une cellule.".into()),
         }
@@ -522,21 +531,21 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn literal(&mut self) -> Result<M> {
+    fn literal(&mut self) -> Result<V> {
         if let Some((matrix, end)) = self.numeric_literal() {
             self.at = end;
-            return Ok(matrix);
+            return Ok(V::Num(matrix));
         }
         let mut all = None;
         loop {
-            let mut row = self.expr(0, true)?.matrix()?;
+            let mut row = self.expr(0, true)?;
             while self.take(",")
                 || self.t[self.at].space && !matches!(self.peek(), "" | "]" | ";" | "\n")
             {
-                row = M::join(row, self.expr(0, true)?.matrix()?, false)?;
+                row = text::join_literal(row, self.expr(0, true)?, false)?;
             }
             all = Some(if let Some(prev) = all {
-                M::join(prev, row, true)?
+                text::join_literal(prev, row, true)?
             } else {
                 row
             });
@@ -622,11 +631,24 @@ impl<'a> Parser<'a> {
         {
             self.next();
             let first = self.ident()?;
-            self.expect(".")?;
-            self.at -= 1;
-            let full = self.qualified(first)?;
+            let mut full = self.qualified(first)?;
+            let wildcard = self.take(".*");
+            if wildcard {
+                if full.split('.').count() > 4
+                    || self.imports.iter().filter(|s| s.ends_with(".*")).count() >= 8
+                {
+                    return Err("Limite de huit imports génériques sur quatre niveaux".into());
+                }
+                full.push_str(".*");
+            } else if !full.contains('.') {
+                return Err("Un nom de fonction qualifié est attendu".into());
+            }
             let leaf = full.rsplit('.').next();
-            if self.imports.len() >= 32 || self.imports.iter().any(|s| s.rsplit('.').next() == leaf)
+            if self.imports.len() >= 32
+                || self
+                    .imports
+                    .iter()
+                    .any(|s| s == &full || (!wildcard && s.rsplit('.').next() == leaf))
             {
                 return Err("Import ambigu ou limite de 32 imports atteinte".into());
             }
@@ -638,6 +660,44 @@ impl<'a> Parser<'a> {
             while self.take("\n") {}
         }
         Ok(self.at)
+    }
+
+    // VS Code enumerates names only, in a trusted project. Store the inventory
+    // in the project frame so replay uses the original binding decisions.
+    fn expand_imports(&mut self) -> Result<Option<Output>> {
+        let packages: Vec<_> = self
+            .imports
+            .iter()
+            .filter_map(|s| s.strip_suffix(".*"))
+            .collect();
+        if packages.is_empty() {
+            return Ok(None);
+        }
+        let Some(routes) = self.public_routes else {
+            return Ok(Some(Output::Missing {
+                missing: format!("*{}", packages.join(",")),
+                error: "Import générique réservé aux projets locaux de confiance".into(),
+            }));
+        };
+        let mut expanded = Vec::new();
+        for full in routes.lines().filter_map(|s| s.strip_prefix('*')) {
+            let Some((package, leaf)) = full.rsplit_once('.') else {
+                return Err("Import générique invalide".into());
+            };
+            if !packages.contains(&package) || !valid_name(leaf) || expanded.len() >= 256 {
+                return Err("Inventaire d’imports invalide ou trop grand".into());
+            }
+            if !self
+                .imports
+                .iter()
+                .any(|s| s.rsplit('.').next() == Some(leaf))
+            {
+                expanded.push(full.to_owned());
+            }
+        }
+        self.imports.retain(|s| !s.ends_with(".*"));
+        self.imports.extend(expanded);
+        Ok(None)
     }
 
     fn expr(&mut self, min: u8, block: bool) -> Result<V> {
@@ -653,7 +713,7 @@ impl<'a> Parser<'a> {
                 v
             }
             "[" if self.take("]") => V::Empty,
-            "[" => V::Num(self.literal()?),
+            "[" => self.literal()?,
             "{" => self.cells()?,
             "@" => self.handle()?,
             "~" => value::call("not", vec![self.expr(10, block)?])?,
@@ -671,10 +731,7 @@ impl<'a> Parser<'a> {
             }
             "+" => self.expr(10, block)?,
             "end" if self.end.is_some() => V::scalar(self.end.unwrap() as f64),
-            _ if s.len() >= 2 && s.starts_with(['\'', '"']) => {
-                let quote = &s[..1];
-                V::Text(s[1..s.len() - 1].replace(&quote.repeat(2), quote))
-            }
+            _ if s.len() >= 2 && s.starts_with(['\'', '"']) => V::quoted(s),
             _ if self.vars.contains_key(s) => self.vars[s].clone(),
             _ if self.peek() == "." && valid_name(s) => {
                 let name = self.qualified(s)?;
@@ -784,7 +841,11 @@ impl<'a> Parser<'a> {
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
                 a = V::Num(self.cache.grid(x, step, n)?);
             } else {
-                a = self.cache.binary(a, op, b)?
+                a = if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
+                    text::binary(a, op, b)?
+                } else {
+                    self.cache.binary(a, op, b)?
+                }
             }
         }
         self.depth -= 1;
@@ -931,6 +992,12 @@ impl<'a> Parser<'a> {
         let (r, c) = slot.shape();
         let (nr, nc, ix) = self.offsets(r, c, brace)?;
         match slot {
+            V::Strings(_, _, items) if !brace && ix.len() == 1 => {
+                self.expect("=")?;
+                let value = self.expr(0, false)?;
+                items[ix[0]] = V::Text(value.text()?.into());
+                Ok(())
+            }
             V::Cells(_, _, cells) if brace && ix.len() == 1 => {
                 self.set(&mut cells[ix[0]], depth + 1)
             }
@@ -1140,9 +1207,9 @@ impl<'a> Parser<'a> {
                 let args = self.args()?;
                 let (condition, message) = match args.as_slice() {
                     [condition] => (condition, "Échec de l’assertion".to_string()),
-                    [condition, V::Text(message)] => (condition, message.clone()),
-                    [condition, V::Text(id), V::Text(message)] if id.contains(':') => {
-                        (condition, format!("{id} — {message}"))
+                    [condition, message] => (condition, message.text()?.to_owned()),
+                    [condition, id, message] if id.text()?.contains(':') => {
+                        (condition, format!("{} — {}", id.text()?, message.text()?))
                     }
                     _ => return Err("assert attend une condition et un message facultatif".into()),
                 };
@@ -1320,6 +1387,11 @@ pub(crate) fn run(
     let start_script = p.leading_imports()?;
     if !p.imports.is_empty() && !p.functions.is_empty() {
         return Err("Import dans un script avec fonctions locales non pris en charge".into());
+    }
+    if !p.imports.is_empty() {
+        if let Some(request) = p.expand_imports()? {
+            return Ok(request);
+        }
     }
     // Append only validated function bodies. Their token indices share the same
     // table as local functions, but script execution still stops at the original boundary.

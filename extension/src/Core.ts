@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch', 'sequence', 'simulateBinary', 'projectBinary', 'putMatrix', 'getMatrix', 'importBinary','chartSource','chartProject','chartFile'] as const
+export const operations = ['run', 'inspect', 'load', 'save', 'extract', 'frames', 'project', 'loadCsv', 'loadXlsx', 'saveCsv', 'saveXlsx', 'analyze', 'diagram', 'figure', 'simulate', 'models', 'saveSlx', 'toolbox', 'component', 'validateMex', 'modelBindings', 'importTraces', 'action', 'projectSource', 'simulateProject', 'evaluateBatch', 'sequence', 'simulateBinary', 'projectBinary', 'putMatrix', 'getMatrix', 'importBinary','chartSource','chartProject','chartFile','restoreCheckpoint'] as const
 export function binaryReply(op:Operation, bytes:Buffer) {
     if(op==='chartSource'||op==='chartProject'||op==='chartFile')
         return bytes.length>=8 && bytes.readUInt32BE(0)===0x4d465031

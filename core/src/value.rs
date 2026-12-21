@@ -22,6 +22,8 @@ pub enum Data {
     Tensor(Vec<usize>, Matrix),
     Records(usize, usize, Vec<Workspace>),
     Text(String),
+    // A dense string array holds only Text leaves, in column-major order.
+    Strings(usize, usize, Vec<Data>),
     Record(Workspace),
     Object(String, Workspace),
     Cells(usize, usize, Vec<Data>),
@@ -47,14 +49,29 @@ impl Data {
     pub fn text(&self) -> Result<&str> {
         match self {
             Self::Text(t) => Ok(t),
+            Self::Strings(1, 1, v) => v[0].text(),
             _ => Err("Texte attendu".into()),
+        }
+    }
+    pub(crate) fn quoted(s: &str) -> Self {
+        let q = &s[..1];
+        let value = Self::Text(s[1..s.len() - 1].replace(&q.repeat(2), q));
+        if q == "\"" {
+            Self::Strings(1, 1, vec![value])
+        } else {
+            value
+        }
+    }
+    pub(crate) fn as_char_option(&mut self) {
+        if let Self::Strings(1, 1, v) = self {
+            *self = v.remove(0);
         }
     }
     pub fn shape(&self) -> (usize, usize) {
         match self {
             Self::Sparse(s) => (s.rows, s.cols),
             Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
-            Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
+            Self::Strings(r, c, _) | Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
             Self::Handle(_) | Self::Record(_) | Self::Object(..) => (1, 1),
             Self::Empty => (0, 0),
@@ -73,6 +90,7 @@ impl Data {
             Self::Records(..) | Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
+            Self::Strings(..) => "string",
         }
     }
     pub fn bytes(&self) -> usize {
@@ -84,7 +102,7 @@ impl Data {
             }
             Self::Tensor(_, m) | Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
             Self::Object(_, v) | Self::Record(v) => v.values().map(Self::bytes).sum(),
-            Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
+            Self::Strings(_, _, v) | Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
             Self::Handle(_) | Self::Empty => 0,
         }
@@ -104,7 +122,9 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
             Self::Object(_, v) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
-            Self::Cells(_, _, v) => v.iter().try_fold(8 * v.len() + 1, add),
+            Self::Strings(_, _, v) | Self::Cells(_, _, v) => {
+                v.iter().try_fold(8 * v.len() + 1, add)
+            }
             Self::Text(t) => Ok(t.len() + 1),
             Self::Handle(h) => match h.as_ref() {
                 Handle::Named(name) => Ok(name.len() + 1),
@@ -157,6 +177,20 @@ impl Data {
                 .map(|(k, v)| format!("{k}: {}\n", v.brief()))
                 .collect(),
             Self::Text(t) => format!("{}\n", t.chars().take(4096).collect::<String>()),
+            Self::Strings(rows, cols, v) => {
+                let mut out = String::new();
+                for i in 0..(*rows).min(12) {
+                    for j in 0..(*cols).min(10) {
+                        if j > 0 {
+                            out.push('\t');
+                        }
+                        let remaining = 4096usize.saturating_sub(out.len());
+                        out.extend(v[i + j * rows].text().unwrap_or("").chars().take(remaining));
+                    }
+                    out.push('\n');
+                }
+                out
+            }
             Self::Cells(rows, cols, v) => {
                 let mut out = String::new();
                 for i in 0..(*rows).min(12) {
@@ -510,10 +544,45 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             bool_value(exists(args[1].text()?))
         }
+        ("isstring", 1) => bool_value(matches!(args[0], Strings(..))),
+        ("isStringScalar", 1) => bool_value(matches!(args[0], Strings(1, 1, _))),
+        ("char", 1) if matches!(args[0], Strings(1, 1, _) | Text(_)) => {
+            args[0].as_char_option();
+            Ok(args.remove(0))
+        }
+        ("strings", 0..=2) => {
+            let r = if args.is_empty() { 1 } else { count(0)? };
+            let c = if args.len() < 2 { r } else { count(1)? };
+            if r > MAX_CELLS / c {
+                return Err("Trop de chaînes".into());
+            }
+            Ok(Strings(r, c, vec![Text(String::new()); r * c]))
+        }
+        ("string", 1) => match args.remove(0) {
+            v @ Strings(..) => Ok(v),
+            v @ Text(_) => Ok(Strings(1, 1, vec![v])),
+            Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Strings(r, c, v)),
+            Num(m) if m.data.len() <= MAX_CELLS && !m.complex() => {
+                let mut v = Vec::with_capacity(m.data.len());
+                for z in m.data.iter() {
+                    let x = z.re;
+                    if m.logical {
+                        v.push(Text((x != 0.).to_string()));
+                    } else if x.fract() == 0. && x.abs() < 1e5 {
+                        v.push(Text((x + 0.).to_string()));
+                    } else {
+                        return Err("Entier de cinq chiffres au plus attendu".into());
+                    }
+                }
+                Ok(Strings(m.rows, m.cols, v))
+            }
+            _ => Err("Conversion string non prise en charge".into()),
+        },
         ("iscellstr", 1) => {
             bool_value(matches!(&args[0], Cells(_,_,v) if v.iter().all(|x| matches!(x,Text(_)))))
         }
         ("cellstr", 1) => match args.remove(0) {
+            Strings(r, c, v) => Ok(Cells(r, c, v)),
             Text(s) => Ok(Cells(1, 1, vec![Text(s.trim_end_matches(' ').into())])),
             Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Cells(r, c, v)),
             _ => Err("Texte ou cellules de texte attendus".into()),

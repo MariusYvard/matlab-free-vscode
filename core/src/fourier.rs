@@ -427,6 +427,24 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
                     real_fft(lane, true);
                 }
             }
+        } else if (257..=32768).contains(&n) && n % 2 == 1 && n == m.data.len() && m.data.shared() {
+            // Bluestein and Rader accept a read-only input. Do not copy
+            // the entire shared lane just to transform it in place.
+            let mut out = vec![Z::default(); n];
+            with_plan(n, inverse, |plan| {
+                let need = plan.fft.get_immutable_scratch_len();
+                if need > plan.scratch.len() {
+                    plan.scratch.resize(need, Z::default());
+                }
+                plan.fft
+                    .process_immutable_with_scratch(&m.data, &mut out, &mut plan.scratch);
+            });
+            if inverse {
+                for z in &mut out {
+                    *z /= n as f64;
+                }
+            }
+            m.data = out.into();
         } else {
             axis(&mut m.data, dims[..d].iter().product(), n, inverse);
         }

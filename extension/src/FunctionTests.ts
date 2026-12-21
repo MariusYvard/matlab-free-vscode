@@ -81,7 +81,7 @@ function check(statement:Statement,receiver:string){
     if(args.length!==2&&!(args.length===3&&diagnostic.test(args[2])))return
     const message=args[2]??defaultMessage
     if(kind==='Class'){
-        if(!/^'(?:double|logical|char|struct|cell)'$/.test(args[1]))return
+        if(!/^'(?:double|logical|char|string|struct|cell)'$/.test(args[1]))return
         return 'mfvActual=('+args[0]+'); assert(strcmp(class(mfvActual),'+args[1]+'),'+message+');'
     }
     if(kind==='Size')args[0]='size('+args[0]+')'

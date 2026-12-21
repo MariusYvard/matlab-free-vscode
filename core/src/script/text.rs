@@ -2,20 +2,94 @@
 //! internally but MATLAB character positions count UTF-16 code units.
 use super::{Result, M, MAX, V};
 
+pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
+    match (a, b) {
+        (V::Strings(r, c, mut x), V::Strings(h, w, y)) => {
+            if x.len() + y.len() > crate::value::MAX_CELLS
+                || x.iter()
+                    .chain(&y)
+                    .map(|v| v.text().map_or(0, str::len))
+                    .sum::<usize>()
+                    > 2 * MAX
+            {
+                return Err("Trop de chaînes".into());
+            }
+            if !vertical && r == h {
+                x.extend(y);
+                Ok(V::Strings(r, c + w, x))
+            } else if vertical && c == w {
+                let mut out = Vec::with_capacity(x.len() + y.len());
+                let (mut left, mut right) = (x.into_iter(), y.into_iter());
+                for _ in 0..c {
+                    out.extend(left.by_ref().take(r));
+                    out.extend(right.by_ref().take(h));
+                }
+                Ok(V::Strings(r + h, c, out))
+            } else {
+                Err("Dimensions de chaînes incompatibles".into())
+            }
+        }
+        (a, b) => Ok(V::Num(M::join(a.matrix()?, b.matrix()?, vertical)?)),
+    }
+}
+
+pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
+    let parts = |v: V| match v {
+        V::Strings(r, c, v) => Ok((r, c, v)),
+        v @ V::Text(_) => Ok((1, 1, vec![v])),
+        _ => Err("Chaîne attendue"),
+    };
+    let (r, c, x) = parts(a)?;
+    let (h, w, y) = parts(b)?;
+    let shape = if x.len() == 1 {
+        (h, w)
+    } else if y.len() == 1 || (r, c) == (h, w) {
+        (r, c)
+    } else {
+        return Err("Dimensions de chaînes incompatibles".into());
+    };
+    if matches!(op, "==" | "~=") {
+        let mut result = M::new(shape.0, shape.1, |_, _| 0.)?;
+        for (i, z) in result.data.as_mut_slice().iter_mut().enumerate() {
+            let same = x[i % x.len()].text()? == y[i % y.len()].text()?;
+            z.re = f64::from(same == (op == "=="));
+        }
+        return Ok(V::Num(result.typed(true)));
+    }
+    if op != "+" {
+        return Err("Opérateur string non pris en charge".into());
+    }
+    let mut budget = 2 * MAX;
+    let mut out = Vec::with_capacity(shape.0 * shape.1);
+    for i in 0..shape.0 * shape.1 {
+        let l = x[i % x.len()].text()?;
+        let r = y[i % y.len()].text()?;
+        budget = budget
+            .checked_sub(l.len() + r.len())
+            .ok_or("Traitement texte trop long")?;
+        out.push(V::Text(format!("{l}{r}")));
+    }
+    Ok(V::Strings(shape.0, shape.1, out))
+}
+
 fn transform(value: &V, f: impl Fn(&str) -> String) -> Result<V> {
-    if let V::Cells(r, c, data) = value {
+    if let V::Strings(r, c, data) | V::Cells(r, c, data) = value {
         let out = data
             .iter()
             .map(|item| Ok(V::Text(f(item.text()?))))
             .collect::<Result<Vec<_>>>()?;
-        Ok(V::Cells(*r, *c, out))
+        Ok(if matches!(value, V::Strings(..)) {
+            V::Strings(*r, *c, out)
+        } else {
+            V::Cells(*r, *c, out)
+        })
     } else {
         Ok(V::Text(f(value.text()?)))
     }
 }
 
 fn measure(value: &V, logical: bool, f: impl Fn(&str) -> f64) -> Result<V> {
-    let m = if let V::Cells(r, c, data) = value {
+    let m = if let V::Strings(r, c, data) | V::Cells(r, c, data) = value {
         let mut m = M::new(*r, *c, |_, _| 0.)?;
         for (z, item) in m.data.as_mut_slice().iter_mut().zip(data) {
             z.re = f(item.text()?);
@@ -108,6 +182,42 @@ fn replace(text: &str, pattern: &str, replacement: &str, overlap: bool) -> Resul
 }
 
 pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
+    if name == "strcat" && args.iter().any(|a| matches!(a, V::Strings(..))) {
+        let mut data = args.to_vec();
+        for arg in &mut data {
+            if let V::Strings(r, c, v) = arg {
+                *arg = V::Cells(*r, *c, std::mem::take(v));
+            }
+        }
+        let V::Cells(r, c, v) = concatenate(&data)? else {
+            unreachable!()
+        };
+        return Ok(V::Strings(r, c, v));
+    }
+    let string = matches!(args.first(), Some(V::Strings(..)));
+    let mut normalized;
+    let args = if args.iter().any(|x| matches!(x, V::Strings(1, 1, _))) {
+        normalized = args.to_vec();
+        for (i, arg) in normalized.iter_mut().enumerate() {
+            if i > 0 || matches!(name, "split" | "sprintf" | "strfind" | "replace" | "strrep") {
+                arg.as_char_option();
+            }
+        }
+        &normalized[..]
+    } else {
+        args
+    };
+    let value = call_text(name, args)?;
+    Ok(match (string, name, value) {
+        (true, "split", V::Cells(r, c, v)) => V::Strings(r, c, v),
+        (true, "join" | "strjoin" | "sprintf" | "strrep" | "replace", v @ V::Text(_)) => {
+            V::Strings(1, 1, vec![v])
+        }
+        (_, _, v) => v,
+    })
+}
+
+fn call_text(name: &str, args: &[V]) -> Result<V> {
     match (name, args) {
         ("extractBefore" | "extractAfter", [x, V::Text(sep)]) if !sep.is_empty() => {
             transform(x, |s| {
@@ -123,7 +233,9 @@ pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
         }
         ("strcat", _) => concatenate(args),
         ("str2double", [x]) => measure(x, false, |s| s.trim().parse::<f64>().unwrap_or(f64::NAN)),
-        ("strjoin" | "join", [V::Cells(r, c, items), tail @ ..]) if *r == 1 || *c == 1 => {
+        ("strjoin" | "join", [V::Strings(r, c, items) | V::Cells(r, c, items), tail @ ..])
+            if *r == 1 || *c == 1 =>
+        {
             let delim = match tail {
                 [] => " ",
                 [V::Text(s)] => s,
@@ -140,7 +252,7 @@ pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
                 out.push_str(s);
             }
             let value = V::Text(out);
-            Ok(if name == "join" {
+            Ok(if name == "join" && matches!(args[0], V::Cells(..)) {
                 V::Cells(1, 1, vec![value])
             } else {
                 value
@@ -167,8 +279,8 @@ pub(super) fn call(name: &str, args: &[V]) -> Result<V> {
         {
             replace(s, p, repl, name == "strrep")
         }
-        ("strcmp" | "strcmpi", [V::Text(pattern), V::Cells(..)]) => {
-            compare(name, &args[1], pattern, name == "strcmpi")
+        ("strcmp" | "strcmpi", [pattern, V::Cells(..) | V::Strings(..)]) => {
+            compare(name, &args[1], pattern.text()?, name == "strcmpi")
         }
         ("strcmp" | "strcmpi", [x, V::Text(pattern)]) => {
             compare(name, x, pattern, name == "strcmpi")

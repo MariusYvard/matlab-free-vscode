@@ -36,11 +36,16 @@ struct Trig {
 
 fn same(a: &Matrix, b: &Matrix) -> bool {
     (a.rows, a.cols, a.logical) == (b.rows, b.cols, b.logical)
-        && (std::ptr::eq(a.data.as_slice(), b.data.as_slice())
-            || a.data
-                .iter()
-                .zip(&b.data)
-                .all(|(x, y)| x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()))
+        && (std::ptr::eq(a.data.as_slice(), b.data.as_slice()) || {
+            let (x, xt) = a.data.as_chunks::<8>();
+            let (y, yt) = b.data.as_chunks::<8>();
+            x.iter()
+                .zip(y)
+                .all(|(a, b)| crate::matrix::same_block(a, b))
+                && xt.iter().zip(yt).all(|(a, b)| {
+                    a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
+                })
+        })
 }
 
 impl Cache {
