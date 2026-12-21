@@ -1,5 +1,7 @@
 # Ouvrir un projet scientifique dans VS Code · comparaison 0.50
 
+> [Mise à jour 0.54.0 face à shinyypig](version-054.md#comparaison-avec-shinyypig) sur les classes, les données manquantes et l’inspection complexe.
+
 > [Mise à jour 0.53.0 face à shinyypig](version-053.md#comparaison-avec-shinyypig) sur la saisie, la reprise et les projets.
 
 > Voir aussi la [mise à jour 0.51.0 face à shinyypig](version-051.md#comparaison-orientée-usage) pour l’arrêt, la reprise et l’inspection des données.

@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.54.0 · Explorer et fiabiliser les mesures
+
+- [Ouvrez le projet de démonstration](examples/project054/main054.m) et utilisez F12 sur le constructeur puis sur la méthode statique `gain`. La navigation fonctionne sans exécuter la classe.
+- [Repérez les mesures manquantes](docs/types-054.md), [importez une fenêtre complexe](docs/mat-054.md) ou [simulez un retour multivariable dynamique](test/parity/feedback054.m).
+- Consultez le [bilan de la version](docs/version-054.md), les [mesures des six éditions](docs/performances-054.md), le [rapport interactif à télécharger](docs/performances-054.html) et l’[audit de l’architecture](docs/audit-architecture-054.md).
+
 ## Version 0.53.0 · Modifier, sauvegarder et reprendre
 
 [Ouvrez la démonstration](examples/project053/main053.m) et exécutez le script. Les deux fonctions de `lab053.signal053` produisent **45**. Créez ensuite `A = [scaled 7];`, [modifiez une valeur dans Variables](docs/variables-053.md) et annulez la saisie. Dans un espace local approuvé, la palette permet de [sauvegarder la session numérique](docs/version-053.md) puis de la restaurer dans un moteur vide.
@@ -107,6 +113,10 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.54.0 · MATLAB R2025b Update 7 · Linux x64**
+
+[Résultats et périmètre](docs/performances.md) · [Données de référence](docs/benchmark-0.54.0.json) · [Régressions et gains par plateforme](docs/performances-054.md)
 
 **Version 0.53.0 · MATLAB R2025b Update 7 · Linux x64**
 

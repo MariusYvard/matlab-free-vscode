@@ -1,5 +1,20 @@
 # Performances de MATLAB Free
 
+## Version 0.54.0 · MATLAB R2025b Update 7 · Linux x64
+
+[Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50826687320) · [Données](benchmark-0.54.0.json) · [Six éditions](performances-054.md) · [Rapport hors ligne](performances-054.html)
+
+Sur AMD EPYC 9V45, 149 800 valeurs de contrôle. Nombre de scénarios plus rapides que MATLAB sur les 16 mesurés. Les deux campagnes ne partagent pas nécessairement la même machine. Une variation du nombre de scénarios n’est donc pas une mesure appariée de gain de vitesse.
+
+| Configuration | Médiane 0.53 | Médiane 0.54 | P95 0.53 | P95 0.54 |
+|---|---:|---:|---:|---:|
+| Rust seul | 16 | 16 | 16 | 16 |
+| Sélection automatique | 15 | 15 | 11 | 12 |
+| Worker natif | 15 | 15 | 11 | 12 |
+| Worker WebAssembly | 14 | 14 | 9 | 9 |
+
+Mesures hors activation complète et rendu de VS Code. Pour identifier les régressions, utiliser les séries alternées des VSIX présentées dans le [bilan détaillé](performances-054.md).
+
 ## Version 0.53.0 · MATLAB R2025b Update 7 · Linux x64
 
 [Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50812786040) · [Données Linux](benchmark-0.53.0.json) · [Comparaisons entre versions](performances-053.md) · [Rapport hors ligne](performances-053.html)
