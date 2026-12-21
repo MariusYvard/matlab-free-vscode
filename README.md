@@ -14,6 +14,8 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 ## Version 0.50.0 · Suivre et modifier un calcul multifichier
 
+**Maj+Entrée** exécute une ligne ou une sélection et avance. Pour retrouver Ctrl+Entrée sur les cellules %% (Cmd+Entrée sur Mac), activer `matlabFree.cellShortcut`. Le [comparatif avec Matlab in VSCode](docs/comparatif-050.md) précise les écarts avec le moteur MATLAB installé.
+
 - [Entrer dans une fonction privée, surveiller une matrice et journaliser un passage](docs/debug-050.md).
 - [Rechercher les références qualifiées et renommer une fonction de package](docs/projet-050.md).
 - [Exécuter des tests paramétrés et préparer une suite](docs/tests-050.md).
@@ -76,6 +78,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.50.0 · MATLAB R2025b Update 7 · Linux x64**
+
+Sur les [16 scénarios mesurés](docs/performances.md), le calcul Rust seul est plus rapide en médiane dans 16 cas. Avec les échanges du worker, le portable et le natif sont plus rapides dans 14 cas chacun et le mode automatique dans 13 cas. Les p95 sont inférieurs à MATLAB dans 6 cas en portable et 11 en natif comme en automatique. Les scripts fixes peuvent profiter des caches. Ces chiffres excluent le lancement de VS Code et le dessin. Les machines diffèrent entre les deux campagnes Linux.
+
+[Parité et données MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50764875283) · [Données Linux](docs/benchmark-0.50.0.json) · [Comparaison alternée Windows 0.49 / 0.50](docs/performances-050.md) · [Rapport interactif à ouvrir localement](docs/performances-050.html)
 
 **Version 0.49.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V45 96-Core Processor**
 

@@ -1,5 +1,48 @@
 # Performances de MATLAB Free
 
+## Version 0.50.0 · MATLAB R2025b Update 7 · Linux x64
+
+[Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50764875283) · [Données complètes](benchmark-0.50.0.json) · [Comparaison alternée sous Windows](performances-050.md)
+
+Le commit b8fe33b a été mesuré sur Intel(R) Xeon(R) 6975P-C. Chaque scénario conserve 31 mesures après cinq passages de chauffe. Les scripts fixes peuvent profiter des caches. Les 149 800 valeurs finales sont comparées à MATLAB avant création du rapport. Les workers incluent les communications et excluent VS Code et le dessin. La simulation utilise le modèle SLX pris en charge.
+
+Nombre de durées inférieures à MATLAB sur 16 scénarios, médiane / p95. Les processeurs et runners diffèrent entre versions. Ces comptes ne mesurent donc pas une accélération entre les deux versions.
+
+| Mode | 0.49 | 0.50 |
+|---|---:|---:|
+| rust | 16 / 16 | 16 / 16 |
+| vsix | 14 / 8 | 14 / 6 |
+| native | 15 / 11 | 14 / 11 |
+| auto | 15 / 12 | 13 / 11 |
+
+Durées en ms, médiane / p95. Le mode vsix désigne le portable.
+
+| Scénario | Valeurs | MATLAB | Rust | Portable | Natif | Auto |
+|---|---:|---:|---:|---:|---:|---:|
+| matrix | 16384 | 0,3450 / 0,3640 | 0,0233 / 0,0241 | 0,1109 / 0,1924 | 0,1150 / 0,2321 | 0,1095 / 0,2891 |
+| large | 65536 | 1,5100 / 1,5320 | 0,1817 / 0,2028 | 0,2208 / 0,3002 | 0,2952 / 0,3621 | 0,2586 / 0,4368 |
+| power | 4096 | 0,0730 / 0,0905 | 0,0109 / 0,0113 | 0,0614 / 0,1091 | 0,0839 / 0,2150 | 0,0815 / 0,1336 |
+| fourier | 8192 | 0,1820 / 0,2065 | 0,0589 / 0,0609 | 0,2129 / 0,3901 | 0,1586 / 0,2644 | 0,1618 / 0,2951 |
+| filtering | 16384 | 0,3710 / 0,3885 | 0,1635 / 0,1843 | 0,3420 / 0,6733 | 0,3581 / 0,5048 | 0,4012 / 0,5342 |
+| singular | 40 | 0,1080 / 0,1345 | 0,0034 / 0,0036 | 0,0536 / 0,1365 | 0,0925 / 0,2191 | 0,0887 / 0,1990 |
+| response | 2001 | 1,5030 / 1,5815 | 0,0528 / 0,0564 | 0,1205 / 0,1455 | 0,1439 / 0,2263 | 0,1329 / 0,2456 |
+| simulation | 201 | 45,2830 / 48,6480 | 0,0200 / 0,0226 | 0,1471 / 0,7558 | 0,1267 / 0,2609 | 0,1240 / 0,3130 |
+| drift | 16384 | 0,7480 / 0,7865 | 0,1329 / 0,1502 | 0,3736 / 0,7031 | 0,2389 / 0,3352 | 0,2461 / 0,4882 |
+| sweep | 8192 | 0,6570 / 0,6755 | 0,0968 / 0,1081 | 0,3419 / 0,7863 | 0,2002 / 0,3330 | 0,2048 / 0,4128 |
+| solve | 48 | 0,4460 / 0,4850 | 0,0160 / 0,0163 | 0,1086 / 0,1800 | 0,0985 / 0,2092 | 0,0985 / 0,2444 |
+| vector | 3072 | 0,0470 / 0,0665 | 0,0106 / 0,0115 | 0,0773 / 1,1954 | 0,0943 / 0,2659 | 0,0786 / 0,7737 |
+| changing | 8192 | 0,6680 / 0,6940 | 0,1145 / 0,1245 | 0,4235 / 1,3488 | 0,2066 / 0,3285 | 0,2141 / 0,3102 |
+| primefft | 997 | 0,4930 / 0,5215 | 0,0254 / 0,0257 | 0,1624 / 0,9924 | 0,1132 / 0,2009 | 0,1136 / 0,2134 |
+| varysvd | 40 | 0,4800 / 0,5005 | 0,0889 / 0,0971 | 0,3210 / 0,9889 | 0,1664 / 0,2853 | 0,1766 / 0,2795 |
+| rankpair | 41 | 0,6370 / 0,6600 | 0,0895 / 0,0967 | 0,3396 / 0,9901 | 0,1679 / 0,3208 | 0,1798 / 0,2950 |
+
+- cold · 32,8454 / 41,4840 ms
+- warm · 0,0401 / 0,0752 ms
+- nativeCold · 23,1581 / 25,2109 ms
+- nativeWarm · 0,0713 / 0,1949 ms
+- autoCold · 30,4568 / 40,9135 ms
+- autoWarm · 0,0218 / 0,0420 ms
+
 ## Version 0.49.0 · MATLAB R2025b Update 7 · Linux x64 · AMD EPYC 9V45 96-Core Processor
 
 [MATLAB et Simulink](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50299612040) · [Mesures brutes](benchmark-0.49.0.json) · [Contrôle Windows](performances-049.md) · [Rapport interactif](performances-049.html)

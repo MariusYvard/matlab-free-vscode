@@ -77,6 +77,16 @@ Les preuves portent sur les cas indiqués. Conserver les originaux et enregistre
 | MEX et P-code | Identification des binaires. Interprétation limitée de certaines sources C. Aucun chargement de binaire ou déchiffrement. | [Noyaux](../core/src/kernel.rs) |
 | GPU, calcul symbolique, parallélisme | Aucun moteur GPU ou symbolique général. Quelques produits parallèles natifs et sections isolées, sans équivalence générale avec le calcul distribué. | [Pistes et licences](recherche-0.33.md) |
 
+## Vérifications du 21 décembre 2026
+
+[Parité 0.50](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50764875283) sur b8fe33b avec MATLAB R2025b Update 7. Les quatre modes Linux couvrent chacun 379 sorties et 89 383 valeurs. Les cinq nouveaux cas des deux fichiers de tests ont passé les assertions MATLAB. Les matrices de 524 289 × 8 produites par MATLAB en v7.3 ont fourni 48 valeurs correctes par aperçu. Le lecteur a lu 66 215 octets du fichier non compressé et 14 261 du compressé. Le second fichier fait moins de 32 Mio sur disque, sa sonde appelle directement le lecteur des grands fichiers.
+
+Les ajouts ultérieurs de raccourcis concernent le manifeste et les commandes de l’éditeur. [Comparaison des gestes et limites](comparatif-050.md).
+
+Les [six paquets de 717fdca](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50766443043) ont été contrôlés par SHA-256. 318 tests Rust, 135 tests sur chaque cible native, 132 tests WebAssembly et trois réservés au natif. Chaque rejeu Windows (portable, natif et automatique) a retrouvé les 379 sorties et 89 383 valeurs de la référence. [Vérification Marketplace](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50768217683) avec publish=false. Aucun déploiement.
+
+Les deux commits suivants portent exclusivement sur la sonde de fin de fichier. [Rejeu CI](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50771692500). Les premières tentatives de la sonde ont rencontré des erreurs de synchronisation de sélection. Avec ciblage explicite du document dans VS Code 1.151.1, le profil portable vierge a passé le parcours complet, dont les points d’arrêt, la conservation de la session, la section et la dernière ligne. Les tests de contrôleur utilisent une doublure VS Code. Ils ne valident pas à eux seuls les interactions graphiques.
+
 ## Vérifications du 18 décembre 2026
 
 Les [compilations du commit c80fba7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50301441755) couvrent 316 tests Rust, 124 tests par cible native et 121 en portable avec trois cas réservés au natif. Les empreintes SHA-256 des six VSIX correspondent aux journaux de compilation. Le [contrôle de publication](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50303908150) a réussi avec publish=false. Aucun envoi au Marketplace.
@@ -85,7 +95,7 @@ Le [scénario VS Code](../extension/test/host049.cjs) vérifie F12 dans un packa
 
 La [référence MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50299612040) exécute les quatre cas de test 0.49. Les quatre modes Linux vérifient chacun 374 sorties et 89 373 valeurs. Le rejeu Windows couvre le portable, le natif et la sélection automatique. Les deux fichiers MAT v7 et v7.3 générés par MATLAB ont été contrôlés séparément. Les modèles Simulink et Simscape restent limités aux cas couverts.
 
-## Prochaines priorités
+## Priorités historiques de la 0.49
 
 - Séparer calcul, ordonnancement et transfert sur les cas instables. Vérifier les produits où plusieurs bandes changent et les simulations longues.
 - Permettre le pas à pas dans les packages, puis étendre les conditions à l’indexation en lecture seule.
