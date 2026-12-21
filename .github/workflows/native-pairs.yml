@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: Successful 0.53.0 main build ID
-        required: true
-        default: '50812786164'
-      candidate:
         description: Successful 0.54.0 main build ID
+        required: true
+        default: '50827318322'
+      candidate:
+        description: Successful 0.55.0 main build ID
         required: true
 permissions:
   contents: read
@@ -42,9 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.53.0 0.54.0; do
+          for version in 0.54.0 0.55.0; do
             id="$OLD"
-            if [[ "$version" = 0.54.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.55.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and .event=="push" and .conclusion=="success"
@@ -72,7 +72,7 @@ jobs:
           done
       - name: Alternate execution and compare every result
         shell: bash
-        run: python test/perf/pipes051.py 0.53.0 0.54.0 > results.json
+        run: MFV_COMPARE=055 python test/perf/pipes051.py 0.54.0 0.55.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}
@@ -87,10 +87,13 @@ jobs:
         shell: bash
         run: |
           npm ci --prefix extension --ignore-scripts --no-audit --no-fund
-          MFV_COMPARE=054 node test/perf/compare046.cjs portable-0.53.0 portable-0.54.0 0.53.0 0.54.0 bench.html
+          MFV_COMPARE=055 node test/perf/direct054.cjs portable-0.54.0 portable-0.55.0 > direct055.json
+          MFV_COMPARE=055 node test/perf/compare046.cjs portable-0.54.0 portable-0.55.0 0.54.0 0.55.0 bench.html
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: workers-win
-          path: benchmark-054.json
+          path: |
+            benchmark-055.json
+            direct055.json
           if-no-files-found: error

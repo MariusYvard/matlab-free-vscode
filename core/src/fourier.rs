@@ -337,6 +337,50 @@ fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
     out
 }
 
+// A shared 2-D vector has no padding, stride or dimension list to build.
+// Reuse only a uniquely owned, bounded output from an earlier transform.
+// On even real vectors the packed real path retains its own arithmetic.
+pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Option<Matrix> {
+    let n = input.data.len();
+    if input.rows.min(input.cols) != 1
+        || !(256..=32768).contains(&n)
+        || (!inverse && n.is_multiple_of(2) && !input.complex())
+    {
+        return None;
+    }
+    let immutable = !cfg!(target_arch = "aarch64") && n % 2 == 1;
+    let mut out = match spare {
+        Some(m) if m.data.len() == n && !m.data.shared() => m,
+        _ => Matrix {
+            rows: input.rows,
+            cols: input.cols,
+            logical: false,
+            data: vec![Z::default(); n].into(),
+        },
+    };
+    out.rows = input.rows;
+    out.cols = input.cols;
+    out.logical = false;
+    if immutable {
+        with_plan(n, inverse, |p| {
+            let need = p.fft.get_immutable_scratch_len();
+            if p.scratch.len() < need {
+                p.scratch.resize(need, Z::default());
+            }
+            p.fft
+                .process_immutable_with_scratch(&input.data, &mut out.data, &mut p.scratch);
+        });
+    } else {
+        out.data.copy_from_slice(&input.data);
+        with_plan(n, inverse, |p| p.run(&mut out.data));
+    }
+    if inverse {
+        for z in &mut out.data {
+            *z /= n as f64;
+        }
+    }
+    Some(out)
+}
 pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let mut dims = args[0].dims();
     let mut m = match args.remove(0) {
@@ -479,6 +523,37 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn changing_vectors_match_general_path_and_never_overwrite_an_alias() {
+        for n in [257, 315, 997, 1025, 2048] {
+            let mut input =
+                Matrix::new(1, n, |_, j| Z::new((j % 13) as f64, (j % 17) as f64)).unwrap();
+            let original = input.clone();
+            for inv in [false, true] {
+                let spare = vector(&input, inv, None).unwrap();
+                let alias = spare.clone();
+                let first = alias.data[0];
+                input.data[0].re += 1.;
+                let fast = vector(&input, inv, Some(spare)).unwrap();
+                let slow = transform(
+                    if inv { "ifft" } else { "fft" },
+                    vec![Data::Num(input.clone())],
+                )
+                .unwrap()
+                .matrix()
+                .unwrap();
+                assert_eq!(fast.data.as_slice(), slow.data.as_slice());
+                assert_eq!(alias.data[0], first);
+                let ptr = fast.data.as_ptr();
+                std::mem::swap(&mut input.rows, &mut input.cols);
+                let reused = vector(&input, inv, Some(fast)).unwrap();
+                assert_eq!(reused.data.as_ptr(), ptr);
+                assert_eq!(reused.rows, input.rows);
+            }
+            assert_eq!(original.data[0].re, 0.);
+        }
+    }
+
     #[test]
     fn shared_odd_batches_match_column_plans_and_recover_inverse() {
         for n in [257, 315, 997] {

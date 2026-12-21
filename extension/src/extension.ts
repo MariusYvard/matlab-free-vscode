@@ -156,33 +156,42 @@ export async function activate(context: vscode.ExtensionContext) {
             if(!vscode.workspace.isTrusted||dir?.scheme!=='file')
                 throw Error(tr('Open a trusted local workspace.','Ouvrez un espace de travail local approuvé.'))
             if(saving)throw Error(tr('Session storage in use.','Enregistrement de session en cours.'))
-            const target=join(dir.fsPath,'numeric-session-v1.mat')
+            const legacy=join(dir.fsPath,'numeric-session-v1.mat')
+            const target=join(dir.fsPath,'session-v2.mfv')
             saving=true
             try{
                 if(action==='checkpoint'){
                     const bytes=await rust.snapshot()
-                    if(bytes.length<128||bytes.length>2097152)
-                        throw Error(tr('Save 1–128 numeric variables, up to 65,536 values.','Enregistrez 1 à 128 variables numériques, au plus 65 536 valeurs.'))
+                    if(bytes.length<12||bytes.length>2097152)
+                        throw Error(tr('Save 1–128 numeric or text variables within the session limits.','Enregistrez 1 à 128 variables numériques ou textuelles dans les limites de session.'))
                     await fs.mkdir(dir.fsPath,{recursive:true})
                     const tmp=target+'.'+randomUUID()
                     try{
                         await fs.writeFile(tmp,bytes,{flag:'wx',mode:0o600})
                         await fs.rename(tmp,target)
                     }finally{await fs.unlink(tmp).catch(()=>{})}
-                    window.setStatusBarMessage(tr('Numeric session saved','Session numérique enregistrée'),4000)
+                    window.setStatusBarMessage(tr('Session saved','Session enregistrée'),4000)
                 }else if(action==='restoreCheckpoint'){
-                    const handle=await fs.open(target,'r')
+                    const handle=await fs.open(target,'r').catch(e=>{
+                        if(e.code!=='ENOENT')throw e
+                        return fs.open(legacy,'r')
+                    })
                     try{
                         const bytes=Buffer.alloc(2097153)
-                        const {bytesRead}=await handle.read(bytes)
+                        let bytesRead=0
+                        while(bytesRead<bytes.length){
+                            const read=await handle.read(bytes,bytesRead,bytes.length-bytesRead,null)
+                            if(!read.bytesRead)break
+                            bytesRead+=read.bytesRead
+                        }
                         if(bytesRead>2097152)throw Error('MFV_INVALID_CHECKPOINT')
                         await rust.restoreSnapshot(bytes.subarray(0,bytesRead))
                     }finally{await handle.close()}
-                    window.setStatusBarMessage(tr('Numeric session restored','Session numérique restaurée'),4000)
+                    window.setStatusBarMessage(tr('Session restored','Session restaurée'),4000)
                 }else{
                     const yes=tr('Delete','Supprimer')
-                    if(await window.showWarningMessage(tr('Delete the saved numeric session?','Supprimer la session numérique enregistrée ?'),{modal:true},yes)===yes)
-                        await fs.unlink(target)
+                    if(await window.showWarningMessage(tr('Delete all saved sessions for this workspace, including the legacy copy?','Supprimer les sessions enregistrées de cet espace, ancienne copie comprise ?'),{modal:true},yes)===yes)
+                        await Promise.all([target,legacy].map(file=>fs.rm(file,{force:true})))
                 }
             }catch(e){
                 if((e as NodeJS.ErrnoException).code==='ENOENT')throw Error(tr('No saved session.','Aucune session enregistrée.'))

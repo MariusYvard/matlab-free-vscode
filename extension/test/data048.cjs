@@ -83,3 +83,42 @@ test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
     assert.equal(summary.compressed,1)
     assert.equal(summary.entries.length,0)
 })
+
+const cells055=path.resolve(__dirname,'../../test/fixtures/cells055.mat')
+test('MAT 7.3 • bounded one-level cell metadata, gzip pages, no reference imports',async()=>{
+    const {matImportControls,handleMatImport}=load('MatImport')
+    const index=await inspectLargeMat(cells055)
+    assert.deepEqual(index.entries.map(x=>x.name),['C','D'])
+    for(const entry of index.entries){
+        assert.equal(entry.kind,'cell')
+        assert.deepEqual(entry.shape,[10,2])
+        assert.equal(entry.preview.split('\n')[0],'double [2×3]'+(entry.name==='C'?'\tdouble complex [1×1]':''))
+        assert.match(matImportControls(entry,true),/Aperçu uniquement/)
+        assert.doesNotMatch(matImportControls(entry,false),/data-import/)
+        const response=await handleMatImport(cells055,index.source,entry,{dest:'B',mode:'all'},false,()=>false,()=>assert.fail())
+        assert.equal(response,'Read-only cells.')
+        const page={name:entry.name,row:1,col:0}
+        const view=await inspectLargeMat(cells055,()=>false,page)
+        assert.ok(view.readBytes<8192)
+        assert.equal(view.entries[0].preview.split('\n')[0],'single [1×1]\tdouble [2×3]')
+        const tail=await inspectLargeMat(cells055,()=>false,{...page,row:8,col:1})
+        assert.equal(tail.entries[0].preview,'cell [10×2]\n∅')
+        await assert.rejects(inspectLargeMat(cells055,()=>false,{...page,selection:{rows:1,cols:1}}),/preview only/)
+    }
+})
+test('MAT 7.3 • out-of-file cell references never reach the reader',async()=>{
+    const {inspectHdf}=load('LargeHdf')
+    const raw=await fs.readFile(cells055)
+    // Distinguish the repeated HDF object offsets from 64-byte metadata reads.
+    let replaced=false
+    await assert.rejects(inspectHdf(async(at,len)=>{
+        assert.ok(at>=512&&at+len<=raw.length)
+        if(len===64&&raw.readBigUInt64LE(at)>0n&&raw.readBigUInt64LE(at)!==raw.readBigUInt64LE(at+8)&&
+            [2,3,4,5,6,7].every(i=>raw.readBigUInt64LE(at+i*8)===raw.readBigUInt64LE(at))){
+            replaced=true
+            return Buffer.alloc(64,255)
+        }
+        return raw.subarray(at,at+len)
+    },raw.length,{name:'C',row:0,col:0}),/HDF5/)
+    assert.equal(replaced,true)
+})

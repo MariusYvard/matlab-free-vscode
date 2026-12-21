@@ -61,6 +61,69 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
 }
 
 impl Matrix {
+    // When A is the same live snapshot, only changed columns of B affect
+    // A*B. Pad a small selection to a full panel for the standard kernels.
+    pub(crate) fn refresh_columns(&self, old: &Self, b: &Self, out: &mut Self) -> bool {
+        const WIDTH: usize = 8;
+        if self.rows < 64
+            || self.cols < 32
+            || self.cols != b.rows
+            || !b.rows.is_multiple_of(WIDTH)
+            || !b.cols.is_multiple_of(WIDTH)
+            || b.cols < 32
+            || (old.rows, old.cols, old.logical) != (b.rows, b.cols, b.logical)
+            || (out.rows, out.cols) != (self.rows, b.cols)
+        {
+            return false;
+        }
+        let mut cols = [0; WIDTH];
+        let mut used = 0;
+        for (j, (x, y)) in b
+            .data
+            .chunks_exact(b.rows)
+            .zip(old.data.chunks_exact(b.rows))
+            .enumerate()
+        {
+            if x.as_chunks::<WIDTH>()
+                .0
+                .iter()
+                .zip(y.as_chunks::<WIDTH>().0)
+                .all(|(a, b)| same_block(a, b))
+            {
+                continue;
+            }
+            if used == WIDTH {
+                return false;
+            }
+            cols[used] = j;
+            used += 1;
+        }
+        // A nonfinite element can switch multiplication to complex arithmetic
+        // globally, even for an untouched column. Check before writing.
+        if used == 0
+            || self
+                .data
+                .iter()
+                .chain(&old.data)
+                .chain(&b.data)
+                .any(|z| z.im != 0. || !z.re.is_finite())
+        {
+            return false;
+        }
+        let panel = nalgebra::DMatrix::from_fn(b.rows, WIDTH, |i, j| b.get(i, cols[j]).re);
+        let updates = real_product(&self.packed(), &panel);
+        let dst = out.data.as_mut_slice();
+        for (&j, col) in cols[..used].iter().zip(updates.column_iter()) {
+            for (z, &v) in dst[j * self.rows..(j + 1) * self.rows]
+                .iter_mut()
+                .zip(col.iter())
+            {
+                *z = Z::from(v);
+            }
+        }
+        true
+    }
+
     // A row of A*B depends only on the corresponding row of A and all of B.
     // The caller has already checked every bit of B. Recompute each dirty
     // row with the normal kernel, never a sequence of delta updates.
@@ -82,10 +145,10 @@ impl Matrix {
         {
             return false;
         }
-        // Pack up to four disjoint bands. Keep a fixed stack budget and
-        // fall back early when a dense recomputation is cheaper.
-        let mut bands = [0; 4];
-        let mut dirty = [0u8; 4];
+        // Retain at most eight disjoint bands. Scattered changes to at most
+        // eight individual rows still fit into one padded micro-panel.
+        let mut bands = [0; STRIP];
+        let mut dirty = [0u8; STRIP];
         let mut used = 0;
         // A successful refresh certifies both inputs as finite and real.
         // On later passes only changed strips can invalidate that invariant.
@@ -117,7 +180,7 @@ impl Matrix {
             let slot = if let Some(slot) = bands[..used].iter().position(|&b| b == at) {
                 slot
             } else {
-                if used == bands.len() || (used + 1) * STRIP > self.rows / 2 {
+                if used == bands.len() {
                     return false;
                 }
                 bands[used] = at;
@@ -131,7 +194,9 @@ impl Matrix {
             }
         }
         if used == 0 {
-            return false;
+            // With a certified RHS, the caller skips the preliminary scan.
+            // Every block of A just compared bit-identical.
+            return certified;
         }
         if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
@@ -166,6 +231,9 @@ impl Matrix {
             return true;
         }
         let height = used * STRIP;
+        if used > 4 || height > self.rows / 2 {
+            return false;
+        }
         let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
             self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
         });

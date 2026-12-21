@@ -3,6 +3,7 @@ mod adaptive;
 mod arrays;
 mod binary;
 mod cache;
+mod checkpoint;
 mod control;
 mod dae;
 mod dsp;
@@ -119,41 +120,6 @@ impl Session {
         }
         Ok(json!({"entries":file.info,"vars":summary(&self.vars)}))
     }
-    // Only compact the recovery log when the MAT round-trip is lossless.
-    // This is an in-memory operation, with no path or filesystem access.
-    fn checkpoint(&self) -> Option<Vec<u8>> {
-        use value::Data;
-        let mut budget = 65536usize;
-        if self.vars.len() > 128 {
-            return None;
-        }
-        for item in self.vars.values() {
-            let Data::Num(m) = item else {
-                return None;
-            };
-            budget = budget.checked_sub(m.data.len())?;
-        }
-        let bytes = self.save().ok()?;
-        let copy = mat::read(&bytes).ok()?.vars;
-        if copy.len() != self.vars.len() {
-            return None;
-        }
-        for (name, item) in &self.vars {
-            let (Data::Num(a), Data::Num(b)) = (item, copy.get(name)?) else {
-                return None;
-            };
-            if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical)
-                || a.data.len() != b.data.len()
-                || !a.data.iter().zip(&b.data).all(|(x, y)| {
-                    x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
-                })
-            {
-                return None;
-            }
-        }
-        Some(bytes)
-    }
-
     pub fn save(&self) -> Result<Vec<u8>> {
         if self.vars.is_empty() {
             return Err("Aucune variable à enregistrer".into());
@@ -361,23 +327,8 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
             return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
                 .map_err(|e| e.to_string())
         }
-        // Restore only a complete numeric session exported by this engine.
-        // Leave the active state untouched on every validation failure.
-        35 => {
-            if !session.vars.is_empty() {
-                return Err("MFV_NOT_EMPTY".into());
-            }
-            if !(128..=2 * 1024 * 1024).contains(&bytes.len()) {
-                return Err("MFV_INVALID_CHECKPOINT".into());
-            }
-            let mut candidate = Session::default();
-            let response = candidate.open(bytes, true)?;
-            if candidate.checkpoint().as_deref() != Some(bytes) {
-                return Err("MFV_INVALID_CHECKPOINT".into());
-            }
-            *session = candidate;
-            response
-        }
+        35 => session.restore_checkpoint(bytes)?,
+        3 if bytes == b"checkpoint-v2" => return Ok(session.snapshot().unwrap_or_else(|| vec![0])),
         1 | 2 => session.open(bytes, op == 2)?,
         3 if bytes == b"checkpoint-v1" => {
             return Ok(session.checkpoint().unwrap_or_else(|| vec![0]))

@@ -1,7 +1,7 @@
 function reference
 % Fixed inputs only. No project hooks, user paths or external model files.
 fprintf('MATLAB %s on %s\n', version, computer);
-for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm","spectral_cycle","norm_lanes","norm_scale","derivatives","coordinates","systems","orientations","cumulative","reductions","scripts046","scripts047","scripts049","scripts050","scripts051","scripts052","loops053","scripts053","feedback054","scripts054"]
+for group = ["arrays","spectrum","control","tensor","dsp","imaging","timefreq","svd_forms","spectral_norm","spectral_cycle","norm_lanes","norm_scale","derivatives","coordinates","systems","orientations","cumulative","reductions","scripts046","scripts047","scripts049","scripts050","scripts051","scripts052","loops053","scripts053","feedback054","scripts054","feedback055","spectral055"]
     generate(group);
 end
 A = reshape(1:80,10,8);
@@ -10,6 +10,9 @@ save('preview049.mat','A','-v7.3','-nocompression');
 save('compressed049.mat','A','-v7');
 A = reshape(1:4194312,524289,8);
 save('complex054.mat','Z','A','-v7.3','-nocompression');
+C={A(1:2,1:3),single(7);logical(1),Z};
+save('cells055.mat','C','-v7.3');
+clear C
 save('large050.mat','A','-v7.3','-nocompression');
 save('chunks050.mat','A','-v7.3');
 dynamic;

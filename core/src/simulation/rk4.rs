@@ -24,6 +24,27 @@ pub(crate) fn advance(
             Err("État non fini. Réduisez le pas ou vérifiez le modèle.".into())
         };
     }
+    // Many closed loops have two states. Fixed arrays avoid the general
+    // slice setup and the 48-double scratch clear on every solver interval.
+    if let [a, b] = x {
+        let mut k = [0.; 2];
+        let mut tmp = [*a, *b];
+        let mut sum = [0.; 2];
+        for (t, weight, next) in [(0., 1., 0.5), (0.5, 2., 0.5), (0.5, 2., 1.), (1., 1., 0.)] {
+            rhs(t, &tmp, &mut k);
+            sum[0] += weight * k[0];
+            sum[1] += weight * k[1];
+            tmp[0] = *a + h * next * k[0];
+            tmp[1] = *b + h * next * k[1];
+        }
+        *a += sum[0] * h / 6.;
+        *b += sum[1] * h / 6.;
+        return if a.is_finite() && b.is_finite() {
+            Ok(())
+        } else {
+            Err("État non fini. Réduisez le pas ou vérifiez le modèle.".into())
+        };
+    }
     // Keep the three RK4 work vectors off the heap for small systems.
     // k must start at zero for any discrete state not written by rhs.
     let mut local = [0.; 3 * 16];

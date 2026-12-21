@@ -1,0 +1,216 @@
+//! Private, local session format. The existing MAT export stays numeric.
+//! A mixed snapshot has an 8-byte magic, a u32 LE JSON length, a typed
+//! text map and, optionally, a canonical v1 MAT payload. Never execute source.
+use super::{mat, summary, value, Result, Session, Value};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use value::Data;
+
+const PREFIX: &[u8] = b"MFVS0002";
+const LIMIT: usize = 2 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+enum TextValue {
+    Char(String),
+    Missing,
+    Strings(usize, usize, Vec<Option<String>>),
+}
+
+impl Session {
+    // Only compact the recovery log when the MAT round-trip is lossless.
+    // This is an in-memory operation, with no path or filesystem access.
+    pub(super) fn checkpoint(&self) -> Option<Vec<u8>> {
+        use value::Data;
+        let mut budget = 65536usize;
+        if self.vars.len() > 128 {
+            return None;
+        }
+        for item in self.vars.values() {
+            let Data::Num(m) = item else {
+                return None;
+            };
+            budget = budget.checked_sub(m.data.len())?;
+        }
+        let bytes = self.save().ok()?;
+        let copy = mat::read(&bytes).ok()?.vars;
+        if copy.len() != self.vars.len() {
+            return None;
+        }
+        for (name, item) in &self.vars {
+            let (Data::Num(a), Data::Num(b)) = (item, copy.get(name)?) else {
+                return None;
+            };
+            if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical)
+                || a.data.len() != b.data.len()
+                || !a.data.iter().zip(&b.data).all(|(x, y)| {
+                    x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
+                })
+            {
+                return None;
+            }
+        }
+        Some(bytes)
+    }
+
+    pub(super) fn snapshot(&self) -> Option<Vec<u8>> {
+        if self.vars.len() > 128 {
+            return None;
+        }
+        if self.vars.values().all(|v| matches!(v, Data::Num(_))) {
+            return self.checkpoint();
+        }
+        let mut numeric = Self::default();
+        let mut text = BTreeMap::new();
+        let mut budget = 65536usize;
+        let mut chars = 256 * 1024usize;
+        for (name, item) in &self.vars {
+            if !crate::script::valid_name(name) {
+                return None;
+            }
+            let entry = match item {
+                Data::Num(m) => {
+                    budget = budget.checked_sub(m.data.len())?;
+                    numeric.vars.insert(name.clone(), item.clone());
+                    continue;
+                }
+                Data::Text(s) => {
+                    chars = chars.checked_sub(s.len())?;
+                    TextValue::Char(s.clone())
+                }
+                Data::Missing => TextValue::Missing,
+                Data::Strings(r, c, v)
+                    if *r > 0 && *c > 0 && r.checked_mul(*c) == Some(v.len()) =>
+                {
+                    budget = budget.checked_sub(v.len())?;
+                    let mut a = Vec::with_capacity(v.len());
+                    for x in v {
+                        a.push(match x {
+                            Data::Text(s) => {
+                                chars = chars.checked_sub(s.len())?;
+                                Some(s.clone())
+                            }
+                            Data::Missing => None,
+                            _ => return None,
+                        });
+                    }
+                    TextValue::Strings(*r, *c, a)
+                }
+                _ => return None,
+            };
+            text.insert(name, entry);
+        }
+        let payload = serde_json::to_vec(&text).ok()?;
+        if payload.len() > 512 * 1024 {
+            return None;
+        }
+        let mut frame = PREFIX.to_vec();
+        frame.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        frame.extend(payload);
+        if !numeric.vars.is_empty() {
+            frame.extend(numeric.checkpoint()?);
+        }
+        (frame.len() <= LIMIT).then_some(frame)
+    }
+
+    fn decode(bytes: &[u8]) -> Option<(Self, Value)> {
+        if bytes.len() > LIMIT {
+            return None;
+        }
+        let mut candidate = Self::default();
+        let mut response = serde_json::json!({"entries":[]});
+        if let Some(raw) = bytes.strip_prefix(PREFIX) {
+            let n = u32::from_le_bytes(raw.get(..4)?.try_into().ok()?) as usize;
+            if n > 512 * 1024 {
+                return None;
+            }
+            let (json, mat) = raw[4..].split_at_checked(n)?;
+            let texts: BTreeMap<String, TextValue> = serde_json::from_slice(json).ok()?;
+            if texts.is_empty() || texts.len() > 128 {
+                return None;
+            }
+            if !mat.is_empty() {
+                response = candidate.open(mat, true).ok()?;
+            }
+            for (name, item) in texts {
+                let v = match item {
+                    TextValue::Char(s) => Data::Text(s),
+                    TextValue::Missing => Data::Missing,
+                    TextValue::Strings(r, c, a) => {
+                        if r == 0 || c == 0 || r.checked_mul(c) != Some(a.len()) || a.len() > 65536
+                        {
+                            return None;
+                        }
+                        Data::Strings(
+                            r,
+                            c,
+                            a.into_iter()
+                                .map(|s| s.map_or(Data::Missing, Data::Text))
+                                .collect(),
+                        )
+                    }
+                };
+                if candidate.vars.insert(name, v).is_some() {
+                    return None;
+                }
+            }
+        } else {
+            if bytes.len() < 128 {
+                return None;
+            }
+            response = candidate.open(bytes, true).ok()?;
+        }
+        // Reject noncanonical frames, duplicate keys and lossy round trips.
+        response["vars"] = summary(&candidate.vars);
+        (candidate.snapshot()?.as_slice() == bytes).then_some((candidate, response))
+    }
+    pub(super) fn restore_checkpoint(&mut self, bytes: &[u8]) -> Result<Value> {
+        if !self.vars.is_empty() {
+            return Err("MFV_NOT_EMPTY".into());
+        }
+        let (candidate, response) = Self::decode(bytes).ok_or("MFV_INVALID_CHECKPOINT")?;
+        *self = candidate;
+        Ok(response)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn typed_frame_is_atomic_and_canonical() {
+        let mut s = Session::default();
+        s.vars.insert(
+            "labels".into(),
+            Data::Strings(
+                1,
+                3,
+                vec![
+                    Data::Missing,
+                    Data::Text(String::new()),
+                    Data::Text("<missing>".into()),
+                ],
+            ),
+        );
+        s.vars.insert("caption".into(), Data::Text("α".into()));
+        s.vars.insert("num".into(), Data::scalar(3.));
+        assert!(s.checkpoint().is_none());
+        let bytes = s.snapshot().unwrap();
+        let mut dst = Session::default();
+        for n in [0, 7, 8, 11, bytes.len() - 1] {
+            assert!(dst.restore_checkpoint(&bytes[..n]).is_err());
+            assert!(dst.vars.is_empty());
+        }
+        dst.restore_checkpoint(&bytes).unwrap();
+        assert_eq!(dst.snapshot().unwrap(), bytes);
+        assert!(dst.restore_checkpoint(&bytes).is_err());
+        assert_eq!(dst.vars["caption"].kind(), s.vars["caption"].kind());
+    }
+    #[test]
+    fn invalid_or_excessive_text_is_refused() {
+        let mut s = Session::default();
+        s.vars.insert("x".into(), Data::Text("a".repeat(262145)));
+        assert!(s.snapshot().is_none());
+        s.vars
+            .insert("x".into(), Data::Strings(1, 2, vec![Data::Missing]));
+        assert!(s.snapshot().is_none());
+    }
+}

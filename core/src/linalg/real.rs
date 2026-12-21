@@ -35,27 +35,31 @@ fn reflector(v: &mut [f64]) -> Option<(f64, f64)> {
     Some((diag, -1. / (diag * v[0])))
 }
 
+#[cfg(test)]
 pub(super) fn spectrum(m: &M) -> Option<Vec<f64>> {
+    scaled_spectrum(m, super::amplitudes(m).ok()?.0)
+}
+
+pub(super) fn scaled_spectrum(m: &M, peak: f64) -> Option<Vec<f64>> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
         // SAFETY: the CPU and OS support AVX2. Same lane order as the portable path.
-        return unsafe { spectrum_avx2(m) };
+        return unsafe { spectrum_avx2(m, peak) };
     }
-    spectrum_impl(m)
+    spectrum_impl(m, peak)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-unsafe fn spectrum_avx2(m: &M) -> Option<Vec<f64>> {
-    spectrum_impl(m)
+unsafe fn spectrum_avx2(m: &M, peak: f64) -> Option<Vec<f64>> {
+    spectrum_impl(m, peak)
 }
 
 // Fixed-width chunks also let LLVM vectorize for NEON and wasm simd128.
 #[inline(always)]
-fn spectrum_impl(m: &M) -> Option<Vec<f64>> {
+fn spectrum_impl(m: &M, peak: f64) -> Option<Vec<f64>> {
     let rows = m.rows.max(m.cols);
     let n = m.rows.min(m.cols);
-    let peak = m.data.iter().map(|z| z.re.abs()).fold(0., f64::max);
     if !peak.is_normal() {
         return None;
     }

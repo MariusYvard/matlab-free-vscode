@@ -272,7 +272,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     async snapshot():Promise<Uint8Array> {
-        return this.engine.call('save','checkpoint-v1')
+        return this.engine.call('save','checkpoint-v2')
     }
 
     async restoreSnapshot(data:Uint8Array) {

@@ -286,13 +286,45 @@ impl System {
         } else {
             None
         };
-        let mut prev = input(0);
-        for (k, &t) in times.iter().enumerate() {
-            let curr = input(k);
-            if k > 0 {
-                if self.ts > 0. {
-                    x = &self.a * &x + &self.b * &prev;
-                } else {
+        if self.ts > 0. {
+            // Fixed shapes for the entire discrete response. Keep both
+            // products separate to preserve the addition order, and compute
+            // y[k] from x[k] before swapping in the next state.
+            let mut command = input(0);
+            let mut next = M::zeros(n, pages);
+            let mut driven = M::zeros(n, pages);
+            let mut out = M::zeros(p, pages);
+            let mut direct = M::zeros(p, pages);
+            for k in 0..nt {
+                if let Some(data) = &u {
+                    for i in 0..m {
+                        command[(i, 0)] = data[(k, i)];
+                    }
+                } else if name == "impulse" && k == 1 {
+                    command.fill(0.);
+                }
+                out.gemm(1., &self.c, &x, 0.);
+                direct.gemm(1., &self.d, &command, 0.);
+                out += &direct;
+                if x.iter().chain(out.iter()).any(|v| !v.is_finite()) {
+                    return Err("Réponse non finie".into());
+                }
+                y.row_mut(k).copy_from_slice(out.as_slice());
+                if let Some(hist) = &mut states {
+                    hist.row_mut(k).copy_from_slice(x.as_slice());
+                }
+                if k + 1 < nt {
+                    next.gemm(1., &self.a, &x, 0.);
+                    driven.gemm(1., &self.b, &command, 0.);
+                    next += &driven;
+                    std::mem::swap(&mut x, &mut next);
+                }
+            }
+        } else {
+            let mut prev = input(0);
+            for (k, &t) in times.iter().enumerate() {
+                let curr = input(k);
+                if k > 0 {
                     let h = t - times[k - 1];
                     let left = &self.b * &prev;
                     let right = &self.b * &curr;
@@ -303,16 +335,16 @@ impl System {
                     let k4 = &self.a * (&x + &k3 * h) + right;
                     x += (k1 + (k2 + k3) * 2. + k4) * (h / 6.);
                 }
+                let out = &self.c * &x + &self.d * &curr;
+                if x.iter().chain(out.iter()).any(|v| !v.is_finite()) {
+                    return Err("Réponse non finie".into());
+                }
+                y.row_mut(k).copy_from_slice(out.as_slice());
+                if let Some(hist) = &mut states {
+                    hist.row_mut(k).copy_from_slice(x.as_slice())
+                }
+                prev = curr;
             }
-            let out = &self.c * &x + &self.d * &curr;
-            if x.iter().chain(out.iter()).any(|v| !v.is_finite()) {
-                return Err("Réponse non finie".into());
-            }
-            y.row_mut(k).copy_from_slice(out.as_slice());
-            if let Some(hist) = &mut states {
-                hist.row_mut(k).copy_from_slice(x.as_slice())
-            }
-            prev = curr;
         }
         let pages_of = |mat: M<f64>, cols| {
             V::shaped(

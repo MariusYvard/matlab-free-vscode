@@ -1,5 +1,13 @@
 # Historique
 
+## 0.55.0
+
+- Reuse compiled simulation plans across horizon sweeps while resetting initial state, and specialize two-state RK4.
+- Recycle unaliased FFT vector outputs, handle up to eight changed matrix bands and selected right-hand column updates, and consolidate real SVD validation.
+- Inspect supported top-level HDF5 cell references and navigate public methods of directly constructed instances.
+- Restore bounded mixed numeric and text sessions, including missing string elements. Keep numeric v1 checkpoints readable.
+- Share operation policy across recovery journals, diagnose native startup timeouts and split the solver and simulation modules.
+
 ## 0.54.0
 
 - Group sparse matrix edits into a single panel, reuse strided FFT storage and handle contiguous odd-length batches.

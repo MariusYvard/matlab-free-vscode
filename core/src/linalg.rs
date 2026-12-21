@@ -69,7 +69,16 @@ impl SpectrumCache {
             if *probe < previous.len() && differs(*probe) {
                 return false;
             }
-            if let Some(i) = (0..previous.len()).find(|&i| differs(i)) {
+            // Find the first unequal block with the product cache's exact
+            // comparison, then retain the precise rejection probe.
+            let (x, tail) = current.as_chunks::<8>();
+            let (y, _) = previous.as_chunks::<8>();
+            let start = x
+                .iter()
+                .zip(y)
+                .position(|(a, b)| !crate::matrix::same_block(a, b))
+                .map_or(current.len() - tail.len(), |i| 8 * i);
+            if let Some(i) = (start..previous.len()).find(|&i| differs(i)) {
                 *probe = i;
                 return false;
             }
@@ -120,9 +129,7 @@ impl SpectrumCache {
                 return Ok(result);
             }
         }
-        if m.data.iter().any(|z| !z.is_finite()) {
-            return Err("Matrice finie attendue".into());
-        }
+        let bounds = amplitudes(&m)?;
         // A diagonal matrix needs neither the dense copy nor a bidiagonal
         // reduction. Reject a dense input as soon as the first off-diagonal
         // nonzero is encountered, without any tolerance-based approximation.
@@ -135,7 +142,7 @@ impl SpectrumCache {
         } else {
             match independent_blocks(&m) {
                 Some(blocks) => blocks?,
-                None => dense_values(&m)?,
+                None => dense_with_bounds(&m, bounds)?,
             }
         };
         if values.iter().any(|v| !v.is_finite()) {
@@ -532,8 +539,37 @@ fn independent_blocks(m: &M) -> Option<Result<Vec<f64>>> {
     Some(Ok(s))
 }
 
+// Combine finite validation, real/complex classification and the scale
+// for the real reduction. Unsigned IEEE magnitude bits sort identically
+// to nonnegative finite values. Every infinity or NaN sorts above them.
+fn amplitudes(m: &M) -> Result<(f64, f64)> {
+    let mut re = [0u64; 4];
+    let mut im = [0u64; 4];
+    let (blocks, tail) = m.data.as_chunks::<4>();
+    for block in blocks {
+        for i in 0..4 {
+            re[i] = re[i].max(block[i].re.abs().to_bits());
+            im[i] = im[i].max(block[i].im.abs().to_bits());
+        }
+    }
+    for z in tail {
+        re[0] = re[0].max(z.re.abs().to_bits());
+        im[0] = im[0].max(z.im.abs().to_bits());
+    }
+    let peak = |a: [u64; 4]| f64::from_bits(a[0].max(a[1]).max(a[2].max(a[3])));
+    let (real, imag) = (peak(re), peak(im));
+    if !real.is_finite() || !imag.is_finite() {
+        return Err("Matrice finie attendue".into());
+    }
+    Ok((real, imag))
+}
+
 fn dense_values(m: &M) -> Result<Vec<f64>> {
-    if m.complex() {
+    dense_with_bounds(m, amplitudes(m)?)
+}
+
+fn dense_with_bounds(m: &M, (peak, imag): (f64, f64)) -> Result<Vec<f64>> {
+    if imag != 0. {
         return Ok(SVD::try_new_unordered(
             Dense::from_column_slice(m.rows, m.cols, &m.data),
             false,
@@ -546,12 +582,8 @@ fn dense_values(m: &M) -> Result<Vec<f64>> {
         .data
         .into());
     }
-    real_values(m)
-}
-
-fn real_values(m: &M) -> Result<Vec<f64>> {
     if m.rows.min(m.cols) >= 12 {
-        if let Some(s) = real::spectrum(m) {
+        if let Some(s) = real::scaled_spectrum(m, peak) {
             return Ok(s);
         }
     }
@@ -794,6 +826,32 @@ mod tests_spectrum {
         assert!((s.data[0].re / 5e150 - 1.).abs() < 1e-14);
         assert_eq!(s.data[14].re, 1e-150);
         assert_eq!(s.data[15].re, 0.);
+    }
+
+    #[test]
+    fn spectrum_bounds_cover_odd_tails_signed_zero_and_nonfinite_components() {
+        let mut a = M::new(13, 17, |_, _| Z::new(-0., -0.)).unwrap();
+        assert_eq!(amplitudes(&a).unwrap(), (0., 0.));
+        a.data[220] = Z::new(-3., 4.);
+        a.data[7] = Z::new(1., -8.);
+        assert_eq!(amplitudes(&a).unwrap(), (3., 8.));
+        let mut cache = SpectrumCache::default();
+        for (i, z) in [
+            (0, Z::new(f64::NAN, 0.)),
+            (98, Z::new(0., f64::NEG_INFINITY)),
+            (220, Z::new(-1., f64::NAN)),
+        ] {
+            let mut bad = a.clone();
+            bad.data[i] = z;
+            assert!(cache.values(bad).is_err());
+        }
+        let mut diagonal =
+            M::new(13, 17, |i, j| if i == j { -(i as f64 + 1.) } else { 0. }).unwrap();
+        let baseline = cache.values(diagonal.clone()).unwrap();
+        diagonal.data[220].re = 84.;
+        let changed = cache.values(diagonal).unwrap();
+        assert_eq!(baseline.data[0].re, 13.);
+        assert!((changed.data[0].re - 85.).abs() < 1e-12);
     }
 
     #[test]

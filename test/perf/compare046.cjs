@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process')
 const { session } = require('./worker.cjs')
 const { performance } = require('node:perf_hooks')
 const series=process.env.MFV_COMPARE||'046'
-if(!/^(046|05[0-4])$/.test(series))throw Error('Unsupported MFV_COMPARE '+series)
+if(!/^(046|05[0-5])$/.test(series))throw Error('Unsupported MFV_COMPARE '+series)
 const current=series!=='046'
 const prior=current?'0.'+(Number(series)-1)+'.0':'0.45.2'
 const candidate='0.'+Number(series)+'.0'
@@ -20,7 +20,7 @@ const cases = {
     simulation:'Boucle de rétroaction MDL', drift:'Produit variable', sweep:'FFT à une fréquence variable',
     solve:'Système linéaire', vector:'Produits vectoriels', changing:'FFT à deux fréquences variables',
     primefft:'FFT complexe 997', varysvd:'SVD variable', rankpair:'SVD et rang',
-    ...(series==='054'?{varysim:'Simulation à horizon variable'}:{}),
+    ...(Number(series)>=54?{varysim:'Simulation à horizon variable'}:{}),
     ...(current?{bands:'Produit à trois bandes variables',diffusion:'Diffusion périodique'}:{})
 }
 const script = key => fs.readFileSync(path.join(__dirname,key+'.m'),'utf8')

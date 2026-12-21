@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.55.0 · Resume an experiment
+
+Save and restore supported numeric and text variables together, including missing string labels, in a trusted local workspace. The snapshot is unencrypted. Use Go to Definition on a public method after a simple constructor assignment or preview supported MATLAB v7.3 cell references. The standalone simulator reuses a compiled model when only the duration changes. Each simulation starts from its initial state.
+
 ### 0.54.0 · Inspect scientific projects
 
 Explore public static methods and constructors with Go to Definition, signature help and hover. Inspect supported HDF5 complex arrays. Test missing sensor values with `ismissing`, `anymissing` and constant `fillmissing`. Connect two small state-space models with dynamic `feedback`.
@@ -105,6 +109,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.55.0 · Reprendre une expérience
+
+Dans un espace local approuvé, enregistrez ensemble variables numériques et textuelles compatibles, y compris les chaînes manquantes. La sauvegarde reste en clair. Utilisez F12 sur une méthode publique après une affectation simple du constructeur. Explorez certaines références de cellules MAT v7.3. Lors d’un balayage de durée, le simulateur autonome peut réutiliser le modèle compilé en repartant de l’état initial.
 
 ### 0.54.0 · Explorer les projets scientifiques
 

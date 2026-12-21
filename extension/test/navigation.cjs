@@ -581,3 +581,32 @@ test('package • apply and reverse provider edits on a disposable disk copy, co
     await apply('nestedScale051','gain049',pkg+'/apply049.m')
     assert.deepEqual(await snapshot(),before)
 })
+
+test('classes • constructor bindings resolve public instance methods, signatures and completion only',async()=>{
+    const f=providerFixture(),target='/root/+lab/Sensor.m'
+    f.docs.set(target,sensorClass.replace('read(obj)','read(obj, x, scale)\r\n            % Calibrated output')
+        .replace('Static, Access = private','Access = private'))
+    const text='s=lab.Sensor();\r\ny=s.read(6,7);'
+    const set=code=>{f.docs.set(f.doc.uri.path,code);return new host.Position(0,code.lastIndexOf('read')+1)}
+    const locate=code=>f.hooks.registerDefinitionProvider.provideDefinition(f.doc,set(code),f.token)
+    const method=await locate(text)
+    assert.equal(method.uri.path,target)
+    assert.equal(method.range.line,5)
+    const hover=await f.hooks.registerHoverProvider.provideHover(f.doc,set(text),f.token)
+    assert.equal(hover.contents.code,'y = read(x, scale)')
+    assert.equal(hover.contents.help,'Calibrated output')
+    const sig=await f.hooks.registerSignatureHelpProvider.provideSignatureHelp(f.doc,new host.Position(0,text.indexOf('7')),f.token)
+    assert.deepEqual(sig.signatures[0].parameters.map(p=>p.label),['x','scale'])
+    assert.equal(sig.activeParameter,1)
+    assert.equal(await f.hooks.registerRenameProvider.prepareRename(f.doc,set(text),f.token),undefined)
+    assert.equal((await locate('import lab.Sensor\ns=Sensor();s.read(4);')).uri.path,target)
+    const prefix='s=lab.Sensor();s.'
+    set(prefix)
+    const items=await f.hooks.registerCompletionItemProvider.provideCompletionItems(f.doc,new host.Position(0,prefix.length),f.token)
+    assert.deepEqual(items.map(i=>i.label),['read'])
+    assert.equal(items[0].detail,'y = read(x, scale)')
+    for(const code of ['s.read(1);s=lab.Sensor();','s=lab.Sensor();s=42;s.read(1);',
+        's=lab.Sensor();clear s;s.read(1);','if x\ns=lab.Sensor();\nend\ns.read(1);',
+        's=lab.Sensor()+2;s.read(1);','s=lab.Sensor();[s,x]=f();s.read(1);'])
+        assert.equal(await locate(code),undefined,code)
+})

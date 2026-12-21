@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.54.0",
+  "version": "0.55.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -391,6 +391,7 @@
     ]
   },
   "scripts": {
+    "test:engines": "node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs test/mat049.cjs test/hdf049.cjs",
     "vscode:prepublish": "npm run package-ext",
     "compile": "node build-core.js && node esbuild.js",
     "watch": "node build-core.js && node esbuild.js --watch",
@@ -398,7 +399,7 @@
     "package:native": "node package-native.js",
     "package": "vsce package --no-dependencies",
     "lint": "eslint src --ext .ts",
-    "test": "tsc --noEmit && npm run compile && node --test test/core.test.cjs test/debugger.cjs test/compatibility.cjs test/navigation.cjs test/script-tests.cjs test/data048.cjs test/mat049.cjs test/hdf049.cjs"
+    "test": "tsc --noEmit && npm run compile && npm run test:engines"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

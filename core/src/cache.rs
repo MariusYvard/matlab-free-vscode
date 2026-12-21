@@ -17,6 +17,7 @@ pub(crate) struct Cache {
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
     fft: Option<(bool, Matrix, Data)>,
+    retired_fft: Option<Matrix>,
     trig: [Trig; 2],
     grids: [Grid; 2],
     victim: usize,
@@ -163,12 +164,34 @@ impl Cache {
                 {
                     if let Some((kind, left, right, result)) = &mut self.dense {
                         if kind == op && same(y, right) {
-                            if same(x, left) {
+                            // A certified refresh already checks all coefficients of
+                            // the left input. A second comparison is costly for edits
+                            // near the end. Identical live snapshots need neither.
+                            if self.packed_right.is_some() {
+                                if (x.rows, x.cols, x.logical)
+                                    == (left.rows, left.cols, left.logical)
+                                    && std::ptr::eq(x.data.as_slice(), left.data.as_slice())
+                                {
+                                    return Ok(result.clone());
+                                }
+                            } else if same(x, left) {
                                 return Ok(result.clone());
                             }
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
                                 if x.refresh_product(left, y, previous, &mut self.packed_right) {
                                     *left = x.clone();
+                                    return Ok(result.clone());
+                                }
+                            }
+                        } else if kind == "*"
+                            && op == "*"
+                            && (x.rows, x.cols, x.logical) == (left.rows, left.cols, left.logical)
+                            && std::ptr::eq(x.data.as_slice(), left.data.as_slice())
+                        {
+                            if let Data::Num(previous) = &mut *result {
+                                if x.refresh_columns(right, y, previous) {
+                                    *right = y.clone();
+                                    self.packed_right = None;
                                     return Ok(result.clone());
                                 }
                             }
@@ -217,8 +240,22 @@ impl Cache {
                     }
                 }
                 let input = x.clone();
-                let result = value::call(name, args)?;
-                self.fft = Some((inverse, input, result.clone()));
+                let result = if let Some(output) =
+                    crate::fourier::vector(x, inverse, self.retired_fft.take())
+                {
+                    Data::Num(output)
+                } else {
+                    value::call(name, args)?
+                };
+                // The most recent result is often still bound to the variable
+                // being assigned. Wait one more evaluation before trying reuse.
+                if let Some((_, _, Data::Num(previous))) =
+                    self.fft.replace((inverse, input, result.clone()))
+                {
+                    if previous.data.capacity() <= 32768 {
+                        self.retired_fft = Some(previous);
+                    }
+                }
                 return Ok(result);
             }
         }
@@ -271,6 +308,49 @@ mod tests {
         x.data[34].im = 1.;
         assert!(same(&call(&x, &y), &x.clone().binary("*", y).unwrap()));
     }
+    #[test]
+    fn sparse_edits_on_either_side_preserve_snapshots_and_reset_packed_rhs() {
+        let mut x = Matrix::new(96, 72, |i, j| ((i + j * 7) as f64).sin()).unwrap();
+        let mut y = Matrix::new(72, 64, |i, j| ((i * 13 + j) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let mut check = |x: &Matrix, y: &Matrix| {
+            let actual = cache
+                .binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&actual, &x.clone().binary("*", y.clone()).unwrap()));
+            actual
+        };
+        let first = check(&x, &y);
+        let saved = x.clone().binary("*", y.clone()).unwrap();
+        let old = x.clone();
+        for i in [0, 9, 23, 31, 48, 64, 80, 95] {
+            x.data[71 * 96 + i].re += 0.5;
+        }
+        let mut partial = first.clone();
+        let mut packed = None;
+        assert!(x.refresh_product(&old, &y, &mut partial, &mut packed));
+        assert!(same(&partial, &check(&x, &y)));
+        let copy = Matrix::new(96, 72, |i, j| x.get(i, j)).unwrap();
+        assert!(copy.refresh_product(&x, &y, &mut partial, &mut packed));
+        let old_y = y.clone();
+        for j in [0, 7, 9, 15, 21, 33, 54, 63] {
+            y.data[72 * j + 71].re -= 0.75;
+        }
+        assert!(x.refresh_columns(&old_y, &y, &mut partial));
+        assert!(same(&partial, &check(&x, &y)));
+        x.data[95].re += 1.;
+        check(&x, &y);
+        assert!(same(&first, &saved));
+        let prev = y.clone();
+        y.data[7].im = 0.125;
+        let before = partial.clone();
+        assert!(!x.refresh_columns(&prev, &y, &mut partial));
+        assert!(same(&partial, &before));
+        check(&x, &y);
+    }
+
     #[test]
     fn shared_axis_keeps_division_and_detaches_writers() {
         let mut cache = Cache::default();

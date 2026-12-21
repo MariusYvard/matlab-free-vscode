@@ -22,7 +22,7 @@ export class Native {
         const exe = join(__dirname, process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker')
         const pipe = spawn(exe, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
         const native = new Native(pipe)
-        await native.wait(2500)
+        await native.wait(5000)
         return native
     }
 
@@ -48,7 +48,10 @@ export class Native {
         return new Promise<Buffer>((resolve, reject) => {
             if (this.closed) return reject(Error('Moteur arrêté'))
             this.pending = { resolve, reject }
-            this.timer = setTimeout(() => this.close(), ms)
+            this.timer = setTimeout(() => {
+                if(!this.ready)reject(Error('MFV_HANDSHAKE_TIMEOUT'))
+                this.close()
+            }, ms)
         })
     }
 

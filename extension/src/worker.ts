@@ -1,3 +1,4 @@
+import {changes,isolated,journalAction} from './SessionPolicy'
 import { parentPort, workerData } from 'worker_threads'
 import { Core, encode, Operation } from './Core'
 import { Native } from './Native'
@@ -18,7 +19,7 @@ const splitFigures=workerData?.splitFigures===true
 let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
-const changes = new Set<Operation>(['run','chartSource','chartProject','projectSource','project','load','restoreCheckpoint','loadCsv','loadXlsx','importTraces','sequence','putMatrix','importBinary'])
+
 const journal: Request[] = []
 let size = 0
 
@@ -39,7 +40,7 @@ function recover(why: string) {
 async function executeNative({ operation, data = '' }: Request | {operation:'runtime',data?:string}) {
     if (!native && !wasm) {
         try { native = await Native.open() }
-        catch { reason = 'Démarrage natif impossible' }
+        catch(e) { reason = e instanceof Error && e.message==='MFV_HANDSHAKE_TIMEOUT' ? 'Délai de démarrage natif dépassé (5 s)' : 'Démarrage natif impossible' }
         if (!native) recover(reason || 'Édition portable ou plateforme différente')
     }
     if (native?.stopped) recover('Interruption du moteur natif, session rejouée')
@@ -53,9 +54,9 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             try {
                 const reply = await native.request(operation, input,compact,compactSequence)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
-                    const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && input.length <= 64 && /^\s*clear\s*;?\s*$/.test(typeof data==='string'?data:Buffer.from(input).toString())
-                    if (clear || operation === 'load' || operation === 'restoreCheckpoint') journal.length = size = 0
-                    if (!clear) {
+                    const action = journalAction(operation,data)
+                    if(action!=='append') journal.length = size = 0
+                    if(action!=='clear') {
                         // The message port already cloned incoming byte arrays.
                         const owned = input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length
                         journal.push({operation, data: owned || typeof data === 'string' ? input : Uint8Array.from(input)})
@@ -73,10 +74,6 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
 
 // Only operations that never read Session in core::handle may bypass the
 // workspace. In particular inspect returns the current variable summary.
-const isolated = new Set<Operation>([
-    'extract','frames','analyze','diagram','chartFile','figure','simulate','models','saveSlx',
-    'toolbox','component','validateMex','simulateProject','evaluateBatch','simulateBinary','projectBinary'
-])
 const intensive = new Set<Operation>(['simulate','simulateProject','simulateBinary','projectBinary','evaluateBatch','loadXlsx','saveXlsx'])
 type Engine = 'wasm' | 'native'
 let workspace: Engine | undefined

@@ -106,7 +106,12 @@ async function messages(buf:Buffer,count:number,read:Read,address:number){
     const space=fields.get(1),type=fields.get(3),layout=fields.get(8)
     if(!kind||!space||!type||!layout||space.length<24||space[0]!==1||space[1]!==2||
         layout[0]!==3||layout.length<(layout[1]===0?4:24))return
-    const format=numericType(type,kind)
+    // MATLAB cell arrays store object references, not numeric addresses to
+    // be exposed as values. Only HDF5 v1 object references (not regions).
+    const format=kind==='cell'
+        ?type.length===8&&type.readUInt32LE(0)===0x17&&type.readUInt32LE(4)===8
+            ?{width:8,imag:undefined,get:(d:DataView,i:number)=>d.getBigUint64(i,true)}:undefined
+        :numericType(type,kind)
     if(!format)return
     // MATLAB stores the column count before the row count in HDF5.
     const rows=offset(space,16),cols=offset(space,8)
@@ -190,11 +195,30 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
     if(!magic(heap,'HEAP')||heap[4]!==0)throw invalid()
     const names=offset(heap,24),length=offset(heap,8)
     check(names,length)
-    async function dataset(name:string,address:number){
+    async function metadata(address:number){
         const header=await load(address,16)
         const length=header.readUInt32LE(8)
         if(header[0]!==1||!length||length>65536)return
-        const m=await messages(await load(address+16,length),header.readUInt16LE(2),load,address)
+        return messages(await load(address+16,length),header.readUInt16LE(2),load,address)
+    }
+    // Read one metadata level, never the child payload or another reference
+    // array. Bound distinct targets across the whole file, not just per cell.
+    const labels=new Map<number,string>()
+    async function describe(ref:string){
+        if(ref==='0')return '∅'
+        const address=Number(ref)
+        check(address,16)
+        const known=labels.get(address)
+        if(known)return known
+        if(labels.size>=128){partial=true;return '…'}
+        const child=await metadata(address)
+        if(!child)partial=true
+        const label=child?child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']':'?'
+        labels.set(address,label)
+        return label
+    }
+    async function dataset(name:string,address:number){
+        const m=await metadata(address)
         if(!m)return
         const {layout,rows,cols,width,kind,filter,get,imag}=m
         const item:LargeEntry={name,shape:[rows,cols],kind,complex:!!imag}
@@ -203,6 +227,7 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
             throw Error('MAT · hors limites / out of bounds')
         const selection=page?.selection
+        if(selection&&kind==='cell')throw Error('MAT · aperçu uniquement / preview only')
         function consume(data:DataView,pos:number,column:string[]){
             const value=get(data,pos)
             if(imag){
@@ -272,6 +297,9 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             if(!selection)columns.push(column)
         }
         if(selection)return item
+        if(kind==='cell')for(const column of columns){
+            for(let i=0;i<column.length;i++)column[i]=await describe(column[i])
+        }
         item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')
         return item
     }

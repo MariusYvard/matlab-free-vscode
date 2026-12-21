@@ -1,3 +1,4 @@
+import {changes,journalAction} from './SessionPolicy'
 import { Worker } from 'worker_threads'
 import {editableMatrix,cellIndex,type MatrixData} from './MatrixWindow'
 import { join } from 'path'
@@ -71,13 +72,12 @@ export class RustSession {
     private restore=false
     private restoring=false
     private remember(operation:Operation,data:string|Uint8Array){
-        const clear=typeof data==='string' && data.length<=64 &&
-            ['run','projectSource','chartSource'].includes(operation) && /^\s*clear\s*;?\s*$/.test(data)
-        if(clear||operation==='load'||operation==='restoreCheckpoint'){
+        const action=journalAction(operation,data)
+        if(action!=='append'){
             this.history=[]
             this.historyBytes=0
             this.replayable=true
-            if(clear)return
+            if(action==='clear')return
         }
         if(!this.replayable)return
         this.historyBytes+=typeof data==='string'?2*data.length:data.length
@@ -390,7 +390,7 @@ export class RustSession {
         }
         if(this.local){
             if(operation==='runtime')return Promise.resolve({engine:'wasm',last:'wasm',reason:'WebAssembly · scalaires locaux'})
-            if(operation==='save'&&data!=='checkpoint-v1')return Promise.resolve(this.local.save())
+            if(operation==='save'&&data!=='checkpoint-v1'&&data!=='checkpoint-v2')return Promise.resolve(this.local.save())
             if(operation==='getMatrix' && typeof data==='string')return Promise.resolve(this.local.matrix(data))
         }
         if((this.empty||this.local)&&source!==undefined&&acceptsScalars(source,this.local?.names)){
@@ -428,8 +428,7 @@ export class RustSession {
 
     private send(operation: Operation | "runtime", data: Uint8Array | string, transfer = false, snapshot?:Uint8Array): Promise<any> {
         if(this.disposed)throw Error('Session fermée')
-        const write=this.splitFigures && operation!=='runtime' &&
-            ['run','chartSource','projectSource','chartProject','project','sequence','load','restoreCheckpoint','loadCsv','loadXlsx','importTraces','putMatrix','importBinary'].includes(operation)
+        const write=this.splitFigures && operation!=='runtime' && changes.has(operation)
         if(!write)return this.dispatch(operation,data,transfer,snapshot)
         const copy=typeof data==='string'?data:data.length<=16*1024*1024?Uint8Array.from(data):undefined
         return this.dispatch(operation,data,transfer,snapshot).then(reply=>{

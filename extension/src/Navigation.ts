@@ -120,7 +120,7 @@ async function imports(file:vs.Uri,code:string){
     return aliases
 }
 
-type Member=Decl & {line:number,last:number,exposed:boolean}
+type Member=Decl & {line:number,last:number,exposed:boolean,instance:boolean}
 
 // Keep class navigation independent of execution and rename. Only direct,
 // public static methods are callable through a class name. Nested functions
@@ -138,7 +138,7 @@ export function classOutline(text:string){
     const start=code.indexOf(lines[first])+header[0].length-name.length
     const methods:Member[]=[]
     const stack=['classdef']
-    let exposed=false,offset=code.indexOf(lines[first])+lines[first].length+1
+    let exposed=false,instance=false,offset=code.indexOf(lines[first])+lines[first].length+1
     for(let i=first+1;i<lines.length;i++){
         if(code[offset-1]==='\r')offset++
         const row=lines[i].trim()
@@ -155,13 +155,14 @@ export function classOutline(text:string){
             const attributes=(block[2]??'').split(',').map(s=>s.trim())
             exposed=attributes.some(s=>/^Static(?:\s*=\s*true)?$/.test(s))&&
                 attributes.every(s=>/^(?:Static(?:\s*=\s*true)?|Access\s*=\s*public|Sealed)$/.test(s))
+            instance=attributes.every(s=>/^(?:Access\s*=\s*public|Sealed)?$/.test(s))
             stack.push(block[1])
         }else if(stack.length===2&&stack[1]==='methods'){
             if(!/^function\b/.test(row))continue
             const decl=declarations(lines[i],lines[i])[0]
             if(!decl||methods.length>=256)return
             const help=text.slice(at+lines[i].length,at+lines[i].length+600).match(/^\r?\n\s*%[ \t]*([^\r\n]+)/)?.[1]??''
-            methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed})
+            methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed,instance:instance&&decl.name!==name})
             stack.push('function')
         }else if(stack.length>=3&&/^(?:function|if|for|parfor|while|switch|try|arguments|spmd)\b/.test(row)){
             stack.push('block')
@@ -188,7 +189,30 @@ async function findClass(file:vs.Uri,code:string,path:string,token:vs.Cancellati
     }
 }
 
-async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken,classes=false){
+// A straight-line script with exactly one direct constructor binding is the
+// only case where we infer an instance. Don't feed inferred types into F2.
+async function instanceOf(file:vs.Uri,code:string,variable:string,cursor:number,token:vs.CancellationToken){
+    if(cursor<0||!identifier.test(variable)||token.isCancellationRequested)return
+    const before=code.slice(0,cursor)
+    if(/\b(?:function|classdef|if|while|for|parfor|switch|try|spmd|clear|clearvars|load|eval|assignin|run|global|persistent)\b/.test(before))return
+    const assignment=new RegExp('(?:^|[;\\n])\\s*'+variable+
+        '\\s*=\\s*([A-Za-z]\\w*(?:\\.[A-Za-z]\\w*){0,4})[ \\t]*\\([^();\\r\\n]*\\)[ \\t]*(?=[;\\r\\n])')
+    const match=assignment.exec(before)
+    if(!match||match[1].split('.')[0]===variable)return
+    const rest=before.slice(0,match.index)+'\n'+before.slice(match.index+match[0].length)
+    if(shadowed(rest,variable))return
+    return findClass(file,code,match[1],token)
+}
+
+function boundMethod(method:Member){
+    if(!method.instance)return
+    const args=parameters(method.signature)
+    if(!args.length)return
+    // Dot syntax supplies the first parameter implicitly.
+    return {...method,signature:method.signature.slice(0,method.signature.indexOf('(')+1)+args.slice(1).join(', ')+')'}
+}
+
+async function resolveText(file:vs.Uri,text:string,name:string,token:vs.CancellationToken,classes=false,cursor=-1){
     const code=mask(text)
     const defs=declarations(text,code)
     const own=defs.filter(d=>d.name===name)
@@ -205,7 +229,16 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
         }
     }
     const parts=name.split('.'),leaf=parts.pop()!
-    if(parts.length&&shadowed(code,parts[0]))return
+    if(parts.length&&shadowed(code,parts[0])){
+        if(!classes||parts.length!==1)return
+        const owner=await instanceOf(file,code,parts[0],cursor,token)
+        if(!owner)return
+        const {cls,source,uri}=owner
+        const matches=cls.methods.filter(m=>m.name===leaf)
+        const method=matches.length===1&&boundMethod(matches[0])
+        if(method)return {...method,uri,at:position(source,method.start),source,primary:false}
+        return
+    }
     for(const dir of await dirs(file,parts.join('.'))){
         if(token.isCancellationRequested)return
         const uri=vs.Uri.joinPath(dir,leaf+'.m')
@@ -235,13 +268,13 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
             return {...matches[0],uri,at:position(source,matches[0].start),source,primary:false}
     }
 }
-async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken,classes=false){
+async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken,classes=false,cursor=-1){
     const text=doc.getText()
     // At the cursor, a possible indexing expression must not offer F2 on
     // a same-named public/private source. The project scan still checks
     // those ambiguous references and aborts a rename started elsewhere.
     if(!name.includes('.')&&shadowed(mask(text),name))return
-    return resolveText(doc.uri,text,name,token,classes)
+    return resolveText(doc.uri,text,name,token,classes,cursor)
 }
 
 export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
@@ -253,7 +286,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!bounded(doc)||token.isCancellationRequested)return
                 const name=word(doc,pos,true)
                 if(!name||builtins.has(name))return
-                const fn=await resolve(doc,name,token,true)
+                const fn=await resolve(doc,name,token,true,doc.offsetAt(pos))
                 if(!fn||token.isCancellationRequested)return
                 const content=new vs.MarkdownString().appendCodeblock(fn.signature,'matlab')
                 if(fn.help)content.appendText(fn.help)
@@ -265,7 +298,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!bounded(doc))return
                 const name=word(doc,pos,true)
                 if(!name)return
-                const fn=await resolve(doc,name,token,true)
+                const fn=await resolve(doc,name,token,true,doc.offsetAt(pos))
                 if(fn)return new vs.Location(fn.uri,fn.at)
             }
         }),
@@ -334,7 +367,17 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     }
                 }
                 if(qualifier){
-                    const owner=await findClass(doc.uri,mask(doc.getText()),qualifier,token)
+                    const code=mask(doc.getText())
+                    if(shadowed(code,qualifier.split('.')[0])){
+                        const instance=await instanceOf(doc.uri,code,qualifier,doc.offsetAt(pos),token)
+                        for(const m of instance?.cls.methods??[]){
+                            const fn=boundMethod(m)
+                            if(fn&&instance?.cls.methods.filter(other=>other.name===m.name).length===1)
+                                offer(fn.name,fn.signature,fn.help)
+                        }
+                        return [...items.values()]
+                    }
+                    const owner=await findClass(doc.uri,code,qualifier,token)
                     for(const m of owner?.cls.methods??[]){
                         if(m.exposed&&owner?.cls.methods.filter(other=>other.name===m.name).length===1)
                             offer(m.name,m.signature,m.help)
@@ -359,7 +402,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!call?.name)return
                 const own=declarations(doc.getText()).find(d=>d.name===call.name)
                 const native=Object.prototype.hasOwnProperty.call(signatures,call.name)?signatures[call.name]:undefined
-                const fn=own??(!native?await resolve(doc,call.name,token,true):undefined)
+                const fn=own??(!native?await resolve(doc,call.name,token,true,doc.offsetAt(pos)):undefined)
                 const label=fn?.signature??native
                 if(!label||!label.includes('('))return
                 const info=new vs.SignatureInformation(label,fn?.help)

@@ -6,6 +6,39 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.55 • one routing policy covers all wire operations exactly once',()=>{
+    const {mutations,standalone,readers,journalAction}=bundle('SessionPolicy')
+    const registry=require('../../interop/operations.json')
+    assert.deepEqual([...mutations,...standalone,...readers].sort(),Object.keys(registry).sort())
+    assert.equal(journalAction('run',' clear; '),'clear')
+    assert.equal(journalAction('projectSource',Buffer.from('clear')),'clear')
+    assert.equal(journalAction('run','clear; n=1;'),'append')
+    assert.equal(journalAction('restoreCheckpoint',Buffer.alloc(10)),'replace')
+})
+
+test('0.55 • mixed checkpoint preserves missing, empty, literal text and complex numbers',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const a=new RustSession(true),b=new RustSession(true)
+    t.after(()=>{a.dispose();b.dispose()})
+    await a.call('run',`labels=["rpm",string(missing),"","<missing>"]; z=[1+2i 3]; unit='Hz';`)
+    const bytes=await a.call('save','checkpoint-v2')
+    assert.equal(Buffer.from(bytes).subarray(0,8).toString(),'MFVS0002')
+    await assert.rejects(b.call('restoreCheckpoint',bytes.slice(0,-1)))
+    await b.call('restoreCheckpoint',bytes)
+    await assert.rejects(b.call('restoreCheckpoint',bytes),/MFV_NOT_EMPTY/)
+    const check=async()=>{
+        await b.call('run',`m=ismissing(labels)+0; counts=strlength(fillmissing(labels,'constant',"Hz")); v=[length(unit) imag(z(1))];`)
+        for(const [name,values] of Object.entries({m:[0,1,0,0],counts:[3,2,0,9],v:[2,2]}))
+            assert.deepEqual(Array.from((await b.getMatrix(name)).real),values)
+    }
+    await check()
+    const pending=b.call('run','z=0;')
+    await Promise.resolve()
+    assert.equal(b.interrupt(),true)
+    await assert.rejects(pending,/Interrupted/)
+    await check()
+})
+
 test('0.51 sensor records, cell labels and extraction in packaged engines',async t=>{
     const s=new (bundle('RustSession').RustSession)()
     t.after(()=>s.dispose())
