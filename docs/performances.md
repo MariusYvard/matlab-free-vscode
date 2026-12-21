@@ -1,5 +1,18 @@
 # Performances de MATLAB Free
 
+## Version 0.51.0 · MATLAB R2025b Update 7 · Linux x64
+
+[Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50787219664) · [Données brutes](benchmark-0.51.0.json) · [Mesures appariées](performances-051.md)
+
+Le commit 5a4af56 a été mesuré sur AMD EPYC 9V45. Le banc vérifie 149 800 valeurs et conserve 31 durées après cinq chauffes. La simulation inclut un modèle SLX pris en charge. Les durées excluent l’activation de VS Code et le rendu. Les entrées fixes peuvent être mises en cache. Les valeurs sont des nombres de scénarios sur 16 avec une durée inférieure à MATLAB, médiane / P95. Le processeur diffère entre les deux campagnes. Ces comptes ne mesurent pas directement l’effet du changement de version.
+
+| Mode | 0.50.0 | 0.51.0 |
+|---|---:|---:|
+| Rust seul | 16 / 16 | 16 / 16 |
+| Worker WebAssembly | 14 / 6 | 15 / 8 |
+| Worker natif | 14 / 11 | 15 / 11 |
+| Automatique | 13 / 11 | 15 / 12 |
+
 ## Version 0.50.0 · MATLAB R2025b Update 7 · Linux x64
 
 [Exécution](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50764875283) · [Données complètes](benchmark-0.50.0.json) · [Comparaison alternée sous Windows](performances-050.md)

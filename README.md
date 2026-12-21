@@ -12,6 +12,15 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.51.0 · Reprendre un calcul et explorer ses résultats
+
+Utilisez le bouton d’arrêt dans l’éditeur MATLAB pendant un calcul de la session principale. Au prochain appel, le moteur rejoue les entrées validées dans la limite de 512 opérations et 16 Mio. Les détails et exceptions figurent dans le [guide 0.51](docs/version-051.md).
+
+- [Surveiller une tranche de matrice](docs/debug-051.md) et renommer des fonctions privées sous conditions.
+- [Explorer les grands MAT](docs/hdf-051.md) à partir d’une ligne et d’une colonne.
+- [Manipuler des champs de capteurs](examples/sensors051.m) et [vérifier les types](examples/tests/testTypes051.m).
+- [Comparer les performances](docs/performances-051.md) et [consulter les mesures interactives](docs/performances-051.html).
+
 ## Version 0.50.0 · Suivre et modifier un calcul multifichier
 
 **Maj+Entrée** exécute une ligne ou une sélection et avance. Pour retrouver Ctrl+Entrée sur les cellules %% (Cmd+Entrée sur Mac), activer `matlabFree.cellShortcut`. Le [comparatif avec Matlab in VSCode](docs/comparatif-050.md) précise les écarts avec le moteur MATLAB installé.
@@ -82,6 +91,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.51.0 · MATLAB R2025b Update 7 · Linux x64**
+
+Sur [16 scénarios](docs/performances.md), le calcul Rust seul a une médiane et un P95 plus bas que MATLAB dans les 16 cas. En incluant les échanges, les trois modes ont une médiane plus basse dans 15 cas. Ce banc exclut le démarrage de VS Code et le dessin. Les scripts fixes peuvent profiter des caches.
+
+[Parité sur 383 sorties](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50787219664) · [Données Linux](docs/benchmark-0.51.0.json) · [Rapport à ouvrir localement](docs/performances-051.html)
 
 **Version 0.50.0 · MATLAB R2025b Update 7 · Linux x64**
 
