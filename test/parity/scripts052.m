@@ -9,3 +9,10 @@ packed052 = setfield(tuned052,'sensor','labels',{'rpm','temp'});
 tags052 = getfield(packed052,'sensor','labels');
 cells052 = [numel(tags052),strlength(tags052{1}),strlength(tags052{2})];
 flags052 = isfield(getfield(packed052,'sensor'),{'labels','noise';'gain','samples'}) + 0;
+% Independent prime length and rectangular SVD, outside the timing scripts.
+axis052 = 0:1008;
+wave052 = cos(axis052/17) + 1i*sin(axis052/29);
+bins052 = fft(wave052);
+recover052 = ifft(bins052);
+grid052 = 1:899;
+sv052 = svd(reshape(cos(grid052.*grid052/7),31,29));

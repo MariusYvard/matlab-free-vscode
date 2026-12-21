@@ -100,8 +100,8 @@ fn spectrum_impl(m: &M) -> Option<Vec<f64>> {
         // Stream four columns into one accumulator at a time. Addition order
         // is unchanged and the short final group uses the original kernel.
         let mut blocks = rest.chunks_exact(4 * rows);
-        let mut weights = w.chunks_exact(4);
-        for (cols, x) in blocks.by_ref().zip(weights.by_ref()) {
+        let (weights, tail) = w.as_chunks::<4>();
+        for (cols, x) in blocks.by_ref().zip(weights) {
             let (a, others) = cols.split_at(rows);
             let (b, others) = others.split_at(rows);
             let (c, d) = others.split_at(rows);
@@ -114,11 +114,7 @@ fn spectrum_impl(m: &M) -> Option<Vec<f64>> {
                 t[i] += x[3] * d[i];
             }
         }
-        for (c, x) in blocks
-            .remainder()
-            .chunks_exact(rows)
-            .zip(weights.remainder())
-        {
+        for (c, x) in blocks.remainder().chunks_exact(rows).zip(tail) {
             add(t, &c[k + 1..], *x);
         }
         for (c, x) in rest.chunks_exact_mut(rows).zip(w.iter()) {
