@@ -1,0 +1,68 @@
+name: Compare five native VSIX targets
+on:
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Successful 0.50.0 main build ID
+        required: true
+        default: '50774796521'
+      candidate:
+        description: Successful 0.51.0 main build ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-x64, runner: macos-15-intel }
+          - { target: win32-x64, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Fetch binaries from successful main pushes only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: ${{ inputs.previous }}
+          NEW: ${{ inputs.candidate }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          for version in 0.50.0 0.51.0; do
+            id="$OLD"
+            if [[ "$version" = 0.51.0 ]]; then id="$NEW"; fi
+            [[ "$id" =~ ^[0-9]+$ ]]
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
+              select(.head_branch=="main" and .event=="push" and .conclusion=="success"
+                     and .path==".github/workflows/build-vsix.yml") | .head_sha')
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            name="matlab-free-vscode-$TARGET-$sha"
+            if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
+            gh run download "$id" -n "$name" -D "$version"
+            exe=mfv-worker
+            if [[ "$TARGET" = win32-x64 ]]; then exe=mfv-worker.exe; fi
+            unzip -q "$version/matlab-free-vscode-$TARGET-$version.vsix" "extension/out/$exe" -d "$version"
+            chmod +x "$version/extension/out/$exe"
+          done
+      - name: Alternate execution and compare every result
+        shell: bash
+        run: python test/perf/pipes051.py 0.50.0 0.51.0 > results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timings-${{ matrix.target }}
+          path: results.json
+          if-no-files-found: error

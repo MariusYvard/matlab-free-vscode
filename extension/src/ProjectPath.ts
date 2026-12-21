@@ -70,7 +70,7 @@ export async function specialDirs(file:Uri,qualifier?:string){
     if(!workspace.isTrusted||file.scheme!=='file'||file.authority||!workspace.getWorkspaceFolder(file))return []
     const here=Uri.joinPath(file,'..')
     if(!qualifier){
-        if(here.path.endsWith('/private'))return [here]
+        if(/(?:^|[\\/])private$/.test(here.fsPath??here.path))return [here]
         const dir=await descend(here,['private'])
         return dir?[dir]:[]
     }
