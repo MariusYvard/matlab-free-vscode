@@ -69,11 +69,13 @@ function check(statement:Statement,receiver:string){
         return 'mfvActual=('+args[0]+'); assert(islogical(mfvActual)); assert(numel(mfvActual)==1); assert(mfvActual=='+
             (kind==='True'?'true':'false')+','+(args[1]??defaultMessage)+');'
     }
-    let tolerance:string|undefined
-    if(args.length>3){
-        if(kind!=='Equal'||!/^(['"])AbsTol\1$/.test(args[2])||!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(args[3])||
+    let absolute:string|undefined,relative:string|undefined
+    while(args.length>3){
+        if(kind!=='Equal'||!/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(args[3])||
             !Number.isFinite(Number(args[3])))return
-        tolerance=args[3]
+        if(!absolute&&/^(['"])AbsTol\1$/.test(args[2]))absolute=args[3]
+        else if(!relative&&/^(['"])RelTol\1$/.test(args[2]))relative=args[3]
+        else return
         args.splice(2,2)
     }
     if(args.length!==2&&!(args.length===3&&diagnostic.test(args[2])))return
@@ -89,13 +91,16 @@ function check(statement:Statement,receiver:string){
     for(const n of ['mfvActual','mfvExpected']){
         parts.push('assert(ndims('+n+')==2)','assert(numel('+n+')>0)')
         if(op)parts.push('assert(numel('+n+')==1)')
-        if(tolerance||op)parts.push('assert(isnumeric('+n+'))')
+        if(absolute||relative||op)parts.push('assert(isnumeric('+n+'))')
         else parts.push('assert(isnumeric('+n+') || islogical('+n+'))')
         parts.push('assert(isreal('+n+'))',"assert(all(isfinite("+n+"),'all'))")
     }
     parts.push('assert(islogical(mfvActual)==islogical(mfvExpected),'+message+')',
         "assert(all(size(mfvActual)==size(mfvExpected),'all'),"+message+')')
-    const compare=tolerance?'abs(mfvActual-mfvExpected)<='+tolerance:'mfvActual'+(op??'==')+'mfvExpected'
+    const within:string[]=[]
+    if(absolute)within.push('(abs(mfvActual-mfvExpected)<='+absolute+')')
+    if(relative)within.push('(abs(mfvActual-mfvExpected)<=abs(mfvExpected).*'+relative+')')
+    const compare=within.length?within.join(' | '):'mfvActual'+(op??'==')+'mfvExpected'
     if(kind==='NotEqual'){
         parts.push("assert(~all(mfvActual==mfvExpected,'all'),"+message+')')
         return parts.join('; ')+';'

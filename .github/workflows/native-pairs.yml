@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: Successful 0.50.0 main build ID
-        required: true
-        default: '50774796521'
-      candidate:
         description: Successful 0.51.0 main build ID
+        required: true
+        default: '50787219677'
+      candidate:
+        description: Successful 0.52.0 main build ID
         required: true
 permissions:
   contents: read
@@ -42,9 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.50.0 0.51.0; do
+          for version in 0.51.0 0.52.0; do
             id="$OLD"
-            if [[ "$version" = 0.51.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.52.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and .event=="push" and .conclusion=="success"
@@ -62,7 +62,7 @@ jobs:
           done
       - name: Alternate execution and compare every result
         shell: bash
-        run: python test/perf/pipes051.py 0.50.0 0.51.0 > results.json
+        run: python test/perf/pipes051.py 0.51.0 0.52.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}

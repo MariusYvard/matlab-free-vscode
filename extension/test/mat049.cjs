@@ -55,3 +55,11 @@ test('Compressed Level 5 • corrupt checksum, cancellation and decompression bu
     let n=0
     await assert.rejects(inspectLargeMat(file,()=>++n>3),/Cancelled/)
 })
+test('MAT import • an incomplete compressed prefix may be previewed but not imported',async t=>{
+    const file=await fixture(t,compressed(2000,12,'A'))
+    const report=await inspectLargeMat(file)
+    assert.ok(report.entries[0].preview)
+    await assert.rejects(inspectLargeMat(file,()=>false,{name:'A',row:0,col:0,
+        selection:{rows:1,cols:1,put(){assert.fail('Do not decode incomplete prefixes')}}}),/MAT_PREFIX/)
+})
+require('./mat052.cjs')

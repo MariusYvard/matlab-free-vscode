@@ -3,6 +3,7 @@ import type {FileHandle} from 'node:fs/promises'
 
 import {createInflate} from 'node:zlib'
 import {inspectHdf} from './LargeHdf'
+import type {MatSelection} from './MatSelection'
 
 // The decompressor reads at most 64 KiB of input per element. Stop at a
 // bounded prefix even for a very high compression ratio. A prefix never
@@ -33,13 +34,13 @@ export interface LargeEntry {
     name:string,shape:number[],kind:string,complex:boolean,preview?:string
 }
 export interface LargeIndex {
-    format?:'HDF5',inflated?:number,entries:LargeEntry[],compressed:number,other:number,partial:boolean,readBytes:number
+    format?:'HDF5',inflated?:number,entries:LargeEntry[],compressed:number,other:number,partial:boolean,readBytes:number,source?:string
 }
 const kinds=['unknown','cell','struct','object','char','sparse','double','single',
     'int8','uint8','int16','uint16','int32','uint32','int64','uint64']
 const widths=[0,1,1,2,2,4,4,4,0,8,0,0,8,8]
 const invalid=()=>new Error('MAT v5 · structure invalide ou fichier tronqué / invalid structure or truncated file')
-export type MatPage={name:string,row:number,col:number}
+export type MatPage={name:string,row:number,col:number,selection?:MatSelection}
 export async function inspectLargeMat(path:string,stopped=()=>false,page?:MatPage):Promise<LargeIndex>{
     if(page&&(!/^[A-Za-z]\w{0,62}$/.test(page.name)||!Number.isSafeInteger(page.row)||page.row<0||
         !Number.isSafeInteger(page.col)||page.col<0))throw Error('MAT · page invalide / invalid page')
@@ -52,6 +53,7 @@ async function index(file:FileHandle,stopped:()=>boolean,page?:MatPage){
     const size=before.size
     if(!before.isFile()||!Number.isSafeInteger(size))throw invalid()
     const report:LargeIndex={entries:[],compressed:0,other:0,partial:false,readBytes:0}
+    report.source=[before.dev,before.ino,before.size,before.mtimeMs,before.ctimeMs].join('/')
     const readFile=async(at:number,len:number,limit=size)=>{
         if(stopped())throw Error('Cancelled')
         if(len<0||len>65536||!Number.isSafeInteger(at)||!Number.isSafeInteger(len)||report.readBytes+len>2*1024*1024||at<0||at+len>limit||limit>size)throw invalid()
@@ -63,7 +65,7 @@ async function index(file:FileHandle,stopped:()=>boolean,page?:MatPage){
     const header=await readFile(0,128)
     const finish=async()=>{
         const after=await file.stat()
-        if(size!==after.size||before.mtimeMs!==after.mtimeMs)throw Error('MAT · fichier modifié / file changed')
+        if(size!==after.size||before.mtimeMs!==after.mtimeMs||before.ctimeMs!==after.ctimeMs)throw Error('MAT_CHANGED')
         return report
     }
     if(header.toString('latin1',0,19)==='MATLAB 7.3 MAT-file'){
@@ -150,15 +152,20 @@ async function index(file:FileHandle,stopped:()=>boolean,page?:MatPage){
         const [rows,cols]=shape
         const row0=page?.row??0,col0=page?.col??0
         if(row0>=rows||col0>=cols)throw Error('MAT · hors limites / out of bounds')
-        const height=Math.min(rows-row0,8),width=Math.min(cols-col0,6)
-        async function plane(offset:number){
+        const selection=page?.selection
+        const height=selection?.rows??Math.min(rows-row0,8),width=selection?.cols??Math.min(cols-col0,6)
+        if(height>rows-row0||width>cols-col0)throw invalid()
+        if(selection&&truncated)throw Error('MAT_PREFIX')
+        async function plane(offset:number,imaginary=false){
             const field=await tag(offset,top.end)
             const stride=widths[field.kind]
             if(!stride||field.len!==rows*cols*stride)throw invalid()
             const values:string[][]=[]
             for(let col=0;col<width;col++){
                 const slice=await read(field.start+(rows*(col0+col)+row0)*stride,height*stride,field.end)
-                values.push(Array.from({length:height},(_,j)=>String(number(slice,field.kind,j*stride))))
+                if(selection){
+                    for(let j=0;j<height;j++)selection.put(number(slice,field.kind,j*stride),imaginary)
+                }else values.push(Array.from({length:height},(_,j)=>String(number(slice,field.kind,j*stride))))
             }
             return {values,next:field.next}
         }
@@ -170,7 +177,8 @@ async function index(file:FileHandle,stopped:()=>boolean,page?:MatPage){
             if(complex||field.start+((col0+width-1)*rows+row0+height)*stride>packed.length)continue
         }
         const real=await plane(id.next)
-        const imag=complex?await plane(real.next):undefined
+        const imag=complex?await plane(real.next,true):undefined
+        if(selection)continue
         item.preview=Array.from({length:height},(_,row)=>real.values.map((col,j)=>{
             const im=imag?.values[j][row]
             return col[row]+(im===undefined?'':(im.startsWith('-')?'':'+')+im+'i')

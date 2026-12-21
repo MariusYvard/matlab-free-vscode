@@ -57,7 +57,8 @@ fn identifier(name: &str) -> Result<()> {
 
 pub fn put(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
     const ERR: &str = "Trame de matrice incorrecte";
-    if bytes.len() < 80 || &bytes[..4] != b"MFM1" {
+    let insert = bytes.starts_with(b"MFI1");
+    if bytes.len() < 80 || (!insert && &bytes[..4] != b"MFM1") {
         return Err(ERR.into());
     }
     let word = |i| u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) as usize;
@@ -70,6 +71,9 @@ pub fn put(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
         .map_err(|_| ERR)?
         .trim_end_matches('\0');
     identifier(name)?;
+    if insert && session.vars.contains_key(name) {
+        return Err("MFV_NAME_EXISTS".into());
+    }
     let read = |k| {
         let p = 80 + k * 8;
         f64::from_le_bytes(bytes[p..p + 8].try_into().unwrap())
@@ -81,6 +85,12 @@ pub fn put(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
     let mut next = session.vars.clone();
     next.insert(name.to_string(), Data::Num(m));
     value::check(&next)?;
+    if insert {
+        let reply = serde_json::to_vec(&serde_json::json!({"vars":crate::variables(&next)}))
+            .map_err(|e| e.to_string())?;
+        session.vars = next;
+        return Ok(reply);
+    }
     session.vars = next;
     Ok(b"true".to_vec())
 }

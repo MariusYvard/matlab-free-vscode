@@ -88,6 +88,8 @@ impl Parser<'_> {
         }
         let mut child = Parser {
             sources: self.sources.clone(),
+            public_routes: self.public_routes,
+            imports: Vec::new(),
             arity: (inputs.len(), 1),
             cache: self.cache,
             functions: self.functions.clone(),

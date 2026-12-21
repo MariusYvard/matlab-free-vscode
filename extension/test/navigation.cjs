@@ -173,6 +173,49 @@ test('project • packaged worker resolves two private files with the same name 
     assert.equal((await run('disp(direct)')).text,'12\n')
 })
 
+test('project • public confirmations reuse a source and never accept repeated or changed resolutions',async t=>{
+    const {RustSession}=load('RustSession')
+    const session=new RustSession()
+    t.after(()=>session.dispose())
+    const requests=['gain','lab.apply','lab.apply:gain']
+    const files=[]
+    session.execute=async(operation,payload)=>{
+        if(operation==='project')files.push(JSON.parse(payload)[1])
+        return requests.length?{missing:requests.shift(),error:'Unresolved'}:{text:'42'}
+    }
+    const resolver=Object.assign(()=>{}, {scoped:async request=>{
+        const key=request.split(':').pop()
+        return {key,body:key}
+    }})
+    assert.equal((await session.project('disp(42)',resolver)).text,'42')
+    assert.deepEqual(files[2],{':':'v2\n:gain\nlab.apply:gain',gain:'gain','lab.apply':'lab.apply'})
+    requests.push('gain','gain')
+    await assert.rejects(session.project('disp(42)',resolver),/Unresolved/)
+    requests.push('gain','lab.apply','lab.apply:gain')
+    resolver.scoped=async request=>({key:request.split(':').pop(),body:request})
+    await assert.rejects(session.project('disp(42)',resolver),/Unresolved/)
+})
+
+test('project • private and public collisions resolve per caller in both load orders, including explicit imports',async t=>{
+    const {docs,doc}=providerFixture()
+    const {projectResolver}=load('RustTools')
+    const {RustSession}=load('RustSession')
+    const session=new RustSession()
+    t.after(()=>session.dispose())
+    docs.set('/root/+lab/apply.m','function y=apply(x)\ny=gain(x);\nend')
+    docs.set('/root/gain.m','function y=gain(x)\ny=x*2;\nend')
+    const run=source=>session.project(source,projectResolver(doc.uri))
+    const source='disp(gain(6)+lab.apply(6));'
+    assert.equal((await run(source)).text,'24\n')
+    docs.set('/root/+lab/private/gain.m','function y=gain(x)\ny=x*5;\nend')
+    assert.equal((await run(source)).text,'42\n')
+    assert.equal((await run('import lab.apply;\ndisp(gain(6)+apply(6));')).text,'42\n')
+    docs.delete('/root/+lab/private/gain.m')
+    docs.set('/root/private/gain.m','function y=gain(x)\ny=x*5;\nend')
+    assert.equal((await run('disp(lab.apply(6)+gain(6));')).text,'42\n')
+    await assert.rejects(run('import alt.gain\nimport lab.gain\ndisp(gain(2));'))
+})
+
 test('references • closed callers, handles and declaration, excluding shadowed names, fields, comments, strings and links',async()=>{
     const {ref,reads,open}=providerFixture()
     const refs=await ref()

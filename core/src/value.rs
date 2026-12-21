@@ -235,6 +235,108 @@ fn cross(mut args: Vec<Data>) -> Result<Data> {
     )
 }
 
+// A cell argument denotes parenthesized indexing, never brace expansion.
+// Only one element is selected. Check bounds before column-major arithmetic.
+fn field_index(index: &Data, rows: usize, cols: usize) -> Result<usize> {
+    let Data::Cells(_, _, parts) = index else {
+        return Err("Cellule d’indices attendue".into());
+    };
+    let sub = |part: &Data, bound: usize| -> Result<usize> {
+        if let Data::Num(m) = part {
+            if !m.logical {
+                let k = matrix::count(m.number()?)?;
+                if k <= bound {
+                    return Ok(k - 1);
+                }
+            }
+        }
+        Err("Indice scalaire hors limites".into())
+    };
+    match parts.as_slice() {
+        [k] => sub(k, rows * cols),
+        [i, j] => Ok(sub(i, rows)? + rows * sub(j, cols)?),
+        _ => Err("Un ou deux indices attendus".into()),
+    }
+}
+
+fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
+    use Data::*;
+    let mut root = args.remove(0);
+    let mut current = &mut root;
+    let mut path = args.as_slice();
+    let mut depth = 0;
+    loop {
+        depth += 1;
+        if depth > 16 {
+            return Err("Chemin de champs trop profond".into());
+        }
+        let index = if let [cell @ Cells(..), tail @ ..] = path {
+            let (r, c) = current.shape();
+            path = tail;
+            Some(field_index(cell, r, c)?)
+        } else {
+            None
+        };
+        let [Text(key), tail @ ..] = path else {
+            return Err("Champ attendu".into());
+        };
+        if !crate::script::valid_name(key) {
+            return Err("Nom de champ MATLAB attendu".into());
+        }
+        let fields = match current {
+            Record(fields) => fields,
+            Records(_, _, records) => {
+                if value.is_some() && index.is_none() {
+                    return Err("Indice de structure attendu".into());
+                }
+                let row = &mut records[index.unwrap_or(0)];
+                if value.is_some() && !row.contains_key(key) {
+                    return Err("Ajout de champ sur un tableau non pris en charge".into());
+                }
+                row
+            }
+            _ => return Err("Structure attendue".into()),
+        };
+        if tail.is_empty() {
+            if let Some(v) = value {
+                fields.insert(key.clone(), v);
+                break;
+            }
+            return fields
+                .remove(key)
+                .ok_or_else(|| format!("Champ absent : {key}"));
+        }
+        if value.is_some() && matches!(tail[0], Text(_)) {
+            current = fields
+                .entry(key.clone())
+                .or_insert_with(|| Record(Workspace::new()));
+        } else {
+            current = fields
+                .get_mut(key)
+                .ok_or_else(|| format!("Champ absent : {key}"))?;
+        }
+        if let [cell @ Cells(..)] = tail {
+            let (r, c) = current.shape();
+            let k = field_index(cell, r, c)?;
+            match (current, value) {
+                (Num(m), None) => return Ok(Num(Matrix::scalar(m.data[k]).typed(m.logical))),
+                (Num(m), Some(v)) => crate::arrays::assign(m, vec![k], v)?,
+                (Cells(_, _, items), None) => return Ok(Cells(1, 1, vec![items.swap_remove(k)])),
+                (Cells(_, _, items), Some(Cells(1, 1, mut v))) => items[k] = v.remove(0),
+                (Records(_, _, rows), None) => return Ok(Record(rows.swap_remove(k))),
+                (Record(fields), None) => return Ok(Record(std::mem::take(fields))),
+                _ => return Err("Indexation de champ non prise en charge".into()),
+            }
+            break;
+        }
+        path = tail;
+    }
+    if root.weight(0)? > 2 * MAX {
+        return Err("Structure trop volumineuse".into());
+    }
+    Ok(root)
+}
+
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
     let bool_value = |b: bool| Ok(Data::boolean(b));
@@ -394,10 +496,20 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             Records(_, _, mut v) => call("fieldnames", vec![Record(v.remove(0))]),
             _ => Err("Structure attendue".into()),
         },
-        ("isfield", 2) => bool_value(match &args[0] {
-            Records(_, _, v) => v[0].contains_key(args[1].text()?),
-            a => a.field(args[1].text()?).is_ok(),
-        }),
+        ("isfield", 2) => {
+            let exists = |key: &str| match &args[0] {
+                Records(_, _, v) => v[0].contains_key(key),
+                a => a.field(key).is_ok(),
+            };
+            if let Cells(r, c, names) = &args[1] {
+                let keys = names.iter().map(Data::text).collect::<Result<Vec<_>>>()?;
+                return Ok(Num(Matrix::new(*r, *c, |i, j| {
+                    exists(keys[i + j * r]) as u8 as f64
+                })?
+                .typed(true)));
+            }
+            bool_value(exists(args[1].text()?))
+        }
         ("iscellstr", 1) => {
             bool_value(matches!(&args[0], Cells(_,_,v) if v.iter().all(|x| matches!(x,Text(_)))))
         }
@@ -406,28 +518,10 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             Cells(r, c, v) if v.iter().all(|x| matches!(x, Text(_))) => Ok(Cells(r, c, v)),
             _ => Err("Texte ou cellules de texte attendus".into()),
         },
-        ("getfield", 2) => match &args[0] {
-            Record(fields) => fields
-                .get(args[1].text()?)
-                .cloned()
-                .ok_or_else(|| "Champ absent".into()),
-            _ => Err("Structure scalaire attendue".into()),
-        },
-        ("setfield", 3) => {
-            let value = args.pop().unwrap();
-            let field = args.pop().unwrap();
-            let key = field.text()?;
-            if !key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                || key.len() > 63
-                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            {
-                return Err("Nom de champ MATLAB attendu".into());
-            }
-            let Record(mut fields) = args.remove(0) else {
-                return Err("Structure scalaire attendue".into());
-            };
-            fields.insert(key.into(), value);
-            Ok(Record(fields))
+        ("getfield", 2..) => field_path(args, None),
+        ("setfield", 3..) => {
+            let value = args.pop();
+            field_path(args, value)
         }
         ("rmfield", 2) => {
             let field = args.pop().unwrap();

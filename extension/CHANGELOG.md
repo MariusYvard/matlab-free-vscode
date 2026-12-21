@@ -1,5 +1,12 @@
 # Historique
 
+## 0.52.0
+
+- Compact eligible numeric histories into checked in-memory snapshots for faster recovery.
+- Import a bounded MAT selection into a new variable. Existing names are protected by a single Rust transaction.
+- Resolve private and explicit imported functions in more scripts, navigate nested fields and exercise parameter pairs in TestCase.
+- Stream groups of columns during real SVD, avoid redundant grid copies and specialize trigonometric loops used by spectral scripts.
+
 ## 0.51.0
 
 - Interrupt a running workspace request and replay committed inputs on the next request, within a bounded in-memory history.

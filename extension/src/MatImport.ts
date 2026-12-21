@@ -1,0 +1,65 @@
+import {inspectLargeMat,type LargeEntry} from './LargeMat'
+import {fitsSelection,MatSelection,maxCols,maxRows,maxCells} from './MatSelection'
+
+const identifier=/^[A-Za-z]\w{0,62}$/
+const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
+    'parfor persistent return spmd switch try while true false clear clearvars assert exist').split(' '))
+
+export function matImportControls(entry:LargeEntry,fr:boolean){
+    if(!identifier.test(entry.name))return ''
+    const [rows,cols]=entry.shape
+    const target=entry.name.slice(0,57)+'_slice'
+    const field=(name:string,max:number,value:number,title:string)=>
+        '<label>'+title+' <input type="number" name="'+name+'" value="'+value+'" min="1" max="'+max+'" step="1"></label> '
+    return '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
+        '<p>'+(fr?'Depuis la ligne et la colonne indiquées ci-dessus. Maximum ':'Start at the row and column above. Limit ')+
+        maxCells+(fr?' cellules. Le nom doit être libre.':' cells. Choose an unused name.')+'</p>'+
+        field('rows',Math.min(maxRows,rows),Math.min(8,rows),fr?'Lignes':'Rows')+
+        field('cols',Math.min(maxCols,cols),Math.min(6,cols),fr?'Colonnes':'Columns')+
+        '<label>'+(fr?'Destination':'Target')+' <input type="text" name="dest" maxlength="63" value="'+target+'"></label> '+
+        '<button type="submit" data-import="range">'+(fr?'Importer la plage':'Import range')+'</button> '+
+        (fitsSelection(rows,cols)?'<button type="submit" data-import="all" formnovalidate>'+
+            (fr?'Importer toute la variable':'Import entire variable')+'</button>':'')+'</details>'
+}
+
+type Request={mode:unknown,dest:unknown,row:number,col:number,rows:number,cols:number}
+type Insert=(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64Array)=>Promise<void>
+
+// Neither the file path nor the source variable name comes from the webview.
+export async function handleMatImport(path:string,source:string|undefined,entry:LargeEntry,msg:Request,fr:boolean,
+    stopped:()=>boolean,insert:Insert){
+    const loc=(a:string,b:string)=>fr?a:b
+    const cancelled=loc('Import annulé. Ouvrez un dossier de confiance.','Import cancelled. Open a trusted folder.')
+    const changed=loc('Fichier modifié. Rechargez la vue.','File changed. Reload this view.')
+    if(stopped())return cancelled
+    const {mode,dest}=msg
+    if(typeof dest!=='string'||!identifier.test(dest)||reserved.has(dest))
+        return loc('Choisissez un nom de variable MATLAB valide.','Choose a valid MATLAB variable name.')
+    if(!source||!entry.preview||!identifier.test(entry.name)||entry.shape.length!==2||
+        (mode!=='all'&&mode!=='range'))return changed
+    const [height,width]=entry.shape
+    const {row,col,rows,cols}=mode==='all'?{row:0,col:0,rows:height,cols:width}:msg
+    if(!Number.isSafeInteger(row)||!Number.isSafeInteger(col)||row<0||col<0||!fitsSelection(rows,cols)||
+        rows>height-row||cols>width-col)return loc(
+        'Plage hors limites. Maximum 8 192 lignes, 512 colonnes et 65 536 cellules.',
+        'Range out of bounds. Maximum 8,192 rows, 512 columns and 65,536 cells.')
+    try{
+        const selection=new MatSelection(rows,cols,entry.complex)
+        const result=await inspectLargeMat(path,stopped,{name:entry.name,row,col,selection})
+        const item=result.entries[0]
+        if(stopped())return cancelled
+        if(result.source!==source||result.entries.length!==1||item.kind!==entry.kind||item.complex!==entry.complex||
+            item.shape.join()!==entry.shape.join())return changed
+        if(!selection.complete)throw Error('MAT_RANGE')
+        await insert(dest,rows,cols,selection.real,selection.imag)
+        return loc('Import réussi · ','Imported · ')+dest+' · '+rows+' × '+cols+' · '+result.readBytes+loc(' octets lus',' bytes read')
+    }catch(error){
+        const message=(error as Error).message
+        if(stopped()||message==='Cancelled')return cancelled
+        if(message.includes('MFV_NAME_EXISTS'))return loc('Ce nom existe déjà. Choisissez un autre nom.','Name already in use. Choose another name.')
+        if(message==='MAT_CHANGED')return changed
+        if(message==='MAT_PRECISION')return loc('Entier hors de la plage exacte en double précision.','Integer outside the safe double precision range.')
+        if(message==='MAT_PREFIX')return loc('Seul le début de la variable comprimée est disponible.','Only a prefix of the compressed variable is available.')
+        return loc('Import impossible. Vérifiez le format et les limites de lecture.','Cannot import. Check format and read limits.')
+    }
+}

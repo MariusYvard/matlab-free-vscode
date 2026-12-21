@@ -191,6 +191,16 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if self.calls == 0 && !self.imports.is_empty() && !self.vars.contains_key(name) {
+            if let Some(full) = self
+                .imports
+                .iter()
+                .find(|s| s.rsplit('.').next() == Some(name))
+                .cloned()
+            {
+                return self.invoke_global(&full, args, nout);
+            }
+        }
         if !self.sources.is_empty() && !name.contains('.') {
             if let Some(&(_, _, owner)) = self
                 .sources
@@ -200,6 +210,24 @@ impl<'a> Parser<'a> {
                 let scoped = format!("{owner}:{name}");
                 if let Some(f) = self.functions.get(scoped.as_str()).cloned() {
                     return self.execute_function(name, f, args, nout, None);
+                }
+                // A public source resolved for a different caller says nothing
+                // about whether this caller has a private override.
+                if owner != name
+                    && self.public_routes.is_some()
+                    && self.sources.iter().any(|&(_, _, key)| key == name)
+                    && !self
+                        .public_routes
+                        .unwrap_or_default()
+                        .lines()
+                        .any(|key| key == scoped)
+                {
+                    self.missing = Some(if owner.is_empty() {
+                        name.into()
+                    } else {
+                        scoped
+                    });
+                    return Err(format!("Résolution privée requise pour {name}"));
                 }
                 let result = self.invoke_global(name, args, nout);
                 if !owner.is_empty() && self.missing.as_deref() == Some(name) {

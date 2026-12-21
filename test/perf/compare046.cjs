@@ -7,7 +7,8 @@ const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { session } = require('./worker.cjs')
 const { performance } = require('node:perf_hooks')
-const next=process.env.MFV_COMPARE==='051'
+const latest=process.env.MFV_COMPARE==='052'
+const next=latest||process.env.MFV_COMPARE==='051'
 const current=next||process.env.MFV_COMPARE==='050'
 const cases = {
     // Cold must remain first for the paired warm-case loop.
@@ -231,7 +232,7 @@ async function main(args){
     const [oldWasm,newWasm,oldNative,newNative,out]=args
     if(!out)throw Error('Usage: node compare046.cjs old-wasm new-wasm old-win new-win report.html')
     const reports=[oldWasm,newWasm,oldNative,newNative].map(info)
-    assert.deepEqual(reports.map(x=>x.version),next?['0.50.0','0.51.0','0.50.0','0.51.0']:current?['0.49.0','0.50.0','0.49.0','0.50.0']:['0.45.2','0.46.0','0.45.2','0.46.0'])
+    assert.deepEqual(reports.map(x=>x.version),latest?['0.51.0','0.52.0','0.51.0','0.52.0']:next?['0.50.0','0.51.0','0.50.0','0.51.0']:current?['0.49.0','0.50.0','0.49.0','0.50.0']:['0.45.2','0.46.0','0.45.2','0.46.0'])
     assert.equal(process.platform+'-'+process.arch,'win32-x64')
     codecs()
     const date=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',dateStyle:'long'}).format(new Date())
@@ -240,9 +241,9 @@ async function main(args){
     for(const [engine,roots] of [['wasm',[oldWasm,newWasm]],['native',[oldNative,newNative]]]) {
         data[engine]=await compare(roots,engine)
     }
-    if(current)fs.writeFileSync(path.join(path.dirname(out),next?'benchmark-051.json':'benchmark-050.json'),JSON.stringify(data))
+    if(current)fs.writeFileSync(path.join(path.dirname(out),latest?'benchmark-052.json':next?'benchmark-051.json':'benchmark-050.json'),JSON.stringify(data))
     const report=render(data)
-    fs.writeFileSync(out,next?report.replaceAll('0.45.2','0.50.0').replaceAll('0.46.0','0.51.0').replaceAll('performances-046','performances-051').replaceAll('matlab-free-046','matlab-free-051'):current?report.replaceAll('0.45.2','0.49.0').replaceAll('0.46.0','0.50.0').replaceAll('performances-046','performances-050').replaceAll('matlab-free-046','matlab-free-050'):report)
+    fs.writeFileSync(out,latest?report.replaceAll('0.45.2','0.51.0').replaceAll('0.46.0','0.52.0').replaceAll('performances-046','performances-052').replaceAll('matlab-free-046','matlab-free-052'):next?report.replaceAll('0.45.2','0.50.0').replaceAll('0.46.0','0.51.0').replaceAll('performances-046','performances-051').replaceAll('matlab-free-046','matlab-free-051'):current?report.replaceAll('0.45.2','0.49.0').replaceAll('0.46.0','0.50.0').replaceAll('performances-046','performances-050').replaceAll('matlab-free-046','matlab-free-050'):report)
     for(const engine of ['wasm','native']){
         const {samples,rss}=data[engine]
         const warm=Object.values(samples).slice(1)

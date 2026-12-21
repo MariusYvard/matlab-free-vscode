@@ -1,4 +1,5 @@
 import {inspectLargeMat} from './LargeMat'
+import {handleMatImport,matImportControls} from './MatImport'
 import {additionalSource, specialSource, projectIdentifier} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
@@ -314,16 +315,28 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                         if(!e.preview||!/^[A-Za-z]\w{0,62}$/.test(e.name))return ''
                         const field=(name:string,max:number,label:string)=>'<label>'+label+' <input name="'+name+'" type="number" step="1" min="1" max="'+max+'" value="1" required></label> '
                         return '<form data-page="'+id+'">'+field('row',e.shape[0],fr?'Ligne':'Row')+field('col',e.shape[1],fr?'Colonne':'Column')+
-                            '<button type="submit">'+(fr?'Afficher':'Show')+'</button> <output aria-live="polite"></output></form>'
+                            '<button type="submit" formnovalidate>'+(fr?'Afficher':'Show')+'</button> '+matImportControls(e,fr)+'<output aria-live="polite"></output></form>'
                     }
                     let busy=false
                     const receiver=panel.webview.onDidReceiveMessage(async msg=>{
-                        if(busy||closed||msg?.type!=='matPage'||!Number.isSafeInteger(msg.id))return
+                        if(busy||closed||(msg?.type!=='matPage'&&msg?.type!=='matImport')||!Number.isSafeInteger(msg.id))return
                         const e=index.entries[msg.id]
                         if(!e?.preview)return
                         const {row,col,id}=msg
                         busy=true
                         try{
+                            if(msg.type==='matImport'){
+                                const engine=this.engine
+                                const status=await handleMatImport(uri.fsPath,index.source,e,msg,fr,
+                                    ()=>closed||!workspace.isTrusted||engine!==this.engine,async(name,rows,cols,real,imag)=>{
+                                        const result=await engine.insertMatrix(name,rows,cols,real,imag)
+                                        if(engine!==this.engine)return
+                                        this.vars=result.vars
+                                        VariableExplorerPanel.update(this.vars)
+                                    })
+                                if(!closed)await panel.webview.postMessage({type:'matResult',id,status,imported:true})
+                                return
+                            }
                             const result=await inspectLargeMat(uri.fsPath,()=>closed,{name:e.name,row,col})
                             const entry=result.entries[0]
                             if(result.entries.length!==1||!entry.preview||entry.kind!==e.kind||entry.complex!==e.complex||
@@ -338,7 +351,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     })
                     panel.onDidDispose(()=>{closed=true;receiver.dispose()})
                     const label=index.format?'MAT v7.3 HDF5':fr?'MAT niveau 5':'MAT Level 5'
-                    const summary=label+(fr?' · lecture partielle · aperçu 8 × 6 maximum · import indisponible':' · partial read · preview up to 8 × 6 · import unavailable')
+                    const summary=label+(fr?' · lecture partielle · aperçu 8 × 6 maximum · import sélectif en double précision':' · partial read · preview up to 8 × 6 · selective import as double')
                     const details=fr?'blocs compressés ignorés · autres blocs ignorés · octets lus':'skipped compressed blocks · other skipped blocks · bytes read'
                     const notice=summary+'<br>'+details+'<br>'+index.compressed+' · '+index.other+' · '+index.readBytes
                         +(index.partial?(fr?' · index incomplet':' · incomplete index'):'')

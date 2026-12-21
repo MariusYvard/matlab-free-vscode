@@ -84,8 +84,8 @@ impl Session {
         files: &BTreeMap<String, String>,
         resolve: bool,
     ) -> Result<Reply<'_>> {
-        // The empty scope marker is metadata, not one of the source files.
-        if files.len() > 16 + usize::from(files.get(":").is_some_and(String::is_empty)) {
+        // The scoped resolver metadata is not one of the source files.
+        if files.len() > 16 + usize::from(script::scoped(files)) {
             return Err("Limite de 16 fichiers de fonctions".into());
         }
         // A failed selection never commits its partial assignments.
@@ -118,6 +118,41 @@ impl Session {
         }
         Ok(json!({"entries":file.info,"vars":summary(&self.vars)}))
     }
+    // Only compact the recovery log when the MAT round-trip is lossless.
+    // This is an in-memory operation, with no path or filesystem access.
+    fn checkpoint(&self) -> Option<Vec<u8>> {
+        use value::Data;
+        let mut budget = 65536usize;
+        if self.vars.len() > 128 {
+            return None;
+        }
+        for item in self.vars.values() {
+            let Data::Num(m) = item else {
+                return None;
+            };
+            budget = budget.checked_sub(m.data.len())?;
+        }
+        let bytes = self.save().ok()?;
+        let copy = mat::read(&bytes).ok()?.vars;
+        if copy.len() != self.vars.len() {
+            return None;
+        }
+        for (name, item) in &self.vars {
+            let (Data::Num(a), Data::Num(b)) = (item, copy.get(name)?) else {
+                return None;
+            };
+            if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical)
+                || a.data.len() != b.data.len()
+                || !a.data.iter().zip(&b.data).all(|(x, y)| {
+                    x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
+                })
+            {
+                return None;
+            }
+        }
+        Some(bytes)
+    }
+
     pub fn save(&self) -> Result<Vec<u8>> {
         if self.vars.is_empty() {
             return Err("Aucune variable à enregistrer".into());
@@ -326,6 +361,9 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
                 .map_err(|e| e.to_string())
         }
         1 | 2 => session.open(bytes, op == 2)?,
+        3 if bytes == b"checkpoint-v1" => {
+            return Ok(session.checkpoint().unwrap_or_else(|| vec![0]))
+        }
         3 => return session.save(),
         4 => json!({"code":extract(bytes)?}),
         5 => frames(text()?),

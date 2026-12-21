@@ -45,20 +45,24 @@ if(mat){
     if(pagers.length){
         const api=acquireVsCodeApi()
         let pending:HTMLFormElement|undefined
+        const disable=(state:boolean)=>pagers.forEach(p=>p.querySelectorAll('button').forEach(button=>button.disabled=state))
         for(const pager of pagers)pager.onsubmit=event=>{
             event.preventDefault()
             if(pending)return
             pending=pager
-            for(const p of pagers)p.querySelector('button')!.disabled=true
+            const mode=(event.submitter as HTMLElement|null)?.dataset.import
+            disable(true)
             pager.querySelector('output')!.textContent='…'
             const data=new FormData(pager)
-            api.postMessage({type:'matPage',id:Number(pager.dataset.page),row:Number(data.get('row'))-1,col:Number(data.get('col'))-1})
+            const origin={id:Number(pager.dataset.page),row:Number(data.get('row'))-1,col:Number(data.get('col'))-1}
+            api.postMessage(mode?{type:'matImport',...origin,mode,dest:data.get('dest'),
+                rows:Number(data.get('rows')),cols:Number(data.get('cols'))}:{type:'matPage',...origin})
         }
         window.addEventListener('message',({data})=>{
             if(!pending||data?.type!=='matResult'||data.id!==Number(pending.dataset.page))return
             pending.querySelector('output')!.textContent=data.status
-            pending.parentElement!.querySelector('pre')!.textContent=data.preview??''
-            for(const p of pagers)p.querySelector('button')!.disabled=false
+            if(!data.imported)pending.parentElement!.querySelector('pre')!.textContent=data.preview??''
+            disable(false)
             pending=undefined
         })
     }

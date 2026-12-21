@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.52.0 · Select data and resume work
+
+Import a bounded rectangle from supported large MAT files into a new double matrix. Existing variables are protected. Eligible numeric workspaces now use verified in-memory checkpoints during long sessions. Explore [nested fields](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/types-052.md) and [private functions](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/projet-052.md).
+
 ### 0.51.0 · Stop and resume
 
 Use the stop icon in a MATLAB editor to interrupt an active workspace computation. On the next command, the extension replays committed inputs from memory (up to 512 operations and 16 MiB). It refuses unsafe interruption beyond that limit. This does not save a session across VS Code restarts. Inspect matrix slices in Watch and try [sensor records and text fields](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/sensors051.m).
@@ -89,6 +93,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.52.0 · Importer une sélection et reprendre son travail
+
+Importez une zone admissible d’un grand fichier MAT dans une nouvelle matrice double précision. Le moteur protège les variables existantes. Pour certaines sessions numériques longues, il vérifie des points de reprise en mémoire. Découvrez les [champs imbriqués](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/types-052.md) et les [fonctions privées](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/projet-052.md).
 
 ### 0.51.0 · Interrompre et reprendre
 

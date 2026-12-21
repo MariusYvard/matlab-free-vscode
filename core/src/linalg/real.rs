@@ -20,15 +20,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 #[inline(always)]
 fn add(dst: &mut [f64], src: &[f64], scale: f64) {
-    let n = dst.len().min(src.len());
-    let (blocks, tail) = dst[..n].as_chunks_mut::<4>();
-    let (input, rest) = src[..n].as_chunks::<4>();
-    for (d, x) in blocks.iter_mut().zip(input) {
-        for j in 0..4 {
-            d[j] += scale * x[j];
-        }
-    }
-    for (d, x) in tail.iter_mut().zip(rest) {
+    for (d, x) in dst.iter_mut().zip(src) {
         *d += scale * x;
     }
 }
@@ -105,7 +97,28 @@ fn spectrum_impl(m: &M) -> Option<Vec<f64>> {
         // traversals contiguous even for a tall input.
         let t = &mut work[..rows - k - 1];
         t.fill(0.);
-        for (c, x) in rest.chunks_exact(rows).zip(w.iter()) {
+        // Stream four columns into one accumulator at a time. Addition order
+        // is unchanged and the short final group uses the original kernel.
+        let mut blocks = rest.chunks_exact(4 * rows);
+        let mut weights = w.chunks_exact(4);
+        for (cols, x) in blocks.by_ref().zip(weights.by_ref()) {
+            let (a, others) = cols.split_at(rows);
+            let (b, others) = others.split_at(rows);
+            let (c, d) = others.split_at(rows);
+            let offset = k + 1;
+            let (a, b, c, d) = (&a[offset..], &b[offset..], &c[offset..], &d[offset..]);
+            for i in 0..t.len() {
+                t[i] += x[0] * a[i];
+                t[i] += x[1] * b[i];
+                t[i] += x[2] * c[i];
+                t[i] += x[3] * d[i];
+            }
+        }
+        for (c, x) in blocks
+            .remainder()
+            .chunks_exact(rows)
+            .zip(weights.remainder())
+        {
             add(t, &c[k + 1..], *x);
         }
         for (c, x) in rest.chunks_exact_mut(rows).zip(w.iter()) {

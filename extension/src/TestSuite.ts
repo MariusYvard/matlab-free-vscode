@@ -1,7 +1,7 @@
 import {mask,statements} from './CompatibilityScan'
 
 export type Statement={s:string,text:string,line:number}
-export type Method={name:string,receiver:string,line:number,body:Statement[],parameter?:string}
+export type Method={name:string,receiver:string,line:number,body:Statement[],parameters:string[]}
 export type TestSuite={
     cases:Method[]
     setup?:Method
@@ -11,7 +11,7 @@ export type TestSuite={
     properties?:Set<string>
 }
 export type Issue={line:number,reason:string}
-const method=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*(?:,\s*([A-Za-z]\w{0,62})\s*)?\)$/
+const method=/^function\s+([A-Za-z]\w{0,62})\s*\(\s*([A-Za-z]\w{0,62})\s*(?:,\s*([A-Za-z]\w{0,62})\s*(?:,\s*([A-Za-z]\w{0,62})\s*)?)?\)$/
 
 // A restricted grammar, never load a class or call user code at discovery.
 export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|Issue|undefined{
@@ -44,8 +44,9 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
         const header=rows[index++]
         const match=method.exec(header.s)
         if(!match||seen.has(match[1])||seen.size>=128)return bad(header)
-        const [,name,receiver,parameter]=match
-        if(parameter&&(!isClass||role!=='test'||parameter===receiver))return bad(header)
+        const [,name,receiver]=match
+        const inputs=match.slice(3).filter(Boolean)
+        if(inputs.length&&(!isClass||role!=='test'||inputs.includes(receiver)||new Set(inputs).size!==inputs.length))return bad(header)
         seen.add(name)
         if(role==='function'){
             if(name==='setup'||name==='teardown'||name==='setupOnce'||name==='teardownOnce')role=name
@@ -66,7 +67,7 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
         if(depth)return bad(header)
         if((peek()==='end')!==explicit)return bad(header)
         if(explicit)index++
-        const item={name,receiver,line:header.line,body,parameter}
+        const item={name,receiver,line:header.line,body,parameters:inputs}
         if(role==='test')suite.cases.push(item)
         else if(suite[role])return bad(header)
         else suite[role]=item
@@ -115,17 +116,29 @@ export function parseSuite(source:string,filename:string,fr:boolean):TestSuite|I
         const expanded:Method[]=[]
         let statementsLeft=4096,bytesLeft=1024*1024
         for(const item of suite.cases){
-            const key=item.parameter
-            if(!key){expanded.push(item);continue}
-            const values=parameters.get(key)
-            if(!values)return bad({s:'',line:item.line,text:key})
-            statementsLeft-=values.length*(item.body.length+1)
-            bytesLeft-=values.length*item.body.reduce((n,row)=>n+row.text.length,0)
-            if(statementsLeft<0||bytesLeft<0)return bad(root)
-            for(const [i,value] of values.entries()){
-                const text=key+'='+value
-                expanded.push({...item,name:item.name+' ['+key+'='+value+' #'+(i+1)+']',
-                    body:[{s:text,text,line:item.line},...item.body]})
+            const keys=item.parameters
+            if(!keys.length){expanded.push(item);continue}
+            const sets:string[][]=[]
+            for(const key of keys){
+                const values=parameters.get(key)
+                if(!values)return bad({s:'',line:item.line,text:key})
+                sets.push(values)
+            }
+            const count=sets.reduce((n,set)=>n*set.length,1)
+            statementsLeft-=count*(item.body.length+keys.length)
+            bytesLeft-=count*(item.body.reduce((n,row)=>n+row.text.length,0)+keys.length*112)
+            if(expanded.length+count>128||statementsLeft<0||bytesLeft<0)return bad(root)
+            // Default TestParameter combination is exhaustive. Bind only the
+            // validated numeric literals, retaining source lines for failures.
+            for(let i=0;i<count;i++){
+                const labels:string[]=[]
+                const bindings=keys.map((key,j)=>{
+                    const set=sets[j],k=j===0?Math.floor(i/(sets[1]?.length??1)):i%set.length
+                    const text=key+'='+set[k]
+                    labels.push(text+' #'+(k+1))
+                    return {s:text,text,line:item.line}
+                })
+                expanded.push({...item,name:item.name+' ['+labels.join(', ')+']',body:[...bindings,...item.body]})
             }
         }
         if(expanded.length>128)return bad(root)

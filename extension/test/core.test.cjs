@@ -15,6 +15,22 @@ test('0.51 sensor records, cell labels and extraction in packaged engines',async
     }
 })
 
+test('0.52 • bounded numeric snapshots survive interruption past 512 writes',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    await s.call('run','A=[1+2i 3;4 5]; keep=A;')
+    for(let i=1;i<=515;i++)await s.call('run','n='+i+';')
+    assert.equal(s.history[0].operation,'load')
+    assert.ok(s.history.length<128)
+    const p=s.call('run','n=0;')
+    await Promise.resolve()
+    assert.equal(s.interrupt(),true)
+    await assert.rejects(p,/Interrupted/)
+    assert.equal((await s.call('run','disp(n+imag(keep(1)))')).text.trim(),'517')
+    await s.call('run',"label='abc';")
+    assert.deepEqual(Array.from(await s.call('save','checkpoint-v1')),[0])
+})
+
 test('0.51 interrupt excludes the in-flight write and replays committed inputs only',async t=>{
     const {RustSession}=bundle('RustSession')
     const s=new RustSession(true)

@@ -151,6 +151,12 @@ export class RustSession {
         await this.enqueue('putMatrix',matrixFrame(name,rows,cols,real,imag),true)
     }
 
+    async insertMatrix(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64Array) {
+        const frame=matrixFrame(name,rows,cols,real,imag)
+        frame.set([77,70,73,49]) // MFI1: test the destination and commit in one Rust transaction.
+        return this.enqueue('putMatrix',frame,true)
+    }
+
     async getMatrix(name:string) {
         if(typeof name!=='string') throw Error('Nom de matrice incorrect')
         return decodeMatrix(await this.enqueue('getMatrix',name),name)
@@ -171,6 +177,7 @@ export class RustSession {
     project(code: string, resolve: Resolver, graphics=false) {
         const task = this.queue.then(async () => {
             const files: Record<string,string> = Object.create(null)
+            const routes=new Set<string>()
             // Send raw source until a dependency actually needs resolving.
             let report = await this.execute(graphics?'chartSource':'projectSource', code)
             for (;;) {
@@ -180,11 +187,22 @@ export class RustSession {
                 const name=request.slice(split+1)
                 if (!/^[A-Za-z]\w{0,62}(?:\.[A-Za-z]\w{0,62}){0,4}$/.test(name) ||
                     (split>=0&&(!resolve.scoped||!split||!(request.slice(0,split) in files))) ||
-                    Object.keys(files).length >= (resolve.scoped?17:16))
+                    (!resolve.scoped && Object.keys(files).length >= 16))
                     throw Error(report.error)
                 const file=resolve.scoped?await resolve.scoped(request):{key:name,body:await resolve(name)}
-                if (!file?.body || file.key in files) throw Error(report.error)
-                if(resolve.scoped)files[':']=''
+                if (!file?.body) throw Error(report.error)
+                const exists=file.key in files
+                if(resolve.scoped){
+                    const route=split===-1?':'+name:request
+                    // Confirm public fallback per caller without loading another
+                    // copy of the same source. Keep bounded, repeatable retries.
+                    if(file.key===name&&!name.includes('.')){
+                        if(routes.has(route)||routes.size>=64||(exists&&files[name]!==file.body))throw Error(report.error)
+                        routes.add(route)
+                    }else if(exists)throw Error(report.error)
+                    files[':']='v2\n'+[...routes].join('\n')
+                    if(files[':'].length>65536||(!exists&&Object.keys(files).length>=17))throw Error(report.error)
+                }else if(exists)throw Error(report.error)
                 files[file.key] = file.body
                 report = await this.execute(graphics?'chartProject':'project', JSON.stringify([code,files]))
             }
@@ -368,6 +386,16 @@ export class RustSession {
             if(!reply?.missing){
                 if(copy===undefined){this.history=[];this.replayable=false}
                 else this.remember(operation as Operation,copy)
+                // Never replay long numeric histories if the engine proves it
+                // can reconstruct every coefficient from a bounded snapshot.
+                if(this.replayable && this.history.length>=128 && this.history.length%128===0){
+                    this.restoring=true
+                    return this.dispatch('save','checkpoint-v1').then(bytes=>{
+                        if(bytes instanceof Uint8Array && bytes.length>=128 && bytes.length<=2*1024*1024)
+                            this.remember('load',bytes)
+                        return reply
+                    },()=>reply).finally(()=>{this.restoring=false})
+                }
             }
             return reply
         })

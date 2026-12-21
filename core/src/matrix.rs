@@ -556,6 +556,21 @@ impl Matrix {
         // Scalar expansion and equal shapes can reuse one owned buffer.
         let mut a = a;
         let mut b = b;
+        // A shared grid needs a new buffer. Write the shifted or scaled
+        // coefficients directly rather than copying and then revisiting them.
+        if b.data.len() == 1
+            && a.data.len() >= 128
+            && a.data.shared()
+            && matches!(op, "+" | "-" | "*" | ".*")
+        {
+            let y = b.data[0];
+            a.data = match op {
+                "+" => a.data.iter().map(|&x| x + y).collect(),
+                "-" => a.data.iter().map(|&x| x - y).collect(),
+                _ => a.data.iter().map(|&x| x * y).collect(),
+            };
+            return Ok(a);
+        }
         // Keep the common scaling and addition loops statically dispatched.
         if a.data.len() == 1 && matches!(op, "*" | ".*") {
             let x = a.data[0];
@@ -945,6 +960,21 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
         }
         (_, 1) => {
             if matches!(name, "sin" | "cos") && grid_trig(&mut a, name == "cos") {
+                return Ok(a);
+            }
+            // Static dispatch for samples outside the regular-grid kernel.
+            if matches!(name, "sin" | "cos") && a.data.len() >= 64 {
+                let sine = name == "sin";
+                for x in &mut a.data {
+                    if x.im == 0. && x.re.is_finite() {
+                        *x = Z::from(if sine { x.re.sin() } else { x.re.cos() });
+                    } else {
+                        if x.im == 0. {
+                            x.im = 0.;
+                        }
+                        *x = if sine { x.sin() } else { x.cos() };
+                    }
+                }
                 return Ok(a);
             }
             let f: fn(Z) -> Z = match name {

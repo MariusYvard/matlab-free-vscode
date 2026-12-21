@@ -185,6 +185,8 @@ struct Class<'a> {
 struct Parser<'a> {
     // Loaded file token spans. Only the VS Code resolver opts into private scopes.
     sources: Vec<(usize, usize, &'a str)>,
+    public_routes: Option<&'a str>,
+    imports: Vec<String>,
     cache: &'a mut crate::cache::Cache,
     classes: BTreeMap<&'a str, Class<'a>>,
     loops: usize,
@@ -608,6 +610,34 @@ impl<'a> Parser<'a> {
             name.push_str(self.ident()?);
         }
         Ok(name)
+    }
+
+    fn leading_imports(&mut self) -> Result<usize> {
+        while self.take("\n") {}
+        while self.peek() == "import"
+            && self
+                .t
+                .get(self.at + 1)
+                .is_some_and(|t| t.space && valid_name(t.s))
+        {
+            self.next();
+            let first = self.ident()?;
+            self.expect(".")?;
+            self.at -= 1;
+            let full = self.qualified(first)?;
+            let leaf = full.rsplit('.').next();
+            if self.imports.len() >= 32 || self.imports.iter().any(|s| s.rsplit('.').next() == leaf)
+            {
+                return Err("Import ambigu ou limite de 32 imports atteinte".into());
+            }
+            self.imports.push(full);
+            self.take(";");
+            if self.peek() != "" && self.peek() != "\n" {
+                return Err("Un import explicite par ligne est attendu".into());
+            }
+            while self.take("\n") {}
+        }
+        Ok(self.at)
     }
 
     fn expr(&mut self, min: u8, block: bool) -> Result<V> {
@@ -1250,6 +1280,12 @@ pub(crate) enum Output {
         error: String,
     },
 }
+pub(crate) fn scoped(files: &BTreeMap<String, String>) -> bool {
+    files
+        .get(":")
+        .is_some_and(|s| s.is_empty() || (s.len() <= 65536 && s.starts_with("v2\n")))
+}
+
 pub(crate) fn run(
     src: &str,
     vars: &mut Workspace,
@@ -1258,6 +1294,8 @@ pub(crate) fn run(
 ) -> Result<Output> {
     let mut p = Parser {
         sources: Vec::new(),
+        public_routes: files.get(":").and_then(|s| s.strip_prefix("v2\n")),
+        imports: Vec::new(),
         cache,
         t: lex(src.trim_start_matches('\u{feff}'))?,
         functions: BTreeMap::new(),
@@ -1279,9 +1317,13 @@ pub(crate) fn run(
         layout: None,
     };
     let stop = p.definitions()?;
+    let start_script = p.leading_imports()?;
+    if !p.imports.is_empty() && !p.functions.is_empty() {
+        return Err("Import dans un script avec fonctions locales non pris en charge".into());
+    }
     // Append only validated function bodies. Their token indices share the same
     // table as local functions, but script execution still stops at the original boundary.
-    let scoped = files.get(":").is_some_and(String::is_empty);
+    let scoped = scoped(files);
     if scoped {
         p.sources.push((0, p.t.len(), ""));
     }
@@ -1354,7 +1396,7 @@ pub(crate) fn run(
             return Err(format!("Fonction {name} absente de {name}.m"));
         }
     }
-    p.at = 0;
+    p.at = start_script;
     if let Err(e) = p.block(0, stop) {
         if let Some(name) = p.missing {
             return Ok(Output::Missing {

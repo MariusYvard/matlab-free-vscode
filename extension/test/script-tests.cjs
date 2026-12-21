@@ -174,12 +174,13 @@ test('functiontests • unsupported fixtures, control flow and signatures never 
         'testSuite.m':suite(['testEmpty','% verifyTrue(tc,true)'],['testReturn','return; verifyTrue(tc,true)'],
             ['testOther','verifyTrue(other,true)'],['testHook','tc.verifyThat(true,anything)'],
             ['testBranch','if false','tc.verifyTrue(false)','end'],['testUnsafe','assert=1; tc.verifyTrue(false)'],
-            ['testTol',"verifyEqual(tc,3,4,'RelTol',0.1)"],['testNoChecks','x=1;']),
+            ['testTol',"verifyEqual(tc,3,4,'RelTol',0.1)"],['testTolVector',"verifyEqual(tc,3,4,'RelTol',[0.1 0.1])"],['testNoChecks','x=1;']),
         'testFixture.m':suite(['setupOnce','x=2;'],['setupOnce','x=3;'],['testAccidental','verifyEqual(tc,2,2)']).replace('=testSuite','=testFixture')
     })
     await f.controller.resolveHandler()
     await f.controller.run({},token())
-    assert.equal(f.items.size,9)
+    assert.equal(f.items.size,10)
+    assert.deepEqual(f.events.filter(e=>e[0]==='failed').map(e=>e[1]),['testSuite.m › testTol'])
     assert.equal(f.events.filter(e=>e[0]==='errored').length,9,JSON.stringify(f.events))
     assert.equal(f.events.filter(e=>e[0]==='passed').length,0)
 })
@@ -350,4 +351,47 @@ test('Test Explorer • matching, wrong, absent and unsupported expected errors'
     assert.match(failures[1][2],/Expected error not thrown/)
     assert.match(failures[2][2],/continued/)
     assert.equal(f.events.filter(e=>e[0]==='errored').length,1)
+})
+
+test('Test Explorer • exhaustive parameter pairs, rerun and relative tolerances',async t=>{
+    const name='testTypes052.m'
+    const body=fs.readFileSync(path.resolve(__dirname,'../../examples/tests',name),'utf8')
+    const f=setup(t,{[name]:body})
+    await f.controller.resolveHandler()
+    const list=[...f.items.values()]
+    assert.equal(list.length,5,JSON.stringify(list))
+    assert.deepEqual(list.slice(0,4).map(x=>x.label),['gain=2 #1, offset=-1 #1','gain=2 #1, offset=1 #2',
+        'gain=4 #2, offset=-1 #1','gain=4 #2, offset=1 #2'].map(p=>name+' › calibration ['+p+']'))
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,5,JSON.stringify(f.events))
+    f.events.length=0
+    await f.controller.run({include:[list[2]]},token())
+    assert.deepEqual(f.events.filter(e=>e[0]==='passed').map(e=>e[1]),[list[2].label],JSON.stringify(f.events))
+})
+test('Test Explorer • relative tolerance uses expected magnitude, zero and per-element OR',async t=>{
+    const f=setup(t,{'testSuite.m':suite(
+        ['testExact',"tc.assertEqual([0 -101],[0 -100],'RelTol',0.01);"],
+        ['testUnion',"tc.verifyEqual([0.01 102],[0 100],'RelTol',0.025,'AbsTol',0.02);"],
+        ['testZero',"tc.verifyEqual(0.1,0,'RelTol',2);"],
+        ['testScale',"tc.verifyEqual(111,100,'RelTol',0.1);"],
+        ['testShape',"tc.verifyEqual([1 1],1,'RelTol',1);"],
+        ['testDuplicate',"tc.verifyEqual(1,1,'RelTol',0.1,'RelTol',0.2);"],
+        ['testNegative',"tc.verifyEqual(1,1,'RelTol',-0.1);"]
+    )})
+    await f.controller.resolveHandler()
+    await f.controller.run({},token())
+    assert.equal(f.events.filter(e=>e[0]==='passed').length,2,JSON.stringify(f.events))
+    assert.equal(f.events.filter(e=>e[0]==='failed').length,3,JSON.stringify(f.events))
+    assert.equal(f.events.filter(e=>e[0]==='errored').length,2,JSON.stringify(f.events))
+})
+test('Test Explorer • duplicate, unknown and oversized parameter pairs are rejected at discovery',async t=>{
+    const base=fs.readFileSync(path.resolve(__dirname,'../../examples/tests/testTypes052.m'),'utf8')
+    for(const body of [base.replace('tc,gain,offset','tc,gain,gain'),base.replace('tc,gain,offset','tc,gain,unknown'),
+        base.replace('{2,4}','{'+Array(16).fill(2).join(',')+'}').replace('{-1,1}','{'+Array(9).fill(1).join(',')+'}')]){
+        const f=setup(t,{'testTypes052.m':body})
+        await f.controller.resolveHandler()
+        await f.controller.run({},token())
+        assert.equal(f.events.filter(e=>e[0]==='errored').length,1,JSON.stringify(f.events))
+        assert.ok(!f.events.some(e=>e[0]==='passed'))
+    }
 })

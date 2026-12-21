@@ -170,7 +170,9 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         const row0=page?.row??0,col0=page?.col??0
         if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
             throw Error('MAT · hors limites / out of bounds')
-        let height=Math.min(8,rows-row0),count=Math.min(6,cols-col0)
+        const selection=page?.selection
+        let height=selection?.rows??Math.min(8,rows-row0),count=selection?.cols??Math.min(6,cols-col0)
+        if(height>rows-row0||count>cols-col0)throw invalid()
         let chunk:Buffer|undefined,at=0
         if(layout[1]===0&&!filter){
             // Compact datasets store the payload directly in the layout message.
@@ -192,6 +194,7 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             // Preserve the one-chunk cost of discovery. Explicit requests
             // can span chunks if the complete rectangle fits the budget.
             const needed=Math.ceil((row0%r+height)/r)*Math.ceil((col0%c+count)/c)
+            if(selection&&(needed>256||needed*bytes>chunkBudget))throw Error('MAT_LIMIT')
             if(!page||needed*bytes>chunkBudget){
                 height=Math.min(height,r-row0%r)
                 count=Math.min(count,c-col0%c)
@@ -211,7 +214,9 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
                         block=new DataView(raw.buffer,raw.byteOffset,raw.byteLength)
                         blocks.set(key,block)
                     }
-                    column.push(String(get(block,((j-x)*r+i-y)*width)))
+                    const value=get(block,((j-x)*r+i-y)*width)
+                    if(selection)selection.put(value)
+                    else column.push(String(value))
                 }
                 columns.push(column)
             }
@@ -220,8 +225,11 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             const start=((col0+j)*rows+row0)*width
             const b=chunk?chunk.subarray(start,start+height*width):await load(at+start,height*width)
             const d=new DataView(b.buffer,b.byteOffset,b.byteLength)
-            columns.push(Array.from({length:height},(_,i)=>String(get(d,i*width))))
+            if(selection){
+                for(let i=0;i<height;i++)selection.put(get(d,i*width))
+            }else columns.push(Array.from({length:height},(_,i)=>String(get(d,i*width))))
         }
+        if(selection)return item
         item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')
         return item
     }
@@ -255,12 +263,12 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             const entry=await dataset(name,offset(symbols,pos+8))
             if(!entry)other++
             else{
-                if(!entry.preview)partial=true
+                if(!entry.preview&&!page?.selection?.complete)partial=true
                 entries.push(entry)
             }
         }
     }
     try{await visit(offset(sb,p+56),0)}
-    catch(e){if(e!==limit)throw e;partial=true}
+    catch(e){if(e!==limit)throw e;if(page?.selection)throw Error('MAT_LIMIT');partial=true}
     return {entries,other,partial:partial||other>0}
 }

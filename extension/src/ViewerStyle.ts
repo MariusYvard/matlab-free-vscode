@@ -21,6 +21,14 @@ body:is(.vscode-high-contrast,.vscode-high-contrast-light) {--line:var(--ink);--
 #mat-browser nav{position:sticky;top:0;background:var(--wash);padding:10px 0}
 #mat-browser input,#mat-browser select{background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;max-width:100%}
 #mat-browser input{flex:1;min-width:170px}
+#mat-browser form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:.7em 0}
+#mat-browser form input{min-width:0;width:10em;padding:5px}
+#mat-browser form label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;margin:3px 0;max-width:100%}
+#mat-browser form button{display:inline-flex;height:auto;min-height:30px;padding:5px 10px;border:1px solid var(--line);color:var(--ink)}
+#mat-browser form button:disabled{opacity:.55;cursor:progress}
+#mat-browser form details{flex-basis:100%}
+#mat-browser form summary{cursor:pointer;color:var(--accent)}
+#mat-browser form output:not(:empty){flex-basis:100%;padding:5px 0;font-weight:600}
 #mat-browser article{border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 16px;margin-bottom:12px;overflow-wrap:anywhere}
 #mat-browser small{color:var(--muted)}
 #mat-browser pre{margin:0;padding:8px;background:var(--wash)}
