@@ -19,6 +19,7 @@ const workspace={isTrusted:true,textDocuments:[],getWorkspaceFolder:()=>({uri:ro
             throw Error(u.path)},
         readFile:async u=>Buffer.from(files.get(u.path))
     }}
+workspace.asRelativePath=uri=>uri.path
 const host={workspace,Uri,FileType:{File:1,Directory:2},
     MarkdownString:class{appendCodeblock(text){this.code=text;return this}appendText(help){this.help=help;return this}},
     Hover:class{constructor(contents){this.contents=contents}},
@@ -113,6 +114,7 @@ function providerFixture(){
         async stat(uri){
             if(docs.has(uri.path))return {type:1,size:Buffer.byteLength(docs.get(uri.path))}
             if(uri.path==='/root/@LinkTrap')return {type:66}
+            if(/^\/root\/(models|shared)(\/\+\w+)?$/.test(uri.path)&&[...docs.keys()].some(p=>p.startsWith(uri.path+'/')))return {type:2}
             if(uri.path==='/root/+lab059'||/\/@\w+$/.test(uri.path)&&[...docs.keys()].some(p=>p.startsWith(uri.path+'/')))return {type:2}
             if(['/root/math','/root/alt','/root/+lab','/root/+lab056','/root/+lab/+signal','/root/private','/root/+lab/private'].includes(uri.path))return {type:2}
             if(uri.path==='/root/+link')return {type:66}
@@ -423,19 +425,71 @@ if(process.env.MFV_CLASS_SAMPLES)test('classes • real Chebfun folders and Robo
     for(const [relative,sha] of Object.entries(blobs)){
         const bytes=require('node:fs').readFileSync(path.resolve(process.env.MFV_CLASS_SAMPLES,relative))
         assert.equal(require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),sha)
-        f.put(relative,bytes.toString('utf8'))
+        const library=relative.includes('fun/')?'math/':'alt/'
+        f.put(library+relative,bytes.toString('utf8'))
     }
     for(const name of ['classicfun','deltafun','singfun']){
         const prefix='obj='+name+'();'
-        assert.equal((await f.locate(prefix,name)).uri.path,'/root/@'+name+'/'+name+'.m')
-        assert.equal((await f.locate(prefix+'obj.abs();','abs')).uri.path,'/root/@'+name+'/abs.m')
+        assert.equal((await f.locate(prefix,name)).uri.path,'/root/math/@'+name+'/'+name+'.m')
+        assert.equal((await f.locate(prefix+'obj.abs();','abs')).uri.path,'/root/math/@'+name+'/abs.m')
     }
     const prefix='robot=SerialLink(links);'
-    assert.equal((await f.locate(prefix+'robot.fkine(q);','fkine')).uri.path,'/root/@SerialLink/fkine.m')
+    assert.equal((await f.locate(prefix+'robot.fkine(q);','fkine')).uri.path,'/root/alt/@SerialLink/fkine.m')
     assert.equal((await f.locate(prefix+'x=robot.offset;','offset')).range.line,679)
     assert.equal((await f.locate(prefix+'robot.offset=values;','offset')).range.line,668)
     const inertia=await f.hover('link=Link(); link.I=I3;','I=')
     assert.equal(inertia.contents.help,'set.I(l, v)')
+})
+
+function splitProject(t){
+    const f=classFolderFixture()
+    const project=path.resolve(__dirname,'../../examples/project060')
+    const read=file=>require('node:fs').readFileSync(path.join(project,file),'utf8')
+    const config=JSON.parse(read('project060.code-workspace'))
+    const before=settings.splice(0,settings.length,...config.settings['matlabFree.sourceFolders'])
+    t.after(()=>settings.splice(0,settings.length,...before))
+    const child='models/+lab060/@Gauge060/Gauge060.m'
+    const parent='shared/+sensors060/@Sensor060/'
+    for(const file of [child,parent+'Sensor060.m',parent+'scale.m',parent+'zeroShift.m'])f.put(file,read(file))
+    return {...f,child,parent,main:read('main060.m')}
+}
+test('classes • wildcard constructor, getter, external instance and static methods across configured roots',async t=>{
+    const f=splitProject(t)
+    const prefix='import lab060.*\ngauge = Gauge060(6);\n'
+    assert.equal((await f.locate(prefix,'Gauge060')).uri.path,'/root/'+f.child)
+    assert.ok((await f.complete('import lab060.*\nz=Gau')).includes('Gauge060'))
+    assert.deepEqual(await f.complete(prefix+'gauge.'),['Reading','scale'])
+    assert.deepEqual(await f.complete(prefix+'Gauge060.'),['zeroShift'])
+    const getter=await f.locate(f.main,'Reading')
+    assert.equal(getter.uri.path,'/root/'+f.parent+'Sensor060.m')
+    assert.equal(getter.range.line,8)
+    assert.equal(await f.locate(prefix+'gauge.Reading=2;','Reading'),undefined)
+    assert.equal(await f.locate(prefix+'v=gauge.Raw;','Raw'),undefined)
+    assert.equal((await f.locate(f.main,'scale(')).uri.path,'/root/'+f.parent+'scale.m')
+    assert.equal((await f.locate(f.main,'zeroShift')).uri.path,'/root/'+f.parent+'zeroShift.m')
+    assert.equal((await f.signature(prefix+'gauge.scale(')).signatures[0].label,'output = scale(factor)')
+    assert.equal((await f.hover(f.main,'zeroShift')).contents.help,'Subtract the baseline from the given measurement.')
+    // The execution inventory still only includes ordinary functions.
+    assert.deepEqual(await load('ProjectPath').wildcardNames(f.doc.uri,['lab060']),[])
+    settings.pop()
+    assert.equal(await f.locate(f.main,'scale('),undefined)
+    assert.equal((await f.locate(prefix,'Gauge060')).uri.path,'/root/'+f.child)
+})
+test('classes • wildcard homonyms suppress suggestions, explicit names win and scans stay bounded',async t=>{
+    const f=splitProject(t)
+    f.put('shared/+other/@Gauge060/Gauge060.m','classdef Gauge060\nend')
+    const imports='import lab060.*\nimport other.*\n'
+    const call='obj=Gauge060(6);'
+    assert.equal(await f.locate(imports+call,'Gauge060'),undefined)
+    assert.ok(!(await f.complete(imports+'z=Gau')).includes('Gauge060'))
+    assert.equal((await f.locate(imports+'import lab060.Gauge060\n'+call,'Gauge060')).uri.path,'/root/'+f.child)
+    f.put('shared/+other/@Ghost/Ghost.m','function obj=Ghost()\nend')
+    assert.ok(!(await f.complete('import other.*\nz=Gh')).includes('Ghost'))
+    for(let i=0;i<17;i++)f.put('shared/+other/@C'+i+'/C'+i+'.m','classdef C'+i+'\nend')
+    assert.equal(await f.locate('import other.*\n'+call,'Gauge060'),undefined)
+    workspace.isTrusted=false
+    try{assert.deepEqual(await f.complete('import lab060.*\n'+call+'obj.'),[])}
+    finally{workspace.isTrusted=true}
 })
 
 test('classes • package @folder prioritizes getter and setter bodies and resolves external methods',async()=>{

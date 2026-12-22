@@ -24,6 +24,7 @@ for k = 1:numel(names)
         'imag',imag(total),'fro',norm(double(coefficients)),'norm1',norm(double(A),1));
     fprintf('Verified sparse export %s [%d x %d], nnz %d\n',key,size(A,1),size(A,2),nnz(A));
 end
+report.products = sparse060(S057);
 fid = fopen('sparse059.json','w');
 assert(fid >= 0);
 cleanup = onCleanup(@() fclose(fid));

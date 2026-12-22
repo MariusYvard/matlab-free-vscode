@@ -14,8 +14,29 @@ function load(name){
 const {inspectLargeMat,readSparse}=load('LargeMat')
 const {exportSparse}=load('MatSparseWriter')
 const {sparseStats}=load('MatSparseStats')
+const {parseVector,sparseProduct,denseProduct}=load('MatSparseProduct')
 const folder=path.resolve(__dirname,'../../test/fixtures')
 const golden=path.join(folder,'sparse059')
+async function checkProducts(referenceDir,expected){
+    const file=path.join(referenceDir,'products060.mat')
+    const index=await inspectLargeMat(file)
+    const names=['real060','logical060','complex060','overlap060','compound060']
+    assert.deepEqual(index.entries.map(e=>e.name).sort(),names.sort())
+    for(const entry of index.entries){
+        const A=await readSparse(file,index.source,entry,()=>false)
+        const n=A.shape[1]
+        for(const mode of [0,1]){
+            const text=Array.from({length:n},(_,i)=>(i+1)+(mode?'+'+(n-i)+'i':'')).join(';')
+            const result=sparseProduct(A,parseVector(text,n),'y')
+            const {real,imag}=denseProduct(result)
+            const y=expected[A.name][mode]
+            // All fixtures use exactly representable small integers or quarters.
+            assert.deepEqual([...real],y.re,A.name+' real, mode '+mode)
+            assert.deepEqual([...(imag??new Float64Array(real.length))],y.im,A.name+' imaginary, mode '+mode)
+        }
+    }
+    console.log(2*names.length,'sparse matrix-vector products matched MATLAB')
+}
 async function check(referenceDir,generate=false){
     const ref=referenceDir?JSON.parse(await fs.readFile(path.join(referenceDir,'sparse059.json'),'utf8')):undefined
     const dir=generate?golden:await fs.mkdtemp(path.join(os.tmpdir(),'mfv-059-'))
@@ -45,6 +66,7 @@ async function check(referenceDir,generate=false){
         }
         assert.equal(count,8)
         console.log(count,'sparse CSC exports checked',ref?'against MATLAB':'locally')
+        if(ref)await checkProducts(referenceDir,ref.products)
     }finally{
         if(!generate)await fs.rm(dir,{recursive:true,force:true})
     }

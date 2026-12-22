@@ -2,7 +2,7 @@ import type {SparseColumns} from './HdfSparse'
 
 // Compensate finite additions, preserving IEEE propagation for NaNs and
 // infinities. No implicit zeros are inserted or materialized.
-class Sum {
+export class Sum {
     private value=0
     private correction=0
     add(x:number){

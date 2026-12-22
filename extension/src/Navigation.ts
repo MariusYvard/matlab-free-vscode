@@ -93,7 +93,7 @@ function shadowed(code:string,name:string){
 }
 
 // Only simple leading imports in scripts have a single unambiguous scope.
-async function imports(file:vs.Uri,code:string){
+async function imports(file:vs.Uri,code:string,token:vs.CancellationToken){
     const aliases=new Map<string,string|undefined>()
     if(/^\s*(?:classdef|function)\b/m.test(code))return aliases
     const packages:string[]=[]
@@ -113,7 +113,10 @@ async function imports(file:vs.Uri,code:string){
     if(packages.length){
         const explicit=new Set(aliases.keys())
         try{
-            for(const full of await wildcardNames(file,packages)){
+            for(const full of await wildcardNames(file,packages,async(dir,name)=>{
+                if(token.isCancellationRequested)throw Error('Cancelled')
+                return visibleClassFolder(dir,name)
+            })){
                 const leaf=full.split('.').pop()!
                 if(!explicit.has(leaf))aliases.set(leaf,aliases.has(leaf)?undefined:full)
             }
@@ -231,10 +234,16 @@ async function classFolderSource(dir:vs.Uri,name:string){
     }catch{return}
 }
 
+async function visibleClassFolder(dir:vs.Uri,name:string){
+    const owner=await classFolderSource(dir,name)
+    const cls=owner&&classOutline(owner.source)
+    return cls?.name===name&&constructible(cls)
+}
+
 async function findClass(file:vs.Uri,code:string,path:string,token:vs.CancellationToken){
     if(!projectIdentifier.test(path)||shadowed(code,path.split('.')[0]))return
     if(!path.includes('.')&&code.includes('import')){
-        const aliases=await imports(file,code)
+        const aliases=await imports(file,code,token)
         if(!aliases||aliases.has(path)&&!aliases.get(path))return
         path=aliases.get(path)??path
     }
@@ -360,7 +369,7 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(own.length)return {...own[0],uri:file,at:position(text,own[0].start),source:text,
         primary:defs[0]===own[0]&&/^\s*function\b/.test(code)}
     if(!name.includes('.')&&code.includes('import')){
-        const aliases=await imports(file,code)
+        const aliases=await imports(file,code,token)
         if(!aliases)return
         if(aliases.has(name)){
             const full=aliases.get(name)
@@ -515,7 +524,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!qualifier){
                     for(const fn of declarations(doc.getText()))offer(fn.name,fn.signature,fn.help)
                     const code=mask(doc.getText())
-                    const aliases=await imports(doc.uri,code)
+                    const aliases=await imports(doc.uri,code,token)
                     if(!aliases||token.isCancellationRequested)return [...items.values()]
                     for(const [name,full] of aliases){
                         if(full)offer(name,full)
@@ -543,9 +552,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                         if(type===vs.FileType.Directory&&/^@[A-Za-z]\w{0,62}$/.test(file)&&classBudget>0){
                             classBudget--
                             const name=file.slice(1)
-                            const owner=await classFolderSource(dir,name)
-                            const cls=owner&&classOutline(owner.source)
-                            if(cls?.name===name&&constructible(cls))offer(name,'classdef '+name)
+                            if(await visibleClassFolder(dir,name))offer(name,'classdef '+name)
                         }
                         if(type===vs.FileType.File&&/^[a-zA-Z]\w*\.m$/i.test(file)&&vs.Uri.joinPath(dir,file).toString()!==doc.uri.toString())
                             offer(file.slice(0,-2),workspace.asRelativePath(vs.Uri.joinPath(dir,file)))

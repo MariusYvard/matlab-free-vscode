@@ -98,3 +98,18 @@ test('MAT import • binary transfer into a real Rust session does not overwrite
     assert.deepEqual([...(await session.getMatrix('sliceA')).real],[58,59,60,68,69,70])
     assert.deepEqual([...(await session.getMatrix('original')).real],[42])
 })
+test('MAT 7.3 • only the requested complex product enters the Rust session',async t=>{
+    const {RustSession}=load('RustSession')
+    const session=new RustSession()
+    t.after(()=>session.dispose())
+    const {run}=await read(fixture('data057'),'Z057')
+    const msg={mode:'multiplyInsert',vector:'[1+i;2;3;4;5;6;7]',productDest:'out'}
+    const add=(...args)=>session.insertMatrix(...args)
+    assert.match(await run(msg,add),/Dense result imported/)
+    assert.match(await run({...msg,vector:'ones'},add),/Name already in use/)
+    const result=await session.getMatrix('out')
+    assert.deepEqual([result.rows,result.cols],[10,1])
+    assert.deepEqual([...result.real],[8,15,-4,0,0,0,0,0,0,49])
+    assert.deepEqual([...result.imag],[0,-15,0,0,0,0,0,0,0,-49])
+    assert.equal((await session.call('run','disp(exist(\'Z057\',\'var\'))')).text.trim(),'0')
+})

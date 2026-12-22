@@ -1,11 +1,30 @@
 import {inspectLargeMat,readSparse,type LargeEntry} from './LargeMat'
 import {fitsSelection,MatSelection,maxCols,maxRows,maxCells} from './MatSelection'
-import {exportSparse} from './MatSparseWriter'
+import {exportSparse,writeSparse} from './MatSparseWriter'
 import {sparseStats} from './MatSparseStats'
+import {denseProduct,maxVectorChars,parseVector,productPreview,sparseProduct} from './MatSparseProduct'
 
 const identifier=/^[A-Za-z]\w{0,62}$/
 const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
     'parfor persistent return spmd switch try while true false clear clearvars assert exist').split(' '))
+
+function productControls(entry:LargeEntry,fr:boolean){
+    const [rows,cols]=entry.shape
+    if(cols>65535)return ''
+    const loc=(a:string,b:string)=>fr?a:b
+    const button=(mode:string,label:string)=>'<button type="submit" data-import="'+mode+'" formnovalidate>'+label+'</button> '
+    const example=cols<=8?'['+Array.from({length:cols},(_,i)=>i===0?'1+i':i+1).join('; ')+']':'ones'
+    return '<details><summary>'+loc('Multiplier par un vecteur','Multiply by a vector')+'</summary>'+
+        '<p>'+entry.name+' × x · '+loc('Longueur de x ','Length of x ')+cols+loc('. Exemple ','. Example ')+
+        '<code>'+example+'</code>. '+(cols?loc('Séparez les nombres par des espaces ou utilisez ones pour un vecteur de 1.',
+            'Separate numbers with spaces or use ones for an all-ones vector.'):'')+'</p>'+
+        '<label>x <input type="text" name="vector" maxlength="'+maxVectorChars+'" value="'+(cols?'ones':'[]')+'"></label> '+
+        button('multiply',loc('Aperçu du produit creux','Preview sparse product'))+
+        '<label>'+loc('Nom du résultat','Result name')+' <input type="text" name="productDest" maxlength="63" value="'+
+        entry.name.slice(0,61)+'_x"></label> '+
+        button('multiplySave',loc('Exporter le produit creux (.mat v7.3)','Export sparse product (.mat v7.3)'))+
+        (fitsSelection(rows,1)?button('multiplyInsert',loc('Importer le résultat dense','Import dense result')):'')+'</details>'
+}
 
 export function matImportControls(entry:LargeEntry,fr:boolean){
     if(!identifier.test(entry.name))return ''
@@ -21,7 +40,7 @@ export function matImportControls(entry:LargeEntry,fr:boolean){
     const sparse=entry.kind.startsWith('sparse ')?'<button type="submit" data-import="stats" formnovalidate>'+
         (fr?'Calculer sur la matrice creuse':'Compute sparse statistics')+'</button> '+
         '<button type="submit" data-import="sparse" formnovalidate>'+
-        (fr?'Exporter la variable creuse (.mat v7.3)':'Export sparse variable (.mat v7.3)')+'</button> ':''
+        (fr?'Exporter la variable creuse (.mat v7.3)':'Export sparse variable (.mat v7.3)')+'</button> '+productControls(entry,fr):''
     if(!rows||!cols)return sparse
     return sparse+(sparse?'<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
         '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
@@ -35,7 +54,7 @@ export function matImportControls(entry:LargeEntry,fr:boolean){
             (fr?'Importer toute la variable':'Import entire variable')+'</button>':'')+'</details>'
 }
 
-type Request={mode:unknown,dest:unknown,row:number,col:number,rows:number,cols:number}
+type Request={mode:unknown,dest:unknown,vector?:unknown,productDest?:unknown,row:number,col:number,rows:number,cols:number}
 type Insert=(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64Array)=>Promise<void>
 
 // Neither the file path nor the source variable name comes from the webview.
@@ -49,6 +68,46 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
     if(entry.kind==='cell')return loc('Cellules en lecture seule.','Read-only cells.')
     if(entry.kind==='char')return loc('Caractères en lecture seule.','Read-only characters.')
     const {mode,dest}=msg
+    if(mode==='multiply'||mode==='multiplySave'||mode==='multiplyInsert'){
+        if(!source||!entry.kind.startsWith('sparse ')||!identifier.test(entry.name))return changed
+        const [rows,cols]=entry.shape
+        const name=mode==='multiply'?'y':msg.productDest
+        if(typeof name!=='string'||!identifier.test(name)||reserved.has(name))
+            return loc('Choisissez un nom de variable MATLAB valide.','Choose a valid MATLAB variable name.')
+        if(mode==='multiplyInsert'&&!fitsSelection(rows,1))
+            return loc('Import dense limité à 1–8 192 lignes. Exportez le produit creux.',
+                'Dense import requires 1–8,192 rows. Export the sparse product.')
+        try{
+            const vector=parseVector(msg.vector,cols)
+            const target=mode==='multiplySave'?await chooseFile?.():undefined
+            if(mode==='multiplySave'&&!target)return loc('Export annulé.','Export cancelled.')
+            if(stopped())return cancelled
+            const item=await readSparse(path,source,entry,stopped)
+            const result=sparseProduct(item,vector,name)
+            const preview=productPreview(result)
+            if(target){
+                await writeSparse(result,target,stopped)
+                return loc('Produit creux exporté · ','Sparse product exported · ')+name+' · '+preview
+            }
+            if(mode==='multiplyInsert'){
+                const {real,imag}=denseProduct(result)
+                await insert(name,rows,1,real,imag)
+                return loc('Résultat dense importé · ','Dense result imported · ')+name+' · '+preview
+            }
+            return preview
+        }catch(error){
+            const message=(error as Error).message
+            if(stopped()||message==='Cancelled')return cancelled
+            if(message==='MAT_CHANGED')return changed
+            if(message==='MAT_VECTOR')return loc('Vecteur invalide. Saisissez '+cols+' valeurs finies.',
+                'Invalid vector. Enter '+cols+' finite values.')
+            if(message==='MAT_NONFINITE')return loc('Coefficient ou résultat non fini.','Non-finite coefficient or result.')
+            if(message.includes('MFV_NAME_EXISTS'))return loc('Ce nom existe déjà. Choisissez un autre nom.','Name already in use. Choose another name.')
+            if((error as NodeJS.ErrnoException).code==='EEXIST')return loc('Choisissez un nouveau fichier.','Choose a new file.')
+            return loc('Produit impossible. Vérifiez le format .mat, les droits et les limites de lecture.',
+                'Product failed. Check the .mat extension, permissions and read limits.')
+        }
+    }
     if(mode==='stats'){
         if(!source||!entry.kind.startsWith('sparse ')||!identifier.test(entry.name))return changed
         try{

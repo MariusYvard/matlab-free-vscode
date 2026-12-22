@@ -95,14 +95,14 @@ export async function specialSource(file:Uri,name:string){
     }
 }
 
-// Enumerate direct .m children only. Never return a partial inventory:
-// an omitted homonym could make an ambiguous call look unique.
-export async function wildcardNames(file:Uri,packages:string[]){
+// Execution only sees direct .m children. Read-only navigation can also
+// validate class folders. Never omit a homonym by returning a partial scan.
+export async function wildcardNames(file:Uri,packages:string[],classFolder?:(dir:Uri,name:string)=>Promise<boolean>){
     const invalid=()=>Error('Import générique invalide ou trop grand / Invalid or oversized wildcard import')
     if(packages.length>8||new Set(packages).size!==packages.length||
         packages.some(name=>!projectIdentifier.test(name)||name.split('.').length>4))throw invalid()
     const names=new Set<string>()
-    let remaining=4096
+    let remaining=4096,folders=16
     for(const pkg of packages){
         const dirs=await specialDirs(file,pkg)
         if(!dirs.length)throw Error('Package introuvable / Package not found: '+pkg)
@@ -111,8 +111,12 @@ export async function wildcardNames(file:Uri,packages:string[]){
             remaining-=entries.length
             if(remaining<0)throw invalid()
             for(const [entry,type] of entries){
-                if(type!==FileType.File||!/^([A-Za-z]\w{0,62})\.m$/.test(entry))continue
-                names.add(pkg+'.'+entry.slice(0,-2))
+                if(type===FileType.File&&/^[A-Za-z]\w{0,62}\.m$/.test(entry))names.add(pkg+'.'+entry.slice(0,-2))
+                else if(classFolder&&type===FileType.Directory&&/^@[A-Za-z]\w{0,62}$/.test(entry)){
+                    if(--folders<0)throw invalid()
+                    const name=entry.slice(1)
+                    if(await classFolder(dir,name))names.add(pkg+'.'+name)
+                }
                 if(names.size>256)throw invalid()
             }
         }

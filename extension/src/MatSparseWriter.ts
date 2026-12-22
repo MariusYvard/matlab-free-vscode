@@ -166,6 +166,11 @@ function encode(item:LargeEntry){
 export async function exportSparse(sourcePath:string,source:string,entry:LargeEntry,destination:string,stopped:()=>boolean){
     if(!/\.mat$/i.test(destination)||!entry.kind.startsWith('sparse '))throw Error('MAT_FORMAT')
     const item=await readSparse(sourcePath,source,entry,stopped)
+    return writeSparse(item,destination,stopped)
+}
+
+export async function writeSparse(item:LargeEntry,destination:string,stopped:()=>boolean){
+    if(!/\.mat$/i.test(destination))throw Error('MAT_FORMAT')
     const output=encode(item)
     if(stopped())throw Error('Cancelled')
     await fs.writeFile(destination,output,{flag:'wx'})
