@@ -85,6 +85,50 @@ test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
 })
 
 const cells055=path.resolve(__dirname,'../../test/fixtures/cells055.mat')
+test('MAT 7.3 • paged structure array and billion-row zero sparse without dense expansion',async()=>{
+    const file=path.join(path.dirname(cells055),'arrays057.mat')
+    const index=await inspectLargeMat(file)
+    const [records,zero]=index.entries
+    assert.deepEqual(records.shape,[1,2])
+    assert.equal(records.preview,'{gain single [1×1], signal double [2×3]}\t{gain double [2×3], signal single [1×1]}')
+    const page=await inspectLargeMat(file,undefined,{name:'records',row:0,col:1})
+    assert.equal(page.entries[0].preview,records.preview.split('\t')[1])
+    assert.deepEqual(zero.shape,[1000000000,3])
+    const end=await inspectLargeMat(file,undefined,{name:'zero',row:999999999,col:2})
+    assert.equal(end.entries[0].preview,'0')
+    assert.ok(end.readBytes<8192)
+})
+test('MAT 7.3 • nested structures, sparse real and complex windows, import and source integrity',async()=>{
+    const folder=path.dirname(cells055)
+    await require('./data057.cjs')(folder)
+    const file=path.join(folder,'data057.mat')
+    const index=await inspectLargeMat(file)
+    const entry=name=>index.entries.find(e=>e.name===name)
+    assert.equal(entry('gzip057').preview,entry('S057').preview)
+    assert.equal(entry('L057').kind,'sparse logical')
+    assert.equal(entry('L057').preview.split('\n')[2].split('\t')[0],'1')
+    assert.equal((await inspectLargeMat(file,undefined,{name:'gzip057',row:9,col:6})).entries[0].preview,'7')
+    await assert.rejects(inspectLargeMat(file,undefined,{name:'S057',row:10,col:0}),/bounds/)
+    await assert.rejects(inspectLargeMat(file,undefined,{name:'record057',row:0,col:0,selection:{}}),/preview only/)
+})
+test('MAT 7.3 • invalid CSC and non-monotone row indices fail before import',async()=>{
+    const {inspectHdf}=load('LargeHdf')
+    const raw=await fs.readFile(path.join(path.dirname(cells055),'data057.mat'))
+    for(const [array,index,bad] of [
+        [[0,2,2,3,3,3,3,4],2,1],[[0,2,2,3,3,3,3,4],7,5],[[0,2,1,9],1,0],[[0,2,1,9],1,10]
+    ]){
+        const bytes=Buffer.from(raw)
+        const match=Buffer.alloc(array.length*8)
+        array.forEach((v,i)=>match.writeBigUInt64LE(BigInt(v),8*i))
+        for(let pos=bytes.indexOf(match);pos>=0;pos=bytes.indexOf(match,pos+match.length))
+            bytes.writeBigUInt64LE(BigInt(bad),pos+8*index)
+        let writes=0
+        const selection={rows:3,cols:3,put(){writes++}}
+        await assert.rejects(inspectHdf(async(at,len)=>bytes.subarray(at,at+len),bytes.length,
+            {name:'S057',row:0,col:0,selection}),/sparse indices/)
+        assert.equal(writes,0)
+    }
+})
 test('MAT 7.3 • nested gzip cells, shared targets, cycle, UTF-16 pagination and no implicit import',async()=>{
     const file=path.resolve(__dirname,'../../test/fixtures/nested056.mat')
     const {matImportControls,handleMatImport}=load('MatImport')

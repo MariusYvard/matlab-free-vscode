@@ -10,6 +10,12 @@
 
 ## English
 
+### 0.57.0 · Change a value while paused
+
+Set a breakpoint on the result line of [debug057.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug057.m). In the debugger's Variables view, set `gain` to 10 and A's (2,1) element to `-4.5`. Step once to get 5.5. Only finite real doubles in the active frame can be edited. The source file stays intact.
+
+Preview selected MAT v7.3 structures and sparse arrays. Inspect a shifted multirate feedback loop or the energy balance of a [series RLC circuit](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/rlc057.mdl). [Limits and examples](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-057.md).
+
 ### 0.56.0 · Inspect and resume
 
 Open a numeric matrix in Variables. Enter a one-based row and column, then select **Go to cell** to jump across pages. Follow simple inherited public methods with F12 and run tests using `verifyLength` or `assertLength`. Mixed checkpoints now restore through the native pipe. Interactive recovery needs a complete journal. A change to either matrix operand may trigger a partial or full product.
@@ -115,6 +121,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.57.0 · Modifier une valeur à l’arrêt
+
+Placez un point d’arrêt sur le calcul de `result` dans [debug057.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug057.m). Dans les variables du débogueur, passez `gain` à 10 et la cellule (2,1) de A à `-4.5`. Un pas donne 5,5. Seuls les doubles réels finis de la trame active sont modifiables. Le fichier reste intact.
+
+Consultez des structures et matrices creuses MAT v7.3, essayez une boucle à deux périodes décalées ou inspectez le bilan énergétique d’un [circuit RLC série](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/rlc057.mdl). [Limites et exemples](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-057.md).
 
 ### 0.56.0 · Inspecter et reprendre
 

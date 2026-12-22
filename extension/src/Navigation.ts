@@ -232,10 +232,24 @@ async function instanceOf(file:vs.Uri,code:string,variable:string,cursor:number,
     const before=code.slice(0,cursor)
     if(/\b(?:function|classdef|if|while|for|parfor|switch|try|spmd|clear|clearvars|load|eval|assignin|run|global|persistent)\b/.test(before))return
     const assignment=new RegExp('(?:^|[;\\n])\\s*'+variable+
-        '\\s*=\\s*([A-Za-z]\\w*(?:\\.[A-Za-z]\\w*){0,4})[ \\t]*\\([^();\\r\\n]*\\)[ \\t]*(?=[;\\r\\n])')
+        '\\s*=\\s*([A-Za-z]\\w*(?:\\.[A-Za-z]\\w*){0,4})[ \\t]*\\(')
     const match=assignment.exec(before)
     if(!match||match[1].split('.')[0]===variable)return
-    const rest=before.slice(0,match.index)+'\n'+before.slice(match.index+match[0].length)
+    // Balance nested constructor arguments in masked code. A second call,
+    // indexing, arithmetic or field access on the result changes its type.
+    const start=match.index+match[0].length
+    const stack=[')']
+    let end=start
+    while(end<before.length&&stack.length){
+        const c=before[end++]
+        if(c==='\n'||c==='\r'||end-start>4096||stack.length>32)return
+        const opening='([{'.indexOf(c)
+        if(opening>=0)stack.push(')]}'[opening])
+        else if(')]}'.includes(c)&&stack.pop()!==c)return
+        else if(c===';'&&!stack.includes(']')&&!stack.includes('}'))return
+    }
+    if(stack.length||!/^\s*[;\r\n]/.test(before.slice(end)))return
+    const rest=before.slice(0,match.index)+'\n'+before.slice(end)
     if(shadowed(rest,variable))return
     return findClass(file,code,match[1],token)
 }

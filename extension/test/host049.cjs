@@ -17,9 +17,16 @@ exports.run=async function(){
     const bp=new v.SourceBreakpoint(new v.Location(doc.uri,new v.Position(2,0)),true,'k == 2')
     debug.addBreakpoints([bp])
     const events=[]
-    const tracker=debug.registerDebugAdapterTrackerFactory('matlab-free',{createDebugAdapterTracker:()=>({
-        onDidSendMessage(e){if(e.type==='event')events.push(e)}
-    })})
+    let session
+    const tracker=debug.registerDebugAdapterTrackerFactory('matlab-free',{createDebugAdapterTracker:target=>{
+        session=target
+        return {
+        onDidSendMessage(e){
+                if(e.type==='event')events.push(e)
+                if(e.type==='response')console.log('DAP',e.request_seq,e.command,e.success)
+            }
+        }
+    }})
     const wait=async(kind,n=1)=>{
         for(let i=0;i<500;i++){
             const result=events.filter(e=>e.event===kind)
@@ -31,7 +38,8 @@ exports.run=async function(){
     try{
         assert.ok(await commands.executeCommand('matlab-free.debugFile'))
         await wait('stopped')
-        const s=debug.activeDebugSession
+        const s=session
+        assert.ok(s)
         let n=1
         async function go(action,line,depth){
             await s.customRequest(action,{threadId:1})

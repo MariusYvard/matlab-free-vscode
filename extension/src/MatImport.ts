@@ -7,6 +7,7 @@ const reserved=new Set(('break case catch classdef continue else elseif end for 
 
 export function matImportControls(entry:LargeEntry,fr:boolean){
     if(!identifier.test(entry.name))return ''
+    if(entry.kind==='struct')return '<small>'+(fr?'Champs de structure en lecture seule.':'Read-only structure fields.')+'</small>'
     if(entry.kind==='char')return '<small>'+(fr?'Unités UTF-16 en lecture seule.':'Read-only UTF-16 code units.')+'</small>'
     if(entry.kind==='cell')return '<small>'+(fr
         ?'Type et dimensions par cellule. Aperçu uniquement. ∅ référence nulle, ? format inconnu, … limite atteinte.'
@@ -15,7 +16,8 @@ export function matImportControls(entry:LargeEntry,fr:boolean){
     const target=entry.name.slice(0,57)+'_slice'
     const field=(name:string,max:number,value:number,title:string)=>
         '<label>'+title+' <input type="number" name="'+name+'" value="'+value+'" min="1" max="'+max+'" step="1"></label> '
-    return '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
+    return (entry.kind.startsWith('sparse ')?'<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
+        '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
         '<p>'+(fr?'Depuis la ligne et la colonne indiquées ci-dessus. Maximum ':'Start at the row and column above. Limit ')+
         maxCells+(fr?' cellules. Le nom doit être libre.':' cells. Choose an unused name.')+'</p>'+
         field('rows',Math.min(maxRows,rows),Math.min(8,rows),fr?'Lignes':'Rows')+
@@ -36,6 +38,7 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
     const cancelled=loc('Import annulé. Ouvrez un dossier de confiance.','Import cancelled. Open a trusted folder.')
     const changed=loc('Fichier modifié. Rechargez la vue.','File changed. Reload this view.')
     if(stopped())return cancelled
+    if(entry.kind==='struct')return loc('Structure en lecture seule.','Read-only structure.')
     if(entry.kind==='cell')return loc('Cellules en lecture seule.','Read-only cells.')
     if(entry.kind==='char')return loc('Caractères en lecture seule.','Read-only characters.')
     const {mode,dest}=msg

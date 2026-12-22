@@ -38,6 +38,15 @@ impl Plan {
         self.fft.process_with_scratch(data, &mut self.scratch);
     }
 
+    fn read_into(&mut self, src: &[Z], dst: &mut [Z]) {
+        let need = self.fft.get_immutable_scratch_len();
+        if self.scratch.len() < need {
+            self.scratch.resize(need, Z::default());
+        }
+        self.fft
+            .process_immutable_with_scratch(src, dst, &mut self.scratch);
+    }
+
     fn batch(&mut self, data: &mut [Z]) {
         // Never split a lane. Independent groups share the read-only plan.
         #[cfg(not(target_arch = "wasm32"))]
@@ -244,6 +253,13 @@ fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
                             [row[0], row[1], row[2], row[3]];
                     }
                     plan.fft.process_with_scratch(lane, &mut plan.scratch);
+                    // Normalize while the compact lanes are hot, before
+                    // scattering them into a potentially much larger page.
+                    if inverse {
+                        for z in lane.iter_mut() {
+                            *z /= n as f64;
+                        }
+                    }
                     for (k, row) in page[j..].chunks_mut(stride).enumerate() {
                         [row[0], row[1], row[2], row[3]] =
                             [lane[k], lane[n + k], lane[2 * n + k], lane[3 * n + k]];
@@ -256,13 +272,13 @@ fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
                     }
                     plan.fft.process_with_scratch(single, &mut plan.scratch);
                     for (dst, src) in page[j..].iter_mut().step_by(stride).zip(single.iter()) {
-                        *dst = *src;
+                        *dst = if inverse { *src / n as f64 } else { *src };
                     }
                 }
             }
         }
     });
-    if inverse {
+    if inverse && stride == 1 {
         for z in data {
             *z /= n as f64;
         }
@@ -339,14 +355,7 @@ fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
 // when alternating real, complex and inverse transforms.
 fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
     let mut out = vec![Z::default(); src.len()];
-    with_plan(n, inverse, |plan| {
-        let need = plan.fft.get_immutable_scratch_len();
-        if need > plan.scratch.len() {
-            plan.scratch.resize(need, Z::default());
-        }
-        plan.fft
-            .process_immutable_with_scratch(src, &mut out, &mut plan.scratch);
-    });
+    with_plan(n, inverse, |plan| plan.read_into(src, &mut out));
     if inverse {
         for z in &mut out {
             *z /= n as f64;
@@ -364,7 +373,11 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         return None;
     }
     let real = !inverse && n.is_multiple_of(2) && !input.complex();
-    let immutable = !cfg!(target_arch = "aarch64") && n % 2 == 1;
+    // At 1024 points copying a complex vector already moves 16 KiB.
+    // The power-of-two plans can take immutable input directly, including
+    // NEON. Keep the existing odd-length policy separate.
+    let immutable =
+        (n.is_power_of_two() && n >= 1024) || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
     let mut out = match spare {
         Some(m) if m.data.len() == n && !m.data.shared() => m,
         // Without a spare, pack directly into a growing vector as before.
@@ -393,14 +406,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
             *dst = src.conj();
         }
     } else if immutable {
-        with_plan(n, inverse, |p| {
-            let need = p.fft.get_immutable_scratch_len();
-            if p.scratch.len() < need {
-                p.scratch.resize(need, Z::default());
-            }
-            p.fft
-                .process_immutable_with_scratch(&input.data, &mut out.data, &mut p.scratch);
-        });
+        with_plan(n, inverse, |p| p.read_into(&input.data, &mut out.data));
     } else {
         out.data.copy_from_slice(&input.data);
         with_plan(n, inverse, |p| p.run(&mut out.data));
@@ -554,6 +560,55 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn identical(a: &[Z], b: &[Z]) {
+        assert_eq!(a.len(), b.len());
+        for (i, (x, y)) in a.iter().zip(b).enumerate() {
+            assert_eq!(x.re.to_bits(), y.re.to_bits(), "real bin {i}");
+            assert_eq!(x.im.to_bits(), y.im.to_bits(), "imaginary bin {i}");
+        }
+    }
+
+    #[test]
+    fn power_of_two_immutable_matches_in_place_bits() {
+        for n in [1024, 2048, 4096, 8192, 16384, 32768] {
+            let x = Matrix::new(1, n, |_, j| {
+                Z::new((j as f64 / 31.).sin(), (j as f64 / 17.).cos())
+            })
+            .unwrap();
+            let saved = x.data.to_vec();
+            let mut spare = None;
+            for inverse in [false, true, false] {
+                let mut reference = saved.clone();
+                axis(&mut reference, 1, n, inverse);
+                let out = vector(&x, inverse, spare).unwrap();
+                identical(&out.data, &reference);
+                identical(&x.data, &saved);
+                spare = Some(out);
+            }
+        }
+    }
+
+    #[test]
+    fn strided_inverse_preserves_division_order_across_pages() {
+        for (step, n) in [(2, 17), (4, 64), (7, 31), (11, 4097)] {
+            let mut data: Vec<_> = (0..step * n * 2)
+                .map(|j| Z::new((j % 31) as f64, (j % 17) as f64))
+                .collect();
+            let mut expected = data.clone();
+            for page in expected.chunks_exact_mut(step * n) {
+                for j in 0..step {
+                    let mut line: Vec<_> = page[j..].iter().step_by(step).copied().collect();
+                    axis(&mut line, 1, n, true);
+                    for (dst, v) in page[j..].iter_mut().step_by(step).zip(line) {
+                        *dst = v;
+                    }
+                }
+            }
+            axis(&mut data, step, n, true);
+            identical(&data, &expected);
+        }
+    }
     #[test]
     fn grouped_rows_and_tail_match_dft_on_each_page() {
         for stride in [1, 3, 4, 7, 8, 11] {

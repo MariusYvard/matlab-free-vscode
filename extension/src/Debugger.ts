@@ -11,6 +11,7 @@ import { assignment, directCall, localFunction, type Procedure } from './DebugFu
 import { mask } from './CompatibilityScan'
 import { projectIdentifier, readSource } from './ProjectPath'
 import { breakpoint, type Breakpoint, type Read } from './DebugCondition'
+import { maxEditCells, parseCellNumber } from './MatrixWindow'
 
 const inspectionBudget=4*1024*1024
 const expandable=(v:WorkspaceVar)=>['double','complex double'].includes(v.class)&&
@@ -123,6 +124,9 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private failed=false
     private exception?:string
     private reference=1000000
+    private editing=false
+    private revision=0
+    private invalidation=false
     private readonly children=new Map<number,{frame:Frame,v:WorkspaceVar}>()
     private readonly references=new Map<WorkspaceVar,number>()
     private panel?:vscode.WebviewPanel
@@ -134,7 +138,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
             line:frame.steps[Math.min(frame.pc,frame.steps.length-1)]?.line??1,column:1}
     }
     private get location(){return this.where(this.current)}
-    private referenceFor(frame:Frame,v:WorkspaceVar){
+    private referenceFor(frame:Frame,v:WorkspaceVar,revision:number){
+        if(this.revision!==revision||this.state!=='stopped')return {variablesReference:0}
         if(!expandable(v))return {variablesReference:0}
         let ref=this.references.get(v)
         if(!ref){
@@ -145,6 +150,31 @@ export class ScriptDebugger implements vscode.DebugAdapter {
         const [rows,cols]=v.size.split(' × ').map(Number)
         return {variablesReference:ref,indexedVariables:rows*cols}
     }
+    // DAP variable values are literals, never MATLAB source. Writes go through
+    // the same guarded binary transaction as edits in the Variables panel.
+    private async setVariable(ref:number,name:string,text:string){
+        const value=parseCellNumber(text)
+        const frame=this.current
+        const child=this.children.get(ref)
+        const cell=child&&typeof name==='string'&&/^\(([1-9]\d{0,7}),([1-9]\d{0,7})\)$/.exec(name)
+        const v=child?.v??frame.vars.find(item=>item.name===name)
+        const active=()=>this.state==='stopped'&&!this.failed&&vscode.workspace.isTrusted&&
+            this.current===frame&&!this.changed()
+        if(!active()||this.editing||value===undefined||!v||v.class!=='double'||v.bytes>maxEditCells*8||
+            (child?child.frame!==frame||!cell:ref!==frame.id||v.size!=='1 × 1')){
+            throw Error(local('Sélectionnez un double réel dans la trame active et saisissez un nombre fini.',
+                'Select a real double in the active frame and enter a finite number.'))
+        }
+        this.editing=true
+        try{
+            const before=await frame.engine.getMatrix(v.name)
+            await frame.engine.editCell(v.name,before,cell?Number(cell[1])-1:0,cell?Number(cell[2])-1:0,value,active)
+            this.revision++
+            frame.previews.delete(v.name)
+            return {value:Object.is(value,-0)?'-0':String(value),type:'double',variablesReference:0}
+        }finally{this.editing=false}
+    }
+
     // One binary read per matrix per expression, even inside a log template.
     private reader(frame:Frame):Read{
         const values=new Map<string,Awaited<ReturnType<RustSession['getMatrix']>>>()
@@ -502,6 +532,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     }
 
     private async run(mode:string,checkEntry=false){
+        this.revision++
         this.children.clear()
         this.references.clear()
         const depth=this.frames.length
@@ -559,12 +590,15 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private ended(){return this.state==='ended'}
     async handleMessage(req:Request) {
         const a=req.arguments??{}
+        const revision=this.revision
         const reply=(body:object={},message?:string)=>this.send({type:'response',request_seq:req.seq,
             command:req.command,success:!message,message,body})
         try{
             switch(req.command){
                 case 'initialize':
+                    this.invalidation=a.supportsInvalidatedEvent===true
                     return reply({supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
+                        supportsSetVariable:true,
                         supportsEvaluateForHovers:true,supportsConditionalBreakpoints:true,
                         supportsHitConditionalBreakpoints:true,supportsLogPoints:true,supportsExceptionInfoRequest:true,
                         supportsBreakpointLocationsRequest:true})
@@ -643,6 +677,12 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                         name:frame.fn?local('Variables locales','Local variables'):local('Variables du script','Script variables'),
                         variablesReference:frame.id,expensive:false,namedVariables:frame.vars.length}]})
                 }
+                case 'setVariable':{
+                    const changed=await this.setVariable(a.variablesReference,a.name,a.value)
+                    reply(changed)
+                    if(this.invalidation&&!this.ended())this.event('invalidated',{areas:['variables'],stackFrameId:this.current.id})
+                    return
+                }
                 case 'variables':{
                     const child=this.children.get(a.variablesReference)
                     if(child&&this.state==='stopped'){
@@ -664,7 +704,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     const start=a.start??0, vars=frame.vars.slice(start,a.count?start+a.count:undefined)
                     const variables=await Promise.all(vars.map(async(v,i)=>({
                         name:v.name,type:v.class,value:i<64?await this.preview(v,frame):v.size+' '+v.class,
-                        ...this.referenceFor(frame,v),evaluateName:v.name
+                        ...this.referenceFor(frame,v,revision),evaluateName:v.name
                     })))
                     return reply({variables})
                 }
@@ -672,7 +712,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                     const frame=this.frames.find(f=>f.id===(a.frameId??this.current.id))
                     if(!frame||this.state!=='stopped')throw Error(local('Aucun arrêt actif','Not paused'))
                     const v=frame.vars.find(v=>v.name===a.expression?.trim())
-                    if(v)return reply({result:await this.preview(v,frame),type:v.class,...this.referenceFor(frame,v)})
+                    if(v)return reply({result:await this.preview(v,frame),type:v.class,...this.referenceFor(frame,v,revision)})
                     if(typeof a.expression==='string'){
                         const section=await this.section(frame,a.expression.trim())
                         if(section)return reply(section)
@@ -686,6 +726,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
                 }
                 case 'pause':this.pause=true;return reply()
                 case 'next':case 'continue':case 'stepIn':case 'stepOut':
+                    if(this.editing)throw Error(local('Modification en cours','Variable edit in progress'))
                     if(this.state!=='stopped')throw Error(local('Aucun arrêt actif','Not paused'))
                     reply({allThreadsContinued:true})
                     if(this.failed)return this.finish()

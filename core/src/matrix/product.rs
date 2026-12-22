@@ -60,17 +60,50 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
     diff == 0
 }
 
+const WIDTH: usize = 8;
+
+struct Columns {
+    indices: [usize; WIDTH],
+    count: usize,
+}
+
+impl Columns {
+    fn panel(&self, b: &Matrix, rows: usize) -> nalgebra::DMatrix<f64> {
+        // Native nalgebra may switch to a different reduction for narrow
+        // panels. The portable 4x4 kernel uses the same dot product at 4.
+        let width = if cfg!(all(target_arch = "wasm32", target_feature = "simd128"))
+            && self.count <= 4
+            && rows.is_multiple_of(4)
+        {
+            4
+        } else {
+            WIDTH
+        };
+        let mut values = Vec::with_capacity(width * b.rows);
+        for &j in &self.indices[..self.count] {
+            let col = &b.data[j * b.rows..(j + 1) * b.rows];
+            values.extend(col.iter().map(|z| z.re));
+        }
+        values.resize(width * b.rows, 0.);
+        nalgebra::DMatrix::from_vec(b.rows, width, values)
+    }
+
+    fn scatter(&self, out: &mut Matrix, updates: &nalgebra::DMatrix<f64>) {
+        let dst = out.data.as_mut_slice();
+        for (&j, col) in self.indices[..self.count].iter().zip(updates.column_iter()) {
+            for (z, &v) in dst[j * out.rows..(j + 1) * out.rows]
+                .iter_mut()
+                .zip(col.iter())
+            {
+                *z = Z::from(v);
+            }
+        }
+    }
+}
+
 impl Matrix {
-    // When A is the same live snapshot, only changed columns of B affect
-    // A*B. Pad a small selection to a full panel for the standard kernels.
-    pub(crate) fn refresh_columns(
-        &self,
-        old: &Self,
-        b: &Self,
-        out: &mut Self,
-        packed: &mut Option<nalgebra::DMatrix<f64>>,
-    ) -> bool {
-        const WIDTH: usize = 8;
+    // Locate and validate the changes before touching either cache.
+    fn changed_columns(&self, old: &Self, b: &Self, out: &Self) -> Option<Columns> {
         if self.rows < 64
             || self.cols < 32
             || self.cols != b.rows
@@ -80,7 +113,7 @@ impl Matrix {
             || (old.rows, old.cols, old.logical) != (b.rows, b.cols, b.logical)
             || (out.rows, out.cols) != (self.rows, b.cols)
         {
-            return false;
+            return None;
         }
         let mut cols = [0; WIDTH];
         let mut used = 0;
@@ -98,36 +131,72 @@ impl Matrix {
             {
                 continue;
             }
-            // A cached panel certifies the unchanged left operand and all
-            // columns of old. Check every changed column before any write.
             if used == WIDTH || x.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
-                return false;
+                return None;
             }
             cols[used] = j;
             used += 1;
         }
-        // A nonfinite element can switch multiplication to complex arithmetic
-        // globally, even for an untouched column. Check before writing.
-        if used == 0
-            || (packed.is_none()
-                && self
-                    .data
-                    .iter()
-                    .chain(&old.data)
-                    .any(|z| z.im != 0. || !z.re.is_finite()))
+        (used > 0).then_some(Columns {
+            indices: cols,
+            count: used,
+        })
+    }
+
+    pub(crate) fn refresh_columns(
+        &self,
+        old: &Self,
+        b: &Self,
+        out: &mut Self,
+        packed: &mut Option<nalgebra::DMatrix<f64>>,
+    ) -> bool {
+        let Some(changes) = self.changed_columns(old, b, out) else {
+            return false;
+        };
+        // A cached panel certifies the unchanged left operand and all
+        // columns of old. Nonfinite values can affect even untouched dots.
+        if packed.is_none()
+            && self
+                .data
+                .iter()
+                .chain(&old.data)
+                .any(|z| z.im != 0. || !z.re.is_finite())
         {
             return false;
         }
-        let panel = nalgebra::DMatrix::from_fn(b.rows, WIDTH, |i, j| b.get(i, cols[j]).re);
+        let panel = changes.panel(b, self.rows);
         let updates = real_product(packed.get_or_insert_with(|| self.packed()), &panel);
-        let dst = out.data.as_mut_slice();
-        for (&j, col) in cols[..used].iter().zip(updates.column_iter()) {
-            for (z, &v) in dst[j * self.rows..(j + 1) * self.rows]
-                .iter_mut()
-                .zip(col.iter())
-            {
-                *z = Z::from(v);
-            }
+        changes.scatter(out, &updates);
+        true
+    }
+
+    pub(crate) fn refresh_both(
+        &self,
+        old_left: &Self,
+        old_right: &Self,
+        right: &Self,
+        out: &mut Self,
+        packed_right: &mut Option<nalgebra::DMatrix<f64>>,
+    ) -> bool {
+        let Some(changes) = self.changed_columns(old_right, right, out) else {
+            return false;
+        };
+        // First update rows using the OLD right operand. Its packed form
+        // is still valid. All rejection paths precede the first write.
+        if !self.refresh_product(old_left, old_right, out, packed_right) {
+            return false;
+        }
+        // Now replace whole columns using the NEW left operand, including
+        // every intersection. Patch only these columns of the prepared RHS.
+        let panel = changes.panel(right, self.rows);
+        let updates = real_product(&self.packed(), &panel);
+        changes.scatter(out, &updates);
+        let packed = packed_right.as_mut().expect("successful row refresh");
+        for (&j, col) in changes.indices[..changes.count]
+            .iter()
+            .zip(panel.column_iter())
+        {
+            packed.column_mut(j).copy_from(&col);
         }
         true
     }

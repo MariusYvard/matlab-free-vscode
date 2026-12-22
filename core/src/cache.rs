@@ -195,23 +195,17 @@ impl Cache {
                                         self.packed_right = None;
                                         return Ok(result.clone());
                                     }
-                                } else {
-                                    // First replace entire columns with X*Y_new.
-                                    // Then replace any dirty rows, including their
-                                    // intersections, using the same new RHS. Work
-                                    // on a detached snapshot until both succeed.
-                                    let mut next = previous.clone();
-                                    let mut packed = None;
-                                    if x.refresh_columns(right, y, &mut next, &mut None)
-                                        && x.refresh_product(left, y, &mut next, &mut packed)
-                                    {
-                                        *previous = next;
-                                        *left = x.clone();
-                                        *right = y.clone();
-                                        self.packed_left = None;
-                                        self.packed_right = packed;
-                                        return Ok(result.clone());
-                                    }
+                                } else if x.refresh_both(
+                                    left,
+                                    right,
+                                    y,
+                                    previous,
+                                    &mut self.packed_right,
+                                ) {
+                                    *left = x.clone();
+                                    *right = y.clone();
+                                    self.packed_left = None;
+                                    return Ok(result.clone());
                                 }
                             }
                         }
@@ -286,6 +280,51 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_edits_preserve_verified_rhs_even_on_rejection() {
+        let mut a = Matrix::new(160, 96, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
+        let mut b = Matrix::new(96, 80, |i, j| ((i + j * 7) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let compute = |c: &mut Cache, x: &Matrix, y: &Matrix| {
+            c.binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        let saved = compute(&mut cache, &a, &b);
+        let original = a.clone().binary("*", b.clone()).unwrap();
+        let mut addr = None;
+        for count in [1, 3, 4, 5, 8, 2] {
+            a.data[159 + 95 * 160].re -= 1.;
+            for j in 0..count {
+                b.data[95 + (79 - 7 * j) * 96].re += 0.125;
+            }
+            let result = compute(&mut cache, &a, &b);
+            assert!(same(&result, &a.clone().binary("*", b.clone()).unwrap()));
+            let rhs = cache.packed_right.as_ref().unwrap();
+            assert_eq!(
+                rhs.as_slice(),
+                b.data.iter().map(|z| z.re).collect::<Vec<_>>()
+            );
+            assert_eq!(*addr.get_or_insert(rhs.as_ptr()), rhs.as_ptr());
+            let mut invalid = a.clone();
+            invalid.data[159 + 95 * 160].im = 2.;
+            let mut proposed = b.clone();
+            proposed.data[0].re = -1.;
+            let mut out = result.clone();
+            let before = cache.packed_right.clone();
+            assert!(!invalid.refresh_both(&a, &b, &proposed, &mut out, &mut cache.packed_right));
+            assert!(same(&out, &result));
+            assert_eq!(before, cache.packed_right);
+            proposed.data[0].re = f64::NAN;
+            assert!(!a.refresh_both(&a, &b, &proposed, &mut out, &mut cache.packed_right));
+            assert!(same(&out, &result));
+            assert_eq!(before, cache.packed_right);
+        }
+        assert!(same(&saved, &original));
+    }
+
     #[test]
     fn prepared_left_is_invalidated_by_row_edits_and_nonfinite_columns() {
         let mut a = Matrix::new(96, 128, |i, j| ((i + j * 7) as f64).sin()).unwrap();

@@ -48,9 +48,13 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
     if (native?.stopped) recover('Interruption du moteur natif, session rejouée')
     if (operation === 'runtime') return { result: { engine: native ? 'native' : 'wasm', reason } }
     if (native) {
-        const input = encode(operation, data)
+        // Write short UTF-8 sources directly into the pipe frame. Keep the
+        // immutable text for replay, charging the journal for its wire length.
+        const input = typeof data==='string' && data.length<=4096 && (operation==='run'||operation==='projectSource'||
+            operation==='chartSource') ? data : encode(operation,data)
+        const length=typeof input==='string'?Buffer.byteLength(input):input.length
         const mutates = changes.has(operation)
-        if (mutates && (size + input.length > 32 * 1024 * 1024 || journal.length >= 1024)) {
+        if (mutates && (size + length > 32 * 1024 * 1024 || journal.length >= 1024)) {
             recover('Limite du journal de session atteinte')
         } else {
             try {
@@ -60,9 +64,9 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
                     if(action!=='append') journal.length = size = 0
                     if(action!=='clear') {
                         // The message port already cloned incoming byte arrays.
-                        const owned = input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length
+                        const owned = typeof input==='string'||input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length
                         journal.push({operation, data: owned || typeof data === 'string' ? input : Uint8Array.from(input)})
-                        size += input.length
+                        size += length
                     }
                 }
                 return reply

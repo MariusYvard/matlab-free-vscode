@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.56.0",
+  "version": "0.57.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -128,6 +128,7 @@
       {"command":"matlab-free.analyzeFolder","title":"%command.analyzeFolder%"},
       {"command":"matlab-free.debugFile","title":"%command.debugFile%","icon":"$(debug-alt)"},
       {"command":"matlab-free.openFile","title":"%command.openFile%"},
+      {"command":"matlab-free.browseMat","title":"%command.browseMat%"},
       {"command":"matlab-free.runtime","title":"%command.runtime%"},
       {"command":"matlab-free.inspectBinary","title":"%command.inspectBinary%"},
       {"command":"matlab-free.previewApp","title":"%command.previewApp%"},
@@ -318,6 +319,11 @@
           "command": "matlab-free.editDiagram",
           "when": "resourceExtname == .mdl",
           "group": "navigation"
+        },
+        {
+          "command": "matlab-free.browseMat",
+          "when": "resourceExtname =~ /^\\.mat$/i",
+          "group": "navigation@2"
         },
         {
           "command": "matlab-free.openMat",

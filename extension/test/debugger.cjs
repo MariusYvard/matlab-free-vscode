@@ -506,6 +506,39 @@ test('Sibling conditional breakpoint uses local arguments and preserves ignored 
     assert.deepEqual((await send('variables',{variablesReference:1})).variables.map(v=>v.name).sort(),['a','x','z'])
 })
 
+test('0.57 • paused variable writes use numeric literals, invalidate previews and resume with the new data',async t=>{
+    const {dap,events,send,request,host,doc}=setup('x=2;\nA=[1 2;3 4];\ny=x+A(2,1);\ndisp(y)')
+    t.after(()=>dap.dispose())
+    assert.ok((await send('initialize',{supportsInvalidatedEvent:true})).supportsSetVariable)
+    await send('launch',{program:file})
+    await send('setBreakpoints',{source:{path:file},breakpoints:[{line:3},{line:4}]})
+    await send('configurationDone')
+    await send('continue')
+    const read=async expression=>(await send('evaluate',{expression})).result
+    const r=(await send('evaluate',{expression:'A'})).variablesReference
+    assert.ok(r)
+    assert.equal(await read('x'),'2')
+    const edit=(variablesReference,name,value)=>request('setVariable',{variablesReference,name,value})
+    for(const args of [[1,'x','1;clear'],[1,'x','NaN'],[1,'x','1e3000'],[1,'A','0'],[r,'(1,3)','0'],[r,'(0,1)','0']])
+        assert.equal((await edit(...args)).success,false)
+    host.workspace.isTrusted=false
+    assert.equal((await edit(1,'x','10')).success,false)
+    host.workspace.isTrusted=true
+    assert.equal((await edit(1,'x','1e1')).body.value,'10')
+    assert.equal(await read('x'),'10')
+    const write=edit(r,'(2,1)','-4.5')
+    assert.equal((await request('continue')).success,false)
+    assert.equal((await write).success,true)
+    assert.equal(await read('A(2,1)'),'-4.5')
+    assert.match(await read('A'),/-4\.5/)
+    assert.equal(events.filter(x=>x.event==='invalidated').length,2)
+    await send('continue')
+    assert.equal(await read('y'),'5.5')
+    assert.equal((await edit(r,'(2,1)','7')).success,false)
+    doc.version++
+    assert.equal((await edit(1,'x','1')).success,false)
+})
+
 test('Missing second output preserves both caller variables without replay',async t=>{
     const d=await stopInside(t,['a=4;b=5;','[a,b]=fail049(a);','disp(a)','function [x,y]=fail049(q)',
         'disp(999)','x=q+1;','end'].join('\n'),[5])

@@ -1582,6 +1582,25 @@ test('0.56 • consecutive silent assignments never hide a free input or a mutat
     assert.deepEqual(Array.from((await s.getMatrix('x')).real),[7,10,15,22])
 })
 
+test('0.57 • worker frames preserve UTF-8, atomic errors and changing data behind identical metadata',async()=>{
+    const {session}=require('../../test/perf/worker.cjs')
+    const file=path.resolve(process.env.MFV_TEST_OUT||'out','worker.js')
+    await session(file,async call=>{
+        const code='unit="Ω·µm"; x=1;'
+        const report=await call('run',code+'%'.padEnd(4096-code.length,'é'))
+        assert.ok(report.vars.some(x=>x.name==='x'))
+        report.vars.length=0
+        const next=await call('run','x=x+1;')
+        assert.ok(next.vars.some(x=>x.name==='x'))
+        await assert.rejects(call('run','x=8; nonexistent_057;'))
+        assert.equal((await call('run','disp(x)')).text.trim(),'2')
+        assert.equal((await call('run','disp(unit)')).text.trim(),'Ω·µm')
+        await call('run','x=3; %'+'µ'.repeat(4096))
+        assert.equal((await call('run','disp(x)')).text.trim(),'3')
+        if(process.env.MFV_EXPECT)assert.equal((await call('runtime')).engine,process.env.MFV_EXPECT)
+    })
+})
+
 test('0.56 • delayed, missing and silent native handshake',async t=>{
     const {PassThrough}=require('node:stream')
     const {EventEmitter}=require('node:events')

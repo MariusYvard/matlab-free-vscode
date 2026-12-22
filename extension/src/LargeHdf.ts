@@ -1,5 +1,6 @@
 import {inflateSync} from 'node:zlib'
 import type {LargeEntry,MatPage} from './LargeMat'
+import {inspectSparse,type SparseVector} from './HdfSparse'
 
 // HDF5 format specification (HDF Group), versions 0/1 superblocks and
 // v1 group symbol tables. Only the provided local file can ever be read.
@@ -63,12 +64,14 @@ function numericType(type:Buffer,kind:string){
     return {width,get:real,imag:(d:DataView,i:number)=>Number(im(d,i+width/2))}
 }
 
-// One bounded v1 continuation within the same file. Reject chains, shared
-// messages and external storage rather than silently ignoring them.
-async function messages(buf:Buffer,count:number,read:Read,address:number){
+// Some MATLAB structure headers span several continuation records. Limit
+// the chain and reject overlaps, shared messages and external storage.
+async function messages(buf:Buffer,count:number,read:Read,address:number,vectorKind?:string,field=false){
     const fields=new Map<number,Buffer>()
     let at=0,kind=''
-    let tail:Buffer|undefined,continued=false
+    let sparseRows:number|undefined
+    let tail:Buffer|undefined
+    const ranges=[[address,address+16+buf.length]]
     for(let i=0;i<count;i++){
         if(at===buf.length&&tail){buf=tail;tail=undefined;at=0}
         if(at+8>buf.length)throw invalid()
@@ -78,51 +81,71 @@ async function messages(buf:Buffer,count:number,read:Read,address:number){
         const body=buf.subarray(at+8,at+8+len)
         at+=8+len
         if(id===16){
-            if(continued||len!==16)return
+            if(tail||len!==16||ranges.length>=8)return
             const start=offset(body,0),length=offset(body,8)
             if(!length||length%8||length>65536)return
-            if(start<address+16+buf.length&&start+length>address)throw invalid()
+            if(ranges.some(([lo,hi])=>start<hi&&start+length>lo))throw invalid()
+            ranges.push([start,start+length])
             tail=await read(start,length)
-            continued=true
         }else if(id===12){
             if(len<8||body[0]!==1||body[1]!==0)return
             const n=body.readUInt16LE(2)
             if(!n||8+n>len||body[7+n]!==0)throw invalid()
             const key=body.toString('latin1',8,7+n)
             if(key==='MATLAB_empty')return
-            if(key!=='MATLAB_class')continue
             const t=8+Math.ceil(n/8)*8
+            if(key==='MATLAB_sparse'){
+                if(sparseRows!==undefined||body.readUInt16LE(4)!==12||body.readUInt16LE(6)!==8||
+                    t+32>len||body[t+17]!==0)return
+                const format=scalar(body.subarray(t,t+12),'uint64')
+                if(!format)return
+                sparseRows=Number(format.get(new DataView(body.buffer,body.byteOffset,body.byteLength),t+24))
+                if(!Number.isSafeInteger(sparseRows)||sparseRows<1)throw invalid()
+                continue
+            }
+            if(key!=='MATLAB_class')continue
             if(kind||body.readUInt16LE(4)!==8||body.readUInt16LE(6)!==8||
                 t+16>len||(body[t]&15)!==3||body[t+9]!==0)return
             const width=body.readUInt32LE(t+4)
             if(!width||width>32||t+16+width>len)return
             kind=body.toString('latin1',t+16,t+16+width).replace(/\0+$/,'')
-        }else if([1,3,8,11].includes(id)){
+        }else if([1,3,8,11,17].includes(id)){
             if(fields.has(id))throw invalid()
             fields.set(id,body)
         }
     }
     if(tail||at!==buf.length)return
     const space=fields.get(1),type=fields.get(3),layout=fields.get(8)
-    if(!kind||!space||!type||!layout||space.length<24||space[0]!==1||space[1]!==2||
+    const table=fields.get(17)
+    if(table){
+        if(table.length!==16||space||type||layout||vectorKind)return
+        if(sparseRows===undefined?kind!=='struct':!['double','logical'].includes(kind))return
+        return {group:true as const,kind,sparseRows,tree:offset(table,0),heap:offset(table,8)}
+    }
+    if(vectorKind){
+        if(kind&&kind!==vectorKind)return
+        kind=vectorKind
+    }
+    if(field&&!kind&&type?.length===8&&type.readUInt32LE(0)===0x17)kind='reference'
+    if(sparseRows!==undefined||!kind||!space||!type||!layout||space.length<(vectorKind?16:24)||space[0]!==1||space[1]!== (vectorKind?1:2)||
         layout[0]!==3||layout.length<(layout[1]===0?4:24))return
     // MATLAB cell arrays store object references, not numeric addresses to
     // be exposed as values. Only HDF5 v1 object references (not regions).
-    const format=kind==='cell'
+    const format=kind==='cell'||kind==='reference'
         ?type.length===8&&type.readUInt32LE(0)===0x17&&type.readUInt32LE(4)===8
             ?{width:8,imag:undefined,get:(d:DataView,i:number)=>d.getBigUint64(i,true)}:undefined
         :kind==='char'&&type[0]===0x10?numericType(type,'uint16'):numericType(type,kind)
     if(!format)return
     // MATLAB stores the column count before the row count in HDF5.
-    const rows=offset(space,16),cols=offset(space,8)
+    const rows=offset(space,vectorKind?8:16),cols=vectorKind?1:offset(space,8)
     if(!rows||!cols||!Number.isSafeInteger(rows*cols*format.width))return
-    return {rows,cols,kind,layout,filter:fields.get(11),...format}
+    return {group:false as const,rows,cols,kind,layout,filter:fields.get(11),...format}
 }
 
 // V1 raw-data B-tree: keys contain the HDF column, row and byte offsets.
 // Descend to the greatest key <= the requested origin, require an exact
 // leaf match and never substitute a neighbouring chunk for missing data.
-async function readChunk(read:Read,tree:number,col:number,row:number,bytes:number,filter?:Buffer){
+async function readChunk(read:Read,tree:number,col:number,row:number,bytes:number,filter?:Buffer,vector=false){
     if(filter&&(filter.length<16||filter[0]!==1||filter[1]!==1||filter.readUInt16LE(8)!==1))return
     const seen=new Set<number>()
     for(let level=0;level<9;level++){
@@ -132,17 +155,18 @@ async function readChunk(read:Read,tree:number,col:number,row:number,bytes:numbe
         if(!magic(head,'TREE')||head[4]!==1)throw invalid()
         const n=head.readUInt16LE(6)
         if(!n||n>1024)return
-        const b=await read(tree+24,n*40)
+        const stride=vector?32:40
+        const b=await read(tree+24,n*stride)
         let at=-1,previousCol=-1,previousRow=-1,exact=false
-        for(let i=0;i<n*40;i+=40){
-            const x=offset(b,i+8),y=offset(b,i+16)
-            if(x<previousCol||(x===previousCol&&y<=previousRow)||offset(b,i+24)!==0)throw invalid()
+        for(let i=0;i<n*stride;i+=stride){
+            const x=offset(b,i+8),y=vector?0:offset(b,i+16)
+            if(x<previousCol||(x===previousCol&&y<=previousRow)||offset(b,i+stride-16)!==0)throw invalid()
             previousCol=x
             previousRow=y
             if(x<col||x===col&&y<=row){at=i;exact=x===col&&y===row}
         }
         if(at<0)return
-        tree=offset(b,at+32)
+        tree=offset(b,at+stride-8)
         if(head[5])continue
         if(!exact)return
         const size=b.readUInt32LE(at),mask=b.readUInt32LE(at+4)
@@ -191,15 +215,11 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(bytes.length!==len)throw invalid()
         return bytes
     }
-    const heap=await load(offset(sb,p+64),32)
-    if(!magic(heap,'HEAP')||heap[4]!==0)throw invalid()
-    const names=offset(heap,24),length=offset(heap,8)
-    check(names,length)
-    async function metadata(address:number){
+    async function metadata(address:number,vectorKind?:string,field=false){
         const header=await load(address,16)
         const length=header.readUInt32LE(8)
         if(header[0]!==1||!length||length>65536)return
-        return messages(await load(address+16,length),header.readUInt16LE(2),load,address)
+        return messages(await load(address+16,length),header.readUInt16LE(2),load,address,vectorKind,field)
     }
     // Cache only compact labels, never payloads. Keep the active path
     // distinct from the cache so that siblings may share a reference.
@@ -214,8 +234,9 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(!known){
             if(labels.size>=128){partial=true;return '…'}
             const child=await metadata(address)
-            if(!child)partial=true
-            const label=child?child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']':'?'
+            if(!child||child.group)partial=true
+            const label=!child?'?':child.group?child.sparseRows?'sparse '+child.kind:'struct':
+                child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']'
             known={label,cell:child?.kind==='cell'}
             labels.set(address,known)
         }
@@ -230,9 +251,9 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(clipped)partial=true
         return label+' {'+rows.join('; ').replace(/\t/g,', ')+(clipped?' …':'')+'}'
     }
-    async function dataset(name:string,address:number,nested=false):Promise<LargeEntry|undefined>{
-        const m=await metadata(address)
-        if(!m)return
+    async function dataset(name:string,address:number,nested=false,field=false):Promise<LargeEntry|undefined>{
+        const m=await metadata(address,undefined,field)
+        if(!m||m.group)return
         const {layout,rows,cols,width,kind,filter,get,imag}=m
         if(nested&&kind!=='cell')throw invalid()
         const item:LargeEntry={name,shape:[rows,cols],kind,complex:!!imag}
@@ -241,7 +262,7 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
             throw Error('MAT · hors limites / out of bounds')
         const selection=page?.selection
-        if(selection&&(kind==='cell'||kind==='char'))throw Error('MAT · aperçu uniquement / preview only')
+        if(selection&&(kind==='cell'||kind==='char'||field))throw Error('MAT · aperçu uniquement / preview only')
         function consume(data:DataView,pos:number,column:string[]){
             const value=get(data,pos)
             if(imag){
@@ -317,7 +338,7 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             if(!selection)columns.push(column)
         }
         if(selection)return item
-        if(kind==='cell'){
+        if(kind==='cell'||kind==='reference'){
             active.add(address)
             try{
                 for(const column of columns){
@@ -328,42 +349,184 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')
         return item
     }
-    const seen=new Set<number>()
-    async function visit(address:number,depth:number,leaf=false):Promise<void>{
-        if(seen.has(address))throw invalid()
-        if(seen.size>=256||depth>9)throw limit
-        seen.add(address)
-        const head=await load(address,8),n=head.readUInt16LE(6)
-        if(!leaf){
-            if(!magic(head,'TREE')||head[4]!==0)throw invalid()
+    async function vector(address:number,kind:string):Promise<SparseVector|undefined>{
+        const m=await metadata(address,kind)
+        if(!m||m.group)return
+        const {layout,rows:size,width,filter,get,imag}=m
+        const bytes=size*width
+        let part:(start:number,length:number)=>Promise<Buffer>
+        if(layout[1]===0&&!filter){
+            if(layout.readUInt16LE(2)!==bytes||layout.length!==Math.ceil((bytes+4)/8)*8)throw invalid()
+            part=async(start,length)=>layout.subarray(4+start,4+start+length)
+        }else if(layout[1]===1&&!filter&&!unset(layout,2)){
+            const at=offset(layout,2)
+            if(offset(layout,10)!==bytes)throw invalid()
+            check(at,bytes)
+            part=async(start,length)=>load(at+start,length)
+        }else if(layout[1]===2&&layout[2]===2&&!unset(layout,3)){
+            const span=layout.readUInt32LE(11)*width
+            if(!span||layout.readUInt32LE(15)!==width)throw invalid()
+            if(span>1024*1024)return
+            let block:Buffer|undefined,origin=-1
+            part=async(start,length)=>{
+                const result=Buffer.alloc(length)
+                for(let i=0;i<length;){
+                    const pos=start+i,local=pos%span
+                    if(!block||origin!==pos-local){
+                        if(span>chunkBudget)throw limit
+                        chunkBudget-=span
+                        origin=pos-local
+                        block=await readChunk(load,offset(layout,3),origin/width,0,span,filter,true)
+                        if(!block)throw invalid()
+                    }
+                    const amount=Math.min(length-i,span-local)
+                    block.copy(result,i,local,local+amount)
+                    i+=amount
+                }
+                return result
+            }
+        }else return
+        return {size,complex:!!imag,real:(d,i)=>get(d,i*width),imag:imag?(d,i)=>imag(d,i*width):undefined,
+            async read(start,count){
+                if(start<0||count<0||count>size-start||count>65536)throw invalid()
+                const b=Buffer.alloc(count*width)
+                for(let i=0;i<b.length;i+=65536){
+                    const data=await part(start*width+i,Math.min(65536,b.length-i))
+                    data.copy(b,i)
+                }
+                return new DataView(b.buffer,b.byteOffset,b.byteLength)
+            }}
+    }
+
+    // Never follow external or symbolic links. Scalar structures have typed
+    // children. Arrays have one untyped reference grid per field.
+    const groups=new Set<number>()
+    let remainingFields=128
+    async function groupEntry(name:string,address:number):Promise<LargeEntry|undefined>{
+        const m=await metadata(address)
+        if(!m?.group)return
+        if(groups.has(address))throw invalid()
+        if(groups.size>=4){partial=true;return}
+        groups.add(address)
+        try{
+            const children=new Map<string,{addr:number,group:boolean}>()
+            let skipped=false
+            await symbolsOf(m.tree,m.heap,async(key,addr,group)=>{
+                if(children.has(key))throw invalid()
+                if(remainingFields--<=0)throw limit
+                children.set(key,{addr,group})
+            },()=>{skipped=true})
+            if(skipped||!children.size)return
+            if(m.sparseRows!==undefined){
+                const jc=children.get('jc'),ir=children.get('ir'),data=children.get('data')
+                if(!jc||jc.group)return
+                const pointers=await vector(jc.addr,'uint64')
+                if(!pointers)return
+                if(children.size===1){
+                    // MATLAB emits only jc for an all-zero sparse matrix.
+                    const empty:SparseVector={size:0,complex:false,read:async()=>new DataView(new ArrayBuffer(0)),
+                        real:()=>{throw invalid()}}
+                    return inspectSparse(name,m.sparseRows,m.kind,pointers,empty,empty,groups.size===1?page:undefined)
+                }
+                if(children.size!==3||!ir||!data||ir.group||data.group)return
+                const indices=await vector(ir.addr,'uint64')
+                const values=await vector(data.addr,m.kind)
+                if(!indices||!values)return
+                return inspectSparse(name,m.sparseRows,m.kind,pointers,indices,values,groups.size===1?page:undefined)
+            }
+            if(groups.size===1&&page?.selection)throw Error('MAT · aperçu uniquement / preview only')
+            const fields:string[]=[]
+            const grids:{key:string,addr:number}[]=[]
+            let shape:number[]|undefined
+            for(const [key,{addr,group}] of children){
+                if(group){
+                    const nested=await groupEntry(key,addr)
+                    if(!nested){partial=true;fields.push(key+' ?');continue}
+                    fields.push(key+' '+(nested.kind==='struct'&&nested.preview?nested.preview:
+                        nested.kind+' ['+nested.shape.join('×')+']'))
+                }else{
+                    const child=await metadata(addr,undefined,true)
+                    if(!child||child.group){partial=true;fields.push(key+' ?');continue}
+                    if(child.kind==='reference'){
+                        if(shape&&(shape[0]!==child.rows||shape[1]!==child.cols))throw invalid()
+                        shape=[child.rows,child.cols]
+                        grids.push({key,addr})
+                        continue
+                    }
+                    fields.push(key+' '+child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']')
+                }
+            }
+            if(shape){
+                if(fields.length)return
+                const item:LargeEntry={name,shape,kind:'struct',complex:false}
+                if(groups.size>1)return item
+                const grid:string[][][]=[]
+                for(const {key,addr} of grids){
+                    const field=await dataset(key,addr,false,true)
+                    if(!field?.preview)return item
+                    const cells=field.preview.split('\n').map(line=>line.split('\t'))
+                    if(grid.length&&(cells.length!==grid.length||cells[0].length!==grid[0].length))return item
+                    cells.forEach((row,i)=>row.forEach((value,j)=>{
+                        grid[i]??=[]
+                        grid[i][j]??=[]
+                        grid[i][j].push(key+' '+value)
+                    }))
+                }
+                item.preview=grid.map(row=>row.map(labels=>'{'+labels.join(', ')+'}').join('\t')).join('\n')
+                return item
+            }
+            if(groups.size===1&&page&&(page.row||page.col))throw Error('MAT · hors limites / out of bounds')
+            return {name,shape:[1,1],kind:'struct',complex:false,preview:'{'+fields.join(', ')+'}'}
+        }finally{groups.delete(address)}
+    }
+    async function symbolsOf(tree:number,heapAt:number,callback:(name:string,address:number,group:boolean)=>Promise<void>,skip:()=>void){
+        const heap=await load(heapAt,32)
+        if(!magic(heap,'HEAP')||heap[4]!==0)throw invalid()
+        const names=offset(heap,24),length=offset(heap,8)
+        check(names,length)
+        let visited=0
+        const seen=new Set<number>()
+        async function visit(address:number,depth:number,leaf=false):Promise<void>{
+            if(seen.has(address))throw invalid()
+            if(seen.size>=256||depth>9)throw limit
+            seen.add(address)
+            const head=await load(address,8),n=head.readUInt16LE(6)
+            if(!leaf){
+                if(!magic(head,'TREE')||head[4]!==0)throw invalid()
+                if(!n)return
+                const pointers=await load(address+24,n*16)
+                for(let i=0;i<n;i++)await visit(offset(pointers,i*16+8),depth+1,head[5]===0)
+                return
+            }
+            if(!magic(head,'SNOD')||head[4]!==1)throw invalid()
             if(!n)return
-            const pointers=await load(address+24,n*16)
-            for(let i=0;i<n;i++)await visit(offset(pointers,i*16+8),depth+1,head[5]===0)
-            return
+            const symbols=await load(address+8,n*40)
+            for(let i=0;i<n;i++){
+                if(++visited>128)throw limit
+                const pos=i*40
+                const type=symbols.readUInt32LE(pos+16)
+                if(type!==0&&type!==1){skip();continue}
+                const id=offset(symbols,pos)
+                if(id>=length)throw invalid()
+                const buf=await load(names+id,Math.min(length-id,64))
+                const stop=buf.indexOf(0),name=buf.toString('latin1',0,stop)
+                if(stop<1||!/^[A-Za-z]\w{0,62}$/.test(name)){skip();continue}
+                await callback(name,offset(symbols,pos+8),type===1)
+            }
         }
-        if(!magic(head,'SNOD')||head[4]!==1)throw invalid()
-        if(!n)return
-        const symbols=await load(address+8,n*40)
-        for(let i=0;i<n;i++){
-            if(entries.length+other>=128)throw limit
-            const pos=i*40
-            // Only ordinary root dataset entries. No symbolic links or groups.
-            if(symbols.readUInt32LE(pos+16)!==0){other++;continue}
-            const id=offset(symbols,pos)
-            if(id>=length)throw invalid()
-            const buf=await load(names+id,Math.min(length-id,64))
-            const stop=buf.indexOf(0),name=buf.toString('latin1',0,stop)
-            if(stop<1||!/^[A-Za-z]\w{0,62}$/.test(name)){other++;continue}
-            if(page&&page.name!==name)continue
-            const entry=await dataset(name,offset(symbols,pos+8))
+        await visit(tree,0)
+    }
+    try{
+        await symbolsOf(offset(sb,p+56),offset(sb,p+64),async(name,address,group)=>{
+            if(page&&page.name!==name)return
+            const entry=group?await groupEntry(name,address):await dataset(name,address)
             if(!entry)other++
             else{
                 if(!entry.preview&&!page?.selection?.complete)partial=true
                 entries.push(entry)
             }
-        }
+        },()=>{other++})
     }
-    try{await visit(offset(sb,p+56),0)}
     catch(e){if(e!==limit)throw e;if(page?.selection)throw Error('MAT_LIMIT');partial=true}
     return {entries,other,partial:partial||other>0}
 }

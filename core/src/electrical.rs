@@ -344,13 +344,37 @@ fn simulate_inner(
     input: f64,
     observation: Observation,
 ) -> Result<Value> {
-    let audit = observation == Observation::RotationBalance;
     let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
     let links = sys["links"].as_array().ok_or("Connexions absentes")?;
     if raw.len() > 80 || links.len() > 256 {
         return Err("Réseau physique trop grand".into());
     }
     let pins = ports(sys)?;
+    let mut electrical_balance = false;
+    for b in raw.iter().filter(|b| kind(b) == "Electrical Reference") {
+        match b["params"].get("EnergyBalance") {
+            Some(value) if value == "on" => electrical_balance = true,
+            Some(value) if value != "off" => return Err("EnergyBalance attend on ou off".into()),
+            _ => {}
+        }
+    }
+    if electrical_balance
+        && raw.iter().any(|b| {
+            matches!(
+                kind(b).as_str(),
+                "Thermal Reference"
+                    | "BLDC"
+                    | "Mechanical Translational Reference"
+                    | "Mechanical Rotational Reference"
+                    | "Inertia"
+                    | "Rotational Spring"
+                    | "Rotational Damper"
+            )
+        })
+    {
+        return Err("Bilan électrique limité aux réseaux RLC linéaires".into());
+    }
+    let audit = observation == Observation::RotationBalance || electrical_balance;
     if raw.iter().any(|b| kind(b) == "Electrical Reference")
         && raw.iter().any(|b| kind(b) == "Thermal Reference")
     {
@@ -828,7 +852,7 @@ fn simulate_inner(
         return Err("Aucun capteur relié à un Scope ou Outport".into());
     }
     if audit && traces.len() + energy::Balance::COUNT > 16 {
-        return Err("Le bilan de rotation nécessite cinq traces libres sur les seize".into());
+        return Err("Le bilan énergétique nécessite cinq traces libres sur les seize".into());
     }
     let mut balance = audit.then(energy::Balance::default);
     let n = nodes.len();
@@ -844,6 +868,9 @@ fn simulate_inner(
                 | Element::Wall(_)
         )
     });
+    if electrical_balance && nonlinear {
+        return Err("Bilan électrique limité aux réseaux RLC linéaires".into());
+    }
     let initial = factor(&branches, n, 0.)?;
     // TR-BDF2 with gamma=2-sqrt(2). Both stages have the same diagonal,
     // so even a split interval only needs one factorization.
@@ -958,7 +985,7 @@ fn simulate_inner(
     }
     let mut traces:Vec<_>=traces.into_iter().map(|(scope,port,source,_,_,values)|json!({"scope":scope,"port":port,"source":source,"values":values})).collect();
     if let Some(observer) = balance {
-        observer.append(&mut traces);
+        observer.append(&mut traces, electrical_balance);
     }
     Ok(
         json!({"time":time,"traces":traces,"states":states,"substeps":solver.accepted,"method":if stiff{"Électrique · TR-BDF2"}else if adaptive{"Électrique · Euler implicite adaptatif"}else{"Électrique · Euler implicite"}}),

@@ -1,4 +1,4 @@
-//! Two commensurate sampled systems, negative feedback, zero-order holds.
+//! Two commensurate sampled systems, optional phase offsets, zero-order holds.
 //! This is an explicit MATLAB Free operation. Never synthesize a fictitious
 //! single-rate state-space model from two different periods.
 use super::{column, dense, numeric, vector, Result, System, M, V};
@@ -7,6 +7,16 @@ fn stride(ts: f64, dt: f64) -> Result<usize> {
     let ticks = ts / dt;
     if !(1.0..=1e9).contains(&ticks.round()) || (ticks - ticks.round()).abs() > 1e-7 {
         return Err("Chaque période discrète doit être un multiple entier du pas (1 à 10⁹)".into());
+    }
+    Ok(ticks.round() as usize)
+}
+
+fn phase(offset: f64, dt: f64, period: usize) -> Result<usize> {
+    let ticks = offset / dt;
+    if offset < 0. || ticks.round() >= period as f64 || (ticks - ticks.round()).abs() > 1e-7 {
+        return Err(
+            "Décalage attendu sur la grille, entre zéro inclus et la période exclue".into(),
+        );
     }
     Ok(ticks.round() as usize)
 }
@@ -31,6 +41,24 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
         return Err("Grille régulière et une ligne de consigne par instant attendues".into());
     }
     let (sg, sh) = (stride(g.ts, dt)?, stride(h.ts, dt)?);
+    let sign = if args.len() == 3 {
+        let value = args.pop().unwrap().number()?;
+        if value.abs() != 1. {
+            return Err("Signe du retour attendu : -1 ou +1".into());
+        }
+        value
+    } else {
+        -1.
+    };
+    let (pg, ph) = if args.len() == 2 {
+        let offsets = vector(args.pop().unwrap())?;
+        let [a, b] = offsets.as_slice() else {
+            return Err("Deux décalages en secondes attendus".into());
+        };
+        (phase(*a, dt, sg)?, phase(*b, dt, sh)?)
+    } else {
+        (0, 0)
+    };
     let mut x = M::zeros(n, 1);
     let mut z = M::zeros(q, 1);
     if let Some(initial) = args.pop() {
@@ -42,13 +70,10 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
         z.copy_from_slice(&v[n..]);
     }
 
-    // At coincident ticks solve (I + Dg Dh)y = Cg x + Dg (r - Ch z).
-    // Only the right hand side changes. A single factorization suffices.
-    let direct = M::identity(p, p) + &g.d * &h.d;
-    if direct.iter().any(|v| !v.is_finite()) {
-        return Err("Transmission directe multirate non finie".into());
-    }
-    let lu = direct.lu();
+    // At coincident ticks solve (I - sign Dg Dh)y = Cg x + Dg (r + sign Ch z).
+    // Different phases may preclude all coincident ticks, in which case
+    // even a structurally singular direct loop need never be solved.
+    let mut factors = None;
     let mut y = M::zeros(p, 1);
     let mut v = M::zeros(m, 1);
     let mut u = M::zeros(m, 1);
@@ -58,18 +83,27 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
     let mut states = (nout >= 3).then(|| M::zeros(nt, n + q));
     let mut returns = (nout >= 4).then(|| M::zeros(nt, m));
     for k in 0..nt {
-        let (sample_g, sample_h) = (k % sg == 0, k % sh == 0);
+        let (sample_g, sample_h) = (k % sg == pg, k % sh == ph);
         if sample_h {
             v.gemm(1., &h.c, &z, 0.);
         }
         if sample_g {
             for j in 0..m {
-                u[j] = references[(k, j)] - v[j];
+                u[j] = references[(k, j)] + sign * v[j];
             }
             y.gemm(1., &g.c, &x, 0.);
             y.gemm(1., &g.d, &u, 1.);
-            if sample_h && !lu.solve_mut(&mut y) {
-                return Err("Boucle algébrique multirate singulière".into());
+            if sample_h {
+                if factors.is_none() {
+                    let direct = M::identity(p, p) - (&g.d * &h.d) * sign;
+                    if direct.iter().any(|v| !v.is_finite()) {
+                        return Err("Transmission directe multirate non finie".into());
+                    }
+                    factors = Some(direct.lu());
+                }
+                if !factors.as_ref().unwrap().solve_mut(&mut y) {
+                    return Err("Boucle algébrique multirate singulière".into());
+                }
             }
         }
         if sample_h {
@@ -96,7 +130,7 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
         }
         if sample_g {
             for j in 0..m {
-                u[j] = references[(k, j)] - v[j];
+                u[j] = references[(k, j)] + sign * v[j];
             }
             next_x.gemm(1., &g.a, &x, 0.);
             next_x.gemm(1., &g.b, &u, 1.);

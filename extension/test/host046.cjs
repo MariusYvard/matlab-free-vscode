@@ -3,7 +3,7 @@ const vscode=require('vscode'),assert=require('node:assert/strict'),path=require
 exports.run=async function(){
     const {window,workspace,commands,debug,Uri}=vscode
     const ext=vscode.extensions.getExtension('MariusYvard.matlab-free-vscode')
-    assert.equal(ext.packageJSON.version,'0.56.0')
+    assert.equal(ext.packageJSON.version,'0.57.0')
     await ext.activate()
     const root=workspace.workspaceFolders[0].uri
     const sample=Uri.joinPath(root,'debug046.m')
@@ -53,7 +53,7 @@ exports.run=async function(){
         await send('continue')
         await wait('terminated')
         assert.ok(events.some(e=>e.event==='output'&&e.body.output.trim()==='201'))
-        console.log('MATLAB Free 0.56.0 extension host OK',vscode.env.language,ext.extensionPath)
+        console.log('MATLAB Free 0.57.0 extension host OK',vscode.env.language,ext.extensionPath)
     }finally{
         tracker.dispose()
         debug.removeBreakpoints([pause])

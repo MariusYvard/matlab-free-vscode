@@ -1,5 +1,14 @@
 # Historique
 
+## 0.57.0
+
+- Edit a finite real scalar or matrix cell while the debugger is paused. Refresh previews and reject stale matrix references after resuming.
+- Inspect MAT v7.3 structures and sparse matrices with bounded reads. Import selected sparse ranges as dense arrays.
+- Follow class constructors with nested arguments in simple assignments.
+- Reuse prepared matrix panels across simultaneous edits. Read eligible power-of-two FFT inputs directly.
+- Encode short native requests into their pipe frames. Preserve recovery with UTF-8 input.
+- Offset two discrete feedback clocks and inspect energy, dissipation and residuals in supported electrical circuits.
+
 ## 0.56.0
 
 - Recompute intersecting edits to both operands of eligible dense products. Reuse FFT storage across eligible batches.

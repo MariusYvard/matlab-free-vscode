@@ -24,7 +24,7 @@ with ExitStack() as stack:
         assert worker.stdout.read(4) == b'MFV1'
     results = {'os':platform.system(),'machine':platform.machine(),'exe_sha256': [sha256(p.read_bytes()).hexdigest() for p in paths], 'cases': {}}
     keys = ['bands', 'drift', 'primefft', 'solve', 'varysvd', 'diffusion', 'oscillator051']
-    if os.environ.get('MFV_COMPARE') in ('055', '056'):
+    if os.environ.get('MFV_COMPARE') in ('055', '056', '057'):
         keys.extend(json.loads(Path('test/perf/extra055.json').read_text(encoding='utf-8')))
     # Opt in to the long, isolated sensitivity test. Never filter the CI run.
     focus = os.environ.get('MFV_COLUMN_TRIAL') == '1' and not os.environ.get('CI')

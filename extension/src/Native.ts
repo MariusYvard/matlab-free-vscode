@@ -92,14 +92,24 @@ export class Native {
         }
     }
 
-    async request(operation: Operation, input: Uint8Array, compact=false, compactSequence=false, trace?:number[]) {
+    // Private to this worker. postMessage clones the report, and the engine
+    // still runs every changing script, even when variable metadata is equal.
+    private summary?:{json:string,report:unknown}
+
+    async request(operation: Operation, input: Uint8Array|string, compact=false, compactSequence=false, trace?:number[]) {
         if (this.closed) throw Error('Moteur arrêté')
+        const index=operations.indexOf(operation)
+        if(index<0)throw Error('Opération inconnue')
+        if(this.pending)throw Error('Requête native en cours')
+        if(typeof input==='string' && input.length>4096)throw Error('Source courte attendue')
+        const length=typeof input==='string'?Buffer.byteLength(input):input.length
         // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
-        const separate = input.length >= 65536
-        const frame = Buffer.allocUnsafe(separate ? 8 : 8 + input.length)
-        frame.writeUInt32LE(operations.indexOf(operation))
-        frame.writeUInt32LE(input.length, 4)
-        if (!separate) frame.set(input, 8)
+        const separate = typeof input!=='string' && length >= 65536
+        const frame = Buffer.allocUnsafe(separate ? 8 : 8 + length)
+        frame.writeUInt32LE(index)
+        frame.writeUInt32LE(length, 4)
+        if (typeof input==='string') frame.write(input,8)
+        else if (!separate) frame.set(input, 8)
         trace?.push(performance.now())
         const reply = this.wait(8500)
         this.pipe.stdin.write(frame)
@@ -109,7 +119,17 @@ export class Native {
         if (this.header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}
         if (compact&&scriptText(operation,bytes)) return {result:bytes.toString()}
-        if (!binaryReply(operation,bytes)) return { result: JSON.parse(bytes.toString()) }
+        if (!binaryReply(operation,bytes)) {
+            const json=bytes.toString()
+            if(operation==='run' && bytes.length<=8192 && json.startsWith('{"text":"","plots":[],"vars":[')){
+                if(this.summary?.json===json)return {result:this.summary.report}
+                const report=JSON.parse(json)
+                this.summary={json,report}
+                return {result:report}
+            }
+            this.summary=undefined
+            return { result: JSON.parse(json) }
+        }
         // A complete, dedicated body can be handed directly to the port.
         // Never transfer a slice of a pipe chunk or the shared Buffer pool.
         const owned = bytes.byteLength === bytes.buffer.byteLength && bytes.byteOffset === 0 && bytes.length >= 1024

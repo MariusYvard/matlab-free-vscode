@@ -37,6 +37,7 @@
   "command.runRust": "MATLAB: Run File in Rust",
   "command.runSection": "MATLAB: Run Section %%",
   "command.openMat": "MATLAB: Import MAT File into Rust",
+  "command.browseMat": "MATLAB: Browse MAT File by Page",
   "command.saveMat": "MATLAB: Save Rust Variables to MAT File",
   "command.extractMlx": "MATLAB: Extract MLX Code to Script",
   "command.rustVariables": "MATLAB: Show Rust Variables",

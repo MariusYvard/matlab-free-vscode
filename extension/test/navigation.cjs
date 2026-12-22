@@ -635,6 +635,10 @@ test('classes • constructor bindings resolve public instance methods, signatur
     assert.equal(sig.activeParameter,1)
     assert.equal(await f.hooks.registerRenameProvider.prepareRename(f.doc,set(text),f.token),undefined)
     assert.equal((await locate('import lab.Sensor\ns=Sensor();s.read(4);')).uri.path,target)
+    assert.equal((await locate('s=lab.Sensor(max([1;2]),f(g(3)));s.read(4);')).uri.path,target)
+    for(const text of ['s=lab.Sensor(f(1))+other();s.read(1);','s=lab.Sensor(f([2)));s.read(1);',
+        's=lab.Sensor(1).other();s.read(1);','s=lab.Sensor((1);s.read(1);'])
+        assert.equal(await locate(text),undefined,text)
     const prefix='s=lab.Sensor();s.'
     set(prefix)
     const items=await f.hooks.registerCompletionItemProvider.provideCompletionItems(f.doc,new host.Position(0,prefix.length),f.token)

@@ -14,7 +14,8 @@ for(const name of fs.readdirSync(__dirname).filter(n=>n.endsWith('.m')&&n!=='ref
     const lines=input.split(/\r?\n/)
     const edits=mod.exports.formatMatlab(lines,settings)
     for(const {text,line} of edits)lines[line]=text
-    const text=lines.join(input.includes('\r\n')?'\r\n':'\n')
+    const separators=input.match(/\r?\n/g)??[]
+    const text=lines.map((s,i)=>s+(separators[i]??'')).join('')
     assert.deepEqual(mod.exports.formatMatlab(lines,settings),[])
     assert.equal(text.replace(/[ \t]/g,''),input.replace(/[ \t]/g,''))
     fs.writeFileSync(path.join(out,name),text,{flag:'wx'})

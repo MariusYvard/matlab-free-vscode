@@ -307,7 +307,13 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const panel=window.createWebviewPanel('mfvLibrary',basename(name),vscode.ViewColumn.Beside,{localResourceRoots:[]})
         await this.displayModel(uri,panel,bytes)
     }
-    private async displayModel(uri:vscode.Uri,panel:vscode.WebviewPanel,bytes?:Uint8Array){
+    async browseMat(uri:vscode.Uri){
+        if(uri.scheme!=='file'||uri.authority||!/\.mat$/i.test(uri.path))
+            throw Error(vscode.env.language.startsWith('fr')?'Choisissez un fichier MAT local.':'Select a local MAT file.')
+        const panel=window.createWebviewPanel('mfvMatBrowser',basename(uri.path),vscode.ViewColumn.Beside,{localResourceRoots:[]})
+        await this.displayModel(uri,panel,undefined,true)
+    }
+    private async displayModel(uri:vscode.Uri,panel:vscode.WebviewPanel,bytes?:Uint8Array,pages=false){
         const title = `<h1>${escape(basename(uri.path))}</h1>`
         panel.webview.options = {enableScripts:false,localResourceRoots:[]}
         try {
@@ -317,7 +323,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 return
             }
             if(!bytes&&uri.scheme==='file'&&!uri.authority&&/\.mat$/i.test(uri.path)&&
-                (await workspace.fs.stat(uri)).size>32*1024*1024){
+                (pages||(await workspace.fs.stat(uri)).size>32*1024*1024)){
                 let closed=false
                 const listener=panel.onDidDispose(()=>{closed=true})
                 try{
@@ -353,7 +359,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                             }
                             const result=await inspectLargeMat(uri.fsPath,()=>closed,{name:e.name,row,col})
                             const entry=result.entries[0]
-                            if(result.entries.length!==1||!entry.preview||entry.kind!==e.kind||entry.complex!==e.complex||
+                            if(result.source!==index.source||result.entries.length!==1||!entry.preview||entry.kind!==e.kind||entry.complex!==e.complex||
                                 entry.shape.join()!==e.shape.join())throw Error('MAT')
                             const rows=entry.preview.split('\n'),cols=rows[0].split('\t').length
                             const status=(row+1)+'–'+(row+rows.length)+' × '+(col+1)+'–'+(col+cols)+' · '+result.readBytes+(fr?' octets lus':' bytes read')

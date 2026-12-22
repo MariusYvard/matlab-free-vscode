@@ -12,9 +12,17 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.57.0 · Modifier une valeur pendant un arrêt
+
+Dans [debug057.m](examples/debug057.m), posez un point d’arrêt sur la ligne de calcul de `result`. Dans le panneau de débogage, passez `gain` à 10 et la cellule (2,1) de A à −4,5 en saisissant `-4.5`. Après un pas, `result` vaut 5,5. Le fichier source reste inchangé.
+
+La 0.57 étend aussi la lecture des [structures et matrices creuses MAT v7.3](docs/donnees-057.md). Les [produits de matrices et FFT](docs/calcul-057.md) réutilisent davantage de données préparées. Les [horloges décalées](examples/multirate057.m) et le [circuit RLC](examples/rlc057.mdl) disposent de contrôles numériques dédiés.
+
+[Guide de la version](docs/version-057.md) · [Simulation](docs/simulation-057.md) · [Compatibilité](docs/compatibilite.md)
+
 ## Version 0.56.0 · Explorer et reprendre un calcul
 
-**Version du dépôt** · La [version Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) reste la 0.55.0. La 0.56.0 est en cours de qualification. Consultez le [bilan des éditions vérifiées](docs/version-056.md) avant de choisir un VSIX.
+La [compilation des six éditions](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51028188713) et le [contrôle MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51028188817) ont abouti pour la 0.56.0. Le [bilan local](docs/version-056.md) est antérieur à ces contrôles.
 
 Ouvrez une matrice dans Variables pour atteindre une cellule par ses coordonnées. Essayez la [boucle à plusieurs périodes](examples/multirate056.m), le [circuit de condensateurs](examples/parallel056.mdl) et les [assertions de longueur](examples/tests/testLength056.m). Les produits denses acceptent des changements simultanés sous conditions. La reprise de sessions mixtes reste sur le moteur natif.
 

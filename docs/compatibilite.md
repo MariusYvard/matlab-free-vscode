@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.56.0
+# Compatibilité de MATLAB Free 0.57.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Débogage 0.57 | Modification de doubles réels finis à l’arrêt, trame active, jusqu’à 65 536 cellules. Aucune évaluation de code dans la saisie. | [Parcours](version-057.md) |
+| Calcul 0.57 | Préparation de B réutilisable quand A et B évoluent. FFT de puissances de deux en lecture directe sous conditions. | [Produits et FFT](calcul-057.md) |
+| Données 0.57 | Aperçus bornés de structures v7.3 et de matrices creuses CSC. La plage importée devient dense. | [Formats](donnees-057.md) |
+| Simulation 0.57 | Deux déphasages sur grille, retour positif ou négatif. Bilan électrique sur réseaux admissibles. | [Horloges et énergie](simulation-057.md) |
 | Algèbre 0.56 | Actualisation partielle d’un produit dense réel après modification des deux opérandes, sous conditions. FFT par axe, sous-ensemble des formes MATLAB. | [Matrices](matrices-056.md) et [FFT](fft-056.md) |
 | Sessions 0.56 | Restauration mixte via le protocole natif, reprise interactive sur journal complet. La saisie en cours peut être perdue. | [Worker](workers-056.md) |
 | Exploration 0.56 | Accès par coordonnées aux pages de matrices numériques admissibles. Références de cellules imbriquées et caractères v7.3 sur formats bornés. Méthodes publiques héritées simples et assertions de longueur. | [Cas et limites](donnees-056.md) |

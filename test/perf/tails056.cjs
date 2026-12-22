@@ -8,7 +8,7 @@ const assert=require('node:assert/strict')
 const [engine,...roots]=process.argv.slice(2)
 assert.ok(['native','wasm'].includes(engine)&&roots.length===2)
 const versions=roots.map(r=>require(resolve(r,'extension/package.json')).version)
-assert.deepEqual(versions,['0.55.0','0.56.0'])
+assert.deepEqual(versions,versions[0]==='0.55.0'?['0.55.0','0.56.0']:['0.56.0','0.57.0'])
 const report={engine,versions,cpu:os.cpus()[0].model,os:os.platform(),arch:os.arch(),
     node:process.version,memory:os.totalmem(),cases:{}}
 const script=key=>readFileSync(resolve(__dirname,key+'.m'),'utf8')
@@ -34,9 +34,9 @@ function stages(trace,begin,stop,version){
     if(!wasm)row.queue=us(t[1]-t[0])
     if(t.length===(wasm?2:3))row.worker=us(end-t[wasm?0:1])
     else if(wasm){
-        const [enter,exit]=version===0?t.slice(1,3):t.slice(2,4)
+        const [enter,exit]=versions[version]==='0.55.0'?t.slice(1,3):t.slice(2,4)
         Object.assign(row,{encode:us(enter-t[0]),rust:us(exit-enter),decode:us(end-exit)})
-        if(version===1)row.growthBytes=t[4]-t[1]
+        if(versions[version]!=='0.55.0')row.growthBytes=t[4]-t[1]
     }else{
         assert.equal(t.length,6)
         Object.assign(row,{encode:us(t[2]-t[1]),rust:us(t[4]),ipc:us(t[3]-t[2]-t[4]),decode:us(end-t[3])})

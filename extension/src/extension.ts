@@ -147,6 +147,10 @@ export async function activate(context: vscode.ExtensionContext) {
     register('importTable', uri => rust.importTable(uri))
     register('exportTable', () => rust.exportTable())
     register('openMat', uri => rust.load(uri))
+    register('browseMat',async uri=>{
+        uri??=(await window.showOpenDialog({canSelectMany:false,filters:{MAT:['mat']}}))?.[0]
+        if(uri)await rust.browseMat(uri)
+    })
     register('saveMat', () => rust.save())
     let saving=false
     for(const action of ['checkpoint','restoreCheckpoint','forgetCheckpoint']){
