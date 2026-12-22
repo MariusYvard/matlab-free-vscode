@@ -12,6 +12,8 @@ use crate::{
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
+    // At most one prepared side, tied to the current dense snapshot.
+    packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
     product: Option<(Matrix, Matrix, Data)>,
@@ -180,13 +182,15 @@ impl Cache {
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
                                 if x.refresh_product(left, y, previous, &mut self.packed_right) {
                                     *left = x.clone();
+                                    self.packed_left = None;
                                     return Ok(result.clone());
                                 }
                             }
                         } else if kind == "*" && op == "*" {
                             if let Data::Num(previous) = &mut *result {
                                 if same(x, left) {
-                                    if x.refresh_columns(right, y, previous) {
+                                    if x.refresh_columns(right, y, previous, &mut self.packed_left)
+                                    {
                                         *right = y.clone();
                                         self.packed_right = None;
                                         return Ok(result.clone());
@@ -198,12 +202,13 @@ impl Cache {
                                     // on a detached snapshot until both succeed.
                                     let mut next = previous.clone();
                                     let mut packed = None;
-                                    if x.refresh_columns(right, y, &mut next)
+                                    if x.refresh_columns(right, y, &mut next, &mut None)
                                         && x.refresh_product(left, y, &mut next, &mut packed)
                                     {
                                         *previous = next;
                                         *left = x.clone();
                                         *right = y.clone();
+                                        self.packed_left = None;
                                         self.packed_right = packed;
                                         return Ok(result.clone());
                                     }
@@ -235,6 +240,7 @@ impl Cache {
                         a.binary(op, b)?
                     };
                     self.packed_right = None;
+                    self.packed_left = None;
                     self.dense = Some((op.to_owned(), pair.0, pair.1, result.clone()));
                     return Ok(result);
                 }
@@ -280,6 +286,41 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prepared_left_is_invalidated_by_row_edits_and_nonfinite_columns() {
+        let mut a = Matrix::new(96, 128, |i, j| ((i + j * 7) as f64).sin()).unwrap();
+        let mut b = Matrix::new(128, 80, |i, j| ((i * 13 + j) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let check = |cache: &mut Cache, x: &Matrix, y: &Matrix| {
+            let got = cache
+                .binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&got, &x.clone().binary("*", y.clone()).unwrap()));
+        };
+        check(&mut cache, &a, &b);
+        b.data[0].re += 0.5;
+        check(&mut cache, &a, &b);
+        let ptr = cache.packed_left.as_ref().unwrap().as_ptr();
+        b.data[128 * 79 + 127].re -= 0.5;
+        check(&mut cache, &a, &b);
+        assert_eq!(cache.packed_left.as_ref().unwrap().as_ptr(), ptr);
+        a.data[95].re += 1.;
+        check(&mut cache, &a, &b);
+        assert!(cache.packed_left.is_none());
+        for v in [f64::INFINITY, f64::NAN] {
+            b.data[1].re += 1.;
+            check(&mut cache, &a, &b);
+            assert!(cache.packed_left.is_some() && cache.packed_right.is_none());
+            let mut bad = b.clone();
+            bad.data[127].re = v;
+            check(&mut cache, &a, &bad);
+            assert!(cache.packed_left.is_none());
+            check(&mut cache, &a, &b);
+        }
+    }
+
     #[test]
     fn simultaneous_edits_recompute_intersections_and_reject_invalid_snapshots() {
         let mut a = Matrix::new(136, 72, |i, j| ((i + j * 7) as f64).sin()).unwrap();
@@ -394,7 +435,7 @@ mod tests {
         for j in [0, 7, 9, 15, 21, 33, 54, 63] {
             y.data[72 * j + 71].re -= 0.75;
         }
-        assert!(x.refresh_columns(&old_y, &y, &mut partial));
+        assert!(x.refresh_columns(&old_y, &y, &mut partial, &mut None));
         assert!(same(&partial, &check(&x, &y)));
         x.data[95].re += 1.;
         check(&x, &y);
@@ -402,7 +443,7 @@ mod tests {
         let prev = y.clone();
         y.data[7].im = 0.125;
         let before = partial.clone();
-        assert!(!x.refresh_columns(&prev, &y, &mut partial));
+        assert!(!x.refresh_columns(&prev, &y, &mut partial, &mut None));
         assert!(same(&partial, &before));
         check(&x, &y);
     }

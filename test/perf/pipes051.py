@@ -26,11 +26,15 @@ with ExitStack() as stack:
     keys = ['bands', 'drift', 'primefft', 'solve', 'varysvd', 'diffusion', 'oscillator051']
     if os.environ.get('MFV_COMPARE') in ('055', '056'):
         keys.extend(json.loads(Path('test/perf/extra055.json').read_text(encoding='utf-8')))
+    # Opt in to the long, isolated sensitivity test. Never filter the CI run.
+    focus = os.environ.get('MFV_COLUMN_TRIAL') == '1' and not os.environ.get('CI')
+    if focus:
+        keys = ['bands', 'columns055']
     for key in keys:
         script = Path('test/perf', key + '.m').read_bytes()
         times = [[], []]
         digest = sha256()
-        for i in range(330):
+        for i in range(1030 if focus else 330):
             source = f'pass={i+1};\n'.encode() + script
             outputs = []
             for j in ([1, 0] if i % 2 else [0, 1]):

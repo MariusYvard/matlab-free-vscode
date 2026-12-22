@@ -63,7 +63,13 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
 impl Matrix {
     // When A is the same live snapshot, only changed columns of B affect
     // A*B. Pad a small selection to a full panel for the standard kernels.
-    pub(crate) fn refresh_columns(&self, old: &Self, b: &Self, out: &mut Self) -> bool {
+    pub(crate) fn refresh_columns(
+        &self,
+        old: &Self,
+        b: &Self,
+        out: &mut Self,
+        packed: &mut Option<nalgebra::DMatrix<f64>>,
+    ) -> bool {
         const WIDTH: usize = 8;
         if self.rows < 64
             || self.cols < 32
@@ -92,7 +98,9 @@ impl Matrix {
             {
                 continue;
             }
-            if used == WIDTH {
+            // A cached panel certifies the unchanged left operand and all
+            // columns of old. Check every changed column before any write.
+            if used == WIDTH || x.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
                 return false;
             }
             cols[used] = j;
@@ -101,17 +109,17 @@ impl Matrix {
         // A nonfinite element can switch multiplication to complex arithmetic
         // globally, even for an untouched column. Check before writing.
         if used == 0
-            || self
-                .data
-                .iter()
-                .chain(&old.data)
-                .chain(&b.data)
-                .any(|z| z.im != 0. || !z.re.is_finite())
+            || (packed.is_none()
+                && self
+                    .data
+                    .iter()
+                    .chain(&old.data)
+                    .any(|z| z.im != 0. || !z.re.is_finite()))
         {
             return false;
         }
         let panel = nalgebra::DMatrix::from_fn(b.rows, WIDTH, |i, j| b.get(i, cols[j]).re);
-        let updates = real_product(&self.packed(), &panel);
+        let updates = real_product(packed.get_or_insert_with(|| self.packed()), &panel);
         let dst = out.data.as_mut_slice();
         for (&j, col) in cols[..used].iter().zip(updates.column_iter()) {
             for (z, &v) in dst[j * self.rows..(j + 1) * self.rows]

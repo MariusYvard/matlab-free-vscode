@@ -8,6 +8,8 @@ Le [cache de session](../core/src/cache.rs) prépare désormais une copie détac
 
 Lorsque seule B change, A peut être un autre tampon de contenu identique. Après contrôle des dimensions et du type logique, le cache accepte deux références au même tampon vivant ou compare les bits des coefficients. La mutation d'un alias détache sa copie.
 
+Après une première modification admissible des colonnes, le moteur conserve la version réelle préparée de A. Tant que A est identique, la comparaison de B permet de ne revalider que les colonnes modifiées. L’ancienne matrice de droite et A ont déjà été contrôlées dans leur intégralité. Un changement de ligne ou un nouveau produit complet invalide cette préparation. Les deux côtés préparés ne sont jamais conservés ensemble entre deux appels. La copie de gauche occupe huit octets par coefficient tant qu’elle reste admissible. Le test Rust `prepared_left_is_invalidated_by_row_edits_and_nonfinite_columns` vérifie la réutilisation de la même allocation, le changement de sens et le retour au calcul général pour Inf et NaN.
+
 ## Domaine des noyaux
 
 | Condition | 0.55 | 0.56 |
@@ -37,3 +39,10 @@ Le [banc indépendant](../test/perf/kernels056.cjs) alterne l'ordre des versions
 Les paires `rows-N-auto` et `rows-N-full` modifient N lignes dispersées d'un carré de 128, avec les mêmes affectations. Le témoin calcule un produit de 16 × 16 hors chrono avant chaque tour pour évincer l'unique entrée dense. Les deux séries doivent rendre le même condensat. L'éviction modifie aussi le partage des tampons et la pression mémoire. La comparaison porte donc sur deux parcours de session complets. Les séries sont successives et le renversement de leur ordre n'est pas automatique. Le plafond de seize lignes dispersées est un choix de mémoire et de travail borné. À partir de 24 lignes dispersées sur seize bandes, les deux parcours du banc refont le produit entier. Un écart à ces tailles ne prouve aucun avantage incrémental.
 
 Les autres témoins sont `position-*`, `seed-56`, `column`, `columns`, `both`, `dense` et `shape-*`. Le produit général conserve la barrière de 50 millions de multiplications. Les tailles 384, 512 et 1024 sont mesurées en N × 64 par 64 × 32. Elles ne constituent pas une mesure de carrés de même ordre.
+
+
+## Contrôle de sensibilité
+
+Le premier lot de la 0.56 sans conservation de A préparée a donné des médianes plus lentes sur les trois colonnes dans les 18 comparaisons directes de 1 000 mesures. La médiane des deltas était de +5,6 % avec les tubes Windows, +6,1 % avec WebAssembly et +8,0 % avec les tubes à compilation GNU identique. Ce constat a motivé la correction. Les résultats du dernier lot sont dans le [bilan des performances](performances-056.md).
+
+Pour refaire ce contrôle hors CI, définir `MFV_COLUMN_TRIAL=1` pour les seuls processus [Python](../test/perf/pipes051.py) et [Node](../test/perf/direct054.cjs). Passer les deux répertoires extraits, puis permuter leur ordre au passage suivant. Ce mode utilise seulement les cas à trois bandes et trois colonnes. Le banc complet et ses comparaisons strictes restent le mode par défaut.

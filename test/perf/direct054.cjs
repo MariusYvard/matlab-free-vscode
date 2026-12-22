@@ -8,7 +8,8 @@ const code=buildSync({entryPoints:['extension/src/Core.ts'],bundle:true,platform
 const results={}
 const keys=['simulation','varysim','drift','matrix','bands','primefft','solve','varysvd','diffusion']
 if(['055','056'].includes(process.env.MFV_COMPARE))keys.push(...Object.keys(require('./extra055.json')))
-for(const key of keys){
+const focus=process.env.MFV_COLUMN_TRIAL==='1'&&!process.env.CI
+for(const key of focus?['bands','columns055']:keys){
  const simulation=key==='simulation'||key==='varysim'
  const src=simulation?'':fs.readFileSync('test/perf/'+key+'.m','utf8')
  const engines=process.argv.slice(2).map(p=>{
@@ -20,7 +21,7 @@ for(const key of keys){
  const models=engines.map(e=>JSON.stringify([e.call('diagram',fs.readFileSync('examples/feedback.mdl')).systems[0],2,0.01,1]))
  assert.equal(models[0],models[1])
  const times=[[],[]],digests=[createHash('sha256'),createHash('sha256')]
- for(let i=0;i<330;i++){
+ for(let i=0;i<(focus?1030:330);i++){
     const input='pass='+(i+1)+';\n'+src
     const requests=key==='varysim'?models.map(model=>{
         const args=JSON.parse(model)
