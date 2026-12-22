@@ -53,6 +53,35 @@ impl Mass {
             initial: thermal::absolute(p, "T", bind)?,
         })
     }
+
+    // Foundation Thermal Resistor uses its own thermal storage. K_d * tc
+    // is a heat capacity, not a second path to the ambient temperature.
+    fn integrated(p: &Value, bind: &Value) -> Result<Self> {
+        if ["mass", "cp", "thermalMassParameterization"]
+            .iter()
+            .any(|key| p.get(*key).is_some())
+        {
+            return Err("Thermal Resistor attend la paramétrisation tc et K_d".into());
+        }
+        let tc = match p["tc_unit"].as_str() {
+            Some("ms") => number(p, "tc", "ms", bind)? * 1e-3,
+            _ => number(p, "tc", "s", bind)?,
+        };
+        let kd = match p["K_d_unit"].as_str() {
+            Some("mW/K") => number(p, "K_d", "mW/K", bind)? * 1e-3,
+            _ => number(p, "K_d", "W/K", bind)?,
+        };
+        let capacity = tc * kd;
+        if tc <= 0. || kd <= 0. || capacity <= 0. || !capacity.is_finite() {
+            return Err(
+                "Constante de temps et facteur de dissipation positifs et finis attendus".into(),
+            );
+        }
+        Ok(Self {
+            capacity,
+            initial: thermal::absolute(p, "T", bind)?,
+        })
+    }
 }
 
 struct HeatRates {
@@ -145,19 +174,28 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             return Err("Un exemplaire de chaque composant électrothermique attendu".into());
         }
     }
-    // Locate the heated mass by its net, independently of the block order.
-    if !(1..=2).contains(&masses.len()) {
-        return Err("Une ou deux masses thermiques attendues".into());
-    }
+    // The Thermal Resistor already contains the heated mass. In both
+    // topologies at most one external housing can be connected.
+    let integrated = blocks.contains_key("Thermal Resistor");
+    let resistor = if integrated {
+        "Thermal Resistor"
+    } else {
+        "Resistor"
+    };
     let heater = blocks
-        .get("Resistor")
+        .get(resistor)
         .and_then(|(id, _)| pins.get(&endpoint(id, "rconn:2")))
         .ok_or("Port thermique de la résistance chauffante manquant")?;
-    let heated = masses
-        .iter()
-        .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(heater))
-        .ok_or("Relier une masse thermique à la résistance chauffante")?;
-    blocks.insert("Thermal Mass".into(), masses.swap_remove(heated));
+    if !integrated {
+        let heated = masses
+            .iter()
+            .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(heater))
+            .ok_or("Relier une masse thermique à la résistance chauffante")?;
+        blocks.insert("Thermal Mass".into(), masses.swap_remove(heated));
+    }
+    if masses.len() > 1 {
+        return Err("Un seul boîtier thermique supplémentaire est pris en charge".into());
+    }
     let housing = masses.pop();
     let mut sources = [
         "DC Voltage Source",
@@ -182,17 +220,13 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut nets = BTreeSet::new();
     let mut terminals = 0;
     for group in [
-        &[(source, "lconn:1"), ("Resistor", "lconn:1")][..],
+        &[(source, "lconn:1"), (resistor, "lconn:1")][..],
         &[
             (source, if controlled { "rconn:2" } else { "rconn:1" }),
-            ("Resistor", "rconn:1"),
+            (resistor, "rconn:1"),
             ("Electrical Reference", "lconn:1"),
         ],
-        &[
-            ("Resistor", "rconn:2"),
-            ("Thermal Mass", "lconn:1"),
-            ("Temperature Sensor", "lconn:1"),
-        ],
+        &[(resistor, "rconn:2"), ("Temperature Sensor", "lconn:1")],
         &[("Temperature Source", "lconn:1")],
         &[
             ("Thermal Reference", "lconn:1"),
@@ -278,7 +312,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     if paths.is_empty() || paths.len() > 8 {
         return Err("Un à huit chemins thermiques attendus".into());
     }
-    let body = net("Thermal Mass")?;
+    let body = *heater;
+    if !integrated {
+        // The separate heated mass was matched to this net above.
+        terminals += 1;
+    }
     let air = net("Temperature Source")?;
     let case = if let Some((id, _)) = housing {
         let pin = *pins
@@ -358,7 +396,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             link["from"] == endpoint(from, "out:1") && link["to"] == endpoint(to, "in:1")
         })
     };
-    if blocks.len() != 9 + 2 * usize::from(controlled)
+    if blocks.len() != 8 + usize::from(!integrated) + 2 * usize::from(controlled)
         || pins.len() != terminals
         || links.len() != 1 + usize::from(controlled)
         || !wired(conv, scope)
@@ -383,22 +421,28 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         _ => return Err("EnergyBalance attend on ou off".into()),
     };
     let read = |k, key, unit| number(&get(k)?.1["params"], key, unit, bind);
-    let r = read("Resistor", "R", "Ohm")?;
-    let body_mass = Mass::read(get("Thermal Mass")?.1, bind)?;
+    let p = &get(resistor)?.1["params"];
+    let r = read(resistor, if integrated { "R0" } else { "R" }, "Ohm")?;
+    let body_mass = if integrated {
+        Mass::integrated(p, bind)?
+    } else {
+        Mass::read(get("Thermal Mass")?.1, bind)?
+    };
     let case_mass = housing.map(|(_, b)| Mass::read(b, bind)).transpose()?;
     let ambient = thermal::absolute(&get("Temperature Source")?.1["params"], "temperature", bind)?;
-    let p = &get("Resistor")?.1["params"];
-    let alpha = if p["alpha"].is_null() {
+    let alpha = if !integrated && p["alpha"].is_null() {
         0.
     } else {
-        read("Resistor", "alpha", "1/K")?
+        read(resistor, "alpha", "1/K")?
     };
-    let reference = if p["T_ref"].is_null() {
+    let reference = if integrated {
+        thermal::absolute(p, "T0", bind)?
+    } else if p["T_ref"].is_null() {
         293.15
     } else {
         thermal::absolute(p, "T_ref", bind)?
     };
-    if r <= 0. || !r.is_finite() {
+    if r <= 0. || !r.is_finite() || (integrated && (reference <= 0. || alpha <= 0.)) {
         return Err("Propriétés électrothermiques non physiques".into());
     }
     let rates = |y: &[f64], drive: f64| -> Result<HeatRates> {

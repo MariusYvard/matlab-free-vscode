@@ -1,6 +1,86 @@
 //! Turn the declarative block parameters into typed operators and initial states.
 use super::*;
 
+// Direct form II delays contain w(k-1), w(k-2), ... . Keeping this order
+// and scaling gives the specified initial output even when a0 differs from 1.
+fn discrete_filter(p: &Value, bindings: &Value) -> Result<State> {
+    let prop = |k: &str| p[k].as_str();
+    for (key, supported) in [
+        ("FilterStructure", "Direct form II"),
+        ("InputProcessing", "Elements as channels (sample based)"),
+        ("NumeratorSource", "Dialog"),
+        ("DenominatorSource", "Dialog"),
+        ("InitialStatesSource", "Dialog"),
+    ] {
+        if prop(key).is_some_and(|s| s != supported) {
+            return Err(format!("Discrete Filter attend {key} = {supported}"));
+        }
+    }
+    for key in [
+        "StateDataTypeStr",
+        "NumCoefDataTypeStr",
+        "DenCoefDataTypeStr",
+        "NumProductDataTypeStr",
+        "DenProductDataTypeStr",
+        "NumAccumDataTypeStr",
+        "DenAccumDataTypeStr",
+        "OutDataTypeStr",
+    ] {
+        if prop(key).is_some_and(|s| {
+            !matches!(
+                s,
+                "double" | "Inherit: Same as input" | "Inherit: Inherit via internal rule"
+            )
+        }) {
+            return Err(format!("Discrete Filter en double attendu · {key}"));
+        }
+    }
+    let mut b = coefficients(prop("Numerator").unwrap_or("[1]"), bindings)?;
+    let mut a = coefficients(prop("Denominator").unwrap_or("[1 0.5]"), bindings)?;
+    let width = a.len().max(b.len());
+    if b.is_empty() || a.is_empty() || width > 17 || a[0] == 0. {
+        return Err(
+            "Discrete Filter attend des coefficients d’ordre 0 à 16 avec a0 non nul".into(),
+        );
+    }
+    match prop("a0EqualsOne") {
+        None | Some("off") => {}
+        Some("on") if a[0] == 1. => {}
+        _ => return Err("L’option a0EqualsOne exige un premier coefficient égal à 1".into()),
+    }
+    // Polynomials are in ascending powers of z^-1. Padding the tails keeps
+    // the current input coefficient in position zero for FIR and IIR filters.
+    b.resize(width, 0.);
+    a.resize(width, 0.);
+    let n = width - 1;
+    let direct = b[0] / a[0];
+    let sys = State {
+        a: nalgebra::DMatrix::from_fn(n, n, |i, j| {
+            if i == 0 {
+                -a[j + 1] / a[0]
+            } else if i == j + 1 {
+                1.
+            } else {
+                0.
+            }
+        }),
+        b: nalgebra::DVector::from_fn(n, |i, _| if i == 0 { a[0].recip() } else { 0. }),
+        c: nalgebra::DVector::from_fn(n, |i, _| b[i + 1] - direct * a[i + 1]),
+        direct,
+    };
+    if !direct.is_finite()
+        || sys
+            .a
+            .iter()
+            .chain(&sys.b)
+            .chain(&sys.c)
+            .any(|x| !x.is_finite())
+    {
+        return Err("Coefficients de filtre non finis après normalisation".into());
+    }
+    Ok(sys)
+}
+
 pub(super) fn parse(
     b: &Value,
     bindings: &Value,
@@ -36,6 +116,7 @@ pub(super) fn parse(
         kind = match path.as_str() {
             "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
             "simulink/Discontinuities/Relay" => "Relay",
+            "simulink/Discrete/DiscreteFilter" => "DiscreteFilter",
             "simulink/MathOperations/RoundingFunction" => "Rounding",
             "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
             "simulink/MathOperations/MathFunction" => "Math",
@@ -655,6 +736,7 @@ pub(super) fn parse(
         | "DiscreteZeroPole"
         | "TransferFcn"
         | "DiscreteTransferFcn"
+        | "DiscreteFilter"
         | "UnitDelay"
         | "ZeroOrderHold"
         | "DiscreteDerivative"
@@ -665,6 +747,7 @@ pub(super) fn parse(
             let start = state.len();
             let tf = |a, b| Transfer::new(a, b).map(State::companion);
             let sys = match kind {
+                "DiscreteFilter" => discrete_filter(p, bindings)?,
                 "StateSpace" | "DiscreteStateSpace" => State::from_matrices(
                     state_matrix(prop("A").unwrap_or("1"), bindings)?,
                     state_matrix(prop("B").unwrap_or("1"), bindings)?,
@@ -754,7 +837,8 @@ pub(super) fn parse(
                 .or_else(|| prop("InitialStates"))
                 .or_else(|| prop("X0"))
                 .unwrap_or("0");
-            let initial = if matches!(kind, "StateSpace" | "DiscreteStateSpace") {
+            let initial = if matches!(kind, "StateSpace" | "DiscreteStateSpace" | "DiscreteFilter")
+            {
                 let m = state_matrix(initial, bindings)?;
                 if m.cols.min(m.rows) != 1 {
                     return Err("Vecteur initial attendu".into());

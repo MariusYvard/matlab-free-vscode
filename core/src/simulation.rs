@@ -278,7 +278,7 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         }
         if matches!(
             b["type"].as_str(),
-            Some("StateSpace" | "DiscreteStateSpace")
+            Some("StateSpace" | "DiscreteStateSpace" | "DiscreteFilter")
         ) {
             for key in ["A", "B", "C", "InitialCondition", "X0", "InitialStates"] {
                 if let Some(raw) = b["params"][key].as_str() {
@@ -366,6 +366,11 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "inertia",
             "alpha",
             "T_ref",
+            "R0",
+            "T0",
+            "K_d",
+            "tc",
+            "resistance",
             "sp_heat",
             "T",
             "thickness",

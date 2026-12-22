@@ -1,0 +1,70 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Input"
+      Position [35, 115, 145, 170]
+      Time "0.25"
+      Before "-0.5"
+      After "1.75"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType DiscreteFilter
+      Name "Recursive"
+      Position [220, 100, 370, 185]
+      FilterStructure "Direct form II"
+      Numerator "[0.5 0.25]"
+      Denominator "[2 -1 0.25]"
+      InitialStates "[1 -2]"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType DiscreteFilter
+      Name "Delayed"
+      Position [475, 185, 625, 270]
+      FilterStructure "Direct form II"
+      Numerator "[0 0.5 0.25 0.125]"
+      Denominator "[1 -0.125]"
+      InitialStates "[0.25 -0.125 0.5]"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Outport
+      Name "First"
+      Position [730, 60, 810, 100]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Second"
+      Position [730, 205, 810, 245]
+      Port "2"
+    }
+    Line {
+      SrcBlock "Input"
+      SrcPort 1
+      DstBlock "Recursive"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Recursive"
+      SrcPort 1
+      Branch {
+        DstBlock "First"
+        DstPort 1
+      }
+      Branch {
+        DstBlock "Delayed"
+        DstPort 1
+      }
+    }
+    Line {
+      SrcBlock "Delayed"
+      SrcPort 1
+      DstBlock "Second"
+      DstPort 1
+    }
+  }
+}

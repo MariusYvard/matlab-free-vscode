@@ -2,10 +2,18 @@
 use super::{foundation::number, BTreeMap, Result, Value};
 
 pub(super) fn resistance(p: &Value, bind: &Value) -> Result<f64> {
-    let r = match p["R_unit"].as_str() {
-        Some(unit @ ("K/kW" | "mK/W")) => number(p, "R", unit, bind)? * 1e-3,
-        Some("K/mW") => number(p, "R", "K/mW", bind)? * 1e3,
-        _ => number(p, "R", "K/W", bind)?,
+    let key = if p.get("resistance").is_some() {
+        if p.get("R").is_some() {
+            return Err("Indiquer une seule résistance thermique (resistance ou R)".into());
+        }
+        "resistance"
+    } else {
+        "R"
+    };
+    let r = match p[format!("{key}_unit")].as_str() {
+        Some(unit @ ("K/kW" | "mK/W")) => number(p, key, unit, bind)? * 1e-3,
+        Some("K/mW") => number(p, key, "K/mW", bind)? * 1e3,
+        _ => number(p, key, "K/W", bind)?,
     };
     if r <= 0. || !r.is_finite() || !r.recip().is_finite() {
         return Err("Résistance thermique positive et finie attendue".into());
