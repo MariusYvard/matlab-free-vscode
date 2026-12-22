@@ -1,5 +1,9 @@
 # MATLAB Free 0.57.0
 
+[Mesures par édition](performances-057.md) · [Rapport interactif à télécharger](performances-057.html) · [Séries brutes](benchmark-057.json) · [Audit d’architecture](architecture-057.md) · [Comparatif des extensions](comparatif-057.md)
+
+Le [contrôle sous MATLAB R2025b Update 7](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51038226842) porte sur le [code 702fc1c](https://github.com/MariusYvard/matlab-free-vscode/commit/702fc1c7861bcdadd9743a983f38841925c5215f). Les quatre modes Linux puis les trois modes Windows réussissent chacun les 412 cas, soit 95 978 valeurs. Le maximum d’erreur absolue est de 5,335 × 10⁻¹⁰ pour `control.pulse`. Les neuf tableaux supplémentaires du contrôle multirate et RLC couvrent 6 428 valeurs. Ces deux décomptes restent séparés.
+
 ## Tester une hypothèse sans modifier le script
 
 Ouvrir [debug057.m](../examples/debug057.m) dans un dossier de confiance. Ajouter un point d’arrêt sur le calcul de `result`, lancer le débogueur MATLAB Free et poursuivre jusqu’à cette ligne. Dans les variables du débogueur, modifier `gain` pour lui donner la valeur 10. Déplier A, puis modifier la cellule (2,1) et saisir `-4.5`. Exécuter un pas. Le résultat attendu est 5,5 au lieu de 5.
@@ -22,4 +26,4 @@ Le protocole conserve les 36 opérations existantes. Les mesures instrumentées 
 
 ## Limites
 
-Le [périmètre compatible](compatibilite.md) reste partiel. La navigation dans certains appels de classes ne fournit pas un moteur général d’objets MATLAB. Les fichiers MEX ne sont pas exécutés. Le bilan énergétique ne couvre pas tous les réseaux Simscape. Les outils de débogage et d’inspection fonctionnent sans installation MATLAB. Le [comparatif documentaire](comparatif-056.md) ne mesure pas les performances de shinyypig.
+Le [périmètre compatible](compatibilite.md) reste partiel. La navigation dans certains appels de classes ne fournit pas un moteur général d’objets MATLAB. Les fichiers MEX ne sont pas exécutés. Le bilan énergétique ne couvre pas tous les réseaux Simscape. Les outils de débogage et d’inspection fonctionnent sans installation MATLAB. Le [comparatif documentaire](comparatif-057.md) ne mesure pas les performances de shinyypig.

@@ -18,7 +18,9 @@ Dans [debug057.m](examples/debug057.m), posez un point d’arrêt sur la ligne d
 
 La 0.57 étend aussi la lecture des [structures et matrices creuses MAT v7.3](docs/donnees-057.md). Les [produits de matrices et FFT](docs/calcul-057.md) réutilisent davantage de données préparées. Les [horloges décalées](examples/multirate057.m) et le [circuit RLC](examples/rlc057.mdl) disposent de contrôles numériques dédiés.
 
-[Guide de la version](docs/version-057.md) · [Simulation](docs/simulation-057.md) · [Compatibilité](docs/compatibilite.md)
+[Guide de la version](docs/version-057.md) · [Résultats des six éditions](docs/performances-057.md) · [Rapport HTML à télécharger](docs/performances-057.html) · [Simulation](docs/simulation-057.md) · [Compatibilité](docs/compatibilite.md)
+
+La 0.57.0 se teste depuis les VSIX de la [compilation GitHub](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51038226922). Le [contrôle MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51038226842) couvre 412 cas et neuf tableaux supplémentaires de simulation. Le Marketplace conserve la version précédemment publiée.
 
 ## Version 0.56.0 · Explorer et reprendre un calcul
 
