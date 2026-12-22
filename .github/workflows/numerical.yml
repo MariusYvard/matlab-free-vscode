@@ -35,7 +35,7 @@ jobs:
           products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox Optimization_Toolbox Image_Processing_Toolbox
       - uses: matlab-actions/run-command@v3
         with:
-          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure
+          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure; cd('../parity'); fft060; interp060; filter060; joule060
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -46,6 +46,10 @@ jobs:
           cargo +stable build --locked --manifest-path core/Cargo.toml --bin mfv-core
           MFV_CLI=core/target/debug/mfv-core python test/parity/compare.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/multirate057.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/fft060.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/interp060.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/filter060.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/joule060.py
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -60,14 +64,26 @@ jobs:
           node extension/test/data059.cjs test/parity
           MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/multirate057.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/fft060.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/interp060.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/filter060.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/joule060.py
       - name: Verify the native VSIX against the same MATLAB outputs
         run: |
           (cd extension && npm run package:native)
           python test/check_vsix.py "$(node -p "require('./extension/package.json').version")" linux-x64
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=native-worker.json python test/parity/compare.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/multirate057.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/fft060.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/interp060.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/filter060.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule060.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=auto-worker.json python test/parity/compare.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/multirate057.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/fft060.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/interp060.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/filter060.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule060.py
       - name: Time the native release build and the packaged VSIX on this runner
         run: |
           host=$(rustc -vV | sed -n 's/^host: //p')

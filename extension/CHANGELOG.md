@@ -1,5 +1,14 @@
 # Historique
 
+## 0.60.0
+
+- Link horizontal limits between compatible plots and export numeric measurements to a new CSV. Adjust the 3D camera in degrees.
+- Separate signals into synchronized Scope lanes. Plot signed differences, jump to the largest visible absolute difference and inspect active and idle steps when available.
+- Extend interp1 to piecewise cubic methods, handle symmetric multidimensional inverse FFTs and avoid full copies on eligible matrix edits.
+- Multiply a sparse MAT v7.3 variable by a vector without expanding the matrix. Resolve class folders across project paths.
+- Simulate direct form II discrete filters and electrothermal resistors with internal thermal capacity on supported models.
+- Reuse short WASM memory views and the native timeout between adjacent calls. Add opt-in transport diagnostics.
+
 ## 0.59.0
 
 - Follow X across plots and label the units of readings. Pin a sample in 3D, measure XYZ differences, and recall a saved camera view.

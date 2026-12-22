@@ -75,6 +75,10 @@ export class Core {
         try { compiled=await preparing } finally { preparing=undefined }
     }
     private api: Exports
+    // Keep at most one short view per direction. Never expose a view to
+    // callers and invalidate it when reserve/process grows linear memory.
+    private inputView?:Buffer
+    private outputView?:Buffer
     constructor(private compact=false,private splitFigures=false,private compactSequence=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
@@ -87,7 +91,13 @@ export class Core {
             // reserve() can grow memory. Only create a view after the call.
             const length=Buffer.byteLength(data)
             const address=this.api.reserve(length)
-            if(length) Buffer.from(this.api.memory.buffer,address,length).write(data)
+            if(length){
+                const memory=this.api.memory.buffer
+                let view=this.inputView
+                if(!view||view.buffer!==memory||view.byteOffset!==address||view.length!==length)
+                    this.inputView=view=Buffer.from(memory,address,length)
+                view.write(data)
+            }
         }else{
             const input = encode(operation, data)
             const address = this.api.reserve(input.length)
@@ -97,7 +107,12 @@ export class Core {
         const n = this.api.process(index)
         trace?.push(performance.now())
         if(trace&&detailed)trace.push(this.api.memory.buffer.byteLength)
-        const output = Buffer.from(this.api.memory.buffer, this.api.output(), Math.abs(n))
+        const address=this.api.output(),memory=this.api.memory.buffer,length=Math.abs(n)
+        let output=this.outputView
+        if(!output||output.buffer!==memory||output.byteOffset!==address||output.length!==length){
+            output=Buffer.from(memory,address,length)
+            this.outputView=length<=8192?output:undefined
+        }
         if (n < 0) throw Error(output.toString())
         if(this.compactSequence&&operation==='sequence'&&output.length<=65536)return output.toString()
         if(this.compact&&scriptText(operation,output))return output.toString()

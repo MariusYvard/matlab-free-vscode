@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.60.0 · Measure and compare signals
+
+Use **Axes X** for linked horizontal zoom or set 3D angles with the keyboard. In Scope, choose **Voies séparées** for individual scales, save a reference and select **Écart seul** to inspect signed differences. Export the visible data to a new CSV. Try [interpolation, discrete filters and electrothermal simulation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-060.md). Only documented model subsets run locally.
+
 ### 0.59.0 · Compare runs and inspect figures
 
 Use **Curseur X** to follow a shared X value across plots. In 3D, press Enter to pin a sample and compare coordinates while rotating the view. Save a camera angle and recall it from the axes toolbar. In Scope, keep one simulation as a reference and compare signals on matching time grids. [Examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-059.md).
@@ -125,6 +129,14 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.60.0 · Measure and compare signals
+
+Use **Axes X** for linked horizontal zoom or set 3D angles with the keyboard. In Scope, choose **Voies séparées** for individual scales, save a reference and select **Écart seul** to inspect signed differences. Export the visible data to a new CSV. Try [interpolation, discrete filters and electrothermal simulation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-060.md). Only documented model subsets run locally.
+
+### 0.60.0 · Mesurer et comparer les signaux
+
+**Axes X** synchronise le zoom horizontal des graphiques compatibles. **Angles** règle la caméra 3D au clavier. Dans le Scope, choisir **Voies séparées** pour conserver les petites variations, puis **Écart seul** après avoir enregistré une référence. Exporter les données visibles vers un nouveau CSV. [Essayer les interpolations, les filtres discrets et le réseau électrothermique](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-060.md).
 
 ### 0.59.0 · Comparer deux simulations et explorer les figures
 

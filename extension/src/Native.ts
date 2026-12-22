@@ -48,10 +48,18 @@ export class Native {
         return new Promise<Buffer>((resolve, reject) => {
             if (this.closed) return reject(Error('Moteur arrêté'))
             this.pending = { resolve, reject }
-            this.timer = setTimeout(() => {
-                if(!this.ready)reject(Error('MFV_HANDSHAKE_TIMEOUT'))
-                this.close()
-            }, ms)
+            // The handshake uses a different deadline. During a burst,
+            // refresh one watchdog instead of scheduling a timer per frame.
+            if(!this.ready){
+                this.timer=setTimeout(()=>{
+                    reject(Error('MFV_HANDSHAKE_TIMEOUT'))
+                    this.close()
+                },ms)
+            }else if(this.timer)this.timer.refresh()
+            else this.timer=setTimeout(()=>{
+                this.timer=undefined
+                if(this.pending)this.close()
+            },ms).unref()
         })
     }
 
@@ -68,6 +76,8 @@ export class Native {
             this.offset = 0
             if (!this.ready) {
                 if (dst.toString() !== (this.profile?'MFV2':'MFV1')) return this.close()
+                clearTimeout(this.timer)
+                this.timer=undefined
                 this.ready = true
                 if(this.profile)this.header=Buffer.alloc(12)
             } else if (!this.body) {
@@ -76,7 +86,6 @@ export class Native {
                 // Small frames usually arrive in one read. Keep a view until
                 // decoding finishes instead of allocating and copying the body.
                 if (chunk.length - start === size) {
-                    clearTimeout(this.timer)
                     this.pending.resolve(chunk.subarray(start))
                     this.pending = undefined
                     return
@@ -86,7 +95,6 @@ export class Native {
                 this.body = size >= 1024 ? Buffer.allocUnsafeSlow(size) : Buffer.allocUnsafe(size)
                 continue
             }
-            clearTimeout(this.timer)
             this.pending.resolve(dst)
             this.pending = this.body = undefined
         }
