@@ -404,7 +404,7 @@ export class RustSession {
                     this.restoring=true
                     return this.dispatch('save','checkpoint-v2').then(bytes=>{
                         if(bytes instanceof Uint8Array && bytes.length>=12 && bytes.length<=2*1024*1024)
-                            this.remember('restoreCheckpoint',bytes)
+                            this.remember(Buffer.from(bytes.buffer,bytes.byteOffset,8).toString('ascii')==='MFVS0002'?'restoreCheckpoint':'load',bytes)
                         return reply
                     },()=>reply).finally(()=>{this.restoring=false})
                 }

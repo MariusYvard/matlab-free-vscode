@@ -1608,3 +1608,13 @@ test('0.56 • delayed, missing and silent native handshake',async t=>{
         if(delay>=0)assert.ok(dt>=(delay||5000)-10)
     }
 })
+
+test('0.56 • mixed history compacts with the typed opcode and restores on exit',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    await s.call('run','v=[1 2]; name="HZ";')
+    for(let i=0;i<130;i++)await s.call('run','v=v+1;')
+    assert.equal(s.history[0].operation,'restoreCheckpoint')
+    await s.worker.terminate()
+    assert.equal((await s.call('run','disp(v(1)+strlength(name))')).text.trim(),'133')
+})
