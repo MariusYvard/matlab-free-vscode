@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MATLAB Free · Banc 0.56</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142d3b;background:#f6f7f8;font:15px/1.5 system-ui,sans-serif}
+header{background:#102d3a;color:white;border-top:6px solid #fc853d}main,header>div{max-width:1450px;margin:auto;padding:26px 4%}
+h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:10px 0;font-weight:660;line-height:1.12}
+header p{max-width:850px;margin:12px 0;color:#d4e5e9}header strong{color:#ffb77d;font-size:13px;letter-spacing:.11em}
+#filters,.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{flex:1;min-width:min(160px,100%);font-weight:550;font-size:13px}
+select,input,button{display:block;color:inherit;font:inherit;font-size:14px;padding:9px;border-radius:6px;border:1px solid #aebdc4;background:white;max-width:100%}select,input{width:100%;margin-top:5px}
+button{cursor:pointer;background:#064f54;color:white;border-color:#064f54;font-weight:550}button:hover{background:#103747}
+.tools{margin:18px 0}.tools span{margin-right:auto;align-self:center}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin:24px 0 16px}
+article,.table,details{background:white;border:1px solid #dfe5e7;border-radius:10px}article,details{padding:16px}
+article b{font-size:28px;display:block;font-variant-numeric:tabular-nums}small,article span,summary{color:#4d626d}summary{cursor:pointer}
+.table{overflow:auto;max-height:68vh}table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-space:nowrap}td,th{padding:11px 13px;border-bottom:1px solid #edf1f3}
+th{background:#e2ecef;position:sticky;top:0;text-align:right}td:first-child,th:first-child{text-align:left}td:first-child{font-weight:600}tr:hover td{background:#f4f8fa}td:nth-child(5){font-weight:650}
+.good{color:#067358}.bad{color:#a5360b}.meter{width:120px;height:10px;background:linear-gradient(to right,#ecf0f3 49%,#8496a0 49% 51%,#ecf0f3 51%);border-radius:4px}
+.meter i{display:block;height:100%;border-radius:4px}details{margin-top:18px}#notice{font-size:14px;color:#425760}select:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #ed8232}#empty{padding:20px}
+#filters label:first-child{flex-basis:215px}
+.link{display:inline;padding:0;border:none;text-align:left;background:none;color:#075e69;font-size:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#9bbfbe}
+.link:hover{background:#e2f1ef}dialog{border:none;border-radius:12px;width:min(670px,94vw);padding:24px;color:inherit}dialog::backdrop{background:#102d3a99}
+dialog h2{margin-top:0;font-size:21px}dialog p{margin:8px 0;font-size:14px}dialog form{float:right}dialog svg{width:100%;margin-top:10px;background:#f6f7f8}dialog .table{max-height:none}#percentiles td{padding:7px 10px}
+@media(max-width:680px){#cards{grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}article{padding:10px}article b{font-size:21px}#filters{gap:8px}#filters label:first-child{flex-basis:100%}.tools span{width:100%}.table{max-height:70vh}#rows tr{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;padding:12px;border-bottom:1px solid #dfe5e7;row-gap:5px}#rows td{padding:0 3px;border:none;white-space:normal;text-align:left}#rows td:first-child{grid-column:span 4}#rows td:nth-child(2),#rows td:nth-child(3){grid-column:span 2;color:#4d626d;font-size:12px}#rows td:nth-child(4)::before{content:'A ' }#rows td:nth-child(5)::before{content:'B ' }#rows td:nth-child(7),#rows td:nth-child(9),#results thead{display:none}#results,#rows{display:block}#rows td{overflow-wrap:anywhere}dialog{padding:15px}}
+</style></head>
+<body><header><div><strong>MATLAB FREE &nbsp; / &nbsp; 0.56.0 &nbsp; · &nbsp; 22 DÉCEMBRE 2026</strong>
+<h1>Temps de calcul et latences</h1><p>Comparez les deux versions sur la même machine. Isolez les entrées variables pour mesurer les recalculs. Une valeur négative indique un temps plus court ou une consommation plus faible.</p></div></header>
+<main><p id="loading">Lecture des séries locales…</p>
+<section id="dashboard" hidden><div id="filters">
+<label>Mesure<select id="family"></select></label>
+<label>Édition<select id="target"></select></label>
+<label>Campagne<select id="campaign"></select></label>
+<label>Entrée<select id="kind"></select></label>
+<label>Indicateur<select id="metric"><option value="50">Médiane</option><option value="90">P90</option><option value="95">P95</option><option value="99">P99</option><option value="100">Maximum</option></select></label>
+<label>Trier par<select id="sort"><option value="name">Scénario</option><option value="slow">Régressions en tête</option><option value="fast">Gains en tête</option><option value="cost">Valeur B décroissante</option></select></label>
+<label>Rechercher<input id="search" type="search" placeholder="FFT, bandes…"></label></div>
+<div id="cards"></div><p id="notice"></p>
+<div class="tools"><span id="count" aria-live="polite"></span><button id="reset">Réinitialiser</button><button id="csv">Tableau CSV</button><button id="json">Séries JSON</button></div>
+<div class="table" tabindex="0" role="region" aria-label="Résultats détaillés"><table id="results"><thead><tr><th>Scénario</th><th>Édition</th><th>Campagne</th><th>A</th><th>B</th><th>Écart</th><th>← Gain · Hausse →</th><th>Unité</th><th>N A / B</th></tr></thead><tbody id="rows"></tbody></table><div id="empty" hidden>Aucune série pour ces filtres.</div></div>
+<details><summary>Protocole, unités et machines</summary>
+<p>Deux éditions locales sont mesurées, Windows x64 et portable SIMD. La vue Archives présente les six éditions de la comparaison précédente. Les résultats 0.56 pour Linux x64 et ARM64, macOS Intel et Apple Silicon et un nouveau chronométrage MATLAB restent indisponibles. L’entrée GNU utilise une recompilation Windows de la 0.55. Les trois FFT rejetées et le cas fft1025v sont consignés dans les données brutes. Le rendu est testé sous Edge avec un adaptateur commun.</p><p>Chaque ligne représente une seule campagne. Les quantiles utilisent une interpolation linéaire entre rangs adjacents. Les extrêmes sont conservés. Les barres sont plafonnées à ±100 %, les chiffres restent complets. La couleur signale le sens de variation, sans test de significativité. Les séries « profil » ajoutent une instrumentation et une affectation variable pour éviter la réutilisation du script complet. Une opération interne peut encore profiter d'un cache.</p>
+<p>Les mesures de mémoire sont des observations de RSS de Node, hors processus natif et hors mémoire du GPU. Les séries « Isolé » ont été mesurées après les autres tests, sur trois nouveaux passages. Les variations de mémoire linéaire WebAssembly n'indiquent pas tous les octets alloués. Une cellule vide signifie qu'aucune donnée comparable n'a été collectée. Les chronométrages du calcul ne comprennent pas l'activation de VS Code ni le rendu.</p><div id="machines"></div></details></section></main>
+<dialog id="detail" aria-labelledby="selected"><form method="dialog"><button>Fermer</button></form>
+<h2 id="selected"></h2><p id="subtitle"></p>
+<svg viewBox="0 0 600 154" role="img" aria-label="Distribution ordonnée du minimum au maximum">
+<path stroke="#d1dcdd" d="M10 75H590M300 10V140M561 10V140"/>
+<polyline id="curveA" stroke="#146581" stroke-width="2.8" fill="none"/>
+<polyline id="curveB" stroke="#c54e00" stroke-width="2.8" fill="none" stroke-dasharray="6 3"/>
+</svg><p><strong style="color:#146581">A · trait plein</strong> &nbsp; <strong style="color:#b44800">B · pointillés</strong></p><p id="axis"></p>
+<div class="table"><table><thead><tr><th>Rang</th><th>A</th><th>B</th><th>Écart</th></tr></thead><tbody id="percentiles"></tbody></table></div></dialog>
+<script>
+const $=id=>document.getElementById(id)
+const data='__GZ__'
+let all,view=[]
+const fmt=x=>Number.isFinite(x)?x.toLocaleString('fr-FR',{maximumFractionDigits:5}):'—'
+function options(id,field,first){
+ $(id).replaceChildren()
+ const set=[...new Set(all.filter(r=>id==='family'||r.family===$('family').value).map(r=>r[field]))]
+ if(first)$(id).append(new Option(first,''))
+ for(const name of set)$(id).append(new Option(name,name))
+ if(id==='target'&&!$('family').value.startsWith('Archives')&&!$('family').value.startsWith('MATLAB'))for(const name of ['Linux x64','Linux ARM64','macOS Intel','macOS Apple Silicon']){const opt=new Option(name+' · non mesuré');opt.disabled=true;$(id).append(opt)}
+}
+function refreshFilters(){
+ options('target','target','Toutes');options('campaign','campaign','Toutes');options('kind','kind','Toutes')
+}
+function value(a){
+ if(!a?.length)return null
+ const sorted=a.slice().sort((x,y)=>x-y),k=(sorted.length-1)*Number($('metric').value)/100,i=Math.floor(k)
+ return sorted[i]+(k-i)*(sorted[Math.ceil(k)]-sorted[i])
+}
+function inspectSeries(r){
+ $('selected').textContent=r.name
+ $('subtitle').textContent=r.family+' · '+r.target+' · '+r.campaign+' · '+r.kind+' · '+r.unit
+ const a=(r.A||[]).slice().sort((x,y)=>x-y), b=r.B.slice().sort((x,y)=>x-y)
+ const min=Math.min(a[0]??Infinity,b[0]),max=Math.max(a.at(-1)??-Infinity,b.at(-1))
+ const scale=min>0?Math.log:x=>x
+ const span=scale(max)-scale(min)||1
+ const val=(data,p)=>{
+    if(!data.length)return null
+    const rank=(data.length-1)*p/100,i=Math.floor(rank)
+    return data[i]+(rank-i)*(data[Math.ceil(rank)]-data[i])
+ }
+ $('axis').textContent='Du minimum au maximum · axe vertical '+(min>0?'logarithmique':'linéaire')+' de '+fmt(min)+' à '+fmt(max)+' '+r.unit+'. Repères à P50 et P95.'
+ for(const [id,d] of [['curveA',a],['curveB',b]]){
+   const points=d.map((x,i)=>(10+i*580/(d.length-1))+','+(140-(scale(x)-scale(min))*130/span)).join(' ')
+   $(id).setAttribute('points',d.length===1?'10,'+(140-(scale(d[0])-scale(min))*130/span)+' 590,'+(140-(scale(d[0])-scale(min))*130/span):points)
+ }
+ $('percentiles').replaceChildren()
+ for(const p of [0,50,90,95,99,100]){
+   const tr=$('percentiles').insertRow(),x=val(a,p),y=val(b,p)
+   for(const v of [p===0?'Min':p===100?'Max':'P'+p,fmt(x),fmt(y),x>0?fmt(+(100*(y/x-1)).toFixed(2))+' %':'—'])tr.insertCell().textContent=v
+ }
+ $('detail').showModal()
+}
+function render(){
+ const fields=['family','target','campaign','kind'],q=$('search').value.toLowerCase().trim()
+ view=all.filter(r=>fields.every(k=>!$(k).value||$(k).value===r[k])&&(r.name+' '+r.key).toLowerCase().includes(q)).map(r=>{
+  const a=value(r.A),b=value(r.B)
+  return {...r,a,b,delta:a>0&&b!=null?100*(b/a-1):null}
+ })
+ const sort=$('sort').value
+ view.sort((a,b)=>sort==='name'?a.name.localeCompare(b.name,'fr',{numeric:true}):sort==='cost'?b.b-a.b:a.delta==null||b.delta==null?Number(a.delta==null)-Number(b.delta==null):sort==='slow'?b.delta-a.delta:a.delta-b.delta)
+ const pairs=view.filter(r=>r.delta!=null),wins=pairs.filter(r=>r.delta<0).length
+ $('cards').innerHTML=[['Comparaisons',pairs.length],['En baisse',wins],['En hausse',pairs.filter(r=>r.delta>0).length],['Observations B',view.reduce((s,r)=>s+r.B.length,0)]].map(([label,n])=>'<article><span>'+label+'</span><b>'+fmt(n)+'</b></article>').join('')
+ $('count').textContent=view.length+' séries · '+($('metric').value==='100'?'maximum':'P'+$('metric').value)
+ $('notice').textContent=($('family').value.startsWith('Archives')?'Historique uniquement · A = 0.54.0 · B = 0.55.0. Aucun temps 0.56 dans cette vue. ':$('family').value.includes('MATLAB R')?'A = MATLAB R2025b · B = MATLAB Free, version indiquée dans la campagne. ':'A = 0.55.0 · B = 0.56.0. ')+ 'Les écarts sont calculés avant arrondi. Les temps fixes peuvent inclure des résultats réutilisés.'
+ $('rows').replaceChildren()
+ for(const r of view){
+  const tr=document.createElement('tr')
+  const pct=r.delta,good=pct<0
+  for(const s of [r.name,r.target,r.campaign,fmt(r.a),fmt(r.b),pct==null?'—':(pct>0?'+':'')+fmt(+pct.toFixed(2))+' %','',r.unit,(r.A?.length||0)+' / '+r.B.length])tr.insertCell().textContent=s
+  const btn=document.createElement('button')
+  btn.type='button';btn.className='link';btn.textContent=r.name;btn.onclick=()=>inspectSeries(r)
+  btn.setAttribute('aria-label','Distribution · '+r.name+' · '+r.target+' · '+r.campaign)
+  tr.cells[0].replaceChildren(btn)
+  tr.title=r.key+' · '+r.kind
+  if(pct!=null){
+    tr.cells[5].className=good?'good':pct===0?'':'bad'
+    const w=Math.min(Math.abs(pct)/2,50)
+    tr.cells[6].innerHTML='<div class="meter"><i style="margin-left:'+(good?50-w:50)+'%;width:'+w+'%;background:'+(good?'#078361':'#c74c1e')+'"></i></div>'
+  }
+  $('rows').append(tr)
+ }
+ $('empty').hidden=!!view.length
+ $('csv').disabled=$('json').disabled=!view.length
+}
+function download(ext,content,type){
+ const a=document.createElement('a');a.download='matlab-free-056.'+ext
+ a.href=URL.createObjectURL(new Blob([content],{type}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+$('json').onclick=()=>download('json',JSON.stringify(view),'application/json')
+$('csv').onclick=()=>{
+ const fields=['family','target','campaign','kind','key','name','unit','a','b','delta','metric','nA','nB']
+ const quote=x=>'"'+String(x??'').replaceAll('"','""')+'"'
+ download('csv',[fields.join(','),...view.map(r=>[...fields.slice(0,10).map(k=>r[k]),$('metric').value,r.A?.length||0,r.B.length].map(quote).join(','))].join('\r\n'),'text/csv')
+}
+$('reset').onclick=()=>{for(const s of document.querySelectorAll('select'))s.selectedIndex=0;refreshFilters();$('search').value='';render()}
+async function init(){
+ const stream=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'))
+ const doc=await new Response(stream).json()
+ all=doc.rows
+ options('family','family');refreshFilters()
+ for(const m of doc.machines){const p=document.createElement('p');p.textContent=m;$('machines').append(p)}
+ for(const s of document.querySelectorAll('select,input'))s.oninput=()=>{if(s.id==='family')refreshFilters();render()}
+ $('loading').hidden=true;$('dashboard').hidden=false;render()
+}
+init().catch(e=>{$('loading').textContent=e.message;throw e})
+</script></body></html>

@@ -1,5 +1,11 @@
 # Performances de MATLAB Free
 
+## Version 0.56.0 · Windows x64 et portable
+
+[Quatre campagnes appariées](performances-056.md) · [Rapport interactif](performances-056.html) · [Séries brutes](benchmark-056.json) · [Protocole des workers](workers-056.md)
+
+Les scripts identiques, les données variables et les commandes de VS Code sont mesurés séparément. La comparaison directe avec MATLAB sur Linux reste celle de la version précédente.
+
 ## Version 0.55.0 · MATLAB R2025b Update 7 · Linux x64
 
 [Référence MATLAB](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/50848157355) · [Données brutes, section matlab](benchmark-055.json) · [Paires 0.54 et 0.55](performances-055.md) · [Rapport hors ligne](performances-055.html)

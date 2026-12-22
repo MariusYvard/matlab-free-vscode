@@ -14,7 +14,7 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 ## Version 0.56.0 · Explorer et reprendre un calcul
 
-**Version du dépôt** · La [version Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) reste la 0.55.0. Les paquets de la 0.56.0 se trouvent dans les artefacts de [compilation](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml).
+**Version du dépôt** · La [version Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) reste la 0.55.0. La 0.56.0 est en cours de qualification. Consultez le [bilan des éditions vérifiées](docs/version-056.md) avant de choisir un VSIX.
 
 Ouvrez une matrice dans Variables pour atteindre une cellule par ses coordonnées. Essayez la [boucle à plusieurs périodes](examples/multirate056.m), le [circuit de condensateurs](examples/parallel056.mdl) et les [assertions de longueur](examples/tests/testLength056.m). Les produits denses acceptent des changements simultanés sous conditions. La reprise de sessions mixtes reste sur le moteur natif.
 
