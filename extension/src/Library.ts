@@ -96,6 +96,10 @@ const aliases:Record<string,string>={
 }
 const icons:Record<string,string>={DigitalClock:'Clock',Delay:'UnitDelay',DiscretePIDController:'PIDController',DiscreteTransferFcn:'TransferFcn',DiscreteZeroPole:'ZeroPole',DiscreteStateSpace:'StateSpace'}
 const normalize=(v:string)=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+export function blockGlyph(kind:string){
+    const path=paths[icons[kind]||kind]
+    return path?`<svg class="glyph" viewBox="0 0 28 24" aria-hidden="true"><path d="${path}"/></svg>`:''
+}
 export function library(){
     return `<aside id="library" aria-label="Bibliothèque de blocs">
     <div class="find"><span>Bibliothèque</span><small id="matches" aria-live="polite">${groups.reduce((sum,g)=>sum+g.length-1,0)}</small>

@@ -201,10 +201,10 @@ impl Cache {
                                     y,
                                     previous,
                                     &mut self.packed_right,
+                                    &mut self.packed_left,
                                 ) {
                                     *left = x.clone();
                                     *right = y.clone();
-                                    self.packed_left = None;
                                     return Ok(result.clone());
                                 }
                             }
@@ -282,6 +282,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn paired_panels_track_scattered_edits_and_reject_over_budget() {
+        let mut a = Matrix::new(128, 96, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
+        let mut b = Matrix::new(96, 80, |i, j| ((i + j * 7) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let compute = |c: &mut Cache, x: &Matrix, y: &Matrix| {
+            let actual = c
+                .binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&actual, &x.clone().binary("*", y.clone()).unwrap()));
+            actual
+        };
+        let original = a.clone().binary("*", b.clone()).unwrap();
+        let alias = compute(&mut cache, &a, &b);
+        let mut addr = None;
+        for (rows, cols) in [(24, 12), (32, 16), (1, 1), (12, 9)] {
+            for i in 0..rows {
+                a.data[128 * 95 + (37 * i) % 128].re += 0.125;
+            }
+            for j in 0..cols {
+                b.data[95 + (79 - 4 * j) * 96].re -= 0.5;
+            }
+            compute(&mut cache, &a, &b);
+            let prepared = cache.packed_left.as_ref().unwrap();
+            assert_eq!(
+                prepared.as_slice(),
+                a.data.iter().map(|z| z.re).collect::<Vec<_>>()
+            );
+            assert_eq!(*addr.get_or_insert(prepared.as_ptr()), prepared.as_ptr());
+            assert!(cache.packed_right.is_some());
+        }
+        a.data[0].re += 1.;
+        for j in 0..17 {
+            b.data[j * 96].re += 1.;
+        }
+        compute(&mut cache, &a, &b);
+        assert!(cache.packed_left.is_none() && cache.packed_right.is_none());
+        for j in 0..16 {
+            b.data[j * 96].re += 1.;
+        }
+        compute(&mut cache, &a, &b);
+        assert!(cache.packed_left.is_some() && cache.packed_right.is_none());
+        for i in 0..33 {
+            a.data[(37 * i) % 128].re += 1.;
+        }
+        b.data[0].re += 1.;
+        compute(&mut cache, &a, &b);
+        assert!(cache.packed_left.is_none() && cache.packed_right.is_none());
+        assert!(same(&alias, &original));
+    }
+
+    #[test]
     fn paired_edits_preserve_verified_rhs_even_on_rejection() {
         let mut a = Matrix::new(160, 96, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
         let mut b = Matrix::new(96, 80, |i, j| ((i + j * 7) as f64).cos()).unwrap();
@@ -314,13 +367,30 @@ mod tests {
             proposed.data[0].re = -1.;
             let mut out = result.clone();
             let before = cache.packed_right.clone();
-            assert!(!invalid.refresh_both(&a, &b, &proposed, &mut out, &mut cache.packed_right));
+            let before_left = cache.packed_left.clone();
+            assert!(!invalid.refresh_both(
+                &a,
+                &b,
+                &proposed,
+                &mut out,
+                &mut cache.packed_right,
+                &mut cache.packed_left
+            ));
             assert!(same(&out, &result));
             assert_eq!(before, cache.packed_right);
+            assert_eq!(before_left, cache.packed_left);
             proposed.data[0].re = f64::NAN;
-            assert!(!a.refresh_both(&a, &b, &proposed, &mut out, &mut cache.packed_right));
+            assert!(!a.refresh_both(
+                &a,
+                &b,
+                &proposed,
+                &mut out,
+                &mut cache.packed_right,
+                &mut cache.packed_left
+            ));
             assert!(same(&out, &result));
             assert_eq!(before, cache.packed_right);
+            assert_eq!(before_left, cache.packed_left);
         }
         assert!(same(&saved, &original));
     }

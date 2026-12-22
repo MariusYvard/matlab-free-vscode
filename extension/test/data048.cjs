@@ -85,6 +85,46 @@ test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
 })
 
 const cells055=path.resolve(__dirname,'../../test/fixtures/cells055.mat')
+test('MAT 7.3 • sparse CSC export preserves indices, logical and complex values, never overwrites',async t=>{
+    const {handleMatImport,matImportControls}=load('MatImport')
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfv-csc-'))
+    t.after(()=>fs.rm(dir,{recursive:true,force:true}))
+    const folder=path.dirname(cells055)
+    for(const source of ['arrays057.mat','data057.mat']){
+        const file=path.join(folder,source),before=await fs.readFile(file)
+        const index=await inspectLargeMat(file)
+        for(const entry of index.entries.filter(e=>e.kind.startsWith('sparse '))){
+            assert.match(matImportControls(entry,false),/data-import="sparse"/)
+            const target=path.join(dir,entry.name+'.mat')
+            const write=(picker,stamp=index.source)=>handleMatImport(file,stamp,entry,{mode:'sparse',dest:'ignored'},
+                false,()=>false,()=>assert.fail('dense insertion attempted'),async()=>picker)
+            assert.match(await write(undefined),/cancelled/)
+            assert.match(await write(target,'outdated'),/changed/)
+            assert.match(await write(file),/new file/)
+            assert.match(await write(target),/exported/)
+            assert.match(await write(target),/new file/)
+            const read=async pathname=>{
+                const result=await inspectLargeMat(pathname,undefined,{name:entry.name,row:0,col:0,sparse:true})
+                assert.equal(result.entries.length,1)
+                assert.ok(result.entries[0].csc)
+                assert.equal(result.entries[0].preview,undefined)
+                return result.entries[0]
+            }
+            assert.deepEqual(await read(target),await read(file))
+            if(entry.name==='Z057')assert.deepEqual(await fs.readFile(target),await fs.readFile(path.join(folder,'sparse058.mat')))
+            if(entry.name==='zero')assert.ok((await fs.stat(target)).size<4096)
+        }
+        assert.deepEqual(await fs.readFile(file),before)
+    }
+})
+test('MAT 7.3 • sparse export enforces column and coefficient budgets before payload access',async()=>{
+    const {inspectSparse}=load('HdfSparse')
+    const page={name:'A',row:0,col:0,sparse:true}
+    const noPayload={size:65537,complex:false,read:()=>assert.fail('payload read')}
+    await assert.rejects(inspectSparse('A',1e9,'double',noPayload,noPayload,noPayload,page),/MAT_LIMIT/)
+    const jc={size:2,complex:false,read:async start=>start,real:(start,i)=>65537*(start+i)}
+    await assert.rejects(inspectSparse('A',1e9,'double',jc,noPayload,noPayload,page),/MAT_LIMIT/)
+})
 test('MAT 7.3 • paged structure array and billion-row zero sparse without dense expansion',async()=>{
     const file=path.join(path.dirname(cells055),'arrays057.mat')
     const index=await inspectLargeMat(file)

@@ -3,7 +3,7 @@ import {mask} from './CompatibilityScan'
 import {readSource, searchDirs, specialDirs, projectIdentifier, wildcardNames} from './ProjectPath'
 import {checkRename,search} from './FunctionSearch'
 
-type Decl={name:string, signature:string, start:number, help:string}
+type Decl={name:string, signature:string, start:number, help:string,property?:boolean}
 export function declarations(text:string,code=mask(text)){
     const list:Decl[]=[]
     for(const m of code.matchAll(/^[ \t]*function\s+(?:(?:\[[^\]]*\]|\w+)\s*=\s*)?([a-zA-Z]\w*)(?:[ \t]*\([^)\n\r]*\))?/gm)){
@@ -53,7 +53,7 @@ function position(text:string,offset:number){
     return new vs.Position(lines.length-1,lines[lines.length-1].length)
 }
 const identifier=/^[a-zA-Z]\w{0,255}$/
-function word(doc:vs.TextDocument,pos:vs.Position,allowPackage=false){
+function word(doc:vs.TextDocument,pos:vs.Position,allowPackage=false,allowProperty=false){
     const range=doc.getWordRangeAtPosition(pos,/[a-zA-Z]\w*/g)
     if(!range)return
     let name=doc.getText(range)
@@ -68,7 +68,7 @@ function word(doc:vs.TextDocument,pos:vs.Position,allowPackage=false){
         isCall=isCall||code[offset-prefix.length-1]==='@'
         name=prefix+name
     }
-    if(!isCall&&!declarations(doc.getText(),code).some(d=>d.start===offset))return
+    if(!isCall&&!(allowProperty&&name.includes('.'))&&!declarations(doc.getText(),code).some(d=>d.start===offset))return
     return name
 }
 const bounded=(doc:vs.TextDocument)=>doc.lineCount<50000&&doc.getText().length<=1024*1024
@@ -139,6 +139,7 @@ export function classOutline(text:string){
     const parent=/^\s*<\s*([A-Za-z]\w*(?:\.[A-Za-z]\w*){0,4})\s*$/.exec(lines[first].slice(header[0].length))?.[1]
     const start=code.indexOf(lines[first])+header[0].length-name.length
     const methods:Member[]=[]
+    const properties:Member[]=[]
     const stack=['classdef']
     let exposed=false,instance=false,offset=code.indexOf(lines[first])+lines[first].length+1
     for(let i=first+1;i<lines.length;i++){
@@ -150,7 +151,7 @@ export function classOutline(text:string){
         if(/^end\s*[;,]?\s*$/.test(row)){
             if(stack.length===3&&stack[2]==='function')methods[methods.length-1].last=i
             stack.pop()
-            if(!stack.length)return {name,parent,start,line:first,last:i,methods,hasHelpers:!!code.slice(offset).trim()}
+            if(!stack.length)return {name,parent,start,line:first,last:i,methods,properties,hasHelpers:!!code.slice(offset).trim()}
         }else if(stack.length===1){
             const block=/^(methods|events|properties|enumeration)\b(?:\s*\(([^()]*)\))?\s*$/.exec(row)
             if(!block)return
@@ -158,7 +159,22 @@ export function classOutline(text:string){
             exposed=attributes.some(s=>/^Static(?:\s*=\s*true)?$/.test(s))&&
                 attributes.every(s=>/^(?:Static(?:\s*=\s*true)?|Access\s*=\s*public|Sealed)$/.test(s))
             instance=attributes.every(s=>/^(?:Access\s*=\s*public|Sealed)?$/.test(s))
+            if(block[1]==='properties'){
+                // Reading a property does not require public setter access.
+                instance=attributes.every(s=>/^(?:(?:Get)?Access\s*=\s*public|SetAccess\s*=\s*(?:public|private|protected)|Dependent|Transient|Constant)?$/.test(s))
+                exposed=instance&&attributes.includes('Constant')
+            }
             stack.push(block[1])
+        }else if(stack.length===2&&stack[1]==='properties'){
+            // Only a single, complete declaration on a physical line. Retain
+            // hidden names so an ancestor cannot accidentally re-expose them.
+            const key=/^([A-Za-z]\w{0,62})\b/.exec(row)?.[1]
+            if(!key)continue
+            if(properties.length>=256)return
+            const visible=/^[A-Za-z]\w*(?:\s*\([^()]*\))?(?:\s+[A-Za-z]\w*(?:\.[A-Za-z]\w*)*)?(?:\s*\{[^{}]*\})?(?:\s*=.*)?\s*;?$/.test(row)
+            const signature=row.split('=')[0].replace(/;$/,'').trim()
+            properties.push({name:key,signature,start:at+lines[i].indexOf(key),help:'',line:i,last:i,property:true,
+                instance:visible&&instance,exposed:visible&&exposed,constructorVisible:false})
         }else if(stack.length===2&&stack[1]==='methods'){
             if(!/^function\b/.test(row))continue
             const decl=declarations(lines[i],lines[i])[0]
@@ -200,7 +216,7 @@ function constructible(cls:Owner['cls']){
 
 // Keep the defining URI for F12 and help. A hidden or ambiguous override
 // still shadows its ancestor. Never apply script imports to a superclass.
-async function publicMethods(file:vs.Uri,owner:Owner|undefined,token:vs.CancellationToken,instance:boolean){
+async function publicMembers(file:vs.Uri,owner:Owner|undefined,token:vs.CancellationToken,instance:boolean){
     const found=new Map<string,Decl & {uri:vs.Uri,source:string}>()
     if(!owner||instance&&!constructible(owner.cls))return found
     const seen=new Set<string>(),blocked=new Set<string>()
@@ -209,11 +225,12 @@ async function publicMethods(file:vs.Uri,owner:Owner|undefined,token:vs.Cancella
         if(seen.has(uri.toString()))break
         seen.add(uri.toString())
         const names=new Set<string>(),duplicates=new Set<string>()
-        for(const m of cls.methods){
+        const members=[...cls.methods,...cls.properties]
+        for(const m of members){
             if(names.has(m.name))duplicates.add(m.name)
             names.add(m.name)
         }
-        for(const m of cls.methods){
+        for(const m of members){
             if(blocked.has(m.name)||duplicates.has(m.name)||m.name===cls.name)continue
             const fn=instance?boundMethod(m):m.exposed?m:undefined
             if(fn)found.set(m.name,{...fn,uri,source})
@@ -256,6 +273,7 @@ async function instanceOf(file:vs.Uri,code:string,variable:string,cursor:number,
 
 function boundMethod(method:Member){
     if(!method.instance)return
+    if(method.property)return method
     const args=parameters(method.signature)
     if(!args.length)return
     // Dot syntax supplies the first parameter implicitly.
@@ -282,8 +300,8 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(parts.length&&shadowed(code,parts[0])){
         if(!classes||parts.length!==1)return
         const owner=await instanceOf(file,code,parts[0],cursor,token)
-        const method=(await publicMethods(file,owner,token,true)).get(leaf)
-        if(method)return {...method,at:position(method.source,method.start),primary:false}
+        const method=(await publicMembers(file,owner,token,true)).get(leaf)
+        if(method&&!method.property)return {...method,at:position(method.source,method.start),primary:false}
         return
     }
     for(const dir of await dirs(file,parts.join('.'))){
@@ -308,8 +326,8 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     }
     if(classes&&parts.length){
         const owner=await findClass(file,code,parts.join('.'),token)
-        const method=(await publicMethods(file,owner,token,false)).get(leaf)
-        if(method)return {...method,at:position(method.source,method.start),primary:false}
+        const method=(await publicMembers(file,owner,token,false)).get(leaf)
+        if(method&&!method.property)return {...method,at:position(method.source,method.start),primary:false}
     }
 }
 async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken,classes=false,cursor=-1){
@@ -321,6 +339,20 @@ async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToke
     return resolveText(doc.uri,text,name,token,classes,cursor)
 }
 
+// Read-only member lookup deliberately stays separate from call resolution.
+// Neither F2 nor signature help should treat a property as a function.
+async function propertyAt(doc:vs.TextDocument,pos:vs.Position,token:vs.CancellationToken){
+    const symbol=word(doc,pos,true,true)
+    if(!symbol?.includes('.'))return
+    const code=mask(doc.getText()),parts=symbol.split('.'),key=parts.pop()!
+    const instance=shadowed(code,parts[0])
+    if(instance&&parts.length!==1)return
+    const owner=instance?await instanceOf(doc.uri,code,parts[0],doc.offsetAt(pos),token):
+        await findClass(doc.uri,code,parts.join('.'),token)
+    const prop=(await publicMembers(doc.uri,owner,token,instance)).get(key)
+    if(prop?.property)return {...prop,at:position(prop.source,prop.start)}
+}
+
 export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
     builtins:ReadonlySet<string>=new Set(Object.keys(signatures))){
     const {languages,workspace}=vs
@@ -329,8 +361,8 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
             async provideHover(doc,pos,token){
                 if(!bounded(doc)||token.isCancellationRequested)return
                 const name=word(doc,pos,true)
-                if(!name||builtins.has(name))return
-                const fn=await resolve(doc,name,token,true,doc.offsetAt(pos))
+                if(name&&builtins.has(name))return
+                const fn=name?await resolve(doc,name,token,true,doc.offsetAt(pos)):await propertyAt(doc,pos,token)
                 if(!fn||token.isCancellationRequested)return
                 const content=new vs.MarkdownString().appendCodeblock(fn.signature,'matlab')
                 if(fn.help)content.appendText(fn.help)
@@ -341,8 +373,7 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
             async provideDefinition(doc,pos,token){
                 if(!bounded(doc))return
                 const name=word(doc,pos,true)
-                if(!name)return
-                const fn=await resolve(doc,name,token,true,doc.offsetAt(pos))
+                const fn=name?await resolve(doc,name,token,true,doc.offsetAt(pos)):await propertyAt(doc,pos,token)
                 if(fn)return new vs.Location(fn.uri,fn.at)
             }
         }),
@@ -390,9 +421,9 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                 if(!bounded(doc))return []
                 const items=new Map<string,vs.CompletionItem>()
                 const blocked=new Set<string>()
-                const offer=(name:string,label:string,help?:string)=>{
+                const offer=(name:string,label:string,help?:string,property=false)=>{
                     if(items.has(name)||blocked.has(name)||items.size>=256)return
-                    const item=new vs.CompletionItem(name,vs.CompletionItemKind.Function)
+                    const item=new vs.CompletionItem(name,property?vs.CompletionItemKind.Property:vs.CompletionItemKind.Function)
                     item.detail=label
                     item.documentation=help
                     item.sortText='0'+name
@@ -414,13 +445,13 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     const code=mask(doc.getText())
                     if(shadowed(code,qualifier.split('.')[0])){
                         const instance=await instanceOf(doc.uri,code,qualifier,doc.offsetAt(pos),token)
-                        for(const fn of (await publicMethods(doc.uri,instance,token,true)).values())
-                            offer(fn.name,fn.signature,fn.help)
+                        for(const fn of (await publicMembers(doc.uri,instance,token,true)).values())
+                            offer(fn.name,fn.signature,fn.help,fn.property)
                         return [...items.values()]
                     }
                     const owner=await findClass(doc.uri,code,qualifier,token)
-                    for(const m of (await publicMethods(doc.uri,owner,token,false)).values())
-                        offer(m.name,m.signature,m.help)
+                    for(const m of (await publicMembers(doc.uri,owner,token,false)).values())
+                        offer(m.name,m.signature,m.help,m.property)
                 }
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break

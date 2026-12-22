@@ -145,7 +145,7 @@ export interface GpuLayer {
 // pointer and image export target, even after losing the WebGL context.
 export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|undefined {
     if(!webglEligible(model))return
-    const grid=model.kind!=='scatter3',mesh=model.kind==='mesh'
+    const grid=model.kind!=='scatter3'
     const canvas=document.createElement('canvas')
     let context:WebGL2RenderingContext|null
     try{context=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:true})}
@@ -183,7 +183,7 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         const diameter=gl.getUniformLocation(program,'diameter')
         const density=gl.getUniformLocation(program,'density')
         const background=gl.getUniformLocation(program,'paper')
-        if(grid)gl.uniform1i(gl.getUniformLocation(program,'mesh'),mesh?1:0)
+        const wireframe=grid?gl.getUniformLocation(program,'mesh'):null
         const maxSize=gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]
         const n=xyz[0].length
         const components=regular?1:3
@@ -230,6 +230,8 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
             gl.uniform4f(vertical,y*sp*si*unit,y*sp*co*unit,y*cp*zScale*unit,y*(h/2-cy))
             gl.uniform3f(depth,cp*si,cp*co,-sp*zScale)
             if(grid){
+                const mesh=ctx.canvas.dataset?.mesh===undefined?model.kind==='mesh':ctx.canvas.dataset.mesh==='true'
+                gl.uniform1i(wireframe,mesh?1:0)
                 if(mesh){
                     // Resolve the current VS Code theme with the Canvas parser.
                     ctx.fillStyle=paper

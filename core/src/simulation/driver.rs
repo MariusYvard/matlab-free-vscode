@@ -230,7 +230,18 @@ fn integrate(
         .map(|b| b.inputs[0])
         .collect();
     let mut count = 0;
+    let mut stationary = false;
     for (sample, &t) in time.iter().enumerate() {
+        // The last output can itself be an edge excluded from events.
+        if stationary && sample + 1 < time.len() && (event == events.len() || events[event] > t) {
+            for (_, _, source, values, _) in &mut signals {
+                values.push(model.values[*source]);
+            }
+            count += 1;
+            start = t;
+            continue;
+        }
+        let previous_event = event;
         let sampled = start;
         let mut integrate = |from, to| {
             if let Some(locator) = &mut relays {
@@ -282,6 +293,15 @@ fn integrate(
         count += 1;
         if stops.iter().any(|&i| model.values[i] != 0.) {
             break;
+        }
+        if sample == 0 || previous_event != event {
+            stationary = !adaptive
+                && !stiff
+                && relays.is_none()
+                && model
+                    .coupled
+                    .as_ref()
+                    .is_some_and(|plan| plan.stationary(&model.blocks, &model.values, &x));
         }
     }
     time.truncate(count);

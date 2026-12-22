@@ -91,14 +91,14 @@ small {font-size:12px;white-space:nowrap;color:var(--muted)}
 .plane {margin:24px 30px 44px 62px;min-height:145px;color:var(--muted);font-size:11px}
 .plane:not(.matrix) svg {overflow:visible}
 .plane path {vector-effect:non-scaling-stroke}
-.plane .axis {font-size:12px;transform-box:fill-box;transform-origin:left center;transform:var(--marker-size)}
+.plane .axis {font-size:12px;transform-box:fill-box;transform-origin:left center;transform:var(--marker-size) scale(var(--zoom,1))}
 .plane .axis[text-anchor=end] {transform-origin:right center}
 .positive::before,.negative::before {content:"";width:20px;border-top:2px solid var(--accent)}
 .negative::before {border-top:2px dashed var(--green)}
 .critical {color:#dc5d4e}
-.plane .symbol {transform:var(--marker-size)}
+.plane .symbol {transform:var(--marker-size) scale(var(--zoom,1))}
 .plane [data-spectrum] {cursor:crosshair}
-.plane circle {transform-box:fill-box;transform-origin:center;transform:var(--marker-size)}
+.plane circle {transform-box:fill-box;transform-origin:center;transform:var(--marker-size) scale(var(--zoom,1))}
 .plane span {position:absolute;white-space:nowrap;pointer-events:none}
 .plane .x {top:calc(100% + 9px);transform:translateX(-50%)}
 .plane .y {right:calc(100% + 9px);transform:translateY(50%)}
@@ -178,7 +178,7 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 #scope p {padding:0 16px}
 #scope button {padding:0 9px}
 #scope header {flex-wrap:wrap}
-#scope .actions {flex-wrap:wrap}
+#scope .actions {flex-wrap:wrap;max-width:100%;flex-shrink:1}
 #measure {border:1px solid var(--line)}
 #measure[aria-pressed=true] {border-color:currentColor}
 #signals {margin:10px 16px 0;gap:6px}
@@ -305,4 +305,63 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
  .builder .bar {padding:7px 10px}
  .builder header {padding:10px;gap:7px}
 }
+
+/* The figure and model tools share a compact workbench, including inside a split editor. */
+.figures,.models{--trace:#0072bd;--accent:#086caa;--wash:color-mix(in srgb,var(--paper) 94%,#54718b)}
+body:is(.vscode-dark,.vscode-high-contrast,.dark) :is(.figures,.models){--trace:#59bcf4;--accent:#74c6fa}
+.figures .topbar{height:48px;padding-inline:16px;border-top:3px solid var(--accent)}
+.figures .topbar h1{font-size:16px}
+.figures .gallery{gap:9px;padding:10px}
+.figures .plot,.models .builder,.models .system,#scope{border-radius:4px;box-shadow:none}
+.figures .plot header{padding:7px 12px;gap:8px}
+.figures .mark{width:24px;height:24px;border-radius:4px}
+.figures h2{font-size:14px}
+.figures .plot:focus-within{border-color:var(--accent)}
+.axis-tools{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:3px 10px;
+ background:var(--wash);border-block:1px solid var(--line);font-size:12px}
+.axis-tools button,.figures .zoom button{border:1px solid transparent;border-radius:3px;min-width:28px;height:26px;padding:0 6px;gap:4px;color:var(--ink)}
+.axis-tools button:hover{border-color:var(--line);background:var(--paper)}
+.axis-tools button[aria-pressed=true]{border-color:color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent);background:var(--tint)}
+.axis-tools .icon{width:15px;height:15px}
+.axis-tools .angles,.factor{margin-left:auto;font-size:11px;color:var(--muted)}
+.axis-tools button[data-view]{font-weight:550}
+.plane:not(.matrix){outline:1px solid color-mix(in srgb,var(--ink) 57%,transparent);color:var(--ink)}
+.plane .axis-grid{color:var(--muted)}
+.plane.no-grid .axis-grid,.plane:has(svg.cropped) .axis-grid{display:none}
+.plane:has(svg.cropped):not(.no-grid){background-image:linear-gradient(to right,var(--line) 1px,transparent 1px),linear-gradient(to bottom,var(--line) 1px,transparent 1px);background-size:var(--grid-x,25%) 25%}
+.plane:not(.matrix) svg.cropped{overflow:hidden;cursor:grab}
+.plane svg.cropped:active{cursor:grabbing}
+.plane svg[data-spectrum]{touch-action:none}
+.plane .probe{border-radius:3px;border-left:3px solid var(--accent);max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.plane:has(.probe:not([hidden]))::after,.plane:has(.probe:not([hidden]))::before{
+ content:"";position:absolute;pointer-events:none;opacity:.5}
+.plane:has(.probe:not([hidden]))::after{border-left:1px dashed currentColor;top:0;bottom:0;left:var(--probe-x)}
+.plane:has(.probe:not([hidden]))::before{border-top:1px dashed currentColor;left:0;right:0;top:var(--probe-y)}
+.datum{pointer-events:none;position:absolute;border:2px solid #d55e00;transform:translate(-50%,-50%);width:12px;height:12px;background:var(--paper)}
+.datum::after{position:absolute;content:"A";top:-18px;left:-2px;font:bold 11px system-ui;color:var(--ink)}
+.figures .zoom{border-radius:4px}
+.figures .solo .plot,.figures .gallery .plot:only-child{height:max(370px,calc(100vh - 68px))}
+@container(max-width:445px){.axis-tools .angles,.axis-tools button span{display:none}.axis-tools{padding-inline:6px}}
+@container(max-width:320px){.axis-tools .factor,.figures header small{display:none}}
+#scope #wave{background:var(--paper);color:var(--ink)}
+#scope.scope-dark #wave{color:#e2ecf4;background:#101820}
+#statistics{width:100%;overflow:auto}
+#statistics table{border-collapse:collapse;font-size:12px;text-align:right;width:100%;color:var(--ink)}
+#statistics th,#statistics td{padding:6px 12px;white-space:nowrap;border-bottom:1px solid var(--line)}
+#statistics th:first-child,#statistics td:first-child{text-align:left}
+#statistics caption{padding:6px 12px;text-align:left;color:var(--muted)}
+#statistics th{background:var(--wash)}
+.models #simulate{background:#157248;color:white;border:1px solid #115e3a;border-radius:4px}
+.models #simulate:disabled{opacity:.55}
+.models :is(.sim-controls,.builder .bar){background:var(--wash);gap:7px;border-radius:3px}
+#sheet .body{border-color:var(--muted);border-radius:2px;box-shadow:2px 2px var(--line);display:grid;grid-template-columns:30px minmax(0,1fr);grid-template-rows:1fr 1fr;gap:0 5px;padding:9px}
+#sheet .body .glyph{width:30px;height:28px;grid-row:1/3;stroke:var(--accent);fill:none;stroke-width:1.75;pointer-events:none}
+#sheet .body :is(strong,span){grid-column:2;text-align:left;justify-self:start}
+#sheet .chosen .body{background:var(--tint);box-shadow:0 0 0 2px var(--accent)}
+#sheet .pin{border-radius:2px;width:10px;height:10px;margin-top:-5px}
+#sheet .out{right:-5px}
+#sheet .in{left:-5px}
+#wires .connected:not(:hover,:focus){color:var(--accent)}
+#wires .connected .wire{stroke-width:2.5}
+.models .builder .tile svg{border-radius:2px}
 `

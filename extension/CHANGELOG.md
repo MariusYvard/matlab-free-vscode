@@ -1,5 +1,13 @@
 # Historique
 
+## 0.58.0
+
+- Inspect 2D series with a pinned reference, crosshairs, zoom, pan and live differences. Switch 3D surfaces to wireframe and align the camera with XY, XZ or YZ.
+- Inspect visible samples in the scope with a dark display, peak-to-peak, mean and RMS. Recognize diagram blocks by their symbols.
+- Preserve supported sparse variables when saving a new MAT v7.3 file. Follow inherited properties in class definitions.
+- Batch bursts of output, guard debug session teardown, update more matrix rows and columns incrementally and pack long real FFTs in one pass.
+- Insert or skip multirate events and inspect energy balances in RC and RL examples.
+
 ## 0.57.0
 
 - Edit a finite real scalar or matrix cell while the debugger is paused. Refresh previews and reject stale matrix references after resuming.

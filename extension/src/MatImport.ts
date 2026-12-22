@@ -1,5 +1,6 @@
 import {inspectLargeMat,type LargeEntry} from './LargeMat'
 import {fitsSelection,MatSelection,maxCols,maxRows,maxCells} from './MatSelection'
+import {exportSparse} from './MatSparseWriter'
 
 const identifier=/^[A-Za-z]\w{0,62}$/
 const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
@@ -16,7 +17,9 @@ export function matImportControls(entry:LargeEntry,fr:boolean){
     const target=entry.name.slice(0,57)+'_slice'
     const field=(name:string,max:number,value:number,title:string)=>
         '<label>'+title+' <input type="number" name="'+name+'" value="'+value+'" min="1" max="'+max+'" step="1"></label> '
-    return (entry.kind.startsWith('sparse ')?'<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
+    return (entry.kind.startsWith('sparse ')?'<button type="submit" data-import="sparse" formnovalidate>'+
+        (fr?'Exporter la variable creuse (.mat v7.3)':'Export sparse variable (.mat v7.3)')+'</button> '+
+        '<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
         '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
         '<p>'+(fr?'Depuis la ligne et la colonne indiquées ci-dessus. Maximum ':'Start at the row and column above. Limit ')+
         maxCells+(fr?' cellules. Le nom doit être libre.':' cells. Choose an unused name.')+'</p>'+
@@ -33,7 +36,7 @@ type Insert=(name:string,rows:number,cols:number,real:Float64Array,imag?:Float64
 
 // Neither the file path nor the source variable name comes from the webview.
 export async function handleMatImport(path:string,source:string|undefined,entry:LargeEntry,msg:Request,fr:boolean,
-    stopped:()=>boolean,insert:Insert){
+    stopped:()=>boolean,insert:Insert,chooseFile?:()=>Promise<string|undefined>){
     const loc=(a:string,b:string)=>fr?a:b
     const cancelled=loc('Import annulé. Ouvrez un dossier de confiance.','Import cancelled. Open a trusted folder.')
     const changed=loc('Fichier modifié. Rechargez la vue.','File changed. Reload this view.')
@@ -42,6 +45,20 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
     if(entry.kind==='cell')return loc('Cellules en lecture seule.','Read-only cells.')
     if(entry.kind==='char')return loc('Caractères en lecture seule.','Read-only characters.')
     const {mode,dest}=msg
+    if(mode==='sparse'){
+        if(!chooseFile||!source||!entry.kind.startsWith('sparse ')||!identifier.test(entry.name))return changed
+        try{
+            const target=await chooseFile()
+            if(!target||stopped())return loc('Export annulé.','Export cancelled.')
+            const size=await exportSparse(path,source,entry,target,stopped)
+            return loc('Variable creuse exportée · ','Sparse variable exported · ')+entry.name+' · '+size+loc(' octets',' bytes')
+        }catch(error){
+            if((error as NodeJS.ErrnoException).code==='EEXIST')return loc('Choisissez un nouveau fichier.','Choose a new file.')
+            if((error as Error).message==='MAT_CHANGED')return changed
+            return loc('Export impossible. Vérifiez le format .mat, les droits et les limites de lecture.',
+                'Export failed. Check the .mat extension, permissions and read limits.')
+        }
+    }
     if(typeof dest!=='string'||!identifier.test(dest)||reserved.has(dest))
         return loc('Choisissez un nom de variable MATLAB valide.','Choose a valid MATLAB variable name.')
     if(!source||!entry.preview||!identifier.test(entry.name)||entry.shape.length!==2||

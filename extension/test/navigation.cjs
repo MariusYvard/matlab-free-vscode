@@ -385,6 +385,33 @@ const sensorClass=[
     '    methods (Static, Access = private)','        function y = hidden(x)','            y=x;','        end','    end','end'
 ].join('\r\n')
 
+test('classes • properties support read navigation, inherited getters, constants and hidden overrides',async()=>{
+    const f=providerFixture(),target='/root/Probe058.m'
+    const source=require('node:fs').readFileSync(path.resolve(__dirname,'../../examples/project058/Probe058.m'),'utf8')
+    f.docs.set(target,source)
+    f.docs.set('/root/Child.m','classdef Child < Probe058\nend')
+    const ask=async(text,hook,method,where=text.length)=>{
+        f.docs.set(f.doc.uri.path,text)
+        return f.hooks[hook][method](f.doc,new host.Position(0,where),f.token)
+    }
+    const complete=async(text)=>(await ask(text,'registerCompletionItemProvider','provideCompletionItems')).map(i=>i.label)
+    const locate=(text,key)=>ask(text,'registerDefinitionProvider','provideDefinition',text.lastIndexOf(key)+1)
+    const prefix='p=Child();v=p.'
+    assert.deepEqual(await complete(prefix),['Gain','Unit'])
+    assert.deepEqual(await complete('Probe058.'),['Unit'])
+    assert.equal((await locate(prefix+'Gain;','Gain')).uri.path,target)
+    assert.equal((await locate('unit=Probe058.Unit;','Unit')).range.line,5)
+    assert.equal(await locate(prefix+'Calibration;','Calibration'),undefined)
+    assert.equal(await locate(prefix+'DebugState;','DebugState'),undefined)
+    assert.equal(await locate('x=Probe058.Gain;','Gain'),undefined)
+    assert.equal(await locate('p=Child();p=42;v=p.Gain;','Gain'),undefined)
+    const hover=await ask(prefix+'Gain;','registerHoverProvider','provideHover',prefix.length+1)
+    assert.equal(hover.contents.code,'Gain (1,1) double')
+    assert.equal(await ask(prefix+'Gain;','registerRenameProvider','prepareRename',prefix.length+1),undefined)
+    f.docs.set('/root/Child.m','classdef Child < Probe058\nproperties (Access=private)\nGain\nend\nend')
+    assert.deepEqual(await complete(prefix),['Unit'])
+})
+
 test('classes • inherited public methods resolve to their owner and respect visibility and overrides',async()=>{
     const f=providerFixture()
     const parent='/root/+lab056/Transducer056.m',child='/root/+lab056/Probe056.m'

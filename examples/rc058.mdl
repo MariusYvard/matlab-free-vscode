@@ -1,0 +1,155 @@
+Model {
+  Name "Bilan RC avec fuite"
+  System {
+    Block {
+      BlockType Step
+      Name "Entrée"
+      SID "1"
+      Position [0, 70, 140, 134]
+      Time "0.035"
+      Before "4"
+      After "-2"
+    }
+    Block {
+      BlockType Reference
+      Name "Commande"
+      SID "2"
+      Position [170, 70, 310, 134]
+      SourceType "Simulink-PS Converter"
+      Unit "V"
+    }
+    Block {
+      BlockType Reference
+      Name "Source"
+      SID "3"
+      Position [340, 70, 480, 134]
+      SourceType "Controlled Voltage Source"
+    }
+    Block {
+      BlockType Reference
+      Name "Résistance"
+      SID "4"
+      Position [340, 210, 480, 274]
+      SourceType "Resistor"
+      R "1.5"
+    }
+    Block {
+      BlockType Reference
+      Name "Masse"
+      SID "7"
+      Position [340, 370, 480, 434]
+      SourceType "Electrical Reference"
+      EnergyBalance "on"
+    }
+    Block {
+      BlockType Reference
+      Name "Tension"
+      SID "8"
+      Position [930, 140, 1070, 204]
+      SourceType "Voltage Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Conversion V"
+      SID "9"
+      Position [1110, 140, 1250, 204]
+      SourceType "PS-Simulink Converter"
+      Unit "V"
+    }
+    Block {
+      BlockType Scope
+      Name "Oscilloscope"
+      SID "10"
+      Position [1290, 140, 1430, 204]
+      NumInputPorts "2"
+    }
+    Block {
+      BlockType Reference
+      Name "Condensateur"
+      SID "11"
+      Position [540, 210, 680, 274]
+      SourceType "Capacitor"
+      c "0.5"
+      r "0.5"
+      g "0.5"
+      vc "1"
+    }
+    Block {
+      BlockType Reference
+      Name "Courant"
+      SID "12"
+      Position [540, 70, 680, 134]
+      SourceType "Current Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Conversion I"
+      SID "13"
+      Position [1110, 10, 1250, 74]
+      SourceType "PS-Simulink Converter"
+      Unit "A"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "2#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#rconn:2"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#rconn:1"
+      Dst "12#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "12#rconn:2"
+      Dst "11#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#lconn:1"
+      Dst "8#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#rconn:1"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "7#lconn:1"
+      Dst "8#rconn:2"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:1"
+      Dst "9#lconn:1"
+    }
+    Line {
+      Src "9#out:1"
+      Dst "10#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "12#rconn:1"
+      Dst "13#lconn:1"
+    }
+    Line {
+      Src "13#out:1"
+      Dst "10#in:2"
+    }
+  }
+}

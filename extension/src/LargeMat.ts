@@ -4,6 +4,7 @@ import type {FileHandle} from 'node:fs/promises'
 import {createInflate} from 'node:zlib'
 import {inspectHdf} from './LargeHdf'
 import type {MatSelection} from './MatSelection'
+import type {SparseColumns} from './HdfSparse'
 
 // The decompressor reads at most 64 KiB of input per element. Stop at a
 // bounded prefix even for a very high compression ratio. A prefix never
@@ -31,7 +32,7 @@ async function prefix(data:Buffer,complete:boolean,stopped:()=>boolean){
     }finally{source.destroy();stream.destroy()}
 }
 export interface LargeEntry {
-    name:string,shape:number[],kind:string,complex:boolean,preview?:string
+    name:string,shape:number[],kind:string,complex:boolean,preview?:string,csc?:SparseColumns
 }
 export interface LargeIndex {
     format?:'HDF5',inflated?:number,entries:LargeEntry[],compressed:number,other:number,partial:boolean,readBytes:number,source?:string
@@ -40,7 +41,7 @@ const kinds=['unknown','cell','struct','object','char','sparse','double','single
     'int8','uint8','int16','uint16','int32','uint32','int64','uint64']
 const widths=[0,1,1,2,2,4,4,4,0,8,0,0,8,8]
 const invalid=()=>new Error('MAT v5 · structure invalide ou fichier tronqué / invalid structure or truncated file')
-export type MatPage={name:string,row:number,col:number,selection?:MatSelection}
+export type MatPage={name:string,row:number,col:number,selection?:MatSelection,sparse?:boolean}
 export async function inspectLargeMat(path:string,stopped=()=>false,page?:MatPage):Promise<LargeIndex>{
     if(page&&(!/^[A-Za-z]\w{0,62}$/.test(page.name)||!Number.isSafeInteger(page.row)||page.row<0||
         !Number.isSafeInteger(page.col)||page.col<0))throw Error('MAT · page invalide / invalid page')

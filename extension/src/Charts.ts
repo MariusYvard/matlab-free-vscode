@@ -54,6 +54,9 @@ const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
 const icons = {
+    axes:'M4 3v17h17 M10 3v17M16 3v17M4 8h17M4 14h17',
+    pin:'M8 3h8l-1 7 4 4H5l4-4zM12 14v7',
+    home:'M3 11l9-8 9 8M6 9v11h12V9M10 20v-6h4v6',
     layers:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
     grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     column:'M3 3h18v7H3z M3 14h18v7H3z',
@@ -170,7 +173,7 @@ function plane(p:Chart,refs?:unknown[]) {
         const t=scale(k+Math.log10(n),left,right)
         if(t>0&&t<1)grid+=`<path stroke="currentColor" opacity=".07" d="M${80+t*670} 30v300"/>`
     }
-    const ink=lineColor(style,color)??'var(--vscode-charts-blue,#3286de)'
+    const ink=lineColor(style,color)??'var(--trace,var(--vscode-charts-blue,#0072BD))'
     const marker=(a:number,b:number,i:number)=>{
         const title=`<title>${x[i]}, ${y[i]}</title>`
         const r=p.markerSize??(p.marker==='.'?2:4)
@@ -217,8 +220,8 @@ function plane(p:Chart,refs?:unknown[]) {
                 <g transform="translate(${sx(-1)} ${sy(0)})"><path class="symbol" d="M-5 -5L5 5M-5 5L5 -5" stroke="#e25345" stroke-width="2"><title>Point critique (−1, 0)</title></path></g>`+data
         }
     }
-    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${bind({x,y,coords,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),u:p.u,v:p.v,spatial:kind==='quiver'||p.polar||kind==='scatter'},refs)}" tabindex="0"`:''
-    return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300">${grid}${data}</svg>${ticks}`
+    const probe=p.omega||logX||x.length<=20000?`data-spectrum="${bind({x,y,coords,left,right,low,high,logX,logY,w:p.omega,mirror:nyquist,theta:p.theta,radius:p.radius,edges,bins:edges?.map(sx),u:p.u,v:p.v,spatial:kind==='quiver'||p.polar||kind==='scatter'},refs)}" tabindex="0"`:''
+    return `<svg role="img" ${probe} aria-label="${kind} · ${x.length} points" preserveAspectRatio="none" viewBox="80 30 670 300"><g class="axis-grid">${grid}</g>${data}</svg>${ticks}`
 }
 
 export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknown[]) {
@@ -239,6 +242,17 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         ${webglEligible(p)?'<button data-action="webgl" aria-pressed="false" aria-label="Rendu WebGL 2 expérimental" title="Activer le rendu WebGL 2 expérimental">WebGL 2</button><span class="gpu-status" role="status"></span>':''}
         ${is3D(p)?button('reset','Réinitialiser la vue (0)'):''}
         ${plots.length>1?button('expand','Agrandir la figure')+button('shrink','Revenir à la galerie (Échap)'):''}</div></header>
+        ${is3D(p)?`<div class="axis-tools" role="group" aria-label="Caméra et axes">
+        <button data-view="iso" aria-pressed="true" title="Vue 3D initiale">3D</button>
+        <button data-view="xy" aria-pressed="false" title="Dessus">XY</button>
+        <button data-view="xz" aria-pressed="false" title="Face">XZ</button>
+        <button data-view="yz" aria-pressed="false" title="Côté">YZ</button>
+        ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
+        ${p.kind==='surf'||p.kind==='mesh'?button('mesh','Mode filaire','Maillage','aria-pressed="'+(p.kind==='mesh')+'"'):''}
+        <span class="angles"></span></div>`:!raster&&(p.omega||p.logX||p.x.length<=20000)?`<div class="axis-tools" role="group" aria-label="Échelle et mesures">
+        ${button('home','Rétablir les limites (0)')}${button('in','Zoom avant (+)')}${button('out','Zoom arrière (−)')}
+        ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
+        ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}<span class="factor">100 %</span></div>`:''}
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
     })
@@ -377,8 +391,10 @@ export function diagrams(systems:System[],editing=false) {
     <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
-    <div class="actions"><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
+    <div class="actions"><button id="stats" aria-pressed="false" aria-controls="statistics">Statistiques</button><button id="night" aria-pressed="false">Fond noir</button><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
     <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
+    <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
     <div class="readings" role="status" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
     <p id="scope-help">Cliquez pour fixer le curseur · M pour mesurer · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
     ${systems.map((s,i)=>systemGraph(s,i,systems)).join('')}</main>`

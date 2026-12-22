@@ -522,11 +522,11 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             const entry=group?await groupEntry(name,address):await dataset(name,address)
             if(!entry)other++
             else{
-                if(!entry.preview&&!page?.selection?.complete)partial=true
+                if(!entry.preview&&!entry.csc&&!page?.selection?.complete)partial=true
                 entries.push(entry)
             }
         },()=>{other++})
     }
-    catch(e){if(e!==limit)throw e;if(page?.selection)throw Error('MAT_LIMIT');partial=true}
+    catch(e){if(e!==limit)throw e;if(page?.selection||page?.sparse)throw Error('MAT_LIMIT');partial=true}
     return {entries,other,partial:partial||other>0}
 }

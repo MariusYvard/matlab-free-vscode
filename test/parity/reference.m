@@ -20,6 +20,10 @@ Z057 = (1-1i)*S057;
 record057 = struct('samples',reshape(1:6,2,3),'config',struct('gain',single(7)));
 save('data057.mat','S057','Z057','record057','-v7.3','-nocompression');
 root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+% The Node suite reproduces this sparse v7.3 file byte for byte.
+export058 = load(fullfile(root,'test','fixtures','sparse058.mat'),'Z057');
+assert(issparse(export058.Z057) && ~isreal(export058.Z057) && isequal(export058.Z057,Z057));
+fprintf('MATLAB verified MATLAB Free sparse complex v7.3 export\n');
 results = runtests(fullfile(root,'examples','tests','testLength056.m'));
 assert(numel(results)==2 && all([results.Passed]));
 clear C

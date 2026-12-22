@@ -1,3 +1,4 @@
+import {bindAxes,type AxesData} from './Axes'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 const form=document.querySelector<HTMLFormElement>('#app-form')
 if(form){
@@ -266,6 +267,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
             return project(q[0],q[1],q[2])
         }
         for(let j=0;j<=5;j++){
+            if(canvas.dataset.grid==='off'&&j>0&&j<5)continue
             const t=j/5-.5
             c.globalAlpha=(j===0||j===5) ? .18 : .105
             segment(point(t,-.5),point(t,.5))
@@ -330,7 +332,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     }else if(!rendered){
         const {faces,visible}=geometry
         const r=model.rows!,cols=model.cols!
-        const mesh=model.kind==='mesh',paper=css('paper')
+        const mesh=canvas.dataset.mesh==='true',paper=css('paper')
         if(!faces.length){
             for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
                 const k=i+j*r,z=xyz[2]
@@ -411,6 +413,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const marker=host.querySelector<HTMLElement>('.marker')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
+    let describeCamera:(()=>void)|undefined
     let probeGrid:ProbeGrid|undefined,probeCount=0,lastProbe=-1
     let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
     function request(){
@@ -435,6 +438,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }else if(ctx&&model){
             probeCount=0
             lastProbe=-1
+            describeCamera?.()
             points=render(ctx,model,xyz,camera,points,geometry,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
@@ -442,6 +446,35 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }
     }
     if(canvas){
+        const presets:Record<string,[number,number]>={iso:[home().yaw,home().pitch],xy:[0,Math.PI/2],xz:[0,0],yz:[-Math.PI/2,0]}
+        for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
+            btn.onclick=()=>{
+                const [yaw,pitch]=presets[btn.dataset.view!]
+                camera={...home(),yaw,pitch}
+                update()
+            }
+        }
+        canvas.dataset.mesh=String(model?.kind==='mesh')
+        for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('.axis-tools [data-action]'))){
+            btn.onclick=()=>{
+                const enabled=btn.getAttribute('aria-pressed')!=='true'
+                btn.setAttribute('aria-pressed',String(enabled))
+                if(btn.dataset.action==='axes')canvas.dataset.grid=enabled?'on':'off'
+                else canvas.dataset.mesh=String(enabled)
+                request()
+            }
+        }
+        const angles=host.querySelector<HTMLElement>('.angles')!
+        const describe=()=>{
+            const yaw=Math.atan2(Math.sin(camera.yaw),Math.cos(camera.yaw))
+            const pitch=Math.atan2(Math.sin(camera.pitch),Math.cos(camera.pitch))
+            angles.textContent=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
+            for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
+                const [a,b]=presets[btn.dataset.view!]
+                btn.setAttribute('aria-pressed',String(Math.abs(yaw-a)+Math.abs(pitch-b)<1e-6))
+            }
+        }
+        describeCamera=describe
         const toggle=host.querySelector<HTMLButtonElement>('[data-action=webgl]')
         if(toggle&&model){
             const status=host.querySelector<HTMLElement>('.gpu-status')!
@@ -552,61 +585,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     draw()
 }
 
-// Read the sampled response without evaluating expressions from chart labels.
+// The view rectangle stays in plot coordinates, including logarithmic axes.
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
-    const data:{x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,u?:number[],v?:number[],theta?:number[],radius?:number[],edges?:number[],bins?:number[]}=resolve(svg.dataset.spectrum!)
-    const parent=svg.parentElement!
-    const label=document.createElement('div')
-    label.className='probe'
-    label.hidden=true
-    const dot=document.createElement('i')
-    dot.className='marker'
-    parent.append(label,dot)
-    let selected=0
-    const show=(index:number,mirror=false)=>{
-        selected=index
-        const rect=svg.getBoundingClientRect()
-        const [u,v]=data.coords[index]
-        const x=(u-80)/670*rect.width,y=((mirror?360-v:v)-30)/300*rect.height
-        const sign=mirror?-1:1
-        label.textContent=data.w?`ω  ${fmt(data.w[index]*sign)} rad/s\nRe  ${fmt(data.x[index])}    Im  ${fmt(data.y[index]*sign)}`:
-            data.u&&data.v?`x  ${fmt(data.x[index])}   y  ${fmt(data.y[index])}\nu  ${fmt(data.u[index])}   v  ${fmt(data.v[index])}`:
-            data.theta&&data.radius?`θ  ${fmt(data.theta[index])} rad\nr  ${fmt(data.radius[index])}`:
-            data.edges?`${fmt(data.edges[index])} – ${fmt(data.edges[index+1])}\nValeur  ${fmt(data.y[index])}`:
-            `${fmt(data.x[index])}  ·  ${fmt(data.y[index])}`
-        label.hidden=false
-        label.style.left=Math.max(0,Math.min(x+10,rect.width-label.offsetWidth))+'px'
-        label.style.top=(y<65?y+12:y-label.offsetHeight-8)+'px'
-        dot.style.left=x+'px';dot.style.top=y+'px'
-    }
-    svg.onpointermove=e=>{
-        const rect=svg.getBoundingClientRect()
-        let index=0,distance=Infinity,mirror=false
-        if(data.bins){
-            const sx=80+(e.clientX-rect.left)*670/rect.width
-            const bins=data.bins
-            const i=bins.findIndex((v,j)=>j>0&&sx>=Math.min(v,bins[j-1])&&sx<=Math.max(v,bins[j-1]))
-            if(i>0)show(i-1)
-            return
-        }
-        data.coords.forEach(([u,v],i)=>{
-            const dx=(u-80)*rect.width/670-(e.clientX-rect.left)
-            for(const sign of data.mirror?[1,-1]:[1]){
-                const dy=((sign<0?360-v:v)-30)*rect.height/300-(e.clientY-rect.top)
-                const d=dx*dx+(data.mirror||data.spatial?dy*dy:0)
-                if(d<distance){index=i;distance=d;mirror=sign<0}
-            }
-        })
-        show(index,mirror)
-    }
-    svg.onpointerleave=svg.onblur=()=>label.hidden=true
-    svg.onkeydown=e=>{
-        if(e.key==='Escape'){label.hidden=true;return}
-        if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
-            e.preventDefault()
-            show(Math.min(data.x.length-1,Math.max(0,selected+(e.key==='ArrowRight'?1:-1))))
-        }
-    }
+    const data:AxesData=resolve(svg.dataset.spectrum!)
+    bindAxes(svg,data,signal)
 }
 }
 

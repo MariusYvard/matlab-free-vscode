@@ -130,7 +130,8 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private readonly children=new Map<number,{frame:Frame,v:WorkspaceVar}>()
     private readonly references=new Map<WorkspaceVar,number>()
     private panel?:vscode.WebviewPanel
-    private send(data:object){this.messages.fire({seq:++this.seq,...data})}
+    private disposed=false
+    private send(data:object){if(!this.disposed)this.messages.fire({seq:++this.seq,...data})}
     private event(event:string,body?:object){this.send({type:'event',event,body})}
     private where(frame:Frame){
         const doc=frame.sibling?.doc??this.file!
@@ -265,10 +266,18 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     private finish(){
         if(this.state==='ended')return
         this.state='ended'
+        this.revision++
+        this.children.clear()
+        this.references.clear()
         for(const frame of this.frames)frame.engine.dispose()
         this.event('terminated')
     }
-    dispose(){this.finish();this.messages.dispose()}
+    dispose(){
+        if(this.disposed)return
+        this.finish()
+        this.disposed=true
+        this.messages.dispose()
+    }
 
     private async launch(program:string){
         if(!vscode.workspace.isTrusted||!isAbsolute(program)||!(/\.m$/i.test(program)))
@@ -589,6 +598,7 @@ export class ScriptDebugger implements vscode.DebugAdapter {
     }
     private ended(){return this.state==='ended'}
     async handleMessage(req:Request) {
+        if(this.disposed)return
         const a=req.arguments??{}
         const revision=this.revision
         const reply=(body:object={},message?:string)=>this.send({type:'response',request_seq:req.seq,

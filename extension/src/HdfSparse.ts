@@ -9,6 +9,12 @@ export interface SparseVector {
     imag?:(data:DataView,index:number)=>number
 }
 const invalid=()=>Error('MAT v7.3 · indices CSC invalides / invalid HDF5 sparse indices')
+export interface SparseColumns {
+    columns:Uint32Array
+    indices:Float64Array
+    real:Float64Array
+    imag?:Float64Array
+}
 
 // Only the selected columns are expanded. Validate their entire row-index
 // intervals before exposing even one value to the destination selection.
@@ -17,9 +23,11 @@ export async function inspectSparse(name:string,rows:number,kind:string,jc:Spars
     const cols=jc.size-1
     if(cols<1||ir.size!==values.size||ir.complex||jc.complex)throw invalid()
     const row=page?.row??0,col=page?.col??0,selection=page?.selection
-    const height=selection?.rows??Math.min(8,rows-row),width=selection?.cols??Math.min(6,cols-col)
-    if(![row,col,height,width].every(Number.isSafeInteger)||row<0||col<0||height<1||width<1||
-        height>rows-row||width>cols-col||height>8192||width>512||height*width>65536)
+    const sparse=page?.sparse===true
+    if(sparse&&(row!==0||col!==0||selection||cols>65535))throw Error('MAT_LIMIT')
+    const height=selection?.rows??Math.min(8,rows-row),width=sparse?cols:selection?.cols??Math.min(6,cols-col)
+    if(!sparse&&(![row,col,height,width].every(Number.isSafeInteger)||row<0||col<0||height<1||width<1||
+        height>rows-row||width>cols-col||height>8192||width>512||height*width>65536))
         throw Error('MAT · hors limites / out of bounds')
     if(Number(jc.real(await jc.read(0,1),0))!==0||Number(jc.real(await jc.read(cols,1),0))!==ir.size)throw invalid()
     const pointers=await jc.read(col,width+1)
@@ -28,21 +36,31 @@ export async function inspectSparse(name:string,rows:number,kind:string,jc:Spars
     const item:LargeEntry={name,kind:'sparse '+kind,complex:values.complex,shape:[rows,cols]}
     const start=offsets[0],count=offsets[width]-start
     if(count>65536){
-        if(selection)throw Error('MAT_LIMIT')
+        if(selection||sparse)throw Error('MAT_LIMIT')
         return item
     }
     const indices=await ir.read(start,count)
     const data=await values.read(start,count)
-    const indicesInWindow=new Int32Array(height*width).fill(-1)
+    // Export path stays O(columns + stored coefficients), including a
+    // billion-row sparse array. Never build the dense display grid here.
+    const indicesInWindow=new Int32Array(sparse?0:height*width).fill(-1)
+    const csc=sparse?{columns:Uint32Array.from(offsets),indices:new Float64Array(count),
+        real:new Float64Array(count),imag:values.imag?new Float64Array(count):undefined}:undefined
     for(let j=0;j<width;j++){
         let last=-1
         for(let i=offsets[j]-start;i<offsets[j+1]-start;i++){
             const r=Number(ir.real(indices,i))
             if(!Number.isSafeInteger(r)||r<=last||r>=rows)throw invalid()
             last=r
-            if(r>=row&&r-row<height)indicesInWindow[j*height+r-row]=i
+            if(csc){
+                csc.indices[i]=r
+                csc.real[i]=Number(values.real(data,i))
+                if(kind==='logical'&&csc.real[i]!==0&&csc.real[i]!==1)throw invalid()
+                if(csc.imag&&values.imag)csc.imag[i]=values.imag(data,i)
+            }else if(r>=row&&r-row<height)indicesInWindow[j*height+r-row]=i
         }
     }
+    if(csc)return {...item,csc}
     const preview=selection?[]:Array.from({length:height},()=>[] as string[])
     for(let n=0;n<indicesInWindow.length;n++){
         const index=indicesInWindow[n]

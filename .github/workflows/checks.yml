@@ -60,6 +60,7 @@ jobs:
       - name: Compile extension and exercise WebAssembly
         run: |
           npm ci
+          npm run lint
           npm test
           cd .. && node test/bundles.cjs
 

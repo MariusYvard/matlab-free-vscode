@@ -36,6 +36,46 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     }
     pin.onclick=()=>{anchor=cursor;draw()}
     const hidden=new Set<number>()
+    const stats=byId('statistics'),statsButton=byId('stats'),night=byId('night')
+    let statsKey=''
+    statsButton.onclick=()=>{
+        stats.hidden=!stats.hidden
+        statsButton.setAttribute('aria-pressed',String(!stats.hidden))
+        draw()
+    }
+    night.onclick=()=>{
+        const enabled=scope.classList.toggle('scope-dark')
+        night.setAttribute('aria-pressed',String(enabled))
+        draw()
+    }
+    function statistics(traces:Trace[]){
+        const key=lo+':'+hi+':'+Array.from(hidden).join(',')
+        if(stats.hidden||statsKey===key)return
+        statsKey=key
+        const body=stats.querySelector('tbody')!
+        body.replaceChildren()
+        const count=hi-lo+1
+        stats.querySelector('caption')!.textContent=count+' échantillons visibles par signal'
+        traces.forEach((s,j)=>{
+            if(hidden.has(j))return
+            let min=Infinity,max=-Infinity
+            for(let i=lo;i<=hi;i++){
+                min=Math.min(min,s.values[i])
+                max=Math.max(max,s.values[i])
+            }
+            // Normalisation keeps RMS finite for large or very small signals.
+            const scale=Math.max(Math.abs(min),Math.abs(max))||1
+            let sum=0,squares=0
+            for(let i=lo;i<=hi;i++){
+                const v=s.values[i]/scale
+                sum+=v;squares+=v*v
+            }
+            const row=body.insertRow()
+            row.insertCell().textContent=s.source+' · '+s.port
+            for(const v of [min,max,max-min,sum/count*scale,Math.sqrt(squares/count)*scale])
+                row.insertCell().textContent=precise(v)
+        })
+    }
     const clamp=(i:number)=>Math.min(hi,Math.max(lo,i))
     function index(x:number){
         if(!result)return 0
@@ -52,6 +92,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     function draw(){
         if(!result||scope.hidden||!canvas.clientWidth)return
         const {traces,time}=result
+        statistics(traces)
         const w=canvas.clientWidth,h=canvas.clientHeight
         const d=Math.min(2,4096/Math.max(w,h))
         if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
@@ -92,7 +133,10 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
-            const color=colors[j%colors.length]
+            const palette=scope.classList.contains('scope-dark')?['#ffde54','#56cbfa','#ff895f','#aee48a','#ed96ff','#d6e0ff']:colors
+            const color=palette[j%palette.length]
+            const button=byId('signals').children[j] as HTMLElement|undefined
+            if(button)button.style.borderLeftColor=color
             c.strokeStyle=color;c.lineWidth=2;c.setLineDash(j%2?[6,4]:[])
             c.beginPath()
             for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(s.values[i]))
@@ -145,6 +189,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     }
     function display(data:Result){
         result=data
+        statsKey=''
         scope.hidden=false
         hidden.clear()
         const signals=byId('signals')

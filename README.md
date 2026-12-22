@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.58.0 · Mesurer sur les figures
+
+Dans une courbe, cliquez sur un point puis survolez le suivant pour lire ΔX et ΔY. En 3D, basculez entre surface et maillage ou alignez la vue sur un plan. Dans l’oscilloscope, zoomez sur un transitoire et affichez les statistiques des échantillons visibles.
+
+[Guide 0.58](docs/version-058.md) · [Matrices creuses MAT v7.3](docs/donnees-058.md) · [Simulation](docs/simulation-058.md) · [Calcul](docs/calcul-058.md)
+
 ## Version 0.57.0 · Modifier une valeur pendant un arrêt
 
 Dans [debug057.m](examples/debug057.m), posez un point d’arrêt sur la ligne de calcul de `result`. Dans le panneau de débogage, passez `gain` à 10 et la cellule (2,1) de A à −4,5 en saisissant `-4.5`. Après un pas, `result` vaut 5,5. Le fichier source reste inchangé.

@@ -4,6 +4,21 @@ const {buildSync}=require('esbuild')
 const path=require('node:path')
 const {EventEmitter}=require('node:events')
 const file=path.resolve('script.m')
+test('0.58 • disconnect, repeated disposal and late messages never emit twice',async()=>{
+    for(let i=0;i<3;i++){
+        const {dap,events,send}=setup('a=42;')
+        await send('initialize')
+        await send('launch',{program:file,stopOnEntry:true})
+        await send('configurationDone')
+        await send('disconnect')
+        assert.equal(events.filter(x=>x.event==='terminated').length,1)
+        const n=events.length
+        dap.dispose()
+        dap.dispose()
+        await dap.handleMessage({command:'threads',seq:50})
+        assert.equal(events.length,n)
+    }
+})
 function setup(source,neighbor){
     const doc={fileName:file,version:1,getText:()=>source,uri:{scheme:'file',fsPath:file}}
     const host={

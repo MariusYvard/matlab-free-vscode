@@ -7,7 +7,7 @@
   "bugs": {
     "url": "https://github.com/MariusYvard/matlab-free-vscode/issues"
   },
-  "version": "0.57.0",
+  "version": "0.58.0",
   "publisher": "MariusYvard",
   "license": "MIT",
   "repository": {
@@ -50,7 +50,12 @@
     "offline"
   ],
   "activationEvents": [
-    "workspaceContains:**/test*.m", "workspaceContains:**/Test*.m", "workspaceContains:**/*test.m", "workspaceContains:**/*Test.m", "onLanguage:matlab", "onDebugResolve:matlab-free"
+    "workspaceContains:**/test*.m",
+    "workspaceContains:**/Test*.m",
+    "workspaceContains:**/*test.m",
+    "workspaceContains:**/*Test.m",
+    "onLanguage:matlab",
+    "onDebugResolve:matlab-free"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -62,15 +67,24 @@
           "matlab"
         ],
         "extensions": [
-          ".m", ".M"
+          ".m",
+          ".M"
         ],
-        "filenamePatterns": ["*.m", "*.M"],
+        "filenamePatterns": [
+          "*.m",
+          "*.M"
+        ],
         "configuration": "./language-configuration.json"
       },
       {
         "id": "simscape",
-        "aliases": ["Simscape", "simscape"],
-        "extensions": [".ssc"],
+        "aliases": [
+          "Simscape",
+          "simscape"
+        ],
+        "extensions": [
+          ".ssc"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -95,47 +109,121 @@
           "description": "%cellShortcut.description%"
         },
         "matlabFree.sourceFolders": {
-          "type": "array", "items": {"type":"string"}, "maxItems": 16,
-          "scope": "resource", "default": [], "description": "%folders.description%"
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "scope": "resource",
+          "default": [],
+          "description": "%folders.description%"
         },
         "matlabFree.engine": {
           "type": "string",
-          "enum": ["auto", "native", "wasm"],
+          "enum": [
+            "auto",
+            "native",
+            "wasm"
+          ],
           "default": "auto",
           "scope": "machine",
           "description": "%engine.description%"
         }
       }
     },
-    "breakpoints": [{ "language": "matlab" }],
-    "debuggers": [{
-      "type": "matlab-free",
-      "label": "MATLAB Free",
-      "languages": ["matlab"],
-      "configurationAttributes": {
-        "launch": {
-          "required": ["program"],
-          "properties": {
-            "program": {"type":"string","description":"%debug.program%","default":"${file}"},
-            "stopOnEntry": {"type":"boolean","description":"%debug.stop%","default":true}
+    "breakpoints": [
+      {
+        "language": "matlab"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "matlab-free",
+        "label": "MATLAB Free",
+        "languages": [
+          "matlab"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "%debug.program%",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "%debug.stop%",
+                "default": true
+              }
+            }
           }
-        }
-      },
-      "initialConfigurations": [{"name":"MATLAB Free","type":"matlab-free","request":"launch","program":"${file}","stopOnEntry":true}]
-    }],
+        },
+        "initialConfigurations": [
+          {
+            "name": "MATLAB Free",
+            "type": "matlab-free",
+            "request": "launch",
+            "program": "${file}",
+            "stopOnEntry": true
+          }
+        ]
+      }
+    ],
     "commands": [
-      {"command":"matlab-free.analyzeFile","title":"%command.analyzeFile%","icon":"$(checklist)"},
-      {"command":"matlab-free.analyzeFolder","title":"%command.analyzeFolder%"},
-      {"command":"matlab-free.debugFile","title":"%command.debugFile%","icon":"$(debug-alt)"},
-      {"command":"matlab-free.openFile","title":"%command.openFile%"},
-      {"command":"matlab-free.browseMat","title":"%command.browseMat%"},
-      {"command":"matlab-free.runtime","title":"%command.runtime%"},
-      {"command":"matlab-free.inspectBinary","title":"%command.inspectBinary%"},
-      {"command":"matlab-free.previewApp","title":"%command.previewApp%"},
-      {"command":"matlab-free.loadToolbox","title":"%command.loadToolbox%"},
-      {"command":"matlab-free.loadLibrary","title":"%command.loadLibrary%"},
-      {"command":"matlab-free.browseToolbox","title":"%command.browseToolbox%"},
-      {"command":"matlab-free.unloadToolbox","title":"%command.unloadToolbox%"},
+      {
+        "command": "matlab-free.analyzeFile",
+        "title": "%command.analyzeFile%",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "matlab-free.analyzeFolder",
+        "title": "%command.analyzeFolder%"
+      },
+      {
+        "command": "matlab-free.debugFile",
+        "title": "%command.debugFile%",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "matlab-free.openFile",
+        "title": "%command.openFile%"
+      },
+      {
+        "command": "matlab-free.browseMat",
+        "title": "%command.browseMat%"
+      },
+      {
+        "command": "matlab-free.runtime",
+        "title": "%command.runtime%"
+      },
+      {
+        "command": "matlab-free.inspectBinary",
+        "title": "%command.inspectBinary%"
+      },
+      {
+        "command": "matlab-free.previewApp",
+        "title": "%command.previewApp%"
+      },
+      {
+        "command": "matlab-free.loadToolbox",
+        "title": "%command.loadToolbox%"
+      },
+      {
+        "command": "matlab-free.loadLibrary",
+        "title": "%command.loadLibrary%"
+      },
+      {
+        "command": "matlab-free.browseToolbox",
+        "title": "%command.browseToolbox%"
+      },
+      {
+        "command": "matlab-free.unloadToolbox",
+        "title": "%command.unloadToolbox%"
+      },
       {
         "command": "matlab-free.newDiagram",
         "title": "%command.newDiagram%"
@@ -306,10 +394,26 @@
         }
       ],
       "explorer/context": [
-        {"command":"matlab-free.analyzeFolder","when":"explorerResourceIsFolder","group":"matlab"},
-        {"command":"matlab-free.analyzeFile","when":"resourceExtname == .m","group":"matlab"},
-        {"command":"matlab-free.openFile","when":"resourceExtname =~ /^\\.(m|mat|mlx|mdl|slx|fig|ssc|mlapp|mlappinstall|mltbx|mex|mexw64|mexa64|mexmaci64|mexmaca64|p)$/i","group":"navigation@1"},
-        {"command":"matlab-free.inspectBinary","when":"resourceExtname =~ /^(\\.p|\\.mexw64|\\.mexa64|\\.mexmaci64|\\.mexmaca64)$/","group":"navigation"},
+        {
+          "command": "matlab-free.analyzeFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "matlab"
+        },
+        {
+          "command": "matlab-free.analyzeFile",
+          "when": "resourceExtname == .m",
+          "group": "matlab"
+        },
+        {
+          "command": "matlab-free.openFile",
+          "when": "resourceExtname =~ /^\\.(m|mat|mlx|mdl|slx|fig|ssc|mlapp|mlappinstall|mltbx|mex|mexw64|mexa64|mexmaci64|mexmaca64|p)$/i",
+          "group": "navigation@1"
+        },
+        {
+          "command": "matlab-free.inspectBinary",
+          "when": "resourceExtname =~ /^(\\.p|\\.mexw64|\\.mexa64|\\.mexmaci64|\\.mexmaca64)$/",
+          "group": "navigation"
+        },
         {
           "command": "matlab-free.importDiagram",
           "when": "resourceExtname == .mdl || resourceExtname == .slx",
@@ -342,9 +446,21 @@
         }
       ],
       "editor/title": [
-        {"command":"matlab-free.interrupt","when":"editorLangId == matlab","group":"navigation@2"},
-        {"command":"matlab-free.debugFile","when":"editorLangId == matlab","group":"navigation@3"},
-        {"command":"matlab-free.analyzeFile","when":"editorLangId == matlab","group":"navigation@4"},
+        {
+          "command": "matlab-free.interrupt",
+          "when": "editorLangId == matlab",
+          "group": "navigation@2"
+        },
+        {
+          "command": "matlab-free.debugFile",
+          "when": "editorLangId == matlab",
+          "group": "navigation@3"
+        },
+        {
+          "command": "matlab-free.analyzeFile",
+          "when": "editorLangId == matlab",
+          "group": "navigation@4"
+        },
         {
           "command": "matlab-free.openMat",
           "when": "activeCustomEditorId == matlab-free.files && resourceExtname == .mat",
@@ -361,7 +477,11 @@
       {
         "viewType": "matlab-free.blocks",
         "displayName": "%editor.blocks%",
-        "selector": [{ "filenamePattern": "*.mdl" }],
+        "selector": [
+          {
+            "filenamePattern": "*.mdl"
+          }
+        ],
         "priority": "option"
       },
       {
@@ -371,14 +491,30 @@
           {
             "filenamePattern": "*.mat"
           },
-          {"filenamePattern":"*.mlapp"},
-          {"filenamePattern":"*.mltbx"},
-          {"filenamePattern":"*.mlappinstall"},
-          {"filenamePattern":"*.mex"},
-          {"filenamePattern":"*.mexw64"},
-          {"filenamePattern":"*.mexa64"},
-          {"filenamePattern":"*.mexmaci64"},
-          {"filenamePattern":"*.mexmaca64"},
+          {
+            "filenamePattern": "*.mlapp"
+          },
+          {
+            "filenamePattern": "*.mltbx"
+          },
+          {
+            "filenamePattern": "*.mlappinstall"
+          },
+          {
+            "filenamePattern": "*.mex"
+          },
+          {
+            "filenamePattern": "*.mexw64"
+          },
+          {
+            "filenamePattern": "*.mexa64"
+          },
+          {
+            "filenamePattern": "*.mexmaci64"
+          },
+          {
+            "filenamePattern": "*.mexmaca64"
+          },
           {
             "filenamePattern": "*.mlx"
           },
@@ -410,8 +546,10 @@
   "devDependencies": {
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.85.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vscode/vsce": "4.1.1",
     "esbuild": "^0.28.0",
+    "eslint": "^10.17.0",
     "typescript": "^5.3.0"
   },
   "capabilities": {

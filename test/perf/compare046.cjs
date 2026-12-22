@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process')
 const { session } = require('./worker.cjs')
 const { performance } = require('node:perf_hooks')
 const series=process.env.MFV_COMPARE||'046'
-if(!/^(046|05[0-7])$/.test(series))throw Error('Unsupported MFV_COMPARE '+series)
+if(!/^(046|05[0-8])$/.test(series))throw Error('Unsupported MFV_COMPARE '+series)
 const current=series!=='046'
 const prior=current?'0.'+(Number(series)-1)+'.0':'0.45.2'
 const candidate='0.'+Number(series)+'.0'

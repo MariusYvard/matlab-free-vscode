@@ -61,9 +61,10 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
 }
 
 const WIDTH: usize = 8;
+const MAX_COLUMNS: usize = 2 * WIDTH;
 
 struct Columns {
-    indices: [usize; WIDTH],
+    indices: [usize; MAX_COLUMNS],
     count: usize,
 }
 
@@ -77,7 +78,7 @@ impl Columns {
         {
             4
         } else {
-            WIDTH
+            self.count.next_multiple_of(WIDTH)
         };
         let mut values = Vec::with_capacity(width * b.rows);
         for &j in &self.indices[..self.count] {
@@ -115,7 +116,7 @@ impl Matrix {
         {
             return None;
         }
-        let mut cols = [0; WIDTH];
+        let mut cols = [0; MAX_COLUMNS];
         let mut used = 0;
         for (j, (x, y)) in b
             .data
@@ -131,7 +132,9 @@ impl Matrix {
             {
                 continue;
             }
-            if used == WIDTH || x.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
+            if used == MAX_COLUMNS.min(b.cols / 4)
+                || x.iter().any(|z| z.im != 0. || !z.re.is_finite())
+            {
                 return None;
             }
             cols[used] = j;
@@ -177,19 +180,20 @@ impl Matrix {
         right: &Self,
         out: &mut Self,
         packed_right: &mut Option<nalgebra::DMatrix<f64>>,
+        packed_left: &mut Option<nalgebra::DMatrix<f64>>,
     ) -> bool {
         let Some(changes) = self.changed_columns(old_right, right, out) else {
             return false;
         };
         // First update rows using the OLD right operand. Its packed form
         // is still valid. All rejection paths precede the first write.
-        if !self.refresh_product(old_left, old_right, out, packed_right) {
+        if !self.refresh_rows(old_left, old_right, out, packed_right, packed_left.as_mut()) {
             return false;
         }
         // Now replace whole columns using the NEW left operand, including
         // every intersection. Patch only these columns of the prepared RHS.
         let panel = changes.panel(right, self.rows);
-        let updates = real_product(&self.packed(), &panel);
+        let updates = real_product(packed_left.get_or_insert_with(|| self.packed()), &panel);
         changes.scatter(out, &updates);
         let packed = packed_right.as_mut().expect("successful row refresh");
         for (&j, col) in changes.indices[..changes.count]
@@ -211,6 +215,17 @@ impl Matrix {
         out: &mut Self,
         packed: &mut Option<nalgebra::DMatrix<f64>>,
     ) -> bool {
+        self.refresh_rows(old, b, out, packed, None)
+    }
+
+    fn refresh_rows(
+        &self,
+        old: &Self,
+        b: &Self,
+        out: &mut Self,
+        packed: &mut Option<nalgebra::DMatrix<f64>>,
+        prepared_left: Option<&mut nalgebra::DMatrix<f64>>,
+    ) -> bool {
         const STRIP: usize = 8;
         if self.rows < 64
             || !self.rows.is_multiple_of(STRIP)
@@ -222,9 +237,8 @@ impl Matrix {
         {
             return false;
         }
-        // Keep enough row masks for two micro-panels, even when every
-        // change belongs to a different band.
-        const LIMIT: usize = 2 * STRIP;
+        // Bound gathers to a quarter of the rows, up to four micro-panels.
+        const LIMIT: usize = 4 * STRIP;
         let mut bands = [0; LIMIT];
         let mut dirty = [0u8; LIMIT];
         let mut used = 0;
@@ -286,7 +300,7 @@ impl Matrix {
             .map(|mask| mask.count_ones() as usize)
             .sum::<usize>();
         let panel = changes.next_multiple_of(STRIP);
-        if panel <= LIMIT && panel < used * STRIP {
+        if panel <= LIMIT.min(self.rows / 4) && panel < used * STRIP {
             let mut rows = [0; LIMIT];
             let mut count = 0;
             for (&base, mut mask) in bands[..used].iter().zip(dirty) {
@@ -299,6 +313,19 @@ impl Matrix {
             let a = nalgebra::DMatrix::from_fn(panel, self.cols, |i, j| {
                 self.data[rows[i] + j * self.rows].re
             });
+            // All rejection checks have passed. Reuse the gathered
+            // coefficients in the next column calculation.
+            if let Some(left) = prepared_left {
+                for (col, values) in left
+                    .as_mut_slice()
+                    .chunks_exact_mut(self.rows)
+                    .zip(a.as_slice().chunks_exact(panel))
+                {
+                    for (&row, &value) in rows[..count].iter().zip(values) {
+                        col[row] = value;
+                    }
+                }
+            }
             let updates = real_product(&a, packed.get_or_insert_with(|| b.packed()));
             for (col, values) in out
                 .data
@@ -319,6 +346,17 @@ impl Matrix {
         let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
             self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
         });
+        if let Some(left) = prepared_left {
+            for (col, values) in left
+                .as_mut_slice()
+                .chunks_exact_mut(self.rows)
+                .zip(a.as_slice().chunks_exact(height))
+            {
+                for (&at, band) in bands[..used].iter().zip(values.as_chunks::<STRIP>().0) {
+                    col[at..at + STRIP].copy_from_slice(band);
+                }
+            }
+        }
         // Cache::binary proves the complete right operand is bit-identical.
         let rows = real_product(&a, packed.get_or_insert_with(|| b.packed()));
         for (dst, src) in out

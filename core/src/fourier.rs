@@ -5,48 +5,11 @@ use crate::{
     value::Data,
     Result,
 };
-use rustfft::{Fft, FftPlanner};
-use std::{cell::RefCell, sync::Arc};
-
-struct Plan {
-    fft: Arc<dyn Fft<f64>>,
-    inverse: bool,
-    scratch: Vec<Z>,
-    twiddles: Vec<Z>,
-    lane: Vec<Z>,
-}
+mod kernel;
+use kernel::{packed, Plan};
+use std::cell::RefCell;
 
 impl Plan {
-    fn new(n: usize, inverse: bool) -> Self {
-        let mut planner = FftPlanner::<f64>::new();
-        let fft = if inverse {
-            planner.plan_fft_inverse(n)
-        } else {
-            planner.plan_fft_forward(n)
-        };
-        let scratch = vec![Z::default(); fft.get_inplace_scratch_len()];
-        Self {
-            fft,
-            inverse,
-            scratch,
-            twiddles: Vec::new(),
-            lane: Vec::new(),
-        }
-    }
-
-    fn run(&mut self, data: &mut [Z]) {
-        self.fft.process_with_scratch(data, &mut self.scratch);
-    }
-
-    fn read_into(&mut self, src: &[Z], dst: &mut [Z]) {
-        let need = self.fft.get_immutable_scratch_len();
-        if self.scratch.len() < need {
-            self.scratch.resize(need, Z::default());
-        }
-        self.fft
-            .process_immutable_with_scratch(src, dst, &mut self.scratch);
-    }
-
     fn batch(&mut self, data: &mut [Z]) {
         // Never split a lane. Independent groups share the read-only plan.
         #[cfg(not(target_arch = "wasm32"))]
@@ -107,65 +70,6 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
     })
 }
 
-// The WASM worker already uses RustFFT's fixed-width SIMD kernels.
-// Keep the two components of a complex pair in one register during unpacking.
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-#[inline(always)]
-fn recombine(x: &mut Z, y: &mut Z, w: Z) {
-    use std::arch::wasm32::*;
-    let a = f64x2(x.re, x.im);
-    let b = f64x2(y.re, -y.im);
-    let even = f64x2_mul(f64x2_add(a, b), f64x2_splat(0.5));
-    let delta = f64x2_sub(a, b);
-    let swapped = i64x2_shuffle::<1, 0>(delta, delta);
-    let odd = f64x2_add(
-        f64x2_mul(delta, f64x2_splat(w.re)),
-        f64x2_mul(swapped, f64x2(-w.im, w.im)),
-    );
-    let left = f64x2_add(even, odd);
-    let right = f64x2_sub(even, odd);
-    *x = Z::new(f64x2_extract_lane::<0>(left), f64x2_extract_lane::<1>(left));
-    *y = Z::new(
-        f64x2_extract_lane::<0>(right),
-        -f64x2_extract_lane::<1>(right),
-    );
-}
-
-#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
-#[inline(always)]
-fn recombine(x: &mut Z, y: &mut Z, w: Z) {
-    let v = y.conj();
-    let even = (*x + v) * 0.5;
-    let odd = (*x - v) * w;
-    *x = even + odd;
-    *y = (even - odd).conj();
-}
-
-// Work only on the independent half-spectrum, returning the Nyquist bin.
-// Combining symmetric pairs in disjoint slices avoids scattered mirror writes.
-fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
-    let half = data.len();
-    let pairs = (half - 1) / 2;
-    if plan.twiddles.is_empty() {
-        plan.twiddles = (1..=pairs)
-            .map(|k| {
-                let (s, c) = (-std::f64::consts::PI * k as f64 / half as f64).sin_cos();
-                Z::new(s * 0.5, -c * 0.5)
-            })
-            .collect();
-    }
-    plan.run(data);
-    let dc = data[0];
-    data[0] = Z::from(dc.re + dc.im);
-    let (a, b) = data[1..].split_at_mut(pairs);
-    for ((x, y), w) in a.iter_mut().zip(b.iter_mut().rev()).zip(&plan.twiddles) {
-        recombine(x, y, *w);
-    }
-    if half.is_multiple_of(2) {
-        data[half / 2].im *= -1.;
-    }
-    Z::from(dc.re - dc.im)
-}
 fn real_fft(data: &mut [Z], mirror: bool) {
     let half = data.len() / 2;
     for j in 0..half {
@@ -372,16 +276,21 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     if input.rows.min(input.cols) != 1 || !(256..=32768).contains(&n) {
         return None;
     }
-    let real = !inverse && n.is_multiple_of(2) && !input.complex();
-    // At 1024 points copying a complex vector already moves 16 KiB.
+    // A nonzero imaginary sample proves the signal is complex. Check
+    // just the first pair before attempting to write a packed real lane.
+    // A zero pair is never enough to infer that a signal is real.
+    let direct_even =
+        !inverse && n.is_multiple_of(2) && input.data[0].im == 0. && input.data[1].im == 0.;
+    // At 512 points copying a complex vector already moves 8 KiB.
     // The power-of-two plans can take immutable input directly, including
     // NEON. Keep the existing odd-length policy separate.
-    let immutable =
-        (n.is_power_of_two() && n >= 1024) || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
+    let immutable = (n.is_power_of_two()
+        && (n >= 1024 || (cfg!(target_arch = "x86_64") && n >= 512)))
+        || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
     let mut out = match spare {
         Some(m) if m.data.len() == n && !m.data.shared() => m,
         // Without a spare, pack directly into a growing vector as before.
-        _ if real => return None,
+        _ if direct_even && !input.complex() => return None,
         _ => Matrix {
             rows: input.rows,
             cols: input.cols,
@@ -392,7 +301,21 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     out.rows = input.rows;
     out.cols = input.cols;
     out.logical = false;
-    if real {
+    // A large variable signal used to be classified before packing.
+    // Fold that scan into the pack; a rejected partial write is private.
+    if direct_even && n >= 4096 {
+        if kernel::pack_real(&input.data, &mut out.data[..n / 2]) {
+            with_plan(n / 2, false, |plan| {
+                kernel::finish_real(plan, &mut out.data)
+            });
+            return Some(out);
+        }
+        // A nonfinite real signal needs the ordinary transform. Complex
+        // signals overwrite every bin through the plan below.
+        if !input.complex() {
+            return None;
+        }
+    } else if direct_even && !input.complex() {
         let (positive, negative) = out.data.split_at_mut(n / 2);
         for (z, [a, b]) in positive.iter_mut().zip(input.data.as_chunks::<2>().0) {
             // Non-finite real inputs use the general complex plan.
@@ -405,7 +328,9 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         for (dst, src) in negative[1..].iter_mut().zip(positive[1..].iter().rev()) {
             *dst = src.conj();
         }
-    } else if immutable {
+        return Some(out);
+    }
+    if immutable {
         with_plan(n, inverse, |p| p.read_into(&input.data, &mut out.data));
     } else {
         out.data.copy_from_slice(&input.data);
@@ -571,7 +496,7 @@ mod tests {
 
     #[test]
     fn power_of_two_immutable_matches_in_place_bits() {
-        for n in [1024, 2048, 4096, 8192, 16384, 32768] {
+        for n in [512, 1024, 2048, 4096, 8192, 16384, 32768] {
             let x = Matrix::new(1, n, |_, j| {
                 Z::new((j as f64 / 31.).sin(), (j as f64 / 17.).cos())
             })
@@ -586,6 +511,23 @@ mod tests {
                 identical(&x.data, &saved);
                 spare = Some(out);
             }
+        }
+    }
+
+    #[test]
+    fn fused_real_packing_checks_tails_and_keeps_late_complex_bins() {
+        for n in [4096, 4098, 4100, 4102, 8192] {
+            let mut input = Matrix::new(1, n, |_, i| Z::new((i as f64 / 31.).cos(), -0.)).unwrap();
+            let spare = Matrix::new(1, n, |_, _| 1.).unwrap();
+            let out = vector(&input, false, Some(spare)).unwrap();
+            identical(&out.data, &real_columns(&input.data, n));
+            input.data[n - 1].im = 0.25;
+            let mut expected = input.data.to_vec();
+            axis(&mut expected, 1, n, false);
+            let complex = vector(&input, false, Some(out)).unwrap();
+            identical(&complex.data, &expected);
+            input.data[n - 1] = Z::from(f64::NAN);
+            assert!(vector(&input, false, Some(complex)).is_none());
         }
     }
 

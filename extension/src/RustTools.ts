@@ -103,6 +103,36 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private disposed = false
     private vars: WorkspaceVar[] = []
     private figure?: vscode.WebviewPanel
+    // Keep an isolated run immediate. Bursts of sections share one channel
+    // reveal and at most one buffered write per 24 ms, in completion order.
+    private buffered=''
+    private timer?:ReturnType<typeof setTimeout>
+    private lastReveal=-Infinity
+    private reveal(){
+        const now=performance.now()
+        if(now-this.lastReveal>=250){
+            this.output.show(true)
+            this.lastReveal=now
+        }
+    }
+    private flush(){
+        if(this.timer)clearTimeout(this.timer)
+        this.timer=undefined
+        if(this.buffered)this.output.append(this.buffered)
+        this.buffered=''
+    }
+    private write(text:string){
+        if(this.disposed)return
+        if(this.buffered.length+text.length>65536)this.flush()
+        if(this.timer){this.buffered+=text;return}
+        this.output.append(text)
+        this.timer=setTimeout(()=>this.flush(),24)
+    }
+    private line(text:string){
+        if(this.disposed)return
+        this.flush()
+        this.output.appendLine(text)
+    }
 
     runtime() { return this.engine.runtime() }
     interrupt() { return this.engine.interrupt() }
@@ -113,11 +143,15 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.vars = []
         VariableExplorerPanel.update(this.vars)
         this.figure?.dispose()
+        this.flush()
+        this.lastReveal=-Infinity
         this.output.clear()
     }
 
     dispose() {
+        if(this.disposed)return
         this.disposed=true
+        this.flush()
         this.stopBatch()
         this.engine.dispose()
         this.output.dispose()
@@ -132,7 +166,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.batch = true
         const results: {text:string, error?:string}[] = []
         let next = 0
-        this.output.show(true)
+        this.reveal()
         try {
             await window.withProgress({
                 location:vscode.ProgressLocation.Notification,
@@ -164,7 +198,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 if (token.isCancellationRequested) throw Error('Calcul parallèle annulé.')
             })
             for (const [i,r] of results.entries())
-                this.output.appendLine('%% Section '+(i+1)+'\n'+(r.error?'Erreur · '+r.error:r.text))
+                this.line('%% Section '+(i+1)+'\n'+(r.error?'Erreur · '+r.error:r.text))
             return results
         } finally {
             this.stopBatch()
@@ -181,7 +215,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         const blocks = source.split(/^[ \t]*%%[^\r\n]*/m).map(code=>code.trim()).filter(Boolean)
         if (blocks.length < 2 || blocks.length > 32)
             throw Error('Délimitez 2 à 32 sections non vides avec %% dans le fichier actif.')
-        this.output.show(true)
+        this.reveal()
         try {
             const result = await this.engine.sequence(blocks)
             const text = result.steps.map((s:{text:string},i:number) =>
@@ -190,7 +224,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
             this.present({vars:result.vars, text, plots},uri)
             return result
         } catch(e) {
-            this.output.appendLine((e as Error).message)
+            this.line((e as Error).message)
             throw e
         }
     }
@@ -198,7 +232,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private present(report: {vars: WorkspaceVar[],text:string,plots:Parameters<typeof charts>[0]}, uri?: vscode.Uri, packet?:PlotPacket) {
         this.vars = report.vars
         VariableExplorerPanel.update(this.vars)
-        this.output.append(report.text || `Rust · ${this.vars.length} variable(s)\n`)
+        this.write(report.text || `Rust · ${this.vars.length} variable(s)\n`)
         if (packet || report.plots.length) {
             if (!this.figure) {
                 this.figure = window.createWebviewPanel('mfvRustPlot', 'Figures · Rust',
@@ -211,14 +245,16 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     async run(source: string, uri?: vscode.Uri) {
-        this.output.show(true)
+        this.reveal()
         try {
-            const result = await this.engine.project(source, projectResolver(uri),true)
+            const engine=this.engine
+            const result = await engine.project(source, projectResolver(uri),true)
+            if(this.disposed||engine!==this.engine)throw Error('Session fermée')
             const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
             this.present(report,uri,packet)
             return report
         } catch (e) {
-            this.output.appendLine((e as Error).message)
+            this.line((e as Error).message)
             throw e
         }
     }
@@ -353,6 +389,10 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                                         if(engine!==this.engine)return
                                         this.vars=result.vars
                                         VariableExplorerPanel.update(this.vars)
+                                    },async()=>{
+                                        const target=await window.showSaveDialog({filters:{MAT:['mat']},
+                                            saveLabel:fr?'Créer une copie creuse':'Save sparse copy'})
+                                        return target?.scheme==='file'&&!target.authority?target.fsPath:undefined
                                     })
                                 if(!closed)await panel.webview.postMessage({type:'matResult',id,status,imported:true})
                                 return

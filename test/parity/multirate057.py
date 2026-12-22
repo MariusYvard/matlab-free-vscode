@@ -39,7 +39,7 @@ def check(expected, actual, name, shape):
     return a.size
 
 
-def numpy_response(pg, ph, sign):
+def numpy_response(pg, ph, sign, schedule=None):
     """Local offline check of the full 5-by-5 system used by MATLAB."""
     k = np.arange(241)
     r = np.c_[np.sin(.03*k), np.cos(.05*k)]
@@ -52,11 +52,17 @@ def numpy_response(pg, ph, sign):
     dh = np.array([[.5, 0, .25], [.1, .25, .1]])
     y = np.zeros(5)
     states, samples = [], []
-    for j in k:
-        g, h = j % 3 == pg, j % 4 == ph
+    schedule = schedule or {}
+    for ms in sorted(set(k*10) | set(schedule)):
+        j = ms // 10
+        grid = ms % 10 == 0
+        a, b = schedule.get(ms, (0, 0))
+        g = a == 1 if a else grid and j % 3 == pg
+        h = b == 1 if b else grid and j % 4 == ph
         mat = np.eye(5)
         rhs = y.copy()
-        states.append(x.copy())
+        if grid:
+            states.append(x.copy())
         if g:
             rhs[:3] = cg @ x[:2] + dg @ r[j]
             mat[:3, 3:] = -sign * dg
@@ -64,12 +70,34 @@ def numpy_response(pg, ph, sign):
             rhs[3:] = ch @ x[2:]
             mat[3:, :3] = -dh
         y = np.linalg.solve(mat, rhs)
-        samples.append(y)
+        if grid:
+            samples.append(y)
         if g:
             x[:2] = ag @ x[:2] + r[j] + sign*y[3:]
         if h:
             x[2:] = .125*x[2:] + bh @ y[:3]
     return np.array(samples)[:, :3], k[:, None]*.01, np.array(states), np.array(samples)[:, 3:]
+
+
+def switched(rc, grid):
+    rows = []
+    x = 1. if rc else -1.
+    loss = work = previous = 0.
+    for t in grid:
+        dt = t - previous
+        u = 4. if t <= .035 else -2.
+        pair = np.array([x, (x + dt*u)/(1 + 2*dt)])
+        x = pair[1]
+        currents = (u - pair)/2 if rc else pair
+        losses = 2*currents**2 + (.5*pair**2 if rc else 0.)
+        loss += dt * losses.mean()
+        work += dt * u * currents.mean()
+        electric, magnetic = (.25*x*x, 0.) if rc else (0., .5*x*x)
+        residual = electric + magnetic - (.25 if rc else .5) + loss - work
+        if t != .035:
+            rows.append([t, u-1.5*currents[1], currents[1], electric, magnetic, loss, work, residual])
+        previous = t
+    return np.array(rows)
 
 
 def numpy_reference():
@@ -90,6 +118,12 @@ def numpy_reference():
         if b != .035:
             rows.append([b, 2*q, i, q*q, .5*i*i, loss, work, q*q + .5*i*i + loss - work])
     data['RLC057'] = np.array(rows)
+    schedule = {5:(1,0), 7:(0,1), 10:(-1,0), 35:(1,1), 60:(0,-1),
+                100:(1,1), 190:(-1,1), 615:(0,1), 2400:(1,1)}
+    for name, result in zip('YTXV', numpy_response(1, 2, -1, schedule), strict=True):
+        data[name + '058'] = result
+    data['RC058'] = switched(True, grid)
+    data['RL058'] = switched(False, grid)
     return data
 
 
@@ -107,16 +141,23 @@ def main():
         dest = tmp / 'observed.mat'
         subprocess.check_output([*cmd, 'run', EXAMPLES / 'multirate057.m', '--save', dest], timeout=30)
         actual = loadmat(dest)
-        result = json.loads(subprocess.check_output(
-            [*cmd, 'simulate', EXAMPLES / 'rlc057.mdl', '2', '0.01'], timeout=30))
-        traces = result['traces']
-        if len(traces) != 7 or traces[2]['scope'] != 'Bilan électrique':
-            raise ValueError('Missing electrical energy balance')
-        actual['RLC057'] = np.column_stack([result['time']] + [t['values'] for t in traces])
-        count = check(expected, actual, 'RLC057', (201, 8))
+        extra = tmp / 'events.mat'
+        subprocess.check_output([*cmd, 'run', EXAMPLES / 'events058.m', '--save', extra], timeout=30)
+        actual.update(loadmat(extra))
+        count = 0
+        for network in ['RLC057', 'RC058', 'RL058']:
+            result = json.loads(subprocess.check_output(
+                [*cmd, 'simulate', EXAMPLES / (network.lower()+'.mdl'), '2', '0.01'], timeout=30))
+            traces = result['traces']
+            if len(traces) != 7 or traces[2]['scope'] != 'Bilan électrique':
+                raise ValueError('Missing electrical energy balance')
+            actual[network] = np.column_stack([result['time']] + [t['values'] for t in traces])
+            count += check(expected, actual, network, (201, 8))
         for letter, width in zip('YTXVPQSW', [3, 1, 4, 2] * 2, strict=True):
             count += check(expected, actual, letter + '057', (241, width))
-        print(f'Multirate and RLC: 9 arrays, {count} checked values')
+        for letter, width in zip('YTXV', [3, 1, 4, 2], strict=True):
+            count += check(expected, actual, letter + '058', (241, width))
+        print(f'Multirate and RLC: 15 arrays, {count} checked values')
 
 
 if __name__ == '__main__':

@@ -29,6 +29,24 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    // Test only at the start of a constant-forcing span. Exact zero rates
+    // imply identical RK4 stages until the next edge, at any step length.
+    pub(super) fn stationary(&self, blocks: &[Block], values: &[f64], x: &[f64]) -> bool {
+        if self.nonlinear
+            || x.len() > 16
+            || x.iter().any(|v| v.to_bits() == (-0_f64).to_bits())
+            || self
+                .outputs
+                .iter()
+                .any(|(_, signal)| matches!(signal, Signal::Ramp(..) | Signal::Sine(..)))
+        {
+            return false;
+        }
+        let mut dx = [0.; 16];
+        self.rhs(blocks, values, x, &mut dx[..x.len()]);
+        dx[..x.len()].iter().all(|v| *v == 0.)
+    }
+
     pub(super) fn compile(blocks: &[Block], order: &[usize]) -> Option<Self> {
         let mut outputs = Vec::with_capacity(order.len());
         let mut rates = Vec::new();

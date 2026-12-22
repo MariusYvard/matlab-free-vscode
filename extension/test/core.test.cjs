@@ -6,6 +6,29 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.58 • output bursts keep order, errors flush and disposal is idempotent',async()=>{
+    const log=[]
+    let shown=0,closed=0
+    const output={show:()=>shown++,append:x=>log.push(x),appendLine:x=>log.push(x+'\n'),dispose:()=>closed++}
+    const {RustTools}=bundle('RustTools',{window:{createOutputChannel:()=>output}})
+    const tools=new RustTools()
+    try{
+        tools.reveal(); tools.reveal()
+        assert.equal(shown,1)
+        tools.write('a');tools.write('b');tools.write('c')
+        assert.deepEqual(log,['a'])
+        tools.line('error')
+        assert.deepEqual(log,['a','bc','error\n'])
+        tools.write('d');tools.write('e')
+        await new Promise(resolve=>setTimeout(resolve,45))
+        assert.equal(log.join(''),'abcerror\nde')
+        tools.write('f');tools.write('g')
+        tools.dispose();tools.dispose()
+        assert.equal(closed,1)
+        assert.equal(log.join(''),'abcerror\ndefg')
+    }finally{tools.dispose()}
+})
+
 test('0.55 • one routing policy covers all wire operations exactly once',()=>{
     const {mutations,standalone,readers,journalAction}=bundle('SessionPolicy')
     const registry=require('../../interop/operations.json')

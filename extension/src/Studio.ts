@@ -1,6 +1,6 @@
 import { catalog,encode,isStepped,makeBlock,ports,options,resizePorts,boundary,outputs,tableDefaults,type Model,type Block } from './BlockModel'
 import { arrange } from './ImportModel'
-import { attachLibrary } from './Library'
+import { attachLibrary,blockGlyph } from './Library'
 import { setupScope } from './Scope'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 
@@ -275,7 +275,7 @@ export function studio(select:HTMLSelectElement){
             const lane=Math.max(9,Math.min(src.y,dst.y,...between.map(n=>n.y))-24-(i%3)*9)
             const bend=between.length&&end>x+40?`h16 V${lane} H${end-16} V${py}`:x+32<end?`H${(x+end)/2} V${py}`:`h18 V${Math.max(src.y,dst.y)+86+(i%4)*10} H${end-18} V${py}`
             const d=`M${x} ${y} ${bend} H${end}`
-            return `<g data-wire="${i}" tabindex="0" role="button" aria-label="Déconnecter ${esc(src.name)} de ${esc(dst.name)}"><path class="wire" d="${d}" marker-end="url(#tip)"/><path class="hit" d="${d}"><title>Cliquer pour déconnecter</title></path></g>`
+            return `<g class="${selected===a||selected===b?'connected':''}" data-wire="${i}" tabindex="0" role="button" aria-label="Déconnecter ${esc(src.name)} de ${esc(dst.name)}"><path class="wire" d="${d}" marker-end="url(#tip)"/><path class="hit" d="${d}"><title>Cliquer pour déconnecter</title></path></g>`
         }).join('')
     }
     function render(){
@@ -301,7 +301,7 @@ export function studio(select:HTMLSelectElement){
             }
             const pin=(p:number,q=1)=>`<button class="pin ${p?'in':'out'} ${(p?model.wires.some(([,to,k])=>to===i&&k===p):from===i&&sourcePort===q)?'lit':''}" style="top:${p?yPort(count,p):yPort(outputs(node),q)}px" title="${portLabel(p,q)}" aria-label="${portLabel(p,q)}" data-pin="${p}" data-output="${q}"></button>`
             return `<div data-box="${i}" class="box ${selected===i?'chosen':''}" style="left:${node.x}px;top:${node.y}px">
-            <button class="body" title="${esc(node.name)}" data-kind="${node.kind}"><strong>${esc(node.name)}</strong><span>${esc(label)}</span></button>
+            <button class="body" title="${esc(node.name)}" data-kind="${node.kind}">${blockGlyph(node.kind)}<strong>${esc(node.name)}</strong><span>${esc(label)}</span></button>
             ${Array.from({length:count},(_,j)=>pin(j+1)).join('')}${Array.from({length:outputs(node)},(_,j)=>pin(0,j+1)).join('')}</div>`
         }).join('')
         lines();inspect()
@@ -315,6 +315,7 @@ export function studio(select:HTMLSelectElement){
         if(!box){
             from=selected=-1
             sheet.querySelector('.chosen')?.classList.remove('chosen')
+            lines()
             sheet.querySelector('.out.lit')?.classList.remove('lit')
             guide.textContent='Double-cliquez sur la grille pour ajouter un bloc à cet endroit.'
             inspect()
