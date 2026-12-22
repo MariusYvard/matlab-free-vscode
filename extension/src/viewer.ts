@@ -104,6 +104,13 @@ let linked=false
 let lastCamera=home()
 if(figures){
     const byName=(key:string)=>figures.querySelector<HTMLButtonElement>(`[data-action="${key}"]`)
+    const follow=byName('follow')
+    if(follow)follow.onclick=()=>{
+        const active=follow.getAttribute('aria-pressed')!=='true'
+        follow.setAttribute('aria-pressed',String(active))
+        figures.classList.toggle('linked-x',active)
+        if(!active)figures.dispatchEvent(new CustomEvent('follow-x'))
+    }
     // SVG curves fill the panel. Keep markers circular when the aspect ratio changes.
     const sizeMarkers=new ResizeObserver(entries=>{
         for(const {target,contentRect:{width,height}} of entries){
@@ -413,6 +420,38 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const marker=host.querySelector<HTMLElement>('.marker')
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
+    let anchorIndex=-1,keyboardPoint=0
+    const anchor=document.createElement('i')
+    anchor.className='datum'
+    anchor.hidden=true
+    const note=document.createElement('div')
+    note.className='point-readout'
+    note.setAttribute('role','status')
+    note.hidden=true
+    const pin=host.querySelector<HTMLButtonElement>('[data-action=pin]')
+    function coordinates(index:number){
+        return [model!.x,model!.y,model!.z!].map(a=>a[index])
+    }
+    function placeAnchor(){
+        if(anchorIndex<0||!canvas)return
+        geometry.projectProbe?.()
+        geometry.projectProbe=undefined
+        const p=points[anchorIndex]
+        anchor.hidden=!p||p.x<0||p.y<0||p.x>drawnWidth||p.y>drawnHeight
+        if(!anchor.hidden){
+            anchor.style.left=p.x+'px';anchor.style.top=p.y+'px'
+        }
+        note.textContent='A  ·  '+coordinates(anchorIndex).map((v,i)=>'XYZ'[i]+' '+fmt(v,6)).join('    ')+(anchor.hidden?' · hors vue':'')
+    }
+    function pinPoint(){
+        if(!model||!pin||!model.x.length)return
+        anchorIndex=anchorIndex<0?keyboardPoint:-1
+        pin.setAttribute('aria-pressed',String(anchorIndex>=0))
+        note.hidden=anchor.hidden=anchorIndex<0
+        if(probe)probe.hidden=true
+        lastProbe=-1
+        placeAnchor()
+    }
     let describeCamera:(()=>void)|undefined
     let probeGrid:ProbeGrid|undefined,probeCount=0,lastProbe=-1
     let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
@@ -443,9 +482,25 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
             drawnRatio=window.devicePixelRatio
+            placeAnchor()
         }
     }
     if(canvas){
+        if(pin){
+            canvas.parentElement!.append(anchor,note)
+            probe?.setAttribute('role','status')
+            pin.onclick=()=>{pinPoint();canvas.focus({preventScroll:true})}
+        }
+        let saved:Camera|undefined
+        const save=host.querySelector<HTMLButtonElement>('[data-action=remember]')!
+        const restore=host.querySelector<HTMLButtonElement>('[data-action=restore]')!
+        save.onclick=()=>{
+            saved={...camera}
+            restore.disabled=false
+            restore.title='Rappeler · '+angles.textContent+' · '+Math.round(camera.zoom*100)+' %'
+            restore.setAttribute('aria-label',restore.title)
+        }
+        restore.onclick=()=>{if(saved){camera={...saved};update()}}
         const presets:Record<string,[number,number]>={iso:[home().yaw,home().pitch],xy:[0,Math.PI/2],xz:[0,0],yz:[-Math.PI/2,0]}
         for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
             btn.onclick=()=>{
@@ -456,11 +511,12 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }
         canvas.dataset.mesh=String(model?.kind==='mesh')
         for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('.axis-tools [data-action]'))){
+            if(btn.dataset.action!=='axes'&&btn.dataset.action!=='mesh')continue
             btn.onclick=()=>{
                 const enabled=btn.getAttribute('aria-pressed')!=='true'
                 btn.setAttribute('aria-pressed',String(enabled))
                 if(btn.dataset.action==='axes')canvas.dataset.grid=enabled?'on':'off'
-                else canvas.dataset.mesh=String(enabled)
+                else if(btn.dataset.action==='mesh')canvas.dataset.mesh=String(enabled)
                 request()
             }
         }
@@ -527,12 +583,19 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         // A single hover never needs to pay for a spatial index.
         if(++probeCount===2)probeGrid=indexPoints(points,drawnWidth,drawnHeight,probeGrid)
         const index=nearestPoint(points,x,y,probeCount>1?probeGrid:undefined)
+        showPoint(index)
+    }
+    function showPoint(index:number){
+        if(!probe||!model)return
         if(index===lastProbe&&!probe.hidden)return
         lastProbe=index
         probe.hidden=index<0
         if(index<0)return
         const p=points[index]
-        probe.textContent=['X','Y','Z'].map((name,i)=>name+'   '+fmt([model.x,model.y,model.z!][i][index],6)).join('\n')
+        if(!p){probe.hidden=true;return}
+        keyboardPoint=index
+        const values=coordinates(index),a=anchorIndex>=0?coordinates(anchorIndex):undefined
+        probe.textContent=values.map((v,i)=>'XYZ'[i]+'   '+fmt(v,6)+(a?'    Δ'+ 'XYZ'[i]+' '+fmt(v-a[i],6):'')).join('\n')
         // Read both dimensions together before moving the tooltip and dot.
         const width=probe.offsetWidth,height=probe.offsetHeight
         const left=p.x+16+width>drawnWidth?p.x-16-width:p.x+16
@@ -572,7 +635,14 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     el.ondblclick=()=>action('reset')
     el.onkeydown=e=>{
         const d:Record<string,string>={'+':'in','=':'in','-':'out','0':'reset','Home':'reset'}
-        if(d[e.key])action(d[e.key])
+        if(canvas&&model&&(e.key==='['||e.key===']')){
+            geometry.projectProbe?.()
+            geometry.projectProbe=undefined
+            showPoint(Math.max(0,Math.min(model.x.length-1,keyboardPoint+(e.key===']'?1:-1))))
+        }else if(canvas&&(e.key==='Enter'||(e.key==='Escape'&&anchorIndex>=0))){
+            if(!e.repeat)pinPoint()
+            e.stopPropagation()
+        }else if(d[e.key])action(d[e.key])
         else if(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key)){
             const x=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft')
             const y=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp')

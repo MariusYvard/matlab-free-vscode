@@ -369,6 +369,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                     const pager=(id:number)=>{
                         const e=index.entries[id]
                         if(!e.preview||!/^[A-Za-z]\w{0,62}$/.test(e.name))return ''
+                        if(e.shape.includes(0))return '<form data-page="'+id+'">'+matImportControls(e,fr)+'<output aria-live="polite"></output></form>'
                         const field=(name:string,max:number,label:string)=>'<label>'+label+' <input name="'+name+'" type="number" step="1" min="1" max="'+max+'" value="1" required></label> '
                         return '<form data-page="'+id+'">'+field('row',e.shape[0],fr?'Ligne':'Row')+field('col',e.shape[1],fr?'Colonne':'Column')+
                             '<button type="submit" formnovalidate>'+(fr?'Afficher':'Show')+'</button> '+matImportControls(e,fr)+'<output aria-live="polite"></output></form>'

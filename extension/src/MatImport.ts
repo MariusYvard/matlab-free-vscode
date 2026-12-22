@@ -1,6 +1,7 @@
-import {inspectLargeMat,type LargeEntry} from './LargeMat'
+import {inspectLargeMat,readSparse,type LargeEntry} from './LargeMat'
 import {fitsSelection,MatSelection,maxCols,maxRows,maxCells} from './MatSelection'
 import {exportSparse} from './MatSparseWriter'
+import {sparseStats} from './MatSparseStats'
 
 const identifier=/^[A-Za-z]\w{0,62}$/
 const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
@@ -17,9 +18,12 @@ export function matImportControls(entry:LargeEntry,fr:boolean){
     const target=entry.name.slice(0,57)+'_slice'
     const field=(name:string,max:number,value:number,title:string)=>
         '<label>'+title+' <input type="number" name="'+name+'" value="'+value+'" min="1" max="'+max+'" step="1"></label> '
-    return (entry.kind.startsWith('sparse ')?'<button type="submit" data-import="sparse" formnovalidate>'+
-        (fr?'Exporter la variable creuse (.mat v7.3)':'Export sparse variable (.mat v7.3)')+'</button> '+
-        '<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
+    const sparse=entry.kind.startsWith('sparse ')?'<button type="submit" data-import="stats" formnovalidate>'+
+        (fr?'Calculer sur la matrice creuse':'Compute sparse statistics')+'</button> '+
+        '<button type="submit" data-import="sparse" formnovalidate>'+
+        (fr?'Exporter la variable creuse (.mat v7.3)':'Export sparse variable (.mat v7.3)')+'</button> ':''
+    if(!rows||!cols)return sparse
+    return sparse+(sparse?'<small>'+(fr?'La plage importée devient dense.':'Imported ranges become dense.')+'</small>':'')+
         '<details><summary>'+(fr?'Importer en double précision':'Import as double')+'</summary>'+
         '<p>'+(fr?'Depuis la ligne et la colonne indiquées ci-dessus. Maximum ':'Start at the row and column above. Limit ')+
         maxCells+(fr?' cellules. Le nom doit être libre.':' cells. Choose an unused name.')+'</p>'+
@@ -45,6 +49,21 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
     if(entry.kind==='cell')return loc('Cellules en lecture seule.','Read-only cells.')
     if(entry.kind==='char')return loc('Caractères en lecture seule.','Read-only characters.')
     const {mode,dest}=msg
+    if(mode==='stats'){
+        if(!source||!entry.kind.startsWith('sparse ')||!identifier.test(entry.name))return changed
+        try{
+            const item=await readSparse(path,source,entry,stopped)
+            const stats=sparseStats(item.csc)
+            const sum=String(stats.real)+(item.complex?(stats.imag<0?'':'+')+stats.imag+'i':'')
+            return 'nnz = '+stats.nnz+loc(' · Somme = ',' · Sum = ')+sum+
+                ' · Frobenius = '+stats.fro+loc(' · Norme 1 = ',' · 1-norm = ')+stats.norm1
+        }catch(error){
+            if((error as Error).message==='MAT_CHANGED')return changed
+            if(stopped())return loc('Calcul annulé.','Calculation cancelled.')
+            return loc('Calcul impossible. Vérifiez le format et les limites de lecture.',
+                'Cannot compute statistics. Check format and read limits.')
+        }
+    }
     if(mode==='sparse'){
         if(!chooseFile||!source||!entry.kind.startsWith('sparse ')||!identifier.test(entry.name))return changed
         try{

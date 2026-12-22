@@ -15,6 +15,16 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         parent.classList.toggle('no-grid',!visible)
     }
     const label=document.createElement('div')
+    label.setAttribute('role','status')
+    const units=section.querySelector<HTMLElement>('div.units')!
+    const fields=Array.from(units.querySelectorAll('input'))
+    const unit=(axis:number)=>fields[axis].value.trim()?' '+fields[axis].value.trim():''
+    const edit=action('units')
+    edit.onclick=()=>{
+        units.hidden=!units.hidden
+        edit.setAttribute('aria-expanded',String(!units.hidden))
+        if(!units.hidden)fields[0].focus()
+    }
     label.className='probe'
     label.hidden=true
     const dot=document.createElement('i')
@@ -40,12 +50,34 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         anchor.style.left=x*100+'%'
         anchor.style.top=y*100+'%'
     }
-    function show(index:number,mirror=false){
+    const gallery=section.closest<HTMLElement>('.figures')!
+    const linked=!data.spatial&&!data.mirror&&!data.edges
+    function broadcast(x?:number){
+        if(linked&&gallery.classList.contains('linked-x'))
+            gallery.dispatchEvent(new CustomEvent('follow-x',{detail:{svg,x,unit:unit(0)}}))
+    }
+    if(linked)gallery.addEventListener('follow-x',event=>{
+        const src=(event as CustomEvent).detail
+        if(src?.svg===svg)return
+        label.hidden=true
+        if(src?.x===undefined||src.unit!==unit(0)||!svg.clientWidth)return
+        // Search visible samples only. X need not be sorted or uniformly spaced.
+        let best=-1,dist=Infinity,min=Infinity,max=-Infinity
+        for(let i=0;i<data.x.length;i++){
+            const [px,py]=data.coords[i]
+            if(px<v.x||px>v.x+v.width||py<v.y||py>v.y+v.height)continue
+            const x=data.x[i],dx=Math.abs(x-src.x)
+            min=Math.min(min,x);max=Math.max(max,x)
+            if(dx<dist){best=i;dist=dx}
+        }
+        if(best>=0&&src.x>=min&&src.x<=max)show(best,false,false)
+    },{signal})
+    function show(index:number,mirror=false,notify=true){
         selected=index
         selectedMirror=mirror
         const rect=svg.getBoundingClientRect()
         const [sx,sy]=at(index,mirror)
-        if(sx<0||sx>1||sy<0||sy>1){label.hidden=true;return}
+        if(sx<0||sx>1||sy<0||sy>1){label.hidden=true;if(notify)broadcast();return}
         const x=sx*rect.width,y=sy*rect.height
         const sign=mirror?-1:1
         label.textContent=data.w&&data.mirror?`ω  ${fmt(data.w[index]*sign)} rad/s\nRe  ${fmt(data.x[index])}    Im  ${fmt(data.y[index]*sign)}`:
@@ -53,10 +85,12 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
             data.theta&&data.radius?`θ  ${fmt(data.theta[index])} rad\nr  ${fmt(data.radius[index])}`:
             data.edges?`${fmt(data.edges[index])} – ${fmt(data.edges[index+1])}\nValeur  ${fmt(data.y[index])}`:
             `X  ${fmt(data.x[index])}   Y  ${fmt(data.y[index])}`
+        if(unit(0)||unit(1))label.textContent+='\nUnités · X'+(unit(0)||' —')+'   Y'+(unit(1)||' —')
         if(ref!==undefined)label.textContent+=`\nΔX  ${fmt(data.x[index]-data.x[ref])}   ΔY  ${fmt(sign*data.y[index]-refSign*data.y[ref])}`
         label.hidden=false
         label.style.left=Math.max(0,Math.min(x+10,rect.width-label.offsetWidth))+'px'
         label.style.top=Math.max(0,Math.min(rect.height-label.offsetHeight,y<65?y+12:y-label.offsetHeight-8))+'px'
+        if(notify)broadcast(data.x[index])
         dot.style.left=x+'px';dot.style.top=y+'px'
         parent.style.setProperty('--probe-x',x+'px')
         parent.style.setProperty('--probe-y',y+'px')
@@ -79,6 +113,7 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
     function redraw(){
         const zoom=670/v.width
         label.hidden=true
+        broadcast()
         svg.classList.toggle('cropped',zoom>1)
         factor.textContent=Math.round(zoom*100)+' %'
         positionAnchor()
@@ -165,14 +200,15 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         else label.hidden=true
     }
     svg.onpointermove=inspect
-    svg.onpointerleave=svg.onblur=()=>label.hidden=true
-    const size=new ResizeObserver(()=>{if(!label.hidden)show(selected,selectedMirror)})
+    svg.onpointerleave=svg.onblur=()=>{label.hidden=true;broadcast()}
+    fields.forEach(f=>f.oninput=()=>show(selected,selectedMirror))
+    const size=new ResizeObserver(()=>{if(!label.hidden)show(selected,selectedMirror,false)})
     size.observe(svg)
     signal.addEventListener('abort',()=>size.disconnect(),{once:true})
     svg.onkeydown=e=>{
         if(e.key==='Escape'){
             if(ref!==undefined){toggle();e.stopPropagation()}
-            label.hidden=true
+            label.hidden=true;broadcast()
             return
         }
         if(e.key==='Enter')toggle()

@@ -12,7 +12,8 @@ use crate::{
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
-    // At most one prepared side, tied to the current dense snapshot.
+    // Narrow simultaneous edits can retain both prepared sides. Broad
+    // edits on large inputs stream A instead. Both live with dense.
     packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
@@ -52,6 +53,12 @@ fn same(a: &Matrix, b: &Matrix) -> bool {
 }
 
 impl Cache {
+    fn release_dense(&mut self) {
+        self.packed_left = None;
+        self.packed_right = None;
+        self.dense = None;
+    }
+
     // Called after colon validation. The generated element is exactly
     // start + j*step. The stop value affects only the already computed length.
     // A hit can also make the trig cache compare by identity rather than scan.
@@ -162,7 +169,9 @@ impl Cache {
                 let width = if op == "^" { x.cols } else { y.cols };
                 if x.rows.min(x.cols) >= 16
                     && (op != "*" || y.cols >= 8)
-                    && x.data.len() + y.data.len() + x.rows.max(x.cols) * width <= 3 * 65536
+                    && (x.data.capacity() + y.data.capacity())
+                        .saturating_add(x.rows.max(x.cols).saturating_mul(width))
+                        <= 3 * 65536
                 {
                     if let Some((kind, left, right, result)) = &mut self.dense {
                         if kind == op && same(y, right) {
@@ -210,6 +219,9 @@ impl Cache {
                             }
                         }
                     }
+                    // Outgoing snapshots and panels are no longer needed.
+                    // Release them before allocating the full-product buffers.
+                    self.release_dense();
                     let pair = (x.clone(), y.clone());
                     let result = if op == "\\"
                         && x.rows == x.cols
@@ -233,20 +245,39 @@ impl Cache {
                     } else {
                         a.binary(op, b)?
                     };
-                    self.packed_right = None;
-                    self.packed_left = None;
                     self.dense = Some((op.to_owned(), pair.0, pair.1, result.clone()));
                     return Ok(result);
+                }
+                // Large products can bypass admission entirely. Do not
+                // strand the previous preparation alongside their storage.
+                if op == "*" && x.rows.min(x.cols) >= 16 && y.cols >= 8 {
+                    self.release_dense();
                 }
             }
         }
         a.binary(op, b)
     }
 
+    fn take_fft_output(&mut self, len: usize) -> Option<Matrix> {
+        // A dropped result can be recycled immediately. A result still
+        // bound in the workspace or aliased by the input must stay intact.
+        let reusable = |m: &Matrix| !m.data.shared() && (len..=32768).contains(&m.data.capacity());
+        if matches!(&self.fft, Some((_, _, Data::Num(m))) if reusable(m)) {
+            if let Some((_, _, Data::Num(m))) = self.fft.take() {
+                self.retired_fft = None;
+                return Some(m);
+            }
+        }
+        self.retired_fft.take().filter(reusable)
+    }
+
     pub fn transform(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
         if let [Data::Num(x)] = args.as_slice() {
             // Temporary operands can be transformed in place. Keep that path.
-            if (256..=65536).contains(&x.data.len()) && x.data.shared() {
+            if (256..=65536).contains(&x.data.len())
+                && x.data.capacity() <= 65536
+                && x.data.shared()
+            {
                 let inverse = name == "ifft";
                 if let Some((old_inverse, old, result)) = &self.fft {
                     if inverse == *old_inverse && same(old, x) {
@@ -254,9 +285,12 @@ impl Cache {
                     }
                 }
                 let input = x.clone();
-                let result = if let Some(output) =
-                    crate::fourier::vector(x, inverse, self.retired_fft.take())
-                {
+                let spare = if x.rows.min(x.cols) == 1 && x.data.len() <= 32768 {
+                    self.take_fft_output(x.data.len())
+                } else {
+                    None
+                };
+                let result = if let Some(output) = crate::fourier::vector(x, inverse, spare) {
                     Data::Num(output)
                 } else {
                     value::call(name, args)?
@@ -280,6 +314,152 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_product_session_bounds_preparations_and_detaches_only_live_aliases() {
+        let mut a = Matrix::new(128, 128, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
+        let mut b = Matrix::new(128, 128, |i, j| ((i + j * 7) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let compute = |c: &mut Cache, x: &Matrix, y: &Matrix| {
+            c.binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap()
+        };
+        let mut previous = compute(&mut cache, &a, &b);
+        let mut detaches = 0;
+        let mut reused = 0;
+        for pass in 1usize..=256 {
+            let (rows, columns, expected_bytes) = match pass {
+                97..=128 => (3, 3, 256 * 1024),
+                129..=160 => (48, 16, 0),
+                _ => (32, 16, 128 * 1024),
+            };
+            for i in 0..rows {
+                a.data[(i * 37 + pass) % 128 + 127 * 128].re += 0.125;
+            }
+            for j in 0..columns {
+                b.data[127 + 128 * ((j * 13 + pass) % 128)].re -= 0.25;
+            }
+            let address = previous.data.as_ptr();
+            let keep = pass.is_multiple_of(16);
+            let alias = keep.then_some(previous);
+            let saved = alias.as_ref().map(|m| m.data.to_vec());
+            previous = compute(&mut cache, &a, &b);
+            assert!(same(&previous, &a.clone().binary("*", b.clone()).unwrap()));
+            let bytes: usize = [&cache.packed_left, &cache.packed_right]
+                .into_iter()
+                .filter_map(|m| m.as_ref())
+                .map(|m| m.data.as_vec().capacity() * std::mem::size_of::<f64>())
+                .sum();
+            assert_eq!(bytes, expected_bytes, "pass {pass}");
+            if let Some(alias) = alias {
+                assert_eq!(alias.data.as_slice(), saved.unwrap());
+            }
+            if expected_bytes > 0 {
+                if keep {
+                    assert_ne!(previous.data.as_ptr(), address);
+                    detaches += 1;
+                } else {
+                    assert_eq!(previous.data.as_ptr(), address);
+                    reused += 1;
+                }
+            }
+        }
+        assert_eq!((detaches, reused), (14, 210));
+    }
+
+    #[test]
+    fn broad_edits_stream_left_and_release_both_panels_on_dense_fallback() {
+        let compute = |c: &mut Cache, x: &Matrix, y: &Matrix| {
+            let actual = c
+                .binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&actual, &x.clone().binary("*", y.clone()).unwrap()));
+            actual
+        };
+        for (m, k, n) in [(128, 128, 128), (136, 128, 80), (192, 96, 64)] {
+            let mut a = Matrix::new(m, k, |i, j| ((i * 13 + j) as f64).sin()).unwrap();
+            let mut b = Matrix::new(k, n, |i, j| ((i + j * 7) as f64).cos()).unwrap();
+            let mut cache = Cache::default();
+            let saved = compute(&mut cache, &a, &b);
+            let original = a.clone().binary("*", b.clone()).unwrap();
+            for count in [3, 16, 16, 8, 9] {
+                for i in 0..32 {
+                    a.data[m * k - 1 - (i * 37) % m].re += 0.125;
+                }
+                for j in 0..count {
+                    b.data[k * (n - j) - 1].re -= 0.25;
+                }
+                compute(&mut cache, &a, &b);
+                assert_eq!(cache.packed_left.is_some(), count <= 8);
+                let right = cache.packed_right.as_ref().unwrap();
+                assert_eq!(
+                    right.as_slice(),
+                    b.data.iter().map(|z| z.re).collect::<Vec<_>>()
+                );
+            }
+            for i in 0..48 {
+                a.data[3 * i % m].re -= 0.25;
+            }
+            compute(&mut cache, &a, &b);
+            assert!(cache.packed_left.is_none() && cache.packed_right.is_none());
+            assert!(same(&original, &saved));
+            a.data[0].re += 1.;
+            compute(&mut cache, &a, &b);
+            assert!(cache.packed_right.is_some());
+            // A short logical view can retain a much larger allocation.
+            a.data.reserve(3 * 65536);
+            compute(&mut cache, &a, &b);
+            assert!(cache.dense.is_none());
+            assert!(cache.packed_left.is_none() && cache.packed_right.is_none());
+        }
+    }
+
+    #[test]
+    fn fft_recycles_dropped_output_across_lengths_without_mutating_live_aliases() {
+        let mut cache = Cache::default();
+        let mut compute = |x: &Matrix| {
+            let y = cache
+                .transform("fft", vec![Data::Num(x.clone())])
+                .unwrap()
+                .matrix()
+                .unwrap();
+            let expected = crate::fourier::transform("fft", vec![Data::Num(x.clone())])
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&y, &expected));
+            y
+        };
+        let mut input = Matrix::new(1, 4096, |_, i| (i as f64 / 31.).cos()).unwrap();
+        let first = compute(&input);
+        let addr = first.data.as_ptr();
+        drop(first);
+        for n in [4096, 2048, 4096] {
+            input.cols = n;
+            input.data.resize(n, crate::matrix::Z::default());
+            input.data[0].re += 0.125;
+            let out = compute(&input);
+            assert_eq!(out.data.as_ptr(), addr);
+        }
+        let alias = compute(&input);
+        let saved = alias.data.to_vec();
+        input.data[4095].im = 2.;
+        let second = compute(&input);
+        assert_ne!(second.data.as_ptr(), addr);
+        input.data[0].im = -4.;
+        let third = compute(&input);
+        assert_ne!(third.data.as_ptr(), addr);
+        assert_ne!(third.data.as_ptr(), second.data.as_ptr());
+        assert_eq!(alias.data.as_slice(), saved);
+        // A previous spectrum can itself be the new input.
+        let snapshot = second.data.to_vec();
+        compute(&second);
+        assert_eq!(second.data.as_slice(), snapshot);
+    }
 
     #[test]
     fn paired_panels_track_scattered_edits_and_reject_over_budget() {

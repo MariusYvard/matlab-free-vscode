@@ -4,8 +4,9 @@ use std::io::{self, Read, Write};
 
 const LAST_OPERATION: u32 = 35;
 fn serve(mut input: impl Read, output: impl Write, profile: bool) -> io::Result<()> {
-    // A single write for a small header + payload. Large payloads bypass the buffer.
-    let mut output = io::BufWriter::with_capacity(16 * 1024, output);
+    // Keep the frame header and a 4096-element complex vector (including
+    // metadata) in one flush. Larger responses still bypass this buffer.
+    let mut output = io::BufWriter::with_capacity(66 * 1024, output);
     output.write_all(if profile { b"MFV2" } else { b"MFV1" })?;
     output.flush()?;
     let mut session = Session::default();

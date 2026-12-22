@@ -1,5 +1,5 @@
 import {promises as fs} from 'node:fs'
-import {inspectLargeMat,type LargeEntry} from './LargeMat'
+import {readSparse,type LargeEntry} from './LargeMat'
 
 // HDF5 superblock v0, local heaps, symbol tables v1 and contiguous vectors.
 // Only one CSC variable is emitted. All addresses are relative to byte 512.
@@ -165,10 +165,7 @@ function encode(item:LargeEntry){
 // Exclusive creation also protects existing aliases and symbolic links.
 export async function exportSparse(sourcePath:string,source:string,entry:LargeEntry,destination:string,stopped:()=>boolean){
     if(!/\.mat$/i.test(destination)||!entry.kind.startsWith('sparse '))throw Error('MAT_FORMAT')
-    const result=await inspectLargeMat(sourcePath,stopped,{name:entry.name,row:0,col:0,sparse:true})
-    const item=result.entries[0]
-    if(result.source!==source||result.entries.length!==1||!item?.csc||item.kind!==entry.kind||
-        item.complex!==entry.complex||item.shape.join()!==entry.shape.join())throw Error('MAT_CHANGED')
+    const item=await readSparse(sourcePath,source,entry,stopped)
     const output=encode(item)
     if(stopped())throw Error('Cancelled')
     await fs.writeFile(destination,output,{flag:'wx'})

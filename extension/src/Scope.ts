@@ -35,6 +35,46 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         draw()
     }
     pin.onclick=()=>{anchor=cursor;draw()}
+    const keep=byId('keep-run') as HTMLButtonElement
+    const comparison=byId('comparison')
+    const unit=byId('time-unit') as HTMLSelectElement
+    const seconds=(value:number,format=precise)=>format(value*Number(unit.value))+' '+unit.selectedOptions[0].text
+    unit.onchange=()=>draw()
+    // Hold one decoded result by reference. Never transfer it back to the engine.
+    let saved:{data:Result;system:number;stamp?:number}|undefined
+    let baseline:Trace[]|undefined
+    function compare(){
+        baseline=undefined
+        comparison.dataset.ready='false'
+        keep.setAttribute('aria-pressed',String(!!saved))
+        keep.textContent=saved?'Libérer la référence':'Garder la référence'
+        const current=result
+        if(!saved||!current){comparison.textContent='';return}
+        const prior=saved.data
+        const title='Réf. '+prior.method
+        if(current===prior){comparison.textContent=title+' · relancez une simulation';return}
+        if(current.time.length!==prior.time.length||!current.time.every((t,i)=>t===prior.time[i])){
+            comparison.textContent=title+' · instants différents, superposition désactivée'
+            return
+        }
+        if(current.traces.length!==prior.traces.length||current.traces.some((s,j)=>{
+            const a=prior.traces[j]
+            return a.scope!==s.scope||a.source!==s.source||a.port!==s.port||a.values.length!==s.values.length
+        })){
+            comparison.textContent=title+' · voies différentes, superposition désactivée'
+            return
+        }
+        comparison.dataset.ready='true'
+        comparison.textContent=title+' en tirets · '+current.method+' en trait plein'
+        baseline=prior.traces
+    }
+    keep.onclick=()=>{
+        if(!result)return
+        saved=saved?undefined:{data:result,system:select.selectedIndex,stamp:stamp?.()}
+        statsKey=''
+        compare()
+        draw()
+    }
     const hidden=new Set<number>()
     const stats=byId('statistics'),statsButton=byId('stats'),night=byId('night')
     let statsKey=''
@@ -55,6 +95,13 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         const body=stats.querySelector('tbody')!
         body.replaceChildren()
         const count=hi-lo+1
+        const head=stats.querySelector('thead tr') as HTMLTableRowElement
+        if(head.cells.length>6)head.deleteCell(-1)
+        if(baseline){
+            const th=document.createElement('th')
+            th.textContent='Max |écart réf.|'
+            head.append(th)
+        }
         stats.querySelector('caption')!.textContent=count+' échantillons visibles par signal'
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
@@ -74,6 +121,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             row.insertCell().textContent=s.source+' · '+s.port
             for(const v of [min,max,max-min,sum/count*scale,Math.sqrt(squares/count)*scale])
                 row.insertCell().textContent=precise(v)
+            if(baseline){
+                let error=0
+                for(let i=lo;i<=hi;i++)error=Math.max(error,Math.abs(s.values[i]-baseline[j].values[i]))
+                row.insertCell().textContent=precise(error)
+            }
         })
     }
     const clamp=(i:number)=>Math.min(hi,Math.max(lo,i))
@@ -108,6 +160,10 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             for(let i=lo;i<=hi;i++){
                 min=Math.min(min,s.values[i])
                 max=Math.max(max,s.values[i])
+                if(baseline){
+                    min=Math.min(min,baseline[j].values[i])
+                    max=Math.max(max,baseline[j].values[i])
+                }
             }
         })
         const pad=(max-min)*.08||1
@@ -118,10 +174,23 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         c.font='11px system-ui';c.textBaseline='middle'
         c.lineWidth=1;c.setLineDash([])
         for(let i=0;i<=ticks;i++){
-            const px=66+(w-100)*i/ticks,py=h-32-(h-50)*i/ticks
-            c.globalAlpha=.16;c.beginPath();c.moveTo(px,18);c.lineTo(px,h-32);c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
-            c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(min+(max-min)*i/ticks),59,py,54)
-            c.textAlign='center';c.fillText(fmt(time[lo]+(time[hi]-time[lo])*i/ticks)+' s',px,h-13,60)
+            const px=66+(w-100)*i/ticks
+            c.globalAlpha=.16;c.beginPath();c.moveTo(px,18);c.lineTo(px,h-32);c.stroke()
+            c.globalAlpha=1;c.textAlign='center'
+            c.fillText(seconds(time[lo]+(time[hi]-time[lo])*i/ticks,fmt),px,h-13,60)
+        }
+        // Use round tick intervals without changing the displayed sample range.
+        const rough=(max-min)/Math.max(3,Math.floor((h-50)/38))
+        const base=10**Math.floor(Math.log10(rough))
+        const spacing=([1,2,2.5,5,10].find(n=>n*base>=rough)??10)*base
+        const first=Math.ceil(min/spacing)
+        for(let i=0;i<24;i++){
+            const value=(first+i)*spacing
+            if(!Number.isFinite(value)||value>max)break
+            const py=y(value)
+            c.globalAlpha=value===0?.45:.16
+            c.beginPath();c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
+            c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(value),59,py,54)
         }
         const samples=byId('samples')
         samples.replaceChildren()
@@ -137,7 +206,15 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             const color=palette[j%palette.length]
             const button=byId('signals').children[j] as HTMLElement|undefined
             if(button)button.style.borderLeftColor=color
-            c.strokeStyle=color;c.lineWidth=2;c.setLineDash(j%2?[6,4]:[])
+            c.strokeStyle=color
+            if(baseline){
+                c.lineWidth=1.6;c.setLineDash([6,4]);c.globalAlpha=.72
+                c.beginPath()
+                for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(baseline[j].values[i]))
+                c.stroke()
+                c.globalAlpha=1
+            }
+            c.lineWidth=2;c.setLineDash(!baseline&&j%2?[6,4]:[])
             c.beginPath()
             for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(s.values[i]))
             c.stroke()
@@ -155,6 +232,12 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
                 diff.className='difference'
                 diff.textContent='Δy = '+precise(end-start)
                 readout.append(diff)
+            }
+            if(baseline){
+                const delta=document.createElement('b')
+                delta.className='error-sample'
+                delta.textContent='Écart réf. '+precise(s.values[cursor]-baseline[j].values[cursor])
+                readout.append(delta)
             }
             readout.style.borderColor=color
             samples.append(readout)
@@ -176,10 +259,10 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             c.globalAlpha=.15;c.fillStyle=colors[0];c.fillRect(x(drag),18,x(cursor)-x(drag),h-50)
         }
         c.globalAlpha=1
-        byId('range').textContent=fmt(time[lo])+' – '+fmt(time[hi])+' s'
+        byId('range').textContent=fmt(time[lo]*Number(unit.value))+' – '+seconds(time[hi],fmt)
         byId('time').textContent=a===undefined
-            ? `t = ${fmt(time[cursor])} s`+(fixed?' · fixé':'')
-            : `A ${precise(time[a])} s${visible?'':' (hors vue)'} · B ${precise(time[cursor])} s · Δt = ${precise(time[cursor]-time[a])} s`
+            ? `t = ${seconds(time[cursor],fmt)}`+(fixed?' · fixé':'')
+            : `A ${seconds(time[a])}${visible?'':' (hors vue)'} · B ${seconds(time[cursor])} · Δt = ${seconds(time[cursor]-time[a])}`
     }
     function fit(){
         if(!result)return
@@ -189,6 +272,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     }
     function display(data:Result){
         result=data
+        compare()
         statsKey=''
         scope.hidden=false
         hidden.clear()
@@ -269,6 +353,8 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     const reset=()=>{
         byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
         result=undefined;scope.hidden=true
+        if(saved&&(saved.system!==select.selectedIndex||saved.stamp!==stamp?.()))saved=undefined
+        baseline=undefined
         groups.forEach((g,i)=>g.hidden=i!==select.selectedIndex||!g.childElementCount)
         if(pull)pull.hidden=groups[select.selectedIndex].hidden
         if(store)store.hidden=true

@@ -21,9 +21,22 @@ export interface SparseColumns {
 export async function inspectSparse(name:string,rows:number,kind:string,jc:SparseVector,ir:SparseVector,
     values:SparseVector,page?:MatPage):Promise<LargeEntry>{
     const cols=jc.size-1
-    if(cols<1||ir.size!==values.size||ir.complex||jc.complex)throw invalid()
+    if(!Number.isSafeInteger(rows)||!Number.isSafeInteger(cols)||rows<0||cols<0||
+        ir.size!==values.size||ir.complex||jc.complex)throw invalid()
     const row=page?.row??0,col=page?.col??0,selection=page?.selection
     const sparse=page?.sparse===true
+    // A matrix with a zero dimension is different from a nonempty all-zero
+    // matrix. There is no addressable grid, but jc still has cols+1 zeros.
+    if(!rows||!cols){
+        if(row!==0||col!==0||selection||ir.size||values.complex)throw invalid()
+        if(cols>65535)throw Error('MAT_LIMIT')
+        const pointers=await jc.read(0,cols+1)
+        for(let i=0;i<=cols;i++)if(Number(jc.real(pointers,i))!==0)throw invalid()
+        const item:LargeEntry={name,kind:'sparse '+kind,complex:false,shape:[rows,cols]}
+        if(sparse)item.csc={columns:new Uint32Array(cols+1),indices:new Float64Array(),real:new Float64Array()}
+        else item.preview='[]'
+        return item
+    }
     if(sparse&&(row!==0||col!==0||selection||cols>65535))throw Error('MAT_LIMIT')
     const height=selection?.rows??Math.min(8,rows-row),width=sparse?cols:selection?.cols??Math.min(6,cols-col)
     if(!sparse&&(![row,col,height,width].every(Number.isSafeInteger)||row<0||col<0||height<1||width<1||

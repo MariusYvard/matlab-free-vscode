@@ -85,6 +85,41 @@ test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
 })
 
 const cells055=path.resolve(__dirname,'../../test/fixtures/cells055.mat')
+test('MAT 7.3 • sparse CSC statistics and eight byte-identical exports, including zero extents',async()=>{
+    await require('./data059.cjs')()
+    const {handleMatImport,matImportControls}=load('MatImport')
+    for(const [file,name,pattern] of [
+        ['data057','S057',/^nnz = 4 · Sum = 14 · Frobenius = 9\.69535.+ · 1-norm = 7$/],
+        ['data057','Z057',/^nnz = 4 · Sum = 14-14i · Frobenius = 13\.7113/],
+        ['arrays057','zero',/^nnz = 0 · Sum = 0 · Frobenius = 0 · 1-norm = 0$/],
+        ['empty059','noRows',/^nnz = 0 · Sum = 0 · Frobenius = 0 · 1-norm = 0$/]
+    ]){
+        const source=path.join(path.dirname(cells055),file+'.mat')
+        const report=await inspectLargeMat(source),entry=report.entries.find(e=>e.name===name)
+        const controls=matImportControls(entry,true)
+        assert.match(controls,/data-import="stats"/)
+        if(entry.shape.includes(0))assert.doesNotMatch(controls,/data-import="range"/)
+        const run=stamp=>handleMatImport(source,stamp,entry,{mode:'stats'},false,()=>false,()=>assert.fail(),()=>assert.fail())
+        assert.match(await run(report.source),pattern)
+        assert.match(await run('outdated'),/changed/)
+    }
+})
+test('MAT 7.3 • sparse zero extents reject nonzero pointers and norms scale without overflow',async()=>{
+    const {inspectSparse}=load('HdfSparse')
+    const {sparseStats}=load('MatSparseStats')
+    const empty={size:0,complex:false,read:()=>assert.fail()}
+    const jc={size:3,complex:false,read:async()=>null,real:(_,i)=>i===1?1:0}
+    await assert.rejects(inspectSparse('A',0,'double',jc,empty,empty),/sparse indices/)
+    const stats=values=>sparseStats({real:values,columns:[0,values.length]})
+    assert.equal(stats([1e16,1,-1e16]).real,1)
+    // Decimal 3e200 and 4e200 round independently in binary64.
+    assert.equal(stats([3e200,4e200]).fro,Math.hypot(3e200,4e200))
+    assert.equal(stats([3e-200,4e-200]).fro,Math.hypot(3e-200,4e-200))
+    assert.equal(stats([3*2**666,4*2**666]).fro,5*2**666)
+    assert.equal(stats([0,-0,1]).nnz,1)
+    assert.ok(Number.isNaN(stats([Infinity,NaN]).fro))
+    assert.equal(stats([Infinity]).fro,Infinity)
+})
 test('MAT 7.3 • sparse CSC export preserves indices, logical and complex values, never overwrites',async t=>{
     const {handleMatImport,matImportControls}=load('MatImport')
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfv-csc-'))

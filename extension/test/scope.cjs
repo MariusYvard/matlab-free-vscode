@@ -97,6 +97,26 @@ async function main(){
         await simulate()
         assert.equal(await measure.getAttribute('aria-pressed'),'false')
         assert.equal(await page.locator('#samples span').count(),2)
+        await page.click('#keep-run')
+        const compare=async(time,source='V')=>page.evaluate(({time,source})=>window.postMessage({type:'result',index:0,result:{
+            method:'nouveau',time,states:1,traces:[
+                {scope:'Scope',source,port:1,values:[0,1.25,4,0,9,7]},
+                {scope:'Scope',source:'I',port:2,values:[1,3,2,4,5,7]}
+            ]}},'*'),{time,source})
+        const ticks=[0,.03,.24,.31,1,1.1]
+        await compare(ticks.slice(1))
+        await page.getByText(/instants différents/).waitFor()
+        await compare(ticks,'W')
+        await page.getByText(/voies différentes/).waitFor()
+        await compare(ticks)
+        await page.locator('#comparison[data-ready=true]').waitFor()
+        assert.equal(await page.locator('.error-sample').first().textContent(),'Écart réf. -3')
+        assert.equal(await stats.first().locator('td').last().textContent(),'3')
+        await page.selectOption('#time-unit','1000')
+        assert.equal(await time.innerText(),'t = 1100 ms')
+        await page.click('#keep-run')
+        assert.equal(await page.locator('.error-sample').count(),0)
+        assert.equal(await stats.first().locator('td').count(),6)
         assert.deepEqual(errors,[])
         await page.context().close()
     } finally { await browser.close() }

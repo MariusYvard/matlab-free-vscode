@@ -13,7 +13,7 @@ type Resolver=((name:string)=>Promise<string|undefined>) & {
     wildcard?:(packages:string[])=>Promise<string[]>
 }
 
-import {constantSettings,closedAssignments} from './Repeat'
+import {constantSettings,closedAssignments,closedDisplay} from './Repeat'
 
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
@@ -102,7 +102,7 @@ export class RustSession {
     private spare?: ScalarSession
     private empty=true
     private allowLocal?:boolean
-    // Keep only the last successful, silent reply. Never retain a mutable
+    // Keep only the last successful, reproducible reply. Never retain a mutable
     // object supplied to a client. Any potential write invalidates it.
     private literals?:{operation:string;source:string;json:string;eligible?:boolean}
     // Negative eligibility is only a hint to run Rust. It never allows a
@@ -310,7 +310,7 @@ export class RustSession {
             if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource'||op==='sequence')){
                 try{
                     const reply=JSON.parse(result)
-                    if(request.literal && result.length<=8192 && reply.text==='' && reply.plots?.length===0 && Array.isArray(reply.vars))
+                    if(request.literal && result.length<=8192 && typeof reply.text==='string' && !reply.missing && reply.plots?.length===0 && Array.isArray(reply.vars))
                         this.literals={operation:op,source:request.literal,json:result}
                     request.resolve(reply)
                 }catch(e){request.reject(e as Error)}
@@ -336,7 +336,8 @@ export class RustSession {
         const last=this.literals
         if(last && last.operation===operation && last.source===data){
             const reply=JSON.parse(last.json)
-            last.eligible ??= constantSettings(last.source)||closedAssignments(last.source,reply.vars)
+            last.eligible ??= reply.text==='' ? constantSettings(last.source)||closedAssignments(last.source,reply.vars)
+                : closedDisplay(last.source,reply.vars)
             if(last.eligible)return Promise.resolve(reply)
             this.excluded=last.source
         }
@@ -430,7 +431,7 @@ export class RustSession {
                     worker.postMessage('s'+data)
                 }else if(typeof data==='string' && data.length<=4096 &&
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
-                    if(data.length<=512 && data!==this.excluded && data.trimEnd().endsWith(';'))
+                    if(data.length<=512 && data!==this.excluded && (data.trimEnd().endsWith(';')||data.includes('disp')))
                         this.pending.literal=data
                     worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
                 }else if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)

@@ -23,6 +23,17 @@ export class VariableExplorerPanel {
     private edit?:Edit
     private pending=false
     private sequence=0
+    private ready=false
+    private refresh?:ReturnType<typeof setTimeout>
+    private schedule(){
+        if(!this.ready){this.render();return}
+        if(this.refresh)return
+        this.refresh=setTimeout(()=>{
+            this.refresh=undefined
+            if(VariableExplorerPanel.instance===this)
+                void this.panel.webview.postMessage({type:'update',vars:this.vars,revision:this.revision})
+        },24)
+    }
     private async change(msg:any){
         const cache=this.cache
         if(!cache||!this.edit||this.pending||msg.revision!==this.revision||
@@ -81,8 +92,15 @@ export class VariableExplorerPanel {
     }
     private constructor(panel: vscode.WebviewPanel) {
         this.panel = panel
-        panel.webview.onDidReceiveMessage?.(m=>this.preview(m))
+        panel.webview.onDidReceiveMessage?.(m=>{
+            if(m?.type==='ready'){
+                if(m.revision===this.revision)this.ready=true
+                return
+            }
+            return this.preview(m)
+        })
         this.panel.onDidDispose(() => {
+            clearTimeout(this.refresh)
             this.revision++
             this.cache=undefined
             VariableExplorerPanel.instance = null
@@ -121,7 +139,8 @@ export class VariableExplorerPanel {
         VariableExplorerPanel.instance.vars = vars
         VariableExplorerPanel.instance.cache=undefined
         VariableExplorerPanel.instance.revision++
-        VariableExplorerPanel.instance.render()
+        // Revoke edit rights immediately. Coalesce only painting, not revisions.
+        VariableExplorerPanel.instance.schedule()
     }
 
     /** Pousse une mise à jour sans reconstruire le HTML complet (postMessage). */
@@ -133,6 +152,8 @@ export class VariableExplorerPanel {
         VariableExplorerPanel.instance!.vars = vars
         const view=VariableExplorerPanel.instance!
         view.cache=undefined
+        clearTimeout(view.refresh)
+        view.refresh=undefined
         view.panel.webview.postMessage({ type:'update', vars, revision:++view.revision })
     }
 
@@ -427,6 +448,7 @@ window.addEventListener('message', e => {
 })
 
 render(allVars)
+api.postMessage({type:'ready',revision})
 </script>
 </body>
 </html>`

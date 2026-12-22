@@ -1,4 +1,4 @@
-//! Two commensurate sampled systems, optional phase offsets, zero-order holds.
+//! Two sampled systems, an optional reference clock and interruptible holds.
 //! This is an explicit MATLAB Free operation. Never synthesize a fictitious
 //! single-rate state-space model from two different periods.
 use super::{column, dense, numeric, vector, Result, System, M, V};
@@ -21,18 +21,56 @@ fn phase(offset: f64, dt: f64, period: usize) -> Result<usize> {
     Ok(ticks.round() as usize)
 }
 
-// Each action can suppress one scheduled sample, inherit the periodic
-// clock, or force one extra tick. Never retime the underlying clocks.
-fn events(value: V, times: &[f64]) -> Result<Vec<(f64, i8, i8)>> {
+struct Clock {
+    period: usize,
+    offset: usize,
+    enabled: bool,
+}
+
+impl Clock {
+    fn new(ts: f64, offset: f64, dt: f64) -> Result<Self> {
+        let period = stride(ts, dt)?;
+        Ok(Self {
+            period,
+            offset: phase(offset, dt, period)?,
+            enabled: true,
+        })
+    }
+
+    // Pausing gates the clock without rephasing it. Resume takes effect
+    // before a coincident periodic tick, with no catch-up for missed ticks.
+    fn tick(&mut self, k: usize, on_grid: bool, action: i8) -> Result<bool> {
+        match action {
+            -2 if self.enabled => self.enabled = false,
+            2 if !self.enabled => self.enabled = true,
+            -2 | 2 => return Err("Interruption ou reprise d’horloge incohérente".into()),
+            1 if !self.enabled => {
+                return Err("Déclenchement forcé sur une horloge suspendue".into())
+            }
+            _ => {}
+        }
+        Ok(action == 1
+            || (action != -1 && self.enabled && on_grid && k % self.period == self.offset))
+    }
+}
+
+fn events(value: V, times: &[f64], reference_clock: bool) -> Result<Vec<(f64, [i8; 3])>> {
+    if reference_clock && matches!(value, V::Empty) {
+        return Ok(Vec::new());
+    }
     let rows = value.matrix()?;
-    if rows.cols != 3 || !(1..=20000).contains(&rows.rows) {
-        return Err("Événements attendus sur 1 à 20 000 lignes [temps procédé retour]".into());
+    if !(rows.cols == 3 || (reference_clock && rows.cols == 4)) || !(1..=20000).contains(&rows.rows)
+    {
+        return Err(
+            "Événements attendus sur 1 à 20 000 lignes [temps procédé retour (consigne)]".into(),
+        );
     }
     let rows = dense(rows)?;
     let mut list = Vec::with_capacity(rows.nrows());
     let mut previous = -1.;
     for row in rows.row_iter() {
-        let (t, g, h) = (row[0], row[1], row[2]);
+        let t = row[0];
+        let actions = [row[1], row[2], if rows.ncols() == 4 { row[3] } else { 0. }];
         let end = times[times.len() - 1];
         let nearest = (t / times[1]).round() as usize;
         // A few ULPs cover decimal literals vs computed output times.
@@ -44,16 +82,17 @@ fn events(value: V, times: &[f64]) -> Result<Vec<(f64, i8, i8)>> {
         if t < 0.
             || at > end
             || at <= previous
-            || !matches!(g, -1. | 0. | 1.)
-            || !matches!(h, -1. | 0. | 1.)
-            || (g == 0. && h == 0.)
-            || (canonical.is_none() && (g < 0. || h < 0.))
+            || actions
+                .iter()
+                .any(|a| !matches!(*a, -2. | -1. | 0. | 1. | 2.))
+            || actions == [0.; 3]
+            || (canonical.is_none() && actions.contains(&-1.))
         {
             return Err(
-                "Événements croissants dans la grille, actions -1, 0 ou 1 attendues".into(),
+                "Événements croissants dans l’horizon, actions entières de -2 à 2 attendues".into(),
             );
         }
-        list.push((at, g as i8, h as i8));
+        list.push((at, actions.map(|a| a as i8)));
         previous = at;
     }
     Ok(list)
@@ -78,9 +117,18 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
     {
         return Err("Grille régulière et une ligne de consigne par instant attendues".into());
     }
-    let (sg, sh) = (stride(g.ts, dt)?, stride(h.ts, dt)?);
+    let reference_clock = args.len() == 5;
+    let mut acquisition = if reference_clock {
+        let spec = vector(args.pop().unwrap())?;
+        let [ts, offset] = spec.as_slice() else {
+            return Err("Horloge de consigne attendue [période décalage]".into());
+        };
+        Clock::new(*ts, *offset, dt)?
+    } else {
+        Clock::new(dt, 0., dt)?
+    };
     let mut schedule = if args.len() == 4 {
-        events(args.pop().unwrap(), &times)?
+        events(args.pop().unwrap(), &times, reference_clock)?
     } else {
         Vec::new()
     }
@@ -100,10 +148,12 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
         let [a, b] = offsets.as_slice() else {
             return Err("Deux décalages en secondes attendus".into());
         };
-        (phase(*a, dt, sg)?, phase(*b, dt, sh)?)
+        (*a, *b)
     } else {
-        (0, 0)
+        (0., 0.)
     };
+    let mut plant = Clock::new(g.ts, pg, dt)?;
+    let mut controller = Clock::new(h.ts, ph, dt)?;
     let mut x = M::zeros(n, 1);
     let mut z = M::zeros(q, 1);
     if let Some(initial) = args.pop() {
@@ -127,21 +177,36 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
     let mut outputs = M::zeros(nt, p);
     let mut states = (nout >= 3).then(|| M::zeros(nt, n + q));
     let mut returns = (nout >= 4).then(|| M::zeros(nt, m));
+    let mut ticks = (nout >= 5).then(|| M::zeros(nt, 3));
+    let mut reference = vec![0.; m];
     let mut k = 0;
     while k < nt {
-        let (at, a, b) = schedule
+        let (at, [a, b, c]) = schedule
             .next_if(|e| e.0 <= times[k])
-            .unwrap_or((times[k], 0, 0));
+            .unwrap_or((times[k], [0; 3]));
         let on_grid = at == times[k];
-        let ref_row = if on_grid { k } else { k - 1 };
-        let sample_g = a == 1 || (a == 0 && on_grid && k % sg == pg);
-        let sample_h = b == 1 || (b == 0 && on_grid && k % sh == ph);
+        let sample_r = acquisition.tick(k, on_grid, c)?;
+        if sample_r {
+            let ref_row = if on_grid { k } else { k - 1 };
+            for j in 0..m {
+                reference[j] = references[(ref_row, j)];
+            }
+        }
+        let sample_g = plant.tick(k, on_grid, a)?;
+        let sample_h = controller.tick(k, on_grid, b)?;
+        if let Some(hist) = &mut ticks {
+            for (j, hit) in [sample_g, sample_h, sample_r].into_iter().enumerate() {
+                if hit {
+                    hist[(k, j)] += 1.;
+                }
+            }
+        }
         if sample_h {
             v.gemm(1., &h.c, &z, 0.);
         }
         if sample_g {
             for j in 0..m {
-                u[j] = references[(ref_row, j)] + sign * v[j];
+                u[j] = reference[j] + sign * v[j];
             }
             y.gemm(1., &g.c, &x, 0.);
             y.gemm(1., &g.d, &u, 1.);
@@ -185,7 +250,7 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
         }
         if sample_g {
             for j in 0..m {
-                u[j] = references[(ref_row, j)] + sign * v[j];
+                u[j] = reference[j] + sign * v[j];
             }
             next_x.gemm(1., &g.a, &x, 0.);
             next_x.gemm(1., &g.b, &u, 1.);
@@ -201,7 +266,7 @@ pub(super) fn simulate(g: &System, mut args: Vec<V>, nout: usize) -> Result<Vec<
     if nout >= 2 {
         out.push(column(&times)?);
     }
-    for history in [states, returns].into_iter().flatten() {
+    for history in [states, returns, ticks].into_iter().flatten() {
         out.push(numeric(&history)?);
     }
     Ok(out)

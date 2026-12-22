@@ -84,6 +84,9 @@ pub(super) fn compile_and_run(
         let mut flat = system["expanded"].clone();
         flat["bindings"] = system["bindings"].clone();
         flat["solver"] = system["solver"].clone();
+        if system["stepCounts"] == true {
+            flat["stepCounts"] = json!(true);
+        }
         return simulate_into(&flat, duration, step, input, columns);
     }
     if system["links"]
@@ -230,10 +233,12 @@ fn integrate(
         .map(|b| b.inputs[0])
         .collect();
     let mut count = 0;
+    let mut idle = 0usize;
     let mut stationary = false;
     for (sample, &t) in time.iter().enumerate() {
         // The last output can itself be an edge excluded from events.
         if stationary && sample + 1 < time.len() && (event == events.len() || events[event] > t) {
+            idle += 1;
             for (_, _, source, values, _) in &mut signals {
                 values.push(model.values[*source]);
             }
@@ -348,7 +353,11 @@ fn integrate(
                         | Op::Delay(_)
                 )
         });
-    Ok(
-        json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}}),
-    )
+    let mut report = json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}});
+    // Count output intervals, not RK stages, adaptive trials or event splits.
+    // The sample at t=0 initializes the network without advancing time.
+    if system["stepCounts"] == true {
+        report["stepCounts"] = json!({"idle":idle,"active":count - 1 - idle});
+    }
+    Ok(report)
 }

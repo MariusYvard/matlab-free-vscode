@@ -100,7 +100,7 @@ async function messages(buf:Buffer,count:number,read:Read,address:number,vectorK
                 const format=scalar(body.subarray(t,t+12),'uint64')
                 if(!format)return
                 sparseRows=Number(format.get(new DataView(body.buffer,body.byteOffset,body.byteLength),t+24))
-                if(!Number.isSafeInteger(sparseRows)||sparseRows<1)throw invalid()
+                if(!Number.isSafeInteger(sparseRows)||sparseRows<0)throw invalid()
                 continue
             }
             if(key!=='MATLAB_class')continue
@@ -235,7 +235,7 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             if(labels.size>=128){partial=true;return '…'}
             const child=await metadata(address)
             if(!child||child.group)partial=true
-            const label=!child?'?':child.group?child.sparseRows?'sparse '+child.kind:'struct':
+            const label=!child?'?':child.group?child.sparseRows!==undefined?'sparse '+child.kind:'struct':
                 child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']'
             known={label,cell:child?.kind==='cell'}
             labels.set(address,known)

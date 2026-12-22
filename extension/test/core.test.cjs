@@ -6,6 +6,31 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.59 • replay only a closed final display and return a fresh report on every call',async t=>{
+    const {closedDisplay}=bundle('Repeat')
+    const vars=[{name:'a'},{name:'b'}]
+    assert.ok(closedDisplay('a=1:4;b=a*2;disp(b(1));',vars))
+    for(const src of ['a=1;disp(b)','a=a+1;disp(a)','a=1;disp(a+1)','a=1;disp(a);clear','a=rand(1);disp(a)'])
+        assert.equal(closedDisplay(src,vars),false,src)
+    assert.equal(closedDisplay('a=1;disp(a)',[...vars,{name:'disp'}]),false)
+    const {RustSession}=bundle('RustSession')
+    const s=new RustSession(true)
+    t.after(()=>s.dispose())
+    const run=source=>s.project(source,async()=>undefined,true)
+    const text='a=reshape(1:16,4,4);b=a*a;disp(b(1,1))'
+    const first=await run(text)
+    assert.equal(first.text,'90\n')
+    first.vars.length=0
+    const again=await run(text)
+    assert.equal(again.text,'90\n')
+    assert.ok(again.vars.length>=2)
+    assert.equal(s.literals?.eligible,true)
+    await run('q=0;')
+    for(let i=1;i<=5;i++)assert.equal(+(await run('q=q+1;disp(q)')).text,i)
+    await run('b=0;')
+    assert.equal((await run(text)).text,'90\n')
+})
+
 test('0.58 • output bursts keep order, errors flush and disposal is idempotent',async()=>{
     const log=[]
     let shown=0,closed=0

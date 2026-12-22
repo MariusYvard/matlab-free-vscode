@@ -1,5 +1,14 @@
 # Historique
 
+## 0.59.0
+
+- Follow X across plots and label the units of readings. Pin a sample in 3D, measure XYZ differences, and recall a saved camera view.
+- Overlay a reference run on matching Scope channels and time grids. Read pointwise differences, visible peak error and times in seconds, milliseconds or microseconds.
+- Coalesce variable list updates and replay bounded closed assignments with a final deterministic display. Keep the output of each invocation.
+- Reduce retained storage in selected incremental products and reuse scratch space for eligible real FFTs.
+- Inspect sparse data without expansion and navigate class folders and accessors.
+- Explore interrupted control clocks and coupled thermal networks.
+
 ## 0.58.0
 
 - Inspect 2D series with a pinned reference, crosshairs, zoom, pan and live differences. Switch 3D surfaces to wireframe and align the camera with XY, XZ or YZ.

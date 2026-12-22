@@ -367,7 +367,7 @@ impl System {
 pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let sys = System::read(args.remove(0))?;
     match (name, args.len(), nout) {
-        ("mfv_multirate", 3..=7, 1..=4) => multirate::simulate(&sys, args, nout),
+        ("mfv_multirate", 3..=8, 1..=5) => multirate::simulate(&sys, args, nout),
         ("series", 1, 1) => Ok(vec![sys
             .cascade(System::read(args.remove(0))?)?
             .export()?]),

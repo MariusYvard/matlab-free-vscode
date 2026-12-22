@@ -153,7 +153,7 @@ select {max-width:100%;border:1px solid var(--line);background:var(--paper)}
 @media (max-width:650px){
     .topbar {padding:0 12px;height:52px;gap:7px}
     .gallery {padding:8px;gap:10px}
-    [data-action=link] span {display:none}
+    [data-action=link] span,[data-action=follow] span {display:none}
 }
 @media (max-width:360px) {
     .source,header small {display:none}
@@ -311,6 +311,7 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 body:is(.vscode-dark,.vscode-high-contrast,.dark) :is(.figures,.models){--trace:#59bcf4;--accent:#74c6fa}
 .figures .topbar{height:48px;padding-inline:16px;border-top:3px solid var(--accent)}
 .figures .topbar h1{font-size:16px}
+@media(max-width:420px){.figures .topbar{padding-inline:7px;gap:4px}.figures .topbar .source,.figures .topbar .layers{display:none}.layout{margin-right:0}}
 .figures .gallery{gap:9px;padding:10px}
 .figures .plot,.models .builder,.models .system,#scope{border-radius:4px;box-shadow:none}
 .figures .plot header{padding:7px 12px;gap:8px}
@@ -343,6 +344,18 @@ body:is(.vscode-dark,.vscode-high-contrast,.dark) :is(.figures,.models){--trace:
 .figures .solo .plot,.figures .gallery .plot:only-child{height:max(370px,calc(100vh - 68px))}
 @container(max-width:445px){.axis-tools .angles,.axis-tools button span{display:none}.axis-tools{padding-inline:6px}}
 @container(max-width:320px){.axis-tools .factor,.figures header small{display:none}}
+.stage .point-readout{position:absolute;pointer-events:none;top:7px;left:8px;max-width:calc(100% - 16px);font-size:11px;
+ font-variant-numeric:tabular-nums;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 8px;background:var(--paper);border:1px solid var(--line);border-left:3px solid #d55e00}
+.stage .probe{max-width:95%;white-space:pre-wrap;overflow-wrap:anywhere}
+.axis-tools button:disabled{opacity:.42;cursor:default}
+.axis-tools [data-action=restore]:enabled{color:var(--accent);background:var(--tint)}
+div.units:not([hidden]),#compare-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 12px;font-size:12px;background:var(--wash);border-bottom:1px solid var(--line)}
+div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:3px}
+#compare-bar label{margin-left:auto;display:flex;align-items:center;gap:5px}
+#compare-bar select{min-width:55px;width:auto}
+#comparison{color:var(--muted);overflow-wrap:anywhere;min-width:0}
+#comparison[data-ready=true]::before{content:"";display:inline-block;width:25px;border-top:2px dashed var(--accent);vertical-align:middle;margin-right:6px}
+#samples .error-sample{font-weight:550;color:var(--accent);margin-left:8px}
 #scope #wave{background:var(--paper);color:var(--ink)}
 #scope.scope-dark #wave{color:#e2ecf4;background:#101820}
 #statistics{width:100%;overflow:auto}

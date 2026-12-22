@@ -37,3 +37,16 @@ export function closedAssignments(source:string,vars:{name:string}[]){
     }
     return [...written].every(name=>vars.some(v=>v.name===name))
 }
+
+// Only replay a final read of a local value or one element. All assignments
+// must be closed, including the value displayed. The host still writes the
+// complete text for every invocation. No project lookup or free input.
+export function closedDisplay(source:string,vars:{name:string}[]){
+    if(source.length>512||vars.some(v=>v.name==='disp'))return false
+    const end=source.trimEnd().replace(/;$/,'').trimEnd()
+    const cut=end.lastIndexOf(';')+1
+    const match=/^disp\s*\(\s*([A-Za-z]\w{0,62})(?:\s*\(\s*\d+(?:\s*,\s*\d+)?\s*\))?\s*\)$/.exec(end.slice(cut).trim())
+    if(!cut||!match)return false
+    const prefix=end.slice(0,cut)
+    return closedAssignments(prefix,vars)&&prefix.split(';').some(line=>line.split('=',1)[0].trim()===match[1])
+}

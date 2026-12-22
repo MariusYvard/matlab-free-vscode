@@ -1,4 +1,4 @@
-"""Compare both phase schedules and a constrained RLC diagram with MATLAB."""
+"""Compare interrupted clocks and electrical and electrothermal diagrams with MATLAB."""
 import json
 import os
 from pathlib import Path
@@ -39,7 +39,7 @@ def check(expected, actual, name, shape):
     return a.size
 
 
-def numpy_response(pg, ph, sign, schedule=None):
+def numpy_response(pg, ph, sign, schedule=None, reference=False):
     """Local offline check of the full 5-by-5 system used by MATLAB."""
     k = np.arange(241)
     r = np.c_[np.sin(.03*k), np.cos(.05*k)]
@@ -51,20 +51,33 @@ def numpy_response(pg, ph, sign, schedule=None):
     ch = np.array([[0, .5], [.25, 0]])
     dh = np.array([[.5, 0, .25], [.1, .25, .1]])
     y = np.zeros(5)
-    states, samples = [], []
+    states, samples, log = [], [], []
+    held = np.zeros(2)
+    enabled = np.ones(3, dtype=bool)
+    counts = np.zeros(3)
     schedule = schedule or {}
     for ms in sorted(set(k*10) | set(schedule)):
         j = ms // 10
         grid = ms % 10 == 0
-        a, b = schedule.get(ms, (0, 0))
-        g = a == 1 if a else grid and j % 3 == pg
-        h = b == 1 if b else grid and j % 4 == ph
+        periodic = grid & np.array([j % 3 == pg, j % 4 == ph, not reference or j % 5 == 2])
+        action = np.zeros(3)
+        if ms in schedule:
+            action[:len(schedule[ms])] = schedule[ms]
+        enabled[action == -2] = False
+        enabled[action == 2] = True
+        hits = enabled & ((periodic & (action != -1)) | (action == 1))
+        counts += hits
+        g, h, acquire = hits
+        if acquire:
+            held = r[j]
         mat = np.eye(5)
         rhs = y.copy()
         if grid:
             states.append(x.copy())
+            log.append(counts.copy())
+            counts.fill(0)
         if g:
-            rhs[:3] = cg @ x[:2] + dg @ r[j]
+            rhs[:3] = cg @ x[:2] + dg @ held
             mat[:3, 3:] = -sign * dg
         if h:
             rhs[3:] = ch @ x[2:]
@@ -73,10 +86,37 @@ def numpy_response(pg, ph, sign, schedule=None):
         if grid:
             samples.append(y)
         if g:
-            x[:2] = ag @ x[:2] + r[j] + sign*y[3:]
+            x[:2] = ag @ x[:2] + held + sign*y[3:]
         if h:
             x[2:] = .125*x[2:] + bh @ y[:3]
-    return np.array(samples)[:, :3], k[:, None]*.01, np.array(states), np.array(samples)[:, 3:]
+    result = np.array(samples)[:, :3], k[:, None]*.01, np.array(states), np.array(samples)[:, 3:]
+    return (*result, np.array(log)) if reference else result
+
+
+def thermal(pulse):
+    """Scalar TR-BDF2 stability factors on the symmetric and antisymmetric modes."""
+    gamma = 2 - np.sqrt(2)
+    modes = np.array([0., 2.])
+    previous = power = work = loss = 0.
+    rows = []
+    edges = range(35, 2001, 100) if pulse else [355]
+    for ms in sorted(set(range(0, 2001, 10)) | set(edges)):
+        dt = (ms - previous) / 1000
+        previous = ms
+        z = -dt*np.array([1., 3.])
+        factor = (1 + (1-gamma)*z) / (1 - gamma*z/2)**2
+        target = power / np.array([2., 6.])
+        old_mean = modes[0]
+        modes = target + (modes-target)*factor
+        m, d = modes
+        loss += dt*(old_mean+m)
+        work += dt*power
+        on = ms >= 35 and (ms-35) % 200 < 100 if pulse else ms < 355
+        power = 20.*on
+        if ms % 10 == 0:
+            rows.append([ms/1000, 300+m+d, 300+m-d, power, 2*m, 0, 0, work, loss,
+                         2*m, 2*m+loss-work, 2*d])
+    return np.array(rows)
 
 
 def switched(rc, grid):
@@ -124,6 +164,13 @@ def numpy_reference():
         data[name + '058'] = result
     data['RC058'] = switched(True, grid)
     data['RL058'] = switched(False, grid)
+    interruptions = {5:(0,0,1), 15:(-2,0,0), 40:(0,1,1), 70:(2,-2,0), 85:(0,0,-2),
+                     130:(0,2,0), 140:(1,1,0), 170:(0,0,2), 220:(-1,0,-1), 275:(1,0,1),
+                     278:(1,1,0), 310:(-2,-2,-2), 410:(2,2,2), 2400:(1,1,1)}
+    for name, result in zip('YTXVN', numpy_response(1, 2, -1, interruptions, True), strict=True):
+        data[name + '059'] = result
+    data['CUT059'] = thermal(False)
+    data['PULSE059'] = thermal(True)
     return data
 
 
@@ -144,20 +191,26 @@ def main():
         extra = tmp / 'events.mat'
         subprocess.check_output([*cmd, 'run', EXAMPLES / 'events058.m', '--save', extra], timeout=30)
         actual.update(loadmat(extra))
+        clocks = tmp / 'clocks.mat'
+        subprocess.check_output([*cmd, 'run', EXAMPLES / 'clocks059.m', '--save', clocks], timeout=30)
+        actual.update(loadmat(clocks))
         count = 0
-        for network in ['RLC057', 'RC058', 'RL058']:
+        for network in ['RLC057', 'RC058', 'RL058', 'CUT059', 'PULSE059']:
             result = json.loads(subprocess.check_output(
                 [*cmd, 'simulate', EXAMPLES / (network.lower()+'.mdl'), '2', '0.01'], timeout=30))
             traces = result['traces']
-            if len(traces) != 7 or traces[2]['scope'] != 'Bilan électrique':
-                raise ValueError('Missing electrical energy balance')
+            width, scope = (12, 'Bilan électrothermique') if network.endswith('059') else (8, 'Bilan électrique')
+            if len(traces) != width-1 or traces[2]['scope'] != scope:
+                raise ValueError(f'Missing energy balance in {network}')
             actual[network] = np.column_stack([result['time']] + [t['values'] for t in traces])
-            count += check(expected, actual, network, (201, 8))
+            count += check(expected, actual, network, (201, width))
         for letter, width in zip('YTXVPQSW', [3, 1, 4, 2] * 2, strict=True):
             count += check(expected, actual, letter + '057', (241, width))
         for letter, width in zip('YTXV', [3, 1, 4, 2], strict=True):
             count += check(expected, actual, letter + '058', (241, width))
-        print(f'Multirate and RLC: 15 arrays, {count} checked values')
+        for letter, width in zip('YTXVN', [3, 1, 4, 2, 3], strict=True):
+            count += check(expected, actual, letter + '059', (241, width))
+        print(f'Multirate, RLC and Joule: 22 arrays, {count} checked values')
 
 
 if __name__ == '__main__':

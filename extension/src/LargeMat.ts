@@ -42,6 +42,15 @@ const kinds=['unknown','cell','struct','object','char','sparse','double','single
 const widths=[0,1,1,2,2,4,4,4,0,8,0,0,8,8]
 const invalid=()=>new Error('MAT v5 · structure invalide ou fichier tronqué / invalid structure or truncated file')
 export type MatPage={name:string,row:number,col:number,selection?:MatSelection,sparse?:boolean}
+export async function readSparse(path:string,source:string,entry:LargeEntry,stopped:()=>boolean){
+    if(!entry.kind.startsWith('sparse '))throw Error('MAT_FORMAT')
+    const result=await inspectLargeMat(path,stopped,{name:entry.name,row:0,col:0,sparse:true})
+    const item=result.entries[0]
+    if(result.source!==source||result.entries.length!==1||!item?.csc||item.kind!==entry.kind||
+        item.complex!==entry.complex||item.shape.join()!==entry.shape.join())throw Error('MAT_CHANGED')
+    if(stopped())throw Error('Cancelled')
+    return {...item,csc:item.csc}
+}
 export async function inspectLargeMat(path:string,stopped=()=>false,page?:MatPage):Promise<LargeIndex>{
     if(page&&(!/^[A-Za-z]\w{0,62}$/.test(page.name)||!Number.isSafeInteger(page.row)||page.row<0||
         !Number.isSafeInteger(page.col)||page.col<0))throw Error('MAT · page invalide / invalid page')

@@ -1,4 +1,5 @@
 //! cargo run --release --example fft058 -- 1000 > fft058.csv
+//! cargo run --release --example fft058 -- 1000 scratch > scratch059.csv
 //! No IPC, interpreter, result cache, cross-process clocks or dependencies
 //! beyond the FFT library used by the engine.
 #[allow(dead_code)]
@@ -31,9 +32,22 @@ fn main() {
         .nth(1)
         .map_or(1000, |v| v.parse::<usize>().unwrap());
     assert!((1..=100_000).contains(&count));
-    println!("arch,os,n,kind,pass,first,a_ns,b_ns");
+    let scratch = match std::env::args().nth(2).as_deref() {
+        None => false,
+        Some("scratch") => true,
+        _ => panic!("expected optional scratch argument"),
+    };
+    let extra = if scratch {
+        ",a_scratch_bytes,b_scratch_bytes"
+    } else {
+        ""
+    };
+    println!("arch,os,n,kind,pass,first,a_ns,b_ns{extra}");
     for n in [512, 1024, 2048, 4096, 8192, 16384] {
         for real in [true, false] {
+            if scratch && !real {
+                continue;
+            }
             let mut input: Vec<Z> = (0..n)
                 .map(|k| {
                     Z::new(
@@ -44,6 +58,7 @@ fn main() {
                 .collect();
             let mut dst = [vec![Z::default(); n], vec![Z::default(); n]];
             let mut plan = Plan::new(if real { n / 2 } else { n }, false);
+            let mut other = scratch.then(|| Plan::new(n / 2, false));
             let mut raw = Vec::with_capacity(count);
             for pass in 0..count + 50 {
                 input[(pass * 37) % n].re += 0.03125;
@@ -52,7 +67,14 @@ fn main() {
                     let out = &mut dst[j];
                     let src = black_box(input.as_slice());
                     let start = Instant::now();
-                    if real {
+                    if let Some(other) = &mut other {
+                        assert!(pack_real(src, &mut out[..n / 2]));
+                        if j == 0 {
+                            finish_real(&mut plan, out);
+                        } else {
+                            kernel::finish_real_reusing(other, out);
+                        }
+                    } else if real {
                         let pack = if j == 0 { old_pack } else { pack_real };
                         assert!(pack(src, &mut out[..n / 2]));
                         finish_real(&mut plan, out);
@@ -74,9 +96,17 @@ fn main() {
                     raw.push(ns)
                 }
             }
+            let bytes = other.map_or_else(String::new, |p| {
+                let unit = std::mem::size_of::<Z>();
+                format!(
+                    ",{},{}",
+                    plan.scratch.capacity() * unit,
+                    p.scratch.capacity() * unit
+                )
+            });
             for (i, [a, b]) in raw.into_iter().enumerate() {
                 println!(
-                    "{},{},{n},{},{i},{},{a},{b}",
+                    "{},{},{n},{},{i},{},{a},{b}{bytes}",
                     std::env::consts::ARCH,
                     std::env::consts::OS,
                     if real { "real" } else { "complex" },

@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.59.0 · Compare runs and inspect figures
+
+Use **Curseur X** to follow a shared X value across plots. In 3D, press Enter to pin a sample and compare coordinates while rotating the view. Save a camera angle and recall it from the axes toolbar. In Scope, keep one simulation as a reference and compare signals on matching time grids. [Examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-059.md).
+
 ### 0.57.0 · Change a value while paused
 
 Set a breakpoint on the result line of [debug057.m](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/debug057.m). In the debugger's Variables view, set `gain` to 10 and A's (2,1) element to `-4.5`. Step once to get 5.5. Only finite real doubles in the active frame can be edited. The source file stays intact.
@@ -121,6 +125,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.59.0 · Comparer deux simulations et explorer les figures
+
+Activez **Curseur X** pour suivre une même abscisse sur plusieurs courbes. En 3D, appuyez sur Entrée pour fixer un repère. Comparez les coordonnées tout en tournant la vue et mémorisez le cadrage. Dans l’oscilloscope, gardez une simulation comme référence puis comparez les signaux aux mêmes instants. [Exemples et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-059.md).
 
 ### 0.57.0 · Modifier une valeur à l’arrêt
 

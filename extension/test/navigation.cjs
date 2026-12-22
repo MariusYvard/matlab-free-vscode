@@ -97,6 +97,11 @@ function providerFixture(){
     Object.assign(workspace,{textDocuments:[],isTrusted:true,fs:{
         async readDirectory(dir){
             const entries=[...docs.keys()].filter(p=>path.posix.dirname(p)===dir.path).map(p=>[path.posix.basename(p),1])
+            for(const p of docs.keys()){
+                const parent=path.posix.dirname(p)
+                if(path.posix.dirname(parent)===dir.path&&path.posix.basename(parent)==='@'+path.posix.basename(p,'.m'))
+                    entries.push([path.posix.basename(parent),2])
+            }
             if(dir.path==='/root')entries.push(['math',2],['alt',2],['skip',66])
             if(dir.path==='/root'&&docs.has('/root/private/applyGain.m'))entries.push(['private',2])
             if(docs.has('/root/+lab/+signal/gain.m')){
@@ -107,6 +112,8 @@ function providerFixture(){
         },
         async stat(uri){
             if(docs.has(uri.path))return {type:1,size:Buffer.byteLength(docs.get(uri.path))}
+            if(uri.path==='/root/@LinkTrap')return {type:66}
+            if(uri.path==='/root/+lab059'||/\/@\w+$/.test(uri.path)&&[...docs.keys()].some(p=>p.startsWith(uri.path+'/')))return {type:2}
             if(['/root/math','/root/alt','/root/+lab','/root/+lab056','/root/+lab/+signal','/root/private','/root/+lab/private'].includes(uri.path))return {type:2}
             if(uri.path==='/root/+link')return {type:66}
             throw Error(uri.path)
@@ -385,6 +392,87 @@ const sensorClass=[
     '    methods (Static, Access = private)','        function y = hidden(x)','            y=x;','        end','    end','end'
 ].join('\r\n')
 
+function classFolderFixture(){
+    const f=providerFixture()
+    const put=(name,source)=>f.docs.set('/root/'+name,source)
+    const ask=async(text,hook,method,where=text.length)=>{
+        f.docs.set(f.doc.uri.path,text)
+        return f.hooks[hook][method](f.doc,new host.Position(0,where),f.token)
+    }
+    return {...f,put,
+        complete:async text=>(await ask(text,'registerCompletionItemProvider','provideCompletionItems')).map(item=>item.label),
+        locate:(text,key)=>ask(text,'registerDefinitionProvider','provideDefinition',text.lastIndexOf(key)+1),
+        hover:(text,key)=>ask(text,'registerHoverProvider','provideHover',text.lastIndexOf(key)+1),
+        signature:text=>ask(text,'registerSignatureHelpProvider','provideSignatureHelp')}
+}
+// Optional fixture tree outside the repository. Treat third-party .m files
+// strictly as UTF-8 data and pin the Git blobs to the qualified revisions.
+if(process.env.MFV_CLASS_SAMPLES)test('classes • real Chebfun folders and Robotics Toolbox accessors',async()=>{
+    const f=classFolderFixture()
+    const blobs={
+        '@classicfun/classicfun.m':'939442c2e083a05dc67b497c7adb6c2999bc0dcc',
+        '@classicfun/abs.m':'c876e33cb1836140ede2ffbe20d2f5c0feb86134',
+        '@deltafun/deltafun.m':'bf12e75d14f6f8c0c1e0798b0b892b04d84191a6',
+        '@deltafun/abs.m':'8578593c45ac3c11f9ffee9cc799580792d829ce',
+        '@singfun/singfun.m':'7b21834946e326a273e86d27848309d44f55ba41',
+        '@singfun/abs.m':'f77772acc69aa6de264dea830b105ebae122bd71',
+        '@SerialLink/SerialLink.m':'55e52c7dacb60dff6d5231250bd7fcdc4ca155e8',
+        '@SerialLink/fkine.m':'4dbfd9e099d4f00e5d51efc772c1aa98e80ec84d',
+        'Link.m':'f67b3951cd266a4e2e55337376688049accd8741'
+    }
+    for(const [relative,sha] of Object.entries(blobs)){
+        const bytes=require('node:fs').readFileSync(path.resolve(process.env.MFV_CLASS_SAMPLES,relative))
+        assert.equal(require('node:crypto').createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),sha)
+        f.put(relative,bytes.toString('utf8'))
+    }
+    for(const name of ['classicfun','deltafun','singfun']){
+        const prefix='obj='+name+'();'
+        assert.equal((await f.locate(prefix,name)).uri.path,'/root/@'+name+'/'+name+'.m')
+        assert.equal((await f.locate(prefix+'obj.abs();','abs')).uri.path,'/root/@'+name+'/abs.m')
+    }
+    const prefix='robot=SerialLink(links);'
+    assert.equal((await f.locate(prefix+'robot.fkine(q);','fkine')).uri.path,'/root/@SerialLink/fkine.m')
+    assert.equal((await f.locate(prefix+'x=robot.offset;','offset')).range.line,679)
+    assert.equal((await f.locate(prefix+'robot.offset=values;','offset')).range.line,668)
+    const inertia=await f.hover('link=Link(); link.I=I3;','I=')
+    assert.equal(inertia.contents.help,'set.I(l, v)')
+})
+
+test('classes • package @folder prioritizes getter and setter bodies and resolves external methods',async()=>{
+    const f=classFolderFixture(),base='+lab059/@Meter059/'
+    for(const file of ['Meter059.m','scale.m','rawSample.m']){
+        f.put(base+file,require('node:fs').readFileSync(path.resolve(__dirname,'../../examples/project059',base+file),'utf8'))
+    }
+    const prefix='m=lab059.Meter059(6);'
+    assert.deepEqual(await f.complete('lab059.'),['Meter059'])
+    assert.equal((await f.locate(prefix,'Meter059')).uri.path,'/root/'+base+'Meter059.m')
+    assert.deepEqual(await f.complete(prefix+'m.'),['Reading','scale'])
+    assert.equal((await f.locate(prefix+'x=m.scale(7);','scale')).uri.path,'/root/'+base+'scale.m')
+    assert.equal((await f.signature(prefix+'x=m.scale(')).signatures[0].label,'output = scale(factor)')
+    assert.equal((await f.hover(prefix+'x=m.Reading;','Reading')).contents.help,'value = get.Reading(obj)')
+    assert.equal((await f.locate(prefix+'x=m.Reading;','Reading')).range.line,11)
+    assert.equal((await f.locate(prefix+'m.Reading=8;','Reading')).range.line,14)
+    assert.equal((await f.locate(prefix+'m.Reading==8;','Reading')).range.line,11)
+    assert.equal(await f.locate(prefix+'x=m.rawSample();','rawSample'),undefined)
+    assert.equal(await f.locate(prefix+'x=m.Raw;','Raw'),undefined)
+    assert.ok(!f.reads.some(name=>name.endsWith('rawSample.m')))
+    f.put(base+'scale.m','function y=wrong(obj,x)\ny=x;\nend')
+    assert.equal(await f.locate(prefix+'x=m.scale(7);','scale'),undefined)
+})
+test('classes • folder navigation rejects links, private setters and untrusted access',async()=>{
+    const f=classFolderFixture()
+    f.put('@LinkTrap/LinkTrap.m','classdef LinkTrap\nend')
+    assert.equal(await f.locate('x=LinkTrap();','LinkTrap'),undefined)
+    assert.ok(!f.reads.some(name=>name.includes('@LinkTrap')))
+    f.put('@Meter/Meter.m','classdef Meter\nproperties (SetAccess=private)\nReading\nend\nend')
+    f.put('@Meter/measure.m','function y=measure(obj,x)\ny=x;\nend')
+    const prefix='m=Meter();'
+    assert.equal(await f.locate(prefix+'m.Reading=8;','Reading'),undefined)
+    assert.equal((await f.locate(prefix+'m.measure(8);','measure')).uri.path,'/root/@Meter/measure.m')
+    workspace.isTrusted=false
+    try{assert.deepEqual(await f.complete(prefix+'m.'),[])}
+    finally{workspace.isTrusted=true}
+})
 test('classes • properties support read navigation, inherited getters, constants and hidden overrides',async()=>{
     const f=providerFixture(),target='/root/Probe058.m'
     const source=require('node:fs').readFileSync(path.resolve(__dirname,'../../examples/project058/Probe058.m'),'utf8')

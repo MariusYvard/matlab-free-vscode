@@ -3,10 +3,12 @@ import {mask} from './CompatibilityScan'
 import {readSource, searchDirs, specialDirs, projectIdentifier, wildcardNames} from './ProjectPath'
 import {checkRename,search} from './FunctionSearch'
 
-type Decl={name:string, signature:string, start:number, help:string,property?:boolean}
+type Decl={name:string, signature:string, start:number, help:string,property?:boolean,writable?:boolean,
+    getter?:Decl,setter?:Decl}
 export function declarations(text:string,code=mask(text)){
     const list:Decl[]=[]
     for(const m of code.matchAll(/^[ \t]*function\s+(?:(?:\[[^\]]*\]|\w+)\s*=\s*)?([a-zA-Z]\w*)(?:[ \t]*\([^)\n\r]*\))?/gm)){
+        if((m[1]==='get'||m[1]==='set')&&code[m.index!+m[0].length]==='.')continue
         const signature=m[0].trim().slice(8).trim().replace(/\s+/g,' ')
         const start=m.index!+m[0].indexOf(m[1],m[0].indexOf('=')>=0?m[0].indexOf('=')+1:m[0].indexOf('function')+8)
         const help=text.slice(m.index!+m[0].length,m.index!+m[0].length+600).match(/^[ \t]*\r?\n\s*%[ \t]*([^\r\n]+)/)?.[1]??''
@@ -120,7 +122,7 @@ async function imports(file:vs.Uri,code:string){
     return aliases
 }
 
-type Member=Decl & {line:number,last:number,exposed:boolean,instance:boolean,constructorVisible:boolean}
+type Member=Decl & {line:number,last:number,exposed:boolean,instance:boolean,constructorVisible:boolean,external?:boolean}
 
 // Keep class navigation independent of execution and rename. Only
 // public static methods are callable through a class name. Nested functions
@@ -140,7 +142,9 @@ export function classOutline(text:string){
     const start=code.indexOf(lines[first])+header[0].length-name.length
     const methods:Member[]=[]
     const properties:Member[]=[]
+    const getters=new Map<string,Decl>(),setters=new Map<string,Decl>()
     const stack=['classdef']
+    let writable=false,implicit=true
     let exposed=false,instance=false,offset=code.indexOf(lines[first])+lines[first].length+1
     for(let i=first+1;i<lines.length;i++){
         if(code[offset-1]==='\r')offset++
@@ -151,18 +155,25 @@ export function classOutline(text:string){
         if(/^end\s*[;,]?\s*$/.test(row)){
             if(stack.length===3&&stack[2]==='function')methods[methods.length-1].last=i
             stack.pop()
-            if(!stack.length)return {name,parent,start,line:first,last:i,methods,properties,hasHelpers:!!code.slice(offset).trim()}
+            if(!stack.length){
+                for(const property of properties){
+                    property.getter=getters.get(property.name)
+                    if(property.writable)property.setter=setters.get(property.name)
+                }
+                return {name,parent,start,line:first,last:i,methods,properties,implicit,hasHelpers:!!code.slice(offset).trim()}
+            }
         }else if(stack.length===1){
             const block=/^(methods|events|properties|enumeration)\b(?:\s*\(([^()]*)\))?\s*$/.exec(row)
             if(!block)return
             const attributes=(block[2]??'').split(',').map(s=>s.trim())
             exposed=attributes.some(s=>/^Static(?:\s*=\s*true)?$/.test(s))&&
                 attributes.every(s=>/^(?:Static(?:\s*=\s*true)?|Access\s*=\s*public|Sealed)$/.test(s))
-            instance=attributes.every(s=>/^(?:Access\s*=\s*public|Sealed)?$/.test(s))
+            instance=attributes.every(s=>/^(?:Access\s*=\s*public|Sealed|Static\s*=\s*false)?$/.test(s))
             if(block[1]==='properties'){
                 // Reading a property does not require public setter access.
-                instance=attributes.every(s=>/^(?:(?:Get)?Access\s*=\s*public|SetAccess\s*=\s*(?:public|private|protected)|Dependent|Transient|Constant)?$/.test(s))
-                exposed=instance&&attributes.includes('Constant')
+                instance=attributes.every(s=>/^(?:(?:Get)?Access\s*=\s*public|SetAccess\s*=\s*(?:public|private|protected)|(?:Dependent|Transient|Constant)(?:\s*=\s*true)?)?$/.test(s))
+                exposed=instance&&attributes.some(s=>/^Constant\b/.test(s))
+                writable=instance&&!exposed&&!attributes.some(a=>/^SetAccess\s*=\s*(private|protected)$/.test(a))
             }
             stack.push(block[1])
         }else if(stack.length===2&&stack[1]==='properties'){
@@ -173,20 +184,51 @@ export function classOutline(text:string){
             if(properties.length>=256)return
             const visible=/^[A-Za-z]\w*(?:\s*\([^()]*\))?(?:\s+[A-Za-z]\w*(?:\.[A-Za-z]\w*)*)?(?:\s*\{[^{}]*\})?(?:\s*=.*)?\s*;?$/.test(row)
             const signature=row.split('=')[0].replace(/;$/,'').trim()
-            properties.push({name:key,signature,start:at+lines[i].indexOf(key),help:'',line:i,last:i,property:true,
+            properties.push({name:key,signature,start:at+lines[i].indexOf(key),help:'',line:i,last:i,property:true,writable,
                 instance:visible&&instance,exposed:visible&&exposed,constructorVisible:false})
         }else if(stack.length===2&&stack[1]==='methods'){
-            if(!/^function\b/.test(row))continue
+            if(!/^function\b/.test(row)){
+                const prototype=/^(?:(?:\[[^\]]*\]|\w+)\s*=\s*)?([A-Za-z]\w{0,62})\s*\([^()]*\)\s*;?$/.exec(row)
+                // An unsupported prototype may declare a restricted method.
+                // Do not infer visibility from sibling filenames in that case.
+                if(!prototype){implicit=false;continue}
+                if(methods.length>=256)return
+                methods.push({name:prototype[1],signature:row,start:at+lines[i].indexOf(prototype[1],lines[i].indexOf('=')+1),
+                    line:i,last:i,help:'',external:true,exposed,instance,constructorVisible:false})
+                continue
+            }
+            const accessor=/^function\s+(?:(?:\[[^\]]*\]|\w+)\s*=\s*)?(get|set)\.([A-Za-z]\w{0,62})\s*\([^()]*\)\s*;?$/.exec(row)
+            if(accessor){
+                const collection=accessor[1]==='get'?getters:setters
+                if(collection.has(accessor[2])||collection.size>=256)return
+                if(instance)collection.set(accessor[2],{name:accessor[2],start:at+lines[i].indexOf(accessor[1]+'.'),
+                    signature:row.slice(8).trim(),help:''})
+                stack.push('accessor')
+                continue
+            }
             const decl=declarations(lines[i],lines[i])[0]
             if(!decl||methods.length>=256)return
             const help=text.slice(at+lines[i].length,at+lines[i].length+600).match(/^\r?\n\s*%[ \t]*([^\r\n]+)/)?.[1]??''
             methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed,instance:instance&&decl.name!==name,
-                constructorVisible:instance&&decl.name===name})
+                constructorVisible:(instance||exposed)&&decl.name===name})
             stack.push('function')
         }else if(stack.length>=3&&/^(?:function|if|for|parfor|while|switch|try|arguments|spmd)\b/.test(row)){
             stack.push('block')
         }
     }
+}
+
+// Directory links and legacy @-folder constructors without classdef are
+// outside the read-only navigation contract.
+async function classFolderSource(dir:vs.Uri,name:string){
+    const folder=vs.Uri.joinPath(dir,'@'+name)
+    if(!vs.workspace.isTrusted||!vs.workspace.getWorkspaceFolder(folder))return
+    try{
+        if((await vs.workspace.fs.stat(folder)).type!==vs.FileType.Directory)return
+        const uri=vs.Uri.joinPath(folder,name+'.m')
+        const source=await readSource(uri)
+        if(source!==undefined&&/^\s*classdef\b/.test(mask(source)))return {folder,uri,source}
+    }catch{return}
 }
 
 async function findClass(file:vs.Uri,code:string,path:string,token:vs.CancellationToken){
@@ -201,9 +243,10 @@ async function findClass(file:vs.Uri,code:string,path:string,token:vs.Cancellati
         if(token.isCancellationRequested)return
         const uri=vs.Uri.joinPath(dir,name+'.m')
         const source=await readSource(uri)
-        if(source===undefined)continue
-        const cls=classOutline(source)
-        if(cls?.name===name)return {cls,source,uri}
+        const location=source===undefined?await classFolderSource(dir,name):{uri,source,folder:undefined}
+        if(!location)continue
+        const cls=classOutline(location.source)
+        if(cls?.name===name)return {cls,...location}
         return
     }
 }
@@ -216,12 +259,13 @@ function constructible(cls:Owner['cls']){
 
 // Keep the defining URI for F12 and help. A hidden or ambiguous override
 // still shadows its ancestor. Never apply script imports to a superclass.
-async function publicMembers(file:vs.Uri,owner:Owner|undefined,token:vs.CancellationToken,instance:boolean){
+async function publicMembers(file:vs.Uri,owner:Owner|undefined,token:vs.CancellationToken,instance:boolean,key?:string){
     const found=new Map<string,Decl & {uri:vs.Uri,source:string}>()
+    let remaining=32
     if(!owner||instance&&!constructible(owner.cls))return found
     const seen=new Set<string>(),blocked=new Set<string>()
     while(owner&&seen.size<8&&!token.isCancellationRequested){
-        const {uri,source,cls}=owner
+        const {uri,source,cls,folder}=owner
         if(seen.has(uri.toString()))break
         seen.add(uri.toString())
         const names=new Set<string>(),duplicates=new Set<string>()
@@ -232,8 +276,36 @@ async function publicMembers(file:vs.Uri,owner:Owner|undefined,token:vs.Cancella
         }
         for(const m of members){
             if(blocked.has(m.name)||duplicates.has(m.name)||m.name===cls.name)continue
+            if(m.external)continue
             const fn=instance?boundMethod(m):m.exposed?m:undefined
             if(fn)found.set(m.name,{...fn,uri,source})
+        }
+        if(folder){
+            // Read only the requested method for F12/hover. Completion is
+            // limited to immediate ordinary source files and a shared budget.
+            const files:[string,vs.FileType][]=key?[[key+'.m',vs.FileType.File]]:
+                await vs.workspace.fs.readDirectory(folder).then(v=>v,()=>[])
+            for(const [filename,type] of files.slice(0,512)){
+                if(token.isCancellationRequested||remaining<=0)break
+                if(type!==vs.FileType.File||!/^([A-Za-z]\w{0,62})\.m$/.test(filename))continue
+                const name=filename.slice(0,-2)
+                if(name===cls.name||blocked.has(name)||duplicates.has(name))continue
+                const prototype=members.find(m=>m.name===name)
+                if(prototype?!prototype.external||!(instance?prototype.instance:prototype.exposed):!instance||!cls.implicit)continue
+                const target=vs.Uri.joinPath(folder,filename)
+                remaining--
+                const text=await readSource(target)
+                if(text===undefined)continue
+                const code=mask(text)
+                if(!/^\s*function\b/.test(code))continue
+                const defs=declarations(text,code),fn=defs[0]
+                if(fn?.name!==name||defs.slice(1).some(d=>d.name===name))continue
+                const args=parameters(fn.signature)
+                if(instance&&!args.length||prototype&&parameters(prototype.signature).length!==args.length)continue
+                const signature=instance?fn.signature.slice(0,fn.signature.indexOf('(')+1)+args.slice(1).join(', ')+')':fn.signature
+                found.set(name,{...fn,signature,uri:target,source:text})
+                names.add(name)
+            }
         }
         for(const name of names)blocked.add(name)
         if(!cls.parent||cls.parent==='handle')break
@@ -300,14 +372,18 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(parts.length&&shadowed(code,parts[0])){
         if(!classes||parts.length!==1)return
         const owner=await instanceOf(file,code,parts[0],cursor,token)
-        const method=(await publicMembers(file,owner,token,true)).get(leaf)
+        const method=(await publicMembers(file,owner,token,true,leaf)).get(leaf)
         if(method&&!method.property)return {...method,at:position(method.source,method.start),primary:false}
         return
     }
     for(const dir of await dirs(file,parts.join('.'))){
         if(token.isCancellationRequested)return
-        const uri=vs.Uri.joinPath(dir,leaf+'.m')
-        const source=await readSource(uri)
+        let uri=vs.Uri.joinPath(dir,leaf+'.m')
+        let source=await readSource(uri)
+        if(classes&&source===undefined){
+            const location=await classFolderSource(dir,leaf)
+            if(location){uri=location.uri;source=location.source}
+        }
         if(source===undefined)continue
         const code=mask(source)
         const declarationsHere=declarations(source,code)
@@ -326,7 +402,7 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     }
     if(classes&&parts.length){
         const owner=await findClass(file,code,parts.join('.'),token)
-        const method=(await publicMembers(file,owner,token,false)).get(leaf)
+        const method=(await publicMembers(file,owner,token,false,leaf)).get(leaf)
         if(method&&!method.property)return {...method,at:position(method.source,method.start),primary:false}
     }
 }
@@ -349,8 +425,13 @@ async function propertyAt(doc:vs.TextDocument,pos:vs.Position,token:vs.Cancellat
     if(instance&&parts.length!==1)return
     const owner=instance?await instanceOf(doc.uri,code,parts[0],doc.offsetAt(pos),token):
         await findClass(doc.uri,code,parts.join('.'),token)
-    const prop=(await publicMembers(doc.uri,owner,token,instance)).get(key)
-    if(prop?.property)return {...prop,at:position(prop.source,prop.start)}
+    const prop=(await publicMembers(doc.uri,owner,token,instance,key)).get(key)
+    if(!prop?.property)return
+    const end=doc.getWordRangeAtPosition(pos,/[a-zA-Z]\w*/g)?.end
+    const write=end&&/^[ \t]*=(?!=)/.test(code.slice(doc.offsetAt(end)))
+    if(write&&!prop.writable)return
+    const accessor=write?prop.setter:prop.getter
+    return {...prop,help:accessor?.signature??prop.help,at:position(prop.source,accessor?.start??prop.start)}
 }
 
 export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<string,string>,
@@ -453,11 +534,19 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     for(const m of (await publicMembers(doc.uri,owner,token,false)).values())
                         offer(m.name,m.signature,m.help,m.property)
                 }
+                let classBudget=16
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break
                     const files=await workspace.fs.readDirectory(dir).then(v=>v,()=>[])
                     for(const [file,type] of files.slice(0,4096)){
-                        if(items.size>=256)break
+                        if(items.size>=256||token.isCancellationRequested)break
+                        if(type===vs.FileType.Directory&&/^@[A-Za-z]\w{0,62}$/.test(file)&&classBudget>0){
+                            classBudget--
+                            const name=file.slice(1)
+                            const owner=await classFolderSource(dir,name)
+                            const cls=owner&&classOutline(owner.source)
+                            if(cls?.name===name&&constructible(cls))offer(name,'classdef '+name)
+                        }
                         if(type===vs.FileType.File&&/^[a-zA-Z]\w*\.m$/i.test(file)&&vs.Uri.joinPath(dir,file).toString()!==doc.uri.toString())
                             offer(file.slice(0,-2),workspace.asRelativePath(vs.Uri.joinPath(dir,file)))
                     }

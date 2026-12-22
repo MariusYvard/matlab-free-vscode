@@ -80,4 +80,13 @@ test('Variable editor • visible cells only, revision guard, bounded undo and t
     assert.equal(messages.at(-1).editable,false)
     await receive({...base,type:'editCell',revision:42,text:'17'})
     assert.equal(writes,41)
+    await receive({type:'ready',revision:42})
+    const initial=messages.length
+    for(let i=0;i<100;i++)panel.update([{name:'z'+i,class:'double',size:'1×1',bytes:8}])
+    await receive({...base,type:'matrix',revision:42})
+    assert.equal(messages.length,initial)
+    await new Promise(done=>setTimeout(done,60))
+    assert.equal(messages.length,initial+1)
+    assert.equal(messages.at(-1).vars[0].name,'z99')
+    assert.equal(messages.at(-1).revision,142)
 })

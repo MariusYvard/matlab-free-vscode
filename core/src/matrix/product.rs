@@ -62,6 +62,7 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
 
 const WIDTH: usize = 8;
 const MAX_COLUMNS: usize = 2 * WIDTH;
+const TILE_ROWS: usize = 64;
 
 struct Columns {
     indices: [usize; MAX_COLUMNS],
@@ -90,14 +91,41 @@ impl Columns {
     }
 
     fn scatter(&self, out: &mut Matrix, updates: &nalgebra::DMatrix<f64>) {
+        self.scatter_tile(out, 0, updates);
+    }
+
+    fn scatter_tile(&self, out: &mut Matrix, offset: usize, updates: &nalgebra::DMatrix<f64>) {
         let dst = out.data.as_mut_slice();
         for (&j, col) in self.indices[..self.count].iter().zip(updates.column_iter()) {
-            for (z, &v) in dst[j * out.rows..(j + 1) * out.rows]
+            for (z, &v) in dst[j * out.rows + offset..(j + 1) * out.rows]
                 .iter_mut()
                 .zip(col.iter())
             {
                 *z = Z::from(v);
             }
+        }
+    }
+
+    // Broad simultaneous edits would leave two full prepared operands
+    // attached to the session. Bound the temporary left panel instead.
+    fn stream_left(&self, a: &Matrix, panel: &nalgebra::DMatrix<f64>, out: &mut Matrix) {
+        let mut tile = nalgebra::DMatrix::zeros(TILE_ROWS, a.cols);
+        for offset in (0..a.rows).step_by(TILE_ROWS) {
+            let height = (a.rows - offset).min(TILE_ROWS);
+            for (dst, src) in tile
+                .as_mut_slice()
+                .as_chunks_mut::<TILE_ROWS>()
+                .0
+                .iter_mut()
+                .zip(a.data.chunks_exact(a.rows))
+            {
+                for (value, z) in dst.iter_mut().zip(&src[offset..offset + height]) {
+                    *value = z.re;
+                }
+            }
+            // The final tile may have spare rows. No reduction ever mixes
+            // rows and scatter_tile writes only the valid prefix.
+            self.scatter_tile(out, offset, &real_product(&tile, panel));
         }
     }
 }
@@ -187,14 +215,22 @@ impl Matrix {
         };
         // First update rows using the OLD right operand. Its packed form
         // is still valid. All rejection paths precede the first write.
-        if !self.refresh_rows(old_left, old_right, out, packed_right, packed_left.as_mut()) {
+        let stream =
+            changes.count > WIDTH && self.rows >= 2 * TILE_ROWS && self.data.len() >= 16 * 1024;
+        let update_left = if stream { None } else { packed_left.as_mut() };
+        if !self.refresh_rows(old_left, old_right, out, packed_right, update_left) {
             return false;
         }
         // Now replace whole columns using the NEW left operand, including
         // every intersection. Patch only these columns of the prepared RHS.
         let panel = changes.panel(right, self.rows);
-        let updates = real_product(packed_left.get_or_insert_with(|| self.packed()), &panel);
-        changes.scatter(out, &updates);
+        if stream {
+            *packed_left = None;
+            changes.stream_left(self, &panel, out);
+        } else {
+            let updates = real_product(packed_left.get_or_insert_with(|| self.packed()), &panel);
+            changes.scatter(out, &updates);
+        }
         let packed = packed_right.as_mut().expect("successful row refresh");
         for (&j, col) in changes.indices[..changes.count]
             .iter()
@@ -242,6 +278,7 @@ impl Matrix {
         let mut bands = [0; LIMIT];
         let mut dirty = [0u8; LIMIT];
         let mut used = 0;
+        let mut changes = 0;
         // A successful refresh certifies both inputs as finite and real.
         // On later passes only changed strips can invalidate that invariant.
         let certified = packed.is_some();
@@ -279,10 +316,17 @@ impl Matrix {
                 used += 1;
                 used - 1
             };
+            let before = dirty[slot];
             for (row, (a, b)) in x.iter().zip(y).enumerate() {
                 if a.re.to_bits() != b.re.to_bits() || a.im.to_bits() != b.im.to_bits() {
                     dirty[slot] |= 1 << row;
                 }
+            }
+            changes += (dirty[slot] ^ before).count_ones() as usize;
+            // Neither the four-band nor the sparse path can ever recover
+            // after observing a 33rd distinct row. No panel is dirty yet.
+            if changes > LIMIT {
+                return false;
             }
         }
         if used == 0 {
@@ -295,10 +339,6 @@ impl Matrix {
         }
         // Only gather when it saves at least one full band. Keep the
         // inner dimension unchanged so every dot product runs in full.
-        let changes = dirty[..used]
-            .iter()
-            .map(|mask| mask.count_ones() as usize)
-            .sum::<usize>();
         let panel = changes.next_multiple_of(STRIP);
         if panel <= LIMIT.min(self.rows / 4) && panel < used * STRIP {
             let mut rows = [0; LIMIT];

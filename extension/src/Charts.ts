@@ -55,6 +55,10 @@ const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
 const icons = {
     axes:'M4 3v17h17 M10 3v17M16 3v17M4 8h17M4 14h17',
+    remember:'M4 3h12l4 4v14H4z M8 3v6h8V3 M8 21v-8h8v8',
+    restore:'M4 11a8 8 0 1 1 2 7M4 5v6h6M12 7v5l3 2',
+    units:'M3 5h18v14H3z M7 5v5M11 5v3M15 5v5M19 5v3',
+    follow:'M3 7h18M3 17h18M12 2v20M9 10l3-3 3 3M9 14l3 3 3-3',
     pin:'M8 3h8l-1 7 4 4H5l4-4zM12 14v7',
     home:'M3 11l9-8 9 8M6 9v11h12V9M10 20v-6h4v6',
     layers:'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
@@ -228,6 +232,9 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
     const frequency=plots.length===3&&plots[0].logX&&plots[1].logX&&plots[2].nyquist&&!plots.some(p=>p.layout)
     const cols=frequency?2:plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
     const cameras=plots.filter(is3D).length
+    const linkable=plots.filter(p=>!is3D(p)&&!p.nyquist&&!p.polar&&
+        !['heatmap','imagesc','contour','scatter','quiver','histogram'].includes(p.kind)&&
+        (p.omega||p.logX||p.x.length<=20000)).length
     const panels=plots.map((p,i)=>{
         const slot=plots.length>1?p.layout?.[2]:undefined
         const pos=frequency?(i===2?'grid-row:1/3;grid-column:2':`grid-row:${i+1};grid-column:1`):slot ? `grid-row:${Math.ceil(slot/cols)};grid-column:${1+(slot-1)%cols}` : 'grid-column:1/-1'
@@ -249,21 +256,26 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         <button data-view="yz" aria-pressed="false" title="Côté">YZ</button>
         ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
         ${p.kind==='surf'||p.kind==='mesh'?button('mesh','Mode filaire','Maillage','aria-pressed="'+(p.kind==='mesh')+'"'):''}
+        ${button('pin','Fixer un point 3D (Entrée)','Repère','aria-pressed="false"')}
+        ${button('remember','Mémoriser le cadrage de cette figure','')}
+        ${button('restore','Rappeler le cadrage mémorisé','','disabled')}
         <span class="angles"></span></div>`:!raster&&(p.omega||p.logX||p.x.length<=20000)?`<div class="axis-tools" role="group" aria-label="Échelle et mesures">
         ${button('home','Rétablir les limites (0)')}${button('in','Zoom avant (+)')}${button('out','Zoom arrière (−)')}
         ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
-        ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}<span class="factor">100 %</span></div>`:''}
+        ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}${button('units','Unités de lecture (sans conversion)','','aria-expanded="false"')}
+        <span class="factor">100 %</span></div>
+        <div class="units" hidden><label>X <input maxlength="12" placeholder="s"></label><label>Y <input maxlength="12" placeholder="V"></label><small>Libellés seuls</small></div>`:''}
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
     })
     const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''
     return `<main class="figures">
     <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
-    <div class="actions">${controls}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
+    <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
     ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
     <aside id="help" hidden><strong>Commandes 3D</strong>
     <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
-    <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survoler un point</dd>
+    <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survol ou [ et ] pour parcourir, Entrée pour fixer A, Échap pour effacer</dd><dt>Cadrage</dt><dd>Mémoriser puis rappeler une vue depuis la barre des axes</dd>
     <dt>Réinitialiser</dt><dd>Double-clic ou 0</dd>${cameras>1?'<dt>Synchroniser</dt><dd>Lier les caméras 3D</dd>':''}</dl></aside></div>
     ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
     <div class="gallery" style="--cols:${cols};--rows:${frequency?2:Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
@@ -392,6 +404,11 @@ export function diagrams(systems:System[],editing=false) {
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
     <div class="actions"><button id="stats" aria-pressed="false" aria-controls="statistics">Statistiques</button><button id="night" aria-pressed="false">Fond noir</button><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
+    <div id="compare-bar">
+    <button id="keep-run" aria-pressed="false" title="Conserver ce résultat pour le comparer au prochain calcul">Garder la référence</button>
+    <span id="comparison" role="status"></span>
+    <label>Temps <select id="time-unit"><option value="1">s</option><option value="1000">ms</option><option value="1000000">µs</option></select></label>
+    </div>
     <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>

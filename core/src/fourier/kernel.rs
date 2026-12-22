@@ -6,6 +6,7 @@ pub(super) struct Plan {
     pub(super) fft: Arc<dyn Fft<f64>>,
     pub(super) inverse: bool,
     pub(super) scratch: Vec<Z>,
+    inplace_len: usize,
     twiddles: Vec<Z>,
     pub(super) lane: Vec<Z>,
 }
@@ -18,18 +19,26 @@ impl Plan {
         } else {
             planner.plan_fft_forward(n)
         };
-        let scratch = vec![Z::default(); fft.get_inplace_scratch_len()];
+        let inplace_len = fft.get_inplace_scratch_len();
         Self {
             fft,
             inverse,
-            scratch,
+            scratch: Vec::new(),
+            inplace_len,
             twiddles: Vec::new(),
             lane: Vec::new(),
         }
     }
 
     pub(super) fn run(&mut self, data: &mut [Z]) {
+        self.prepare_inplace();
         self.fft.process_with_scratch(data, &mut self.scratch);
+    }
+
+    pub(super) fn prepare_inplace(&mut self) {
+        if self.scratch.len() < self.inplace_len {
+            self.scratch.resize(self.inplace_len, Z::default());
+        }
     }
 
     pub(super) fn read_into(&mut self, src: &[Z], dst: &mut [Z]) {
@@ -77,6 +86,22 @@ pub(super) fn finish_real(plan: &mut Plan, dst: &mut [Z]) {
     }
 }
 
+// Until the Hermitian mirror is formed, the back half of a private
+// destination has no live bins. RustFFT accepts arbitrary scratch content.
+pub(super) fn finish_real_reusing(plan: &mut Plan, dst: &mut [Z]) {
+    let half = dst.len() / 2;
+    if plan.inplace_len > half {
+        return finish_real(plan, dst);
+    }
+    let (positive, negative) = dst.split_at_mut(half);
+    plan.fft
+        .process_with_scratch(positive, &mut negative[..plan.inplace_len]);
+    negative[0] = unpack(plan, positive);
+    for (dst, src) in negative[1..].iter_mut().zip(positive[1..].iter().rev()) {
+        *dst = src.conj();
+    }
+}
+
 // The WASM worker already uses RustFFT's fixed-width SIMD kernels.
 // Keep the two components of a complex pair in one register during unpacking.
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -114,6 +139,11 @@ fn recombine(x: &mut Z, y: &mut Z, w: Z) {
 // Work only on the independent half-spectrum, returning the Nyquist bin.
 // Combining symmetric pairs in disjoint slices avoids scattered mirror writes.
 pub(super) fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
+    plan.run(data);
+    unpack(plan, data)
+}
+
+fn unpack(plan: &mut Plan, data: &mut [Z]) -> Z {
     let half = data.len();
     let pairs = (half - 1) / 2;
     if plan.twiddles.is_empty() {
@@ -124,7 +154,6 @@ pub(super) fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
             })
             .collect();
     }
-    plan.run(data);
     let dc = data[0];
     data[0] = Z::from(dc.re + dc.im);
     let (a, b) = data[1..].split_at_mut(pairs);

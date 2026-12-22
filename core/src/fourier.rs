@@ -75,6 +75,9 @@ fn real_fft(data: &mut [Z], mirror: bool) {
     for j in 0..half {
         data[j] = Z::new(data[j * 2].re, data[j * 2 + 1].re);
     }
+    if mirror && data.len() >= 4096 {
+        return with_plan(half, false, |plan| kernel::finish_real_reusing(plan, data));
+    }
     let (positive, negative) = data.split_at_mut(half);
     with_plan(half, false, |plan| negative[0] = packed(plan, positive));
     if mirror {
@@ -140,6 +143,7 @@ fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
         if stride == 1 {
             plan.batch(data);
         } else {
+            plan.prepare_inplace();
             // The lane is overwritten in full before every invocation.
             // Reuse it for strided transforms on the same thread.
             // Gather neighbouring rows together. Each complete group
@@ -287,10 +291,16 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     let immutable = (n.is_power_of_two()
         && (n >= 1024 || (cfg!(target_arch = "x86_64") && n >= 512)))
         || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
+    let fresh_large = spare.is_none() && n >= 4096;
     let mut out = match spare {
-        Some(m) if m.data.len() == n && !m.data.shared() => m,
+        Some(mut m) if (n..=32768).contains(&m.data.capacity()) && !m.data.shared() => {
+            // Shrink or extend within an existing allocation only. A
+            // longer output must overwrite every bin before being exposed.
+            m.data.resize(n, Z::default());
+            m
+        }
         // Without a spare, pack directly into a growing vector as before.
-        _ if direct_even && !input.complex() => return None,
+        _ if direct_even && !fresh_large && !input.complex() => return None,
         _ => Matrix {
             rows: input.rows,
             cols: input.cols,
@@ -306,7 +316,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     if direct_even && n >= 4096 {
         if kernel::pack_real(&input.data, &mut out.data[..n / 2]) {
             with_plan(n / 2, false, |plan| {
-                kernel::finish_real(plan, &mut out.data)
+                kernel::finish_real_reusing(plan, &mut out.data)
             });
             return Some(out);
         }
@@ -491,6 +501,32 @@ mod tests {
         for (i, (x, y)) in a.iter().zip(b).enumerate() {
             assert_eq!(x.re.to_bits(), y.re.to_bits(), "real bin {i}");
             assert_eq!(x.im.to_bits(), y.im.to_bits(), "imaginary bin {i}");
+        }
+    }
+
+    #[test]
+    fn private_half_spectrum_replaces_plan_scratch_without_changing_bins() {
+        for n in [4096, 4102, 8192, 16384] {
+            let mut a = Plan::new(n / 2, false);
+            let mut b = Plan::new(n / 2, false);
+            let mut input: Vec<Z> = (0..n).map(|i| Z::from((i as f64 / 31.).cos())).collect();
+            let mut reference = vec![Z::default(); n];
+            let mut test = vec![Z::new(f64::NAN, f64::INFINITY); n];
+            for j in [0, 1, n - 1] {
+                input[j].re += 1.;
+                assert!(kernel::pack_real(&input, &mut test[..n / 2]));
+                reference[..n / 2].copy_from_slice(&test[..n / 2]);
+                kernel::finish_real(&mut a, &mut reference);
+                kernel::finish_real_reusing(&mut b, &mut test);
+                identical(&reference, &test);
+                if b.fft.get_inplace_scratch_len() <= n / 2 {
+                    assert_eq!(b.scratch.capacity(), 0);
+                }
+            }
+            // A later generic in-place call still obtains its full scratch.
+            a.run(&mut reference[..n / 2]);
+            b.run(&mut test[..n / 2]);
+            identical(&reference, &test);
         }
     }
 
