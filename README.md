@@ -12,6 +12,16 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.59.0 · Comparer des courbes et des simulations
+
+Exécutez [compare059.m](examples/compare059.m) et activez **Curseur X** pour suivre le déplacement et la vitesse au même instant. Sur une surface, fixez un sommet avec Entrée et faites pivoter la vue pour mesurer les écarts en X, Y et Z. Dans l’oscilloscope, gardez la première simulation comme référence et relancez le calcul avec un autre solveur sur la même grille temporelle.
+
+[Guide 0.59](docs/version-059.md) · [Matrices creuses MAT v7.3](docs/donnees-059.md) · [Simulation](docs/simulation-059.md) · [Calcul](docs/calcul-059.md)
+
+[Télécharger les six éditions depuis GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51082092226) · [SHA-256 et résultats](docs/performances-059.md) · [Banc interactif à télécharger](docs/performances-059.html) · [Comparaison des extensions](docs/comparatif-059.md) · [Architecture](docs/architecture-059.md)
+
+Les [références MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51082092257) couvrent ici 412 cas ainsi que 22 tableaux de simulation complémentaires. La version 0.59.0 se distribue en VSIX. Le lien Marketplace mène à la version publiée précédemment.
+
 ## Version 0.58.0 · Mesurer sur les figures
 
 Dans une courbe, cliquez sur un point puis survolez le suivant pour lire ΔX et ΔY. En 3D, basculez entre surface et maillage ou alignez la vue sur un plan. Dans l’oscilloscope, zoomez sur un transitoire et affichez les statistiques des échantillons visibles.

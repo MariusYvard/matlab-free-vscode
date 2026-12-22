@@ -1,9 +1,14 @@
-# Compatibilité de MATLAB Free 0.58.0
+# Compatibilité de MATLAB Free 0.59.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Figures 0.59 | Curseur lié aux échantillons de courbes compatibles, unités saisies, repère XYZ et mémorisation du cadrage par figure. | [Guide](version-059.md) |
+| Scope 0.59 | Superposition de deux simulations de même système, voies et instants identiques. Maximum des écarts sur la plage visible. | [Scénario](version-059.md#superposer-les-réponses-de-deux-solveurs) |
+| Données et projets 0.59 | Statistiques directes sur colonnes creuses. Huit exports et navigation statique dans des dossiers de classes. | [Périmètre](donnees-059.md) |
+| Calcul 0.59 | Stockage réduit pour certains produits et FFT réelles. Rejeu borné des sections fermées à affichage terminal simple. | [Architecture](architecture-059.md) et [mesures](performances-059.md) |
+| Simulation 0.59 | Trois horloges, interruptions et deux masses thermiques. Compteurs de pas par API sur le pilote ordinaire. | [Exemples et limites](simulation-059.md) |
 | Figures 0.58 | Mesures sur les courbes éligibles, vues orthographiques et mode filaire des surfaces, statistiques des voies visibles du Scope. | [Guide](version-058.md) |
 | Données et projets 0.58 | Export d’une variable creuse MAT v7.3 vers un nouveau fichier et propriétés de classes résolues statiquement. | [Périmètre](donnees-058.md) |
 | Calcul 0.58 | Mise à jour sélective de 32 lignes ou 16 colonnes sous conditions, préparation des FFT réelles en une passe. | [Mesures](calcul-058.md) |
