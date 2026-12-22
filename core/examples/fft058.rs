@@ -1,5 +1,6 @@
 //! cargo run --release --example fft058 -- 1000 > fft058.csv
 //! cargo run --release --example fft058 -- 1000 scratch > scratch059.csv
+//! cargo run --release --example fft058 -- 1000 mirror > mirror060.csv
 //! No IPC, interpreter, result cache, cross-process clocks or dependencies
 //! beyond the FFT library used by the engine.
 #[allow(dead_code)]
@@ -32,10 +33,11 @@ fn main() {
         .nth(1)
         .map_or(1000, |v| v.parse::<usize>().unwrap());
     assert!((1..=100_000).contains(&count));
-    let scratch = match std::env::args().nth(2).as_deref() {
-        None => false,
-        Some("scratch") => true,
-        _ => panic!("expected optional scratch argument"),
+    let (scratch, mirror) = match std::env::args().nth(2).as_deref() {
+        None => (false, false),
+        Some("scratch") => (true, false),
+        Some("mirror") => (false, true),
+        _ => panic!("expected optional scratch or mirror argument"),
     };
     let extra = if scratch {
         ",a_scratch_bytes,b_scratch_bytes"
@@ -45,7 +47,7 @@ fn main() {
     println!("arch,os,n,kind,pass,first,a_ns,b_ns{extra}");
     for n in [512, 1024, 2048, 4096, 8192, 16384] {
         for real in [true, false] {
-            if scratch && !real {
+            if (scratch || mirror) && !real {
                 continue;
             }
             let mut input: Vec<Z> = (0..n)
@@ -73,6 +75,13 @@ fn main() {
                             finish_real(&mut plan, out);
                         } else {
                             kernel::finish_real_reusing(other, out);
+                        }
+                    } else if mirror {
+                        assert!(pack_real(src, &mut out[..n / 2]));
+                        if j == 0 {
+                            kernel::finish_real_reusing(&mut plan, out);
+                        } else {
+                            kernel::finish_real_fused(&mut plan, out);
                         }
                     } else if real {
                         let pack = if j == 0 { old_pack } else { pack_real };

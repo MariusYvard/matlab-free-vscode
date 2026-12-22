@@ -952,6 +952,33 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    // Keep the entire old value visible while resolving indices and RHS.
+    // Even A([2 1]) = A must read the pre-assignment matrix throughout.
+    fn numeric_update(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        logical: bool,
+    ) -> Result<(Vec<usize>, M)> {
+        let (nr, nc, ix) = self.offsets(rows, cols, false)?;
+        self.expect("=")?;
+        let value = match self.expr(0, false)? {
+            V::Missing if !logical => M::scalar(f64::NAN),
+            v => v.matrix()?,
+        };
+        if value.data.len() != 1
+            && (value.data.len() != ix.len()
+                || (nr > 1 && nc > 1 && (value.rows != nr || value.cols != nc)))
+        {
+            return Err("Dimensions incompatibles pour l’affectation".into());
+        }
+        Ok((ix, value))
+    }
+
+    fn apply_numeric_update(m: &mut M, (ix, value): (Vec<usize>, M)) {
+        m.data.assign(&ix, &value.data, m.logical);
+    }
+
     fn set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
         if depth > 16 {
             return Err("Affectation trop imbriquée".into());
@@ -981,6 +1008,11 @@ impl<'a> Parser<'a> {
             self.expect("(")?
         }
         if !brace {
+            if let V::Num(m) = slot {
+                let update = self.numeric_update(m.rows, m.cols, m.logical)?;
+                Self::apply_numeric_update(m, update);
+                return Ok(());
+            }
             if let V::Tensor(d, m) = slot {
                 let (_, ids) = self.tensor_offsets(d)?;
                 self.expect("=")?;
@@ -991,7 +1023,7 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = slot.shape();
-        let (nr, nc, ix) = self.offsets(r, c, brace)?;
+        let (_, _, ix) = self.offsets(r, c, brace)?;
         match slot {
             V::Strings(_, _, items) if !brace && ix.len() == 1 => {
                 self.expect("=")?;
@@ -1016,28 +1048,6 @@ impl<'a> Parser<'a> {
                 }
                 for (i, v) in ix.into_iter().zip(values) {
                     cells[i] = v
-                }
-                Ok(())
-            }
-            V::Num(m) if !brace => {
-                self.expect("=")?;
-                let value = match self.expr(0, false)? {
-                    V::Missing if !m.logical => M::scalar(f64::NAN),
-                    v => v.matrix()?,
-                };
-                if value.data.len() != 1
-                    && (value.data.len() != ix.len()
-                        || (nr > 1 && nc > 1 && (value.rows != nr || value.cols != nc)))
-                {
-                    return Err("Dimensions incompatibles pour l’affectation".into());
-                }
-                for (i, pos) in ix.into_iter().enumerate() {
-                    let z = value.data[i % value.data.len()];
-                    m.data[pos] = if m.logical {
-                        Z::from((z != Z::default()) as u8 as f64)
-                    } else {
-                        z
-                    }
                 }
                 Ok(())
             }
@@ -1313,16 +1323,30 @@ impl<'a> Parser<'a> {
                     self.multi()?;
                 } else {
                     let id = self.ident()?;
-                    let mut value = if self.peek() == "=" {
-                        V::Empty
+                    if let ("(", Some(V::Num(m))) = (self.peek(), self.vars.get(id)) {
+                        // The interpreter does not assign in expressions. The
+                        // binding survives evaluation, including local calls.
+                        // Only actual aliases should force a COW detachment.
+                        let shape = (m.rows, m.cols, m.logical);
+                        self.next();
+                        let update = self.numeric_update(shape.0, shape.1, shape.2)?;
+                        let Some(V::Num(m)) = self.vars.get_mut(id) else {
+                            return Err("Cible d’affectation incompatible".into());
+                        };
+                        Self::apply_numeric_update(m, update);
                     } else {
-                        self.vars.get(id).cloned().unwrap_or(V::Empty)
-                    };
-                    self.set(&mut value, 0)?;
-                    if self.peek() != ";" {
-                        self.text.push_str(&format!("{id} =\n{}", value.display()))
+                        let mut value = if self.peek() == "=" {
+                            V::Empty
+                        } else {
+                            self.vars.get(id).cloned().unwrap_or(V::Empty)
+                        };
+                        self.set(&mut value, 0)?;
+                        self.vars.insert(id.to_string(), value);
                     }
-                    self.vars.insert(id.to_string(), value);
+                    if self.peek() != ";" {
+                        self.text
+                            .push_str(&format!("{id} =\n{}", self.vars[id].display()))
+                    }
                     check(self.vars)?;
                 }
             } else {

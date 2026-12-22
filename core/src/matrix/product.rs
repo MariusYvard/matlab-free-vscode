@@ -283,14 +283,15 @@ impl Matrix {
         // On later passes only changed strips can invalidate that invariant.
         let certified = packed.is_some();
         let stride = self.rows / STRIP;
-        for (i, (x, y)) in self
-            .data
-            .as_chunks::<STRIP>()
-            .0
-            .iter()
-            .zip(old.data.as_chunks::<STRIP>().0)
-            .enumerate()
-        {
+        let current = self.data.as_chunks::<STRIP>().0;
+        let previous = old.data.as_chunks::<STRIP>().0;
+        // A certified snapshot plus an exhaustive write list lets us
+        // compare only touched strips. Repeated indices are harmless:
+        // the masks below count each changed row exactly once.
+        let edits = self.data.edits_since(&old.data).filter(|_| certified);
+        for index in 0..edits.map_or(current.len(), <[u16]>::len) {
+            let i = edits.map_or(index, |ids| usize::from(ids[index]) / STRIP);
+            let (x, y) = (&current[i], &previous[i]);
             if certified && same_block(x, y) {
                 continue;
             }

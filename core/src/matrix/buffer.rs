@@ -3,8 +3,37 @@
 use super::Z;
 use std::{
     ops::{Deref, DerefMut},
-    sync::Arc,
+    sync::{Arc, OnceLock, Weak},
 };
+
+// Optional evidence for sparse indexed writes to a shared snapshot. A
+// weak reference prevents address reuse without retaining the old vector.
+// Any write that exposes an unrestricted slice discards the evidence.
+const MAX_EDITS: usize = 64;
+
+#[derive(Debug)]
+struct Edits {
+    source: Weak<Dense>,
+    indices: [u16; MAX_EDITS],
+    count: usize,
+}
+
+#[derive(Debug)]
+pub struct Dense {
+    values: Vec<Z>,
+    complex: OnceLock<bool>,
+    edits: Option<Box<Edits>>,
+}
+
+impl Clone for Dense {
+    fn clone(&self) -> Self {
+        Self {
+            values: self.values.clone(),
+            complex: self.complex.clone(),
+            edits: None,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Buffer {
@@ -12,7 +41,7 @@ pub enum Buffer {
     Scalar(Z),
     // Aliases share the classification as well as the coefficients. On a
     // write, detach before invalidating it so snapshots keep their answer.
-    Dense(Arc<(Vec<Z>, std::sync::OnceLock<bool>)>),
+    Dense(Arc<Dense>),
 }
 impl Default for Buffer {
     fn default() -> Self {
@@ -26,10 +55,10 @@ impl Buffer {
     pub fn complex(&self) -> bool {
         match self {
             Self::Scalar(z) => z.im != 0.,
-            Self::Dense(v) => *v.1.get_or_init(|| {
+            Self::Dense(v) => *v.complex.get_or_init(|| {
                 // Check contiguous runs without a data-dependent branch per
                 // coefficient. Both signs of zero classify as real.
-                let (blocks, tail) = v.0.as_chunks::<8>();
+                let (blocks, tail) = v.values.as_chunks::<8>();
                 blocks.iter().any(|chunk| {
                     let bits = chunk.iter().fold(0u64, |acc, z| acc | z.im.to_bits());
                     bits << 1 != 0
@@ -46,17 +75,80 @@ impl Buffer {
     pub fn capacity(&self) -> usize {
         match self {
             Self::Scalar(_) => 1,
-            Self::Dense(v) => v.0.capacity(),
+            Self::Dense(v) => v.values.capacity(),
         }
     }
+    pub(crate) fn edits_since(&self, old: &Self) -> Option<&[u16]> {
+        let (Self::Dense(new), Self::Dense(old)) = (self, old) else {
+            return None;
+        };
+        let edits = new.edits.as_ref()?;
+        // Both allocations are live. Even an expired Weak owns its header
+        // until it is dropped, so no unrelated Arc can match this address.
+        (edits.source.as_ptr() == Arc::as_ptr(old)).then_some(&edits.indices[..edits.count])
+    }
+
+    pub(crate) fn assign(&mut self, positions: &[usize], src: &[Z], logical: bool) {
+        if positions.is_empty() {
+            return;
+        }
+        let dst = match self {
+            Self::Dense(v)
+                if (2048..=65536).contains(&v.values.len()) && positions.len() <= MAX_EDITS =>
+            {
+                let source = (Arc::strong_count(v) > 1).then(|| Arc::downgrade(v));
+                let data = Arc::make_mut(v);
+                // A short real-to-real assignment preserves the previous
+                // classification used by workspace summaries. Removing a
+                // complex sample can change it, even with repeated indices.
+                if data.complex.get() != Some(&false)
+                    || (!logical && src.iter().any(|z| z.im != 0.))
+                {
+                    data.complex.take();
+                }
+                if let Some(source) = source {
+                    data.edits = Some(Box::new(Edits {
+                        source,
+                        indices: [0; MAX_EDITS],
+                        count: 0,
+                    }));
+                }
+                if let Some(edits) = &mut data.edits {
+                    if edits.count + positions.len() <= MAX_EDITS {
+                        for &pos in positions {
+                            edits.indices[edits.count] = pos as u16;
+                            edits.count += 1;
+                        }
+                    } else {
+                        data.edits = None;
+                    }
+                }
+                data.values.as_mut_slice()
+            }
+            _ => self.as_mut_slice(),
+        };
+        for (&pos, &z) in positions.iter().zip(src.iter().cycle()) {
+            dst[pos] = if logical {
+                Z::from((z != Z::default()) as u8 as f64)
+            } else {
+                z
+            }
+        }
+    }
+
     fn growable(&mut self) -> &mut Vec<Z> {
         if let Self::Scalar(z) = self {
-            *self = Self::Dense(Arc::new((vec![*z], Default::default())));
+            *self = Self::Dense(Arc::new(Dense {
+                values: vec![*z],
+                complex: OnceLock::new(),
+                edits: None,
+            }));
         }
         let Self::Dense(v) = self else { unreachable!() };
-        let (values, flag) = Arc::make_mut(v);
-        flag.take();
-        values
+        let data = Arc::make_mut(v);
+        data.complex.take();
+        data.edits = None;
+        &mut data.values
     }
     pub fn resize(&mut self, len: usize, value: Z) {
         if self.len() != len {
@@ -79,7 +171,11 @@ impl From<Vec<Z>> for Buffer {
         if let [z] = values.as_slice() {
             Self::Scalar(*z)
         } else {
-            Self::Dense(Arc::new((values, Default::default())))
+            Self::Dense(Arc::new(Dense {
+                values,
+                complex: OnceLock::new(),
+                edits: None,
+            }))
         }
     }
 }
@@ -93,7 +189,7 @@ impl Deref for Buffer {
     fn deref(&self) -> &Self::Target {
         match self {
             Self::Scalar(z) => std::slice::from_ref(z),
-            Self::Dense(v) => &v.0,
+            Self::Dense(v) => &v.values,
         }
     }
 }
@@ -102,9 +198,10 @@ impl DerefMut for Buffer {
         match self {
             Self::Scalar(z) => std::slice::from_mut(z),
             Self::Dense(v) => {
-                let (values, flag) = Arc::make_mut(v);
-                flag.take();
-                values.as_mut_slice()
+                let data = Arc::make_mut(v);
+                data.complex.take();
+                data.edits = None;
+                data.values.as_mut_slice()
             }
         }
     }
@@ -115,7 +212,7 @@ impl IntoIterator for Buffer {
     fn into_iter(self) -> Self::IntoIter {
         match self {
             Self::Scalar(z) => vec![z],
-            Self::Dense(values) => Arc::unwrap_or_clone(values).0,
+            Self::Dense(values) => Arc::unwrap_or_clone(values).values,
         }
         .into_iter()
     }
@@ -138,6 +235,40 @@ impl<'a> IntoIterator for &'a mut Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn indexed_history_tracks_only_an_exact_live_parent() {
+        let parent = Buffer::from(vec![Z::from(2.); 65536]);
+        let mut a = parent.clone();
+        a.assign(&[65535, 7, 7], &[Z::new(1., -2.)], false);
+        assert_eq!(a.edits_since(&parent).unwrap(), [65535, 7, 7]);
+        assert!(a.complex() && !parent.complex());
+        let address = a.as_ptr();
+        a.assign(&[65535, 7], &[Z::from(3.)], false);
+        assert_eq!(a.as_ptr(), address);
+        assert_eq!(a.edits_since(&parent).unwrap(), [65535, 7, 7, 65535, 7]);
+        assert!(!a.complex());
+        let mut b = a.clone();
+        b.assign(&[4], &[Z::from(-1.)], false);
+        assert_eq!(b.edits_since(&a).unwrap(), [4]);
+        assert!(b.edits_since(&parent).is_none());
+        a[17].im = 2.;
+        assert!(a.edits_since(&parent).is_none());
+        assert!(b.edits_since(&a).is_none());
+        assert!(a.complex() && !b.complex());
+        let mut c = parent.clone();
+        c.assign(&[9; MAX_EDITS], &[Z::from(0.)], false);
+        assert!(matches!(&c, Buffer::Dense(v) if v.complex.get() == Some(&false)));
+        assert_eq!(c.edits_since(&parent).unwrap().len(), MAX_EDITS);
+        c.assign(&[10], &[Z::from(1.)], false);
+        assert!(c.edits_since(&parent).is_none());
+        c.assign(&[11], &[Z::from(0.)], false);
+        assert!(c.edits_since(&parent).is_none());
+        let mut d = parent.clone();
+        d.assign(&[42], &[Z::from(2.)], false);
+        d.truncate(128);
+        assert!(d.edits_since(&parent).is_none());
+    }
+
     #[test]
     fn clone_only_detaches_on_write() {
         let a = Buffer::from(vec![Z::from(2.); 1024]);

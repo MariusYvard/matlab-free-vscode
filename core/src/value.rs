@@ -472,10 +472,10 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("cummin" | "cummax" | "cumsum" | "cumprod", 1..=4) => {
             crate::signal::cumulative::call(name, args)
         }
+        ("interp1", 2..=5) => crate::signal::interpolation::call(args),
         ("conv", 2 | 3)
         | ("xcorr", 1 | 2)
         | ("polyval", 2)
-        | ("interp1", 3 | 4)
         | ("trapz" | "cumtrapz", 1..=3)
         | ("blackman" | "hann" | "hamming" | "rms", 1 | 2)
         | ("tukeywin" | "gausswin" | "blackmanharris", 1 | 2)

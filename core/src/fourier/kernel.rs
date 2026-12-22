@@ -102,6 +102,38 @@ pub(super) fn finish_real_reusing(plan: &mut Plan, dst: &mut [Z]) {
     }
 }
 
+// Each pair gives four output bins. Write the two conjugates while their
+// sources are still in registers. The upper half is dead after the FFT.
+pub(super) fn finish_real_fused(plan: &mut Plan, dst: &mut [Z]) {
+    let half = dst.len() / 2;
+    if plan.inplace_len > half {
+        return finish_real_reusing(plan, dst);
+    }
+    let (positive, negative) = dst.split_at_mut(half);
+    plan.fft
+        .process_with_scratch(positive, &mut negative[..plan.inplace_len]);
+    let dc = positive[0];
+    positive[0] = Z::from(dc.re + dc.im);
+    negative[0] = Z::from(dc.re - dc.im);
+    let pairs = (half - 1) / 2;
+    let (a, b) = positive[1..].split_at_mut(pairs);
+    let (c, d) = negative[1..].split_at_mut(pairs);
+    for (((x, y), (v, u)), w) in a
+        .iter_mut()
+        .zip(b.iter_mut().rev())
+        .zip(c.iter_mut().zip(d.iter_mut().rev()))
+        .zip(twiddles(plan, half))
+    {
+        recombine(x, y, *w);
+        *v = y.conj();
+        *u = x.conj();
+    }
+    if half.is_multiple_of(2) {
+        positive[half / 2].im *= -1.;
+        negative[half / 2] = positive[half / 2].conj();
+    }
+}
+
 // The WASM worker already uses RustFFT's fixed-width SIMD kernels.
 // Keep the two components of a complex pair in one register during unpacking.
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -143,8 +175,7 @@ pub(super) fn packed(plan: &mut Plan, data: &mut [Z]) -> Z {
     unpack(plan, data)
 }
 
-fn unpack(plan: &mut Plan, data: &mut [Z]) -> Z {
-    let half = data.len();
+fn twiddles(plan: &mut Plan, half: usize) -> &[Z] {
     let pairs = (half - 1) / 2;
     if plan.twiddles.is_empty() {
         plan.twiddles = (1..=pairs)
@@ -154,10 +185,20 @@ fn unpack(plan: &mut Plan, data: &mut [Z]) -> Z {
             })
             .collect();
     }
+    &plan.twiddles
+}
+
+fn unpack(plan: &mut Plan, data: &mut [Z]) -> Z {
+    let half = data.len();
+    let pairs = (half - 1) / 2;
     let dc = data[0];
     data[0] = Z::from(dc.re + dc.im);
     let (a, b) = data[1..].split_at_mut(pairs);
-    for ((x, y), w) in a.iter_mut().zip(b.iter_mut().rev()).zip(&plan.twiddles) {
+    for ((x, y), w) in a
+        .iter_mut()
+        .zip(b.iter_mut().rev())
+        .zip(twiddles(plan, half))
+    {
         recombine(x, y, *w);
     }
     if half.is_multiple_of(2) {

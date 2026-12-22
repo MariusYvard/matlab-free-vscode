@@ -39,17 +39,27 @@ struct Trig {
 }
 
 fn same(a: &Matrix, b: &Matrix) -> bool {
-    (a.rows, a.cols, a.logical) == (b.rows, b.cols, b.logical)
-        && (std::ptr::eq(a.data.as_slice(), b.data.as_slice()) || {
-            let (x, xt) = a.data.as_chunks::<8>();
-            let (y, yt) = b.data.as_chunks::<8>();
-            x.iter()
-                .zip(y)
-                .all(|(a, b)| crate::matrix::same_block(a, b))
-                && xt.iter().zip(yt).all(|(a, b)| {
-                    a.re.to_bits() == b.re.to_bits() && a.im.to_bits() == b.im.to_bits()
-                })
-        })
+    if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical) {
+        return false;
+    }
+    if std::ptr::eq(a.data.as_slice(), b.data.as_slice()) {
+        return true;
+    }
+    let equal_bits = |x: &crate::matrix::Z, y: &crate::matrix::Z| {
+        x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
+    };
+    if let Some(edits) = a.data.edits_since(&b.data) {
+        return edits.iter().all(|&index| {
+            let i = usize::from(index);
+            equal_bits(&a.data[i], &b.data[i])
+        });
+    }
+    let (x, xt) = a.data.as_chunks::<8>();
+    let (y, yt) = b.data.as_chunks::<8>();
+    x.iter()
+        .zip(y)
+        .all(|(a, b)| crate::matrix::same_block(a, b))
+        && xt.iter().zip(yt).all(|(x, y)| equal_bits(x, y))
 }
 
 impl Cache {
@@ -280,7 +290,7 @@ impl Cache {
             {
                 let inverse = name == "ifft";
                 if let Some((old_inverse, old, result)) = &self.fft {
-                    if inverse == *old_inverse && same(old, x) {
+                    if inverse == *old_inverse && same(x, old) {
                         return Ok(result.clone());
                     }
                 }
@@ -314,6 +324,74 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_assignments_preserve_rhs_order_and_rollback() {
+        let mut session = crate::Session::default();
+        session.run("x=[1 2 3]; a=x; L=false(1,3);").unwrap();
+        let reply = session.run("x([3 2 1])=x; x(x(2))=f(x(end)); L([1 2 2])=[7 4 0]; x(1)=x(2)+1\nfunction z=f(v),z=v+5;end").unwrap();
+        assert!(reply["text"].as_str().unwrap().starts_with("x =\n"));
+        let values = |s: &crate::Session, id: &str| {
+            s.vars[id]
+                .clone()
+                .matrix()
+                .unwrap()
+                .data
+                .iter()
+                .map(|z| z.re)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values(&session, "a"), [1., 2., 3.]);
+        assert_eq!(values(&session, "x"), [7., 6., 1.]);
+        assert_eq!(values(&session, "L"), [1., 0., 0.]);
+        for invalid in [
+            "x(1)=0; x(2:3)=[1 2 3];",
+            "x(4)=8;",
+            "x(1)=unknown_variable;",
+        ] {
+            assert!(session.run(invalid).is_err());
+            assert_eq!(values(&session, "x"), [7., 6., 1.]);
+        }
+    }
+
+    #[test]
+    fn indexed_assignments_record_all_scattered_rows_and_protect_failed_products() {
+        let mut session = crate::Session::default();
+        let matrix = |s: &crate::Session, key: &str| s.vars[key].clone().matrix().unwrap();
+        session
+            .run(
+                "A=reshape(sin(1:16384),128,128); B=reshape(cos(1:16384),128,128); C=A*B; saved=C;",
+            )
+            .unwrap();
+        let saved = matrix(&session, "C");
+        for count in [1, 24, 32, 24] {
+            let before = matrix(&session, "A");
+            let mut code = String::new();
+            for i in 0..count {
+                let (r, c) = (128 * i / count + 1, (i * 31) % 128 + 1);
+                code += &format!("A({r},{c})=A({r},{c})+1;");
+            }
+            session.run(&(code + "C=A*B;")).unwrap();
+            let a = matrix(&session, "A");
+            assert_eq!(a.data.edits_since(&before.data).unwrap().len(), count);
+            assert!(session.cache.packed_right.is_some());
+            let full = a.binary("*", matrix(&session, "B")).unwrap();
+            assert!(same(&matrix(&session, "C"), &full));
+            assert!(same(&matrix(&session, "saved"), &saved));
+        }
+        assert!(session.run("A(1)=123; C=A*B; A(0)=8;").is_err());
+        session.run("A(end)=0; C=A*B;").unwrap();
+        let full = matrix(&session, "A")
+            .binary("*", matrix(&session, "B"))
+            .unwrap();
+        assert!(same(&matrix(&session, "C"), &full));
+        session.run("A(2)=1i; C=A*B;").unwrap();
+        assert!(session.cache.packed_right.is_none());
+        let full = matrix(&session, "A")
+            .binary("*", matrix(&session, "B"))
+            .unwrap();
+        assert!(same(&matrix(&session, "C"), &full));
+    }
 
     #[test]
     fn long_product_session_bounds_preparations_and_detaches_only_live_aliases() {
@@ -886,5 +964,18 @@ mod tests {
         n.rows = 2;
         n.cols = 1;
         assert!(!same(&m, &n));
+
+        let large = Matrix::new(1, 4096, |_, _| 0.).unwrap();
+        let mut edited = large.clone();
+        edited
+            .data
+            .assign(&[4095], &[crate::matrix::Z::new(0., -0.)], false);
+        assert!(!same(&edited, &large));
+        edited
+            .data
+            .assign(&[4095], &[crate::matrix::Z::from(0.)], false);
+        assert!(same(&edited, &large));
+        edited.data[0].re = -0.;
+        assert!(!same(&edited, &large));
     }
 }

@@ -25,7 +25,7 @@ const signatures: Record<string,string> = {
     asin:'asin(x)',acos:'acos(x)',atan:'atan(x)',asind:'asind(x)',acosd:'acosd(x)',atand:'atand(x)',
     atan2:'atan2(y,x)',atan2d:'atan2d(y,x)',hypot:'hypot(x,y)',
     sinc:'sinc(x)',nextpow2:'nextpow2(x)',mag2db:'mag2db(x)',db2mag:'db2mag(x)',pow2db:'pow2db(x)',db2pow:'db2pow(x)',median:'median(x)',var:'var(x)',
-    conv2:"conv2(A,B,'same')",hilbert:"hilbert(x,n)",conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq)',polyval:'polyval(p,x)',
+    conv2:"conv2(A,B,'same')",hilbert:"hilbert(x,n)",conv:"conv(a,b,'same')",xcorr:'xcorr(x,y)',interp1:'interp1(x,v,xq,method,extrapolation)',ifft2:"ifft2(Y,m,n,'symmetric')",ifftn:"ifftn(Y,sz,'symmetric')",polyval:'polyval(p,x)',
     trapz:'trapz(x,y)',cumtrapz:'cumtrapz(x,y)',movmin:'movmin(x,k,dim)',movmax:'movmax(x,k,dim)',movmean:'movmean(x,k,dim)',movsum:'movsum(x,k,dim)',diff:'diff(x,n,dim)',
     cummin:'cummin(A,dim,direction,nanflag)',cummax:'cummax(A,dim,direction,nanflag)',
     cumsum:'cumsum(A,dim,direction,nanflag)',cumprod:'cumprod(A,dim,direction,nanflag)',

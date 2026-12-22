@@ -1,6 +1,7 @@
 //! Dense vectors and first non-singleton matrix dimension.
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
+pub(crate) mod interpolation;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},
     value::Data as V,
@@ -300,43 +301,6 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                 *v = a.data.iter().fold(Z::default(), |r, c| r * *v + c)
             }
             x
-        }
-        "interp1" => {
-            vector(&a)?;
-            let grid = a.real_data()?;
-            let samples = args.remove(0).matrix()?;
-            vector(&samples)?;
-            let mut query = args.remove(0).matrix()?;
-            if samples.data.len() != n
-                || n < 2
-                || grid.iter().any(|v| !v.is_finite())
-                || grid.windows(2).any(|p| p[0] >= p[1])
-            {
-                return Err("Abscisses strictement croissantes attendues".into());
-            }
-            let method = args.first().map(V::text).transpose()?.unwrap_or("linear");
-            if !matches!(method, "linear" | "nearest") {
-                return Err("Interpolation linear ou nearest attendue".into());
-            }
-            query.logical = false;
-            if query.complex() {
-                return Err("Requête réelle attendue".into());
-            }
-            for z in &mut query.data {
-                let x = z.re;
-                if !(grid[0]..=grid[n - 1]).contains(&x) {
-                    *z = Z::from(f64::NAN);
-                    continue;
-                }
-                let i = grid.partition_point(|p| *p <= x).min(n - 1);
-                let f = (x - grid[i - 1]) / (grid[i] - grid[i - 1]);
-                *z = if method == "nearest" {
-                    samples.data[i - usize::from(f < 0.5)]
-                } else {
-                    samples.data[i - 1] * (1. - f) + samples.data[i] * f
-                }
-            }
-            query
         }
         _ => {
             let grid = if !args.is_empty() && matches!(name, "trapz" | "cumtrapz") {

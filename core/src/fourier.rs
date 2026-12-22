@@ -76,7 +76,7 @@ fn real_fft(data: &mut [Z], mirror: bool) {
         data[j] = Z::new(data[j * 2].re, data[j * 2 + 1].re);
     }
     if mirror && data.len() >= 4096 {
-        return with_plan(half, false, |plan| kernel::finish_real_reusing(plan, data));
+        return with_plan(half, false, |plan| kernel::finish_real_fused(plan, data));
     }
     let (positive, negative) = data.split_at_mut(half);
     with_plan(half, false, |plan| negative[0] = packed(plan, positive));
@@ -259,6 +259,37 @@ fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
     }
 }
 
+// Conjugation reverses the complete frequency tuple in one operation.
+// Choose the positive half of the first non-DC, non-Nyquist coordinate
+// in column-major order. Self-conjugate bins have no imaginary component.
+// For ifft2 every extra dimension indexes independent pages.
+fn mirror_nd(data: &mut [Z], shape: &[usize]) {
+    let size = shape.iter().product();
+    for page in data.chunks_exact_mut(size) {
+        for i in 0..size {
+            let mut index = i;
+            let mut stride = 1;
+            let mut partner = 0;
+            let mut positive = None;
+            for &n in shape {
+                let k = index % n;
+                let opposite = if k == 0 { 0 } else { n - k };
+                if positive.is_none() && k != opposite {
+                    positive = Some(k < opposite);
+                }
+                partner += stride * opposite;
+                stride *= n;
+                index /= n;
+            }
+            match positive {
+                Some(true) => page[partner] = page[i].conj(),
+                Some(false) => {}
+                None => page[i].im = 0.,
+            }
+        }
+    }
+}
+
 // RustFFT writes all output bins. A reusable plan owns its scratch even
 // when alternating real, complex and inverse transforms.
 fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
@@ -316,7 +347,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     if direct_even && n >= 4096 {
         if kernel::pack_real(&input.data, &mut out.data[..n / 2]) {
             with_plan(n / 2, false, |plan| {
-                kernel::finish_real_reusing(plan, &mut out.data)
+                kernel::finish_real_fused(plan, &mut out.data)
             });
             return Some(out);
         }
@@ -360,11 +391,17 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
         _ => return Err("Tableau numérique attendu".into()),
     };
     let inverse = name.starts_with('i');
-    let symmetric = if name == "ifft" && matches!(args.last(), Some(Data::Text(_))) {
+    let symmetric = if matches!(name, "ifft" | "ifft2" | "ifftn")
+        && matches!(args.last(), Some(Data::Text(_) | Data::Strings(1, 1, _)))
+    {
         match args.pop().unwrap().text()?.to_ascii_lowercase().as_str() {
             "symmetric" => true,
             "nonsymmetric" => false,
-            _ => return Err("Option ifft attendue · symmetric ou nonsymmetric".into()),
+            _ => {
+                return Err(format!(
+                    "Option {name} attendue · symmetric ou nonsymmetric"
+                ))
+            }
         }
     } else {
         false
@@ -447,10 +484,15 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
         }
     }
-    for d in axes {
-        if symmetric {
+    if symmetric {
+        if axes.len() == 1 {
+            let d = axes.start;
             mirror_spectrum(&mut m.data, dims[..d].iter().product(), dims[d]);
+        } else {
+            mirror_nd(&mut m.data, &dims[axes.clone()]);
         }
+    }
+    for d in axes {
         let n = dims[d];
         // AArch64: retain the in-place NEON plan for individual odd lanes.
         // For small contiguous batches use a single read-only plan call.
@@ -501,6 +543,34 @@ mod tests {
         for (i, (x, y)) in a.iter().zip(b).enumerate() {
             assert_eq!(x.re.to_bits(), y.re.to_bits(), "real bin {i}");
             assert_eq!(x.im.to_bits(), y.im.to_bits(), "imaginary bin {i}");
+        }
+    }
+
+    #[test]
+    fn fused_mirror_overwrites_every_bin_and_keeps_signed_zeros() {
+        for n in [4096, 4098, 4102, 8192, 16384, 32768] {
+            let mut plan = Plan::new(n / 2, false);
+            let mut input = vec![Z::new(0., -0.); n];
+            for passage in 0..3 {
+                match passage {
+                    0 => input[n / 2].re = -1.,
+                    1 => input[n - 1].re = 2.,
+                    _ => {
+                        for (i, z) in input.iter_mut().enumerate() {
+                            z.re = (i as f64 / 23.).sin();
+                        }
+                    }
+                }
+                let mut reference = vec![Z::new(f64::NAN, f64::INFINITY); n];
+                assert!(kernel::pack_real(&input, &mut reference[..n / 2]));
+                let mut fused = reference.clone();
+                kernel::finish_real_reusing(&mut plan, &mut reference);
+                kernel::finish_real_fused(&mut plan, &mut fused);
+                identical(&reference, &fused);
+                if plan.fft.get_inplace_scratch_len() <= n / 2 {
+                    assert_eq!(plan.scratch.capacity(), 0);
+                }
+            }
         }
     }
 
@@ -745,6 +815,59 @@ mod tests {
         }
         PLANS.with_borrow(|p| assert_eq!(p.len(), 4));
     }
+    #[test]
+    fn symmetric_inverse_reflects_frequency_tuples_and_keeps_pages_independent() {
+        let mut data = vec![Z::default(); 5 * 4 * 3 * 2];
+        let at = |i, j, k, page| i + 5 * (j + 4 * (k + 3 * page));
+        for page in [0usize, 1] {
+            data[at(1, 3, 2, page)] = Z::new(1. + page as f64, 4.);
+            data[at(4, 1, 1, page)] = Z::new(-8., -3.);
+            data[at(0, 2, 1, page)] = Z::new(5., 7.);
+            data[at(0, 2, 0, page)] = Z::new(6., 9.);
+        }
+        mirror_nd(&mut data, &[5, 4, 3]);
+        for page in [0usize, 1] {
+            assert_eq!(data[at(4, 1, 1, page)], Z::new(1. + page as f64, -4.));
+            assert_eq!(data[at(0, 2, 2, page)], Z::new(5., -7.));
+            assert_eq!(data[at(0, 2, 0, page)], Z::from(6.));
+        }
+    }
+
+    #[test]
+    fn inverse_modes_accept_sizes_and_reject_invalid_signatures() {
+        let mut s = crate::Session::default();
+        s.run("A=reshape(sin(1:60),5,4,3); B=ifft2(fft2(A),5,4,'symmetric'); C=ifftn(fftn(A),[5 4 3],\"symmetric\"); D=ifft2([12 0;0 0],3,4,'symmetric');").unwrap();
+        let Data::Tensor(_, input) = &s.vars["A"] else {
+            panic!()
+        };
+        for key in ["B", "C"] {
+            let Data::Tensor(dims, result) = &s.vars[key] else {
+                panic!()
+            };
+            assert_eq!(dims, &[5, 4, 3]);
+            assert!(!result.complex());
+            for (x, y) in input.data.iter().zip(&result.data) {
+                assert!((*x - *y).norm() < 1e-12);
+            }
+        }
+        let Data::Num(resized) = &s.vars["D"] else {
+            panic!()
+        };
+        assert_eq!((resized.rows, resized.cols), (3, 4));
+        assert!(resized.data.iter().all(|z| *z == Z::from(1.)));
+        for code in [
+            "ifft2(A,'other')",
+            "ifftn(A,[5 4 3],'invalid')",
+            "fft2(A,'symmetric')",
+            "ifft2(A,4,'symmetric')",
+            "ifftn(A,[3 4],'symmetric')",
+            "ifft2(A,0,3,'symmetric')",
+            "ifftn(A,[1000 1000 2],'symmetric')",
+        ] {
+            assert!(s.run(code).is_err(), "{code}");
+        }
+    }
+
     #[test]
     fn nd_axes_resize_and_inverse() {
         let v = Data::shaped(

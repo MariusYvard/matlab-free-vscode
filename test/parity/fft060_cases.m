@@ -1,0 +1,14 @@
+row060=ifft(fft(1:11),"symmetric");
+plane060=reshape(sin(1:20),5,4);
+spectrum060=fft2(plane060);
+spectrum060(1,1)=spectrum060(1,1)+1e-14i;
+image060=ifft2(spectrum060,'symmetric');
+padded060=ifft2([12 0;0 0],3,4,'symmetric');
+cube060=reshape(cos(1:60),5,4,3);
+pages060=ifft2(fft2(cube060),5,4,"symmetric");
+volume060=ifftn(fftn(cube060),'symmetric');
+resized060=ifftn(fftn(cube060,[4 3 6]),[4 3 6],"symmetric");
+singleton060=ifftn(fftn(reshape(1:15,1,5,3)),'symmetric');
+mixed060=reshape((1:60)+1i*(60:-1:1),5,4,3);
+rawPages060=ifft2(mixed060,4,7,'nonsymmetric');
+rawVolume060=ifftn(mixed060,[3 6 4],"nonsymmetric");
