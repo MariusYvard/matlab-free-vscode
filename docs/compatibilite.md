@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.57.0
+# Compatibilité de MATLAB Free 0.58.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Figures 0.58 | Mesures sur les courbes éligibles, vues orthographiques et mode filaire des surfaces, statistiques des voies visibles du Scope. | [Guide](version-058.md) |
+| Données et projets 0.58 | Export d’une variable creuse MAT v7.3 vers un nouveau fichier et propriétés de classes résolues statiquement. | [Périmètre](donnees-058.md) |
+| Calcul 0.58 | Mise à jour sélective de 32 lignes ou 16 colonnes sous conditions, préparation des FFT réelles en une passe. | [Mesures](calcul-058.md) |
+| Simulation 0.58 | Événements supplémentaires ou ignorés, références RC et RL à tension inversée. | [Exemples](simulation-058.md) |
 | Débogage 0.57 | Modification de doubles réels finis à l’arrêt, trame active, jusqu’à 65 536 cellules. Aucune évaluation de code dans la saisie. | [Parcours](version-057.md) |
 | Calcul 0.57 | Préparation de B réutilisable quand A et B évoluent. FFT de puissances de deux en lecture directe sous conditions. | [Produits et FFT](calcul-057.md) |
 | Données 0.57 | Aperçus bornés de structures v7.3 et de matrices creuses CSC. La plage importée devient dense. | [Formats](donnees-057.md) |

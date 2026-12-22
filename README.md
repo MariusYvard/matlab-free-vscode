@@ -18,6 +18,10 @@ Dans une courbe, cliquez sur un point puis survolez le suivant pour lire ΔX et 
 
 [Guide 0.58](docs/version-058.md) · [Matrices creuses MAT v7.3](docs/donnees-058.md) · [Simulation](docs/simulation-058.md) · [Calcul](docs/calcul-058.md)
 
+[Télécharger les six éditions depuis GitHub Actions](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51058689844) · [SHA-256 et résultats](docs/performances-058.md) · [Banc interactif à télécharger](docs/performances-058.html) · [Comparaison des extensions](docs/comparatif-058.md) · [Architecture](docs/architecture-058.md)
+
+Les [références MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51058692309) couvrent ici 412 cas ainsi que 15 tableaux de simulation complémentaires. La version 0.58.0 se distribue en VSIX. Le lien Marketplace mène à la version publiée précédemment.
+
 ## Version 0.57.0 · Modifier une valeur pendant un arrêt
 
 Dans [debug057.m](examples/debug057.m), posez un point d’arrêt sur la ligne de calcul de `result`. Dans le panneau de débogage, passez `gain` à 10 et la cellule (2,1) de A à −4,5 en saisissant `-4.5`. Après un pas, `result` vaut 5,5. Le fichier source reste inchangé.
