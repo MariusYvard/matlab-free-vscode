@@ -1,3 +1,4 @@
+import {measurements} from './Measurements'
 export type AxesData={x:number[],y:number[],coords:[number,number][],w?:number[],mirror?:boolean,spatial?:boolean,u?:number[],v?:number[],theta?:number[],radius?:number[],edges?:number[],bins?:number[];left:number;right:number;low:number;high:number;logX?:boolean;logY?:boolean}
 const fmt=(x:number)=>String(+x.toPrecision(6))
 
@@ -52,6 +53,46 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
     }
     const gallery=section.closest<HTMLElement>('.figures')!
     const linked=!data.spatial&&!data.mirror&&!data.edges
+    action('exportData').onclick=()=>{
+        const labels=['X'+unit(0),'Y'+unit(1)]
+        if(ref!==undefined)labels.push('ΔX'+unit(0),'ΔY'+unit(1))
+        function* rows(){
+            for(let i=0;i<data.coords.length;i++){
+                for(const sign of data.mirror?[1,-1]:[1]){
+                    if(!at(i,sign<0).every(v=>v>=0&&v<=1))continue
+                    const x=data.x[i],y=sign*data.y[i]
+                    yield ref===undefined?[x,y]:[x,y,x-data.x[ref],y-refSign*data.y[ref]]
+                }
+            }
+        }
+        measurements('courbe',labels,rows())
+    }
+    function publish(){
+        if(!linked||!gallery.classList.contains('linked-axes'))return
+        const dx=(data.right-data.left)/670
+        const start=data.left+(v.x-80)*dx
+        gallery.dispatchEvent(new CustomEvent('limits-x',{detail:{svg,home:v.width===670,start,end:start+v.width*dx,unit:unit(0),log:!!data.logX}}))
+    }
+    if(linked){
+        svg.addEventListener('publish-x',publish,{signal})
+        gallery.addEventListener('limits-x',event=>{
+            const src=(event as CustomEvent).detail
+            if(!src||src.svg===svg||src.unit!==unit(0)||src.log!==!!data.logX)return
+            if(src.home){
+                v.width=670
+                v.x=80
+                redraw()
+                return
+            }
+            const width=data.right-data.left
+            const left=(src.start-data.left)/width,right=(src.end-data.left)/width
+            // No extrapolation or clipping to a different interval.
+            if(!(left>=-1e-10&&right<=1+1e-10&&right-left>=1/64-1e-10))return
+            v.width=Math.min(670,670*(right-left))
+            v.x=80+670*Math.max(0,left)
+            redraw()
+        },{signal})
+    }
     function broadcast(x?:number){
         if(linked&&gallery.classList.contains('linked-x'))
             gallery.dispatchEvent(new CustomEvent('follow-x',{detail:{svg,x,unit:unit(0)}}))
@@ -114,12 +155,12 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         const zoom=670/v.width
         label.hidden=true
         broadcast()
-        svg.classList.toggle('cropped',zoom>1)
+        svg.classList.toggle('cropped',zoom>1||v.height<300)
         factor.textContent=Math.round(zoom*100)+' %'
         positionAnchor()
         parent.style.setProperty('--grid-x',100/Math.max(1,xt.length-1)+'%')
         svg.style.setProperty('--zoom',String(1/zoom))
-        if(zoom===1){
+        if(zoom===1&&v.height===300){
             xt.concat(yt).forEach((el,i)=>{el.textContent=original[i][0];el.style.cssText=original[i][1]})
             return
         }
@@ -137,11 +178,13 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         v.x=Math.max(80,Math.min(750-v.width,left))
         v.y=Math.max(30,Math.min(330-v.height,top))
         redraw()
+        publish()
     }
     function zoom(scale:number,x=.5,y=.5){
         const z=Math.min(64,Math.max(1,670/v.width*scale))
         const px=v.x+x*v.width,py=v.y+y*v.height
-        v.width=670/z;v.height=300/z
+        v.width=670/z
+        if(scale===0||!linked||!gallery.classList.contains('linked-axes'))v.height=300/z
         move(px-x*v.width,py-y*v.height)
     }
     action('in').onclick=()=>zoom(1.5)

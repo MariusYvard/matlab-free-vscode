@@ -377,4 +377,20 @@ div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px 
 #wires .connected:not(:hover,:focus){color:var(--accent)}
 #wires .connected .wire{stroke-width:2.5}
 .models .builder .tile svg{border-radius:2px}
+
+.figures .topbar{min-height:48px;height:auto;flex-wrap:wrap;padding-block:5px}
+.figures .topbar .actions{max-width:100%;flex-wrap:wrap}
+.camera-settings{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12px}
+.camera-settings label{display:flex;gap:5px;align-items:center;flex:1}
+.camera-settings input{min-width:60px;width:100%;accent-color:var(--accent)}
+.camera-settings .degrees{min-width:35px;text-align:right}
+#scope-info{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:5px 12px;color:var(--muted);font-size:12px}
+#peak-reading{font-weight:600;color:var(--accent);overflow-wrap:anywhere}
+#scope-csv{margin-left:auto;gap:6px}
+#scope-csv svg{width:15px;height:15px}
+#scope.residual #range::before{content:"Δ · calcul − référence  /  ";font-weight:600;color:var(--accent)}
+#scope.residual #error-view{color:white;background:#096fa9;border-color:#096fa9}
+#scope.residual #comparison::before{display:none}
+#scope button:focus-visible,.figures button:focus-visible,.camera-settings input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:520px){.topbar button[data-action=linkAxes] span{display:none}.topbar .actions{gap:2px}}
 `

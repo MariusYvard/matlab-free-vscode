@@ -84,7 +84,7 @@ export function studio(select:HTMLSelectElement){
         magnify(Math.min(1,area.clientWidth/Math.max(1,...model.blocks.map(b=>b.x+170)),area.clientHeight/Math.max(1,...model.blocks.map(b=>b.y+130))))
         area.scrollTo(0,0)
     }
-    const reset=setupScope(select,{postMessage(msg){api.postMessage({...msg,stamp,model:root})}},()=>stamp)
+    const reset=setupScope(select,{postMessage(msg){api.postMessage(msg.type==='measurements'?msg:{...msg,stamp,model:root})}},()=>stamp)
     const send=()=>{
         if(locked||sent)return
         sent=stamp

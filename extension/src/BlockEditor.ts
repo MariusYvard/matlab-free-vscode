@@ -1,3 +1,4 @@
+import {saveMeasurements} from './SaveMeasurements'
 import { chooseBlock } from './Addons'
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
@@ -83,6 +84,7 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
             void load()
         })
         const receive=view.onDidReceiveMessage(async msg=>{
+            if(msg?.type==='measurements')return saveMeasurements(msg.content)
             if(msg?.type==='ready'){await load();return}
             if(msg?.type==='save'){await send({type:'saved',ok:await document.save()});return}
             if(msg?.type==='insertModule'){
@@ -111,7 +113,7 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
                     if(!msg.model.blocks.length)throw Error('Ajoutez un bloc pour commencer.')
                     if(!msg.model.blocks.some((b:{kind:string})=>b.kind==='Scope'))throw Error('Ajoutez un oscilloscope et reliez-le à une sortie.')
                     const {systems}=await engine.call('diagram',source)
-                    const report=await engine.traceFrame(JSON.stringify([{...systems[0],solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
+                    const report=await engine.traceFrame(JSON.stringify([{...systems[0],stepCounts:true,solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},duration,step,input]))
                     await send({type:'result',index:0,stamp:msg.stamp,frame:report.buffer})
                 }catch(e){await send({type:'result',index:0,stamp:msg.stamp,error:(e as Error).message})}
                 return

@@ -54,6 +54,9 @@ const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
 const icons = {
+    exportData:'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5',
+    orientation:'M4 7h16M4 17h16M9 4v6M15 14v6',
+    linkAxes:'M3 12h18 M7 8l-4 4 4 4 M17 8l4 4-4 4 M3 4v2 M21 4v2 M3 18v2 M21 18v2',
     axes:'M4 3v17h17 M10 3v17M16 3v17M4 8h17M4 14h17',
     remember:'M4 3h12l4 4v14H4z M8 3v6h8V3 M8 21v-8h8v8',
     restore:'M4 11a8 8 0 1 1 2 7M4 5v6h6M12 7v5l3 2',
@@ -259,10 +262,16 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         ${button('pin','Fixer un point 3D (Entrée)','Repère','aria-pressed="false"')}
         ${button('remember','Mémoriser le cadrage de cette figure','')}
         ${button('restore','Rappeler le cadrage mémorisé','','disabled')}
-        <span class="angles"></span></div>`:!raster&&(p.omega||p.logX||p.x.length<=20000)?`<div class="axis-tools" role="group" aria-label="Échelle et mesures">
+        ${button('orientation','Régler les angles en degrés','Angles','aria-expanded="false"')}
+        ${button('exportData','Exporter le sommet courant et le repère en CSV')}
+        <span class="angles"></span></div>
+        <div class="camera-settings" hidden>
+        <label>Azimut <input type="range" min="-180" max="180" aria-label="Azimut en degrés"><span class="degrees"></span></label>
+        <label>Élévation <input type="range" min="-180" max="180" aria-label="Élévation en degrés"><span class="degrees"></span></label></div>`:!raster&&(p.omega||p.logX||p.x.length<=20000)?`<div class="axis-tools" role="group" aria-label="Échelle et mesures">
         ${button('home','Rétablir les limites (0)')}${button('in','Zoom avant (+)')}${button('out','Zoom arrière (−)')}
         ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
         ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}${button('units','Unités de lecture (sans conversion)','','aria-expanded="false"')}
+        ${button('exportData','Exporter les échantillons visibles en CSV')}
         <span class="factor">100 %</span></div>
         <div class="units" hidden><label>X <input maxlength="12" placeholder="s"></label><label>Y <input maxlength="12" placeholder="V"></label><small>Libellés seuls</small></div>`:''}
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
@@ -271,7 +280,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
     const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''
     return `<main class="figures">
     <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
-    <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
+    <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"')+button('linkAxes','Lier le zoom horizontal des axes compatibles','Axes X','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
     ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
     <aside id="help" hidden><strong>Commandes 3D</strong>
     <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
@@ -403,12 +412,16 @@ export function diagrams(systems:System[],editing=false) {
     <p id="status" role="status">Simulation locale · Pas fixe${editing?' · Cliquez sur un fil pour le déconnecter.':' · Schéma en lecture seule'}</p>
     <section id="scope" hidden>
     <header><span class="mark">${icon('line')}</span><h2>Oscilloscope</h2><small id="range"></small>
-    <div class="actions"><button id="stats" aria-pressed="false" aria-controls="statistics">Statistiques</button><button id="night" aria-pressed="false">Fond noir</button><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
+    <div class="actions"><button id="stack" aria-pressed="false" title="Échelle verticale propre à chaque signal, temps et curseurs communs">Voies séparées</button><button id="stats" aria-pressed="false" aria-controls="statistics">Statistiques</button><button id="night" aria-pressed="false">Fond noir</button><button id="measure" aria-pressed="false" title="Mesurer les écarts entre deux échantillons (M)">Mesurer</button><button id="anchor" hidden>Placer A sur B</button><button id="fit">Tout voir</button><button id="dismiss" aria-label="Fermer l’oscilloscope">×</button></div></header>
     <div id="compare-bar">
     <button id="keep-run" aria-pressed="false" title="Conserver ce résultat pour le comparer au prochain calcul">Garder la référence</button>
+    <button id="error-view" hidden aria-pressed="false" title="Tracer la différence signée entre le calcul et sa référence">Écart seul</button>
+    <button id="peak" hidden title="Aller au plus grand écart absolu visible">Pic |Δ|</button>
     <span id="comparison" role="status"></span>
     <label>Temps <select id="time-unit"><option value="1">s</option><option value="1000">ms</option><option value="1000000">µs</option></select></label>
     </div>
+    <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
+    <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
     <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>

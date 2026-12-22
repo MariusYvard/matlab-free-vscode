@@ -6,6 +6,35 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.60 • only a newly chosen local CSV receives a measurement export',async t=>{
+    const fs=require('node:fs')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-csv-'))
+    t.after(()=>fs.rmSync(dir,{recursive:true}))
+    const target=path.join(dir,'traces.csv')
+    const valid={scheme:'file',path:target,fsPath:target}
+    let selected,written=0
+    const errors=[]
+    const {saveMeasurements}=bundle('SaveMeasurements',{window:{
+        showSaveDialog:async()=>selected,
+        showErrorMessage:m=>errors.push(m),
+        showInformationMessage:()=>written++
+    }})
+    const csv='"Temps (ms)","T (K)"\r\n100,293\r\n'
+    await saveMeasurements(csv)
+    assert.deepEqual(errors,[])
+    for(const bad of [{authority:'share'},{scheme:'other'},{path:'out.m'}]){
+        selected={...valid,...bad}
+        await saveMeasurements(csv)
+    }
+    assert.equal(fs.existsSync(target),false)
+    selected=valid
+    await saveMeasurements(csv)
+    await saveMeasurements('"replacement"')
+    assert.equal(errors.length,4)
+    assert.equal(written,1)
+    assert.equal(fs.readFileSync(target,'utf8'),'\ufeff'+csv)
+})
+
 test('0.59 • replay only a closed final display and return a fresh report on every call',async t=>{
     const {closedDisplay}=bundle('Repeat')
     const vars=[{name:'a'},{name:'b'}]

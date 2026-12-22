@@ -1,8 +1,9 @@
+import {attachExport,measurements} from './Measurements'
 import { decodeTraces } from './Binary'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 type Samples=number[]|Float64Array
 interface Trace {scope:string;port:number;source:string;values:Samples}
-interface Result {method:string;time:Samples;traces:Trace[];states:number}
+interface Result {method:string;time:Samples;traces:Trace[];states:number;stepCounts?:{active:number;idle:number}}
 
 const byId=(id:string)=>document.getElementById(id)!
 const fmt=(n:number)=>String(+n.toPrecision(5))
@@ -10,6 +11,7 @@ const precise=(n:number)=>String(+n.toPrecision(10))
 const colors=['#3278ef','#0cad91','#ee8a31','#ab68e6','#e55470','#039ecb']
 
 export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<string,unknown>):void}=acquireVsCodeApi(),stamp?:()=>number){
+    attachExport(api)
     const status=byId('status'),scope=byId('scope'),run=byId('simulate') as HTMLButtonElement
     const canvas=byId('wave') as HTMLCanvasElement
     const c=canvas.getContext('2d')!
@@ -39,11 +41,19 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     const comparison=byId('comparison')
     const unit=byId('time-unit') as HTMLSelectElement
     const seconds=(value:number,format=precise)=>format(value*Number(unit.value))+' '+unit.selectedOptions[0].text
-    unit.onchange=()=>draw()
+    unit.onchange=()=>{statsKey='';peakKey='';draw()}
     // Hold one decoded result by reference. Never transfer it back to the engine.
     let saved:{data:Result;system:number;stamp?:number}|undefined
     let baseline:Trace[]|undefined
+    const errors=byId('error-view'),peak=byId('peak'),summary=byId('peak-reading')
+    let residuals:Trace[]|undefined
+    let peakIndex=0
     function compare(){
+        rangeKey=''
+        residuals=undefined
+        peakKey=''
+        errors.hidden=peak.hidden=summary.hidden=true
+        errors.setAttribute('aria-pressed','false')
         baseline=undefined
         comparison.dataset.ready='false'
         keep.setAttribute('aria-pressed',String(!!saved))
@@ -67,6 +77,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         comparison.dataset.ready='true'
         comparison.textContent=title+' en tirets · '+current.method+' en trait plein'
         baseline=prior.traces
+        errors.hidden=peak.hidden=summary.hidden=false
     }
     keep.onclick=()=>{
         if(!result)return
@@ -76,8 +87,45 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         draw()
     }
     const hidden=new Set<number>()
+    errors.onclick=()=>{
+        if(!baseline||!result)return
+        const active=errors.getAttribute('aria-pressed')!=='true'
+        if(active&&!residuals){
+            const reference=baseline
+            residuals=result.traces.map((s,j)=>({...s,values:Float64Array.from(s.values,(y,i)=>y-reference[j].values[i])}))
+        }
+        comparison.textContent=active?result.method+' − '+saved!.data.method:'Réf. '+saved!.data.method+' en tirets · '+result.method+' en trait plein'
+        errors.setAttribute('aria-pressed',String(active))
+        statsKey=''
+        draw()
+    }
+    peak.onclick=()=>{
+        if(!baseline)return
+        cursor=peakIndex;fixed=true;draw();canvas.focus({preventScroll:true})
+    }
+    byId('scope-csv').onclick=()=>{
+        if(!result)return
+        const {traces,time,method}=result
+        const headers=['Temps ('+unit.selectedOptions[0].text+')']
+        const columns:Array<(i:number)=>number>=[i=>time[i]*Number(unit.value)]
+        traces.forEach((s,j)=>{
+            if(hidden.has(j))return
+            const name=s.scope+' / '+s.source+' · '+s.port
+            headers.push(name+' ('+method+')')
+            columns.push(i=>s.values[i])
+            const prior=baseline?.[j]
+            if(prior){
+                headers.push(name+' (réf. '+saved!.data.method+')',name+' (écart)')
+                columns.push(i=>prior.values[i],i=>s.values[i]-prior.values[i])
+            }
+        })
+        function* rows(){
+            for(let i=lo;i<=hi;i++)yield columns.map(col=>col(i))
+        }
+        measurements('signaux',headers,rows())
+    }
     const stats=byId('statistics'),statsButton=byId('stats'),night=byId('night')
-    let statsKey=''
+    let statsKey='',peakKey=''
     statsButton.onclick=()=>{
         stats.hidden=!stats.hidden
         statsButton.setAttribute('aria-pressed',String(!stats.hidden))
@@ -88,21 +136,35 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         night.setAttribute('aria-pressed',String(enabled))
         draw()
     }
-    function statistics(traces:Trace[]){
+    function statistics(traces:Trace[],delta:boolean){
         const key=lo+':'+hi+':'+Array.from(hidden).join(',')
-        if(stats.hidden||statsKey===key)return
+        if(statsKey===key)return
+        if(baseline&&result&&peakKey!==key){
+            peakKey=key
+            let largest=-1,label=''
+            peakIndex=lo
+            for(const [j,s] of result.traces.entries()){
+                if(hidden.has(j))continue
+                for(let i=lo;i<=hi;i++){
+                    const gap=Math.abs(s.values[i]-baseline[j].values[i])
+                    if(gap>largest){largest=gap;peakIndex=i;label=s.source}
+                }
+            }
+            summary.textContent='Max |Δ|  '+precise(largest)+' à '+seconds(result.time[peakIndex])+' · '+label
+        }
+        if(stats.hidden)return
         statsKey=key
         const body=stats.querySelector('tbody')!
         body.replaceChildren()
         const count=hi-lo+1
         const head=stats.querySelector('thead tr') as HTMLTableRowElement
         if(head.cells.length>6)head.deleteCell(-1)
-        if(baseline){
+        if(baseline&&!delta){
             const th=document.createElement('th')
             th.textContent='Max |écart réf.|'
             head.append(th)
         }
-        stats.querySelector('caption')!.textContent=count+' échantillons visibles par signal'
+        stats.querySelector('caption')!.textContent=count+(delta?' écarts visibles par signal · calcul − référence':' échantillons visibles par signal')
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
             let min=Infinity,max=-Infinity
@@ -121,7 +183,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             row.insertCell().textContent=s.source+' · '+s.port
             for(const v of [min,max,max-min,sum/count*scale,Math.sqrt(squares/count)*scale])
                 row.insertCell().textContent=precise(v)
-            if(baseline){
+            if(baseline&&!delta){
                 let error=0
                 for(let i=lo;i<=hi;i++)error=Math.max(error,Math.abs(s.values[i]-baseline[j].values[i]))
                 row.insertCell().textContent=precise(error)
@@ -141,10 +203,40 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         return t-time[a]<time[b]-t?a:b
     }
+    const stack=byId('stack')
+    stack.onclick=()=>{
+        stack.setAttribute('aria-pressed',String(stack.getAttribute('aria-pressed')!=='true'))
+        draw()
+    }
+    let ranges:{min:number;max:number;index:number}[]=[],rangeKey=''
     function draw(){
         if(!result||scope.hidden||!canvas.clientWidth)return
-        const {traces,time}=result
-        statistics(traces)
+        const {time}=result
+        const delta=errors.getAttribute('aria-pressed')==='true'
+        const traces=delta?residuals!:result.traces
+        const overlay=delta?undefined:baseline
+        scope.classList.toggle('residual',delta)
+        statistics(traces,delta)
+        const count=traces.length-hidden.size
+        const separate=stack.getAttribute('aria-pressed')==='true'&&count>1
+        const height=separate?Math.min(3600,count*164+40)+'px':''
+        if(canvas.style.height!==height)canvas.style.height=height
+        // Cursor motion only changes the readouts. Reuse interval extrema.
+        const key=[separate,delta,lo,hi,...hidden].join(':')
+        if(rangeKey!==key){
+            rangeKey=key
+            ranges=[]
+            traces.forEach((s,j)=>{
+                if(hidden.has(j))return
+                if(separate||!ranges.length)ranges.push({min:Infinity,max:-Infinity,index:separate?j:-1})
+                const r=ranges[ranges.length-1],prior=overlay?.[j].values
+                for(let i=lo;i<=hi;i++){
+                    const value=s.values[i],other=prior?.[i]??value
+                    r.min=Math.min(r.min,value,other)
+                    r.max=Math.max(r.max,value,other)
+                }
+            })
+        }
         const w=canvas.clientWidth,h=canvas.clientHeight
         const d=Math.min(2,4096/Math.max(w,h))
         if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
@@ -154,21 +246,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         c.clearRect(0,0,w,h)
         const ink=getComputedStyle(canvas).color
         const x=(i:number)=>66+(time[i]-time[lo])/(time[hi]-time[lo]||1)*(w-100)
-        let min=Infinity,max=-Infinity
-        traces.forEach((s,j)=>{
-            if(hidden.has(j))return
-            for(let i=lo;i<=hi;i++){
-                min=Math.min(min,s.values[i])
-                max=Math.max(max,s.values[i])
-                if(baseline){
-                    min=Math.min(min,baseline[j].values[i])
-                    max=Math.max(max,baseline[j].values[i])
-                }
-            }
-        })
-        const pad=(max-min)*.08||1
-        min-=pad;max+=pad
-        const y=(v:number)=>h-32-(v-min)/(max-min)*(h-50)
+        const palette=scope.classList.contains('scope-dark')?['#ffde54','#56cbfa','#ff895f','#aee48a','#ed96ff','#d6e0ff']:colors
         const ticks=w<480?2:5
         c.strokeStyle=c.fillStyle=ink
         c.font='11px system-ui';c.textBaseline='middle'
@@ -179,18 +257,36 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             c.globalAlpha=1;c.textAlign='center'
             c.fillText(seconds(time[lo]+(time[hi]-time[lo])*i/ticks,fmt),px,h-13,60)
         }
-        // Use round tick intervals without changing the displayed sample range.
-        const rough=(max-min)/Math.max(3,Math.floor((h-50)/38))
-        const base=10**Math.floor(Math.log10(rough))
-        const spacing=([1,2,2.5,5,10].find(n=>n*base>=rough)??10)*base
-        const first=Math.ceil(min/spacing)
-        for(let i=0;i<24;i++){
-            const value=(first+i)*spacing
-            if(!Number.isFinite(value)||value>max)break
-            const py=y(value)
-            c.globalAlpha=value===0?.45:.16
-            c.beginPath();c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
-            c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(value),59,py,54)
+        const axes=new Map<number,(value:number)=>number>()
+        const gap=separate?25:0
+        const laneHeight=(h-50+gap)/ranges.length-gap
+        for(const [lane,r] of ranges.entries()){
+            const amplitude=Math.max(Math.abs(r.min),Math.abs(r.max))
+            const low=delta?-amplitude:r.min,high=delta?amplitude:r.max
+            const pad=(high-low)*.08||1
+            const min=low-pad,max=high+pad
+            const top=18+lane*(laneHeight+gap)
+            const y=(value:number)=>top+laneHeight-(value-min)/(max-min)*laneHeight
+            axes.set(r.index,y)
+            if(separate){
+                c.fillStyle=palette[r.index%palette.length];c.textAlign='left'
+                c.font='600 11px system-ui'
+                c.fillText((delta?'Δ ':'')+traces[r.index].source+' · '+traces[r.index].port,70,top-9,w-118)
+                c.font='11px system-ui';c.fillStyle=ink
+            }
+            // Use round tick intervals without changing the displayed sample range.
+            const rough=(max-min)/Math.max(3,Math.floor(laneHeight/38))
+            const base=10**Math.floor(Math.log10(rough))
+            const spacing=([1,2,2.5,5,10].find(n=>n*base>=rough)??10)*base
+            const first=Math.ceil(min/spacing)
+            for(let i=0;i<24;i++){
+                const value=(first+i)*spacing
+                if(!Number.isFinite(value)||value>max)break
+                const py=y(value)
+                c.globalAlpha=value===0?.45:.16
+                c.beginPath();c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
+                c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(value),59,py,54)
+            }
         }
         const samples=byId('samples')
         samples.replaceChildren()
@@ -202,15 +298,15 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
-            const palette=scope.classList.contains('scope-dark')?['#ffde54','#56cbfa','#ff895f','#aee48a','#ed96ff','#d6e0ff']:colors
+            const y=axes.get(separate?j:-1)!
             const color=palette[j%palette.length]
             const button=byId('signals').children[j] as HTMLElement|undefined
             if(button)button.style.borderLeftColor=color
             c.strokeStyle=color
-            if(baseline){
+            if(overlay){
                 c.lineWidth=1.6;c.setLineDash([6,4]);c.globalAlpha=.72
                 c.beginPath()
-                for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(baseline[j].values[i]))
+                for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(overlay[j].values[i]))
                 c.stroke()
                 c.globalAlpha=1
             }
@@ -233,10 +329,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
                 diff.textContent='Δy = '+precise(end-start)
                 readout.append(diff)
             }
-            if(baseline){
+            if(delta)readout.prepend('Δ ')
+            if(overlay){
                 const delta=document.createElement('b')
                 delta.className='error-sample'
-                delta.textContent='Écart réf. '+precise(s.values[cursor]-baseline[j].values[cursor])
+                delta.textContent='Écart réf. '+precise(s.values[cursor]-overlay[j].values[cursor])
                 readout.append(delta)
             }
             readout.style.borderColor=color
@@ -272,6 +369,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     }
     function display(data:Result){
         result=data
+        stack.hidden=data.traces.length<2||data.traces.length>22
+        if(stack.hidden)stack.setAttribute('aria-pressed','false')
+        const counts=data.stepCounts,info=byId('step-counts')
+        info.hidden=!counts
+        info.textContent=counts?counts.active+' pas actifs · '+counts.idle+' au repos':''
         compare()
         statsKey=''
         scope.hidden=false
@@ -354,7 +456,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
         result=undefined;scope.hidden=true
         if(saved&&(saved.system!==select.selectedIndex||saved.stamp!==stamp?.()))saved=undefined
-        baseline=undefined
+        baseline=undefined;residuals=undefined
         groups.forEach((g,i)=>g.hidden=i!==select.selectedIndex||!g.childElementCount)
         if(pull)pull.hidden=groups[select.selectedIndex].hidden
         if(store)store.hidden=true

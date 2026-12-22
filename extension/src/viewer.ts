@@ -1,3 +1,4 @@
+import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
 const form=document.querySelector<HTMLFormElement>('#app-form')
@@ -56,7 +57,7 @@ if(mat){
             pager.querySelector('output')!.textContent='…'
             const data=new FormData(pager)
             const origin={id:Number(pager.dataset.page),row:Number(data.get('row'))-1,col:Number(data.get('col'))-1}
-            api.postMessage(mode?{type:'matImport',...origin,mode,dest:data.get('dest'),
+            api.postMessage(mode?{type:'matImport',...origin,mode,dest:data.get('dest'),vector:data.get('vector'),productDest:data.get('productDest'),
                 rows:Number(data.get('rows')),cols:Number(data.get('cols'))}:{type:'matPage',...origin})
         }
         window.addEventListener('message',({data})=>{
@@ -104,6 +105,12 @@ let linked=false
 let lastCamera=home()
 if(figures){
     const byName=(key:string)=>figures.querySelector<HTMLButtonElement>(`[data-action="${key}"]`)
+    const bounds=byName('linkAxes')
+    if(bounds)bounds.onclick=()=>{
+        const active=figures.classList.toggle('linked-axes')
+        bounds.setAttribute('aria-pressed',String(active))
+        if(active)figures.querySelector('svg[data-spectrum]')?.dispatchEvent(new Event('publish-x'))
+    }
     const follow=byName('follow')
     if(follow)follow.onclick=()=>{
         const active=follow.getAttribute('aria-pressed')!=='true'
@@ -521,9 +528,32 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             }
         }
         const angles=host.querySelector<HTMLElement>('.angles')!
+        const orient=host.querySelector<HTMLButtonElement>('[data-action=orientation]')!
+        const drawer=host.querySelector<HTMLElement>('.camera-settings')!
+        const sliders=Array.from(drawer.querySelectorAll('input'))
+        orient.onclick=()=>{
+            drawer.hidden=!drawer.hidden
+            orient.setAttribute('aria-expanded',String(!drawer.hidden))
+            if(!drawer.hidden)sliders[0].focus()
+        }
+        sliders.forEach((s,i)=>s.oninput=()=>{
+            camera[i?'pitch':'yaw']=s.valueAsNumber*Math.PI/180
+            update()
+        })
+        host.querySelector<HTMLButtonElement>('[data-action=exportData]')!.onclick=()=>{
+            const rows=anchorIndex<0?[keyboardPoint]:[anchorIndex,keyboardPoint]
+            measurements('sommets',['Sommet (indice 1)','X','Y','Z','Azimut (°)','Élévation (°)'],
+                rows.map(i=>[i+1,...coordinates(i),camera.yaw*180/Math.PI,camera.pitch*180/Math.PI]))
+        }
         const describe=()=>{
             const yaw=Math.atan2(Math.sin(camera.yaw),Math.cos(camera.yaw))
             const pitch=Math.atan2(Math.sin(camera.pitch),Math.cos(camera.pitch))
+            sliders.forEach((s,i)=>{
+                const value=String(Math.round((i?pitch:yaw)*180/Math.PI))
+                if(s.value!==value)s.value=value
+                s.nextElementSibling!.textContent=value+'°'
+                s.setAttribute('aria-valuetext',value+' degrés')
+            })
             angles.textContent=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
             for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
                 const [a,b]=presets[btn.dataset.view!]
@@ -666,6 +696,7 @@ let views=new AbortController()
 const region=document.getElementById('plot-region')
 if(region){
     const api=acquireVsCodeApi()
+    attachExport(api)
     let revision=-1
     window.addEventListener('message',({data})=>{
         if(data?.type!=='figures'||!Number.isSafeInteger(data.revision)||data.revision<=revision)return

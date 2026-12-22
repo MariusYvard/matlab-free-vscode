@@ -1,3 +1,4 @@
+import {saveMeasurements} from './SaveMeasurements'
 import {inspectLargeMat} from './LargeMat'
 import {handleMatImport,matImportControls} from './MatImport'
 import {additionalSource, specialSource, projectIdentifier, wildcardNames} from './ProjectPath'
@@ -59,6 +60,7 @@ export function showFigures(panel:vscode.WebviewPanel,packet:PlotPacket,file='',
     const state={ready:false,revision:0,packet,file,reconstructed}
     figures.set(panel,state)
     const listener=panel.webview.onDidReceiveMessage(m=>{
+        if(m?.type==='measurements')return saveMeasurements(m.content)
         if(m?.type==='figuresReady'){state.ready=true;send(state)}
     })
     panel.onDidDispose(()=>{listener.dispose();figures.delete(panel)})
@@ -459,6 +461,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 let last:{index:number,report:Uint8Array}|undefined
                 let busy=false
                 const receiver=panel.webview.onDidReceiveMessage(async msg=>{
+                    if(msg?.type==='measurements')return saveMeasurements(msg.content)
                     if(busy||!Number.isInteger(msg?.index)||!systems[msg.index])return
                     if(msg.type==='pullBindings'||msg.type==='storeTraces'){
                         busy=true
@@ -495,7 +498,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                             typeof msg.values[i]==='string'&&msg.values[i].length<=16384:Number.isFinite(msg.values[i])))
                             throw Error('Paramètres numériques attendus')
                         const bindings=Object.fromEntries(names.map((name,i)=>[name,msg.values[i]]))
-                        const report=await solver.traceFrame(JSON.stringify([{...system,bindings,solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},msg.duration,msg.step,msg.input]))
+                        const report=await solver.traceFrame(JSON.stringify([{...system,bindings,stepCounts:true,solver:msg.solver==='stiff'?'stiff':msg.solver==='adaptive'?'adaptive':'fixed'},msg.duration,msg.step,msg.input]))
                         // Keep only the solver's own output. A panel cannot post
                         // replacement samples or variable names to the workspace.
                         last={index,report}
