@@ -283,6 +283,10 @@ body:has(.models) h1 {margin:0 0 15px;overflow-wrap:anywhere}
 .tile span {flex:1}
 #no-block {padding:22px 4px;color:var(--muted);text-align:center}
 #clear-query {margin-top:10px;background:var(--tint);color:var(--accent);padding:6px 12px}
+#block-links {display:grid;gap:6px;width:100%;min-width:0;padding-top:10px;border-top:1px solid var(--line)}
+#block-links h3,#block-links p {margin:0}
+#block-links button {text-align:left;justify-content:flex-start;background:var(--tint);color:var(--ink);padding:6px 8px;min-height:30px;height:auto;white-space:normal;text-wrap:pretty;overflow-wrap:anywhere;font-size:12px}
+#block-links button:is(:hover,:focus-visible) {outline:1px solid var(--accent)}
 @media(max-width:1050px){
  .builder .work {grid-template-columns:210px minmax(0,1fr)}
  .builder.no-library .work {grid-template-columns:minmax(0,1fr)}

@@ -35,11 +35,11 @@ function argumentsOf(text:string,code:string){
 
 // Reserve names used by the generated checks. Each operand is evaluated once.
 // Shape guards must precede equality to avoid MATLAB implicit expansion.
-const reserved=/^(?:assert|class|strcmp|ndims|size|numel|isnumeric|islogical|isfinite|isreal|all|abs|true|false|mfvActual|mfvExpected)$/
+const reserved=/^(?:assert|class|strcmp|ndims|size|numel|length|isnumeric|islogical|isfinite|isreal|all|abs|true|false|mfvActual|mfvExpected)$/
 const scalarChecks:Record<string,string>={GreaterThan:'>',LessThan:'<',GreaterThanOrEqual:'>=',LessThanOrEqual:'<='}
 function check(statement:Statement,receiver:string){
     const {s,text}=statement
-    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|Class|NotEqual|True|False|Size|NumElements|Empty|NotEmpty|Error|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
+    const call=/^(?:([A-Za-z]\w*)\s*\.\s*)?((?:verify|assert)(Equal|Class|NotEqual|True|False|Size|Length|NumElements|Empty|NotEmpty|Error|(?:Greater|Less)Than(?:OrEqual)?))\s*\((.*)\)$/.exec(s)
     if(!call)return
     const start=s.indexOf('(')+1
     const args=argumentsOf(text.slice(start,-1),call[4])
@@ -85,6 +85,12 @@ function check(statement:Statement,receiver:string){
         return 'mfvActual=('+args[0]+'); assert(strcmp(class(mfvActual),'+args[1]+'),'+message+');'
     }
     if(kind==='Size')args[0]='size('+args[0]+')'
+    if(kind==='Length'){
+        // MATLAB length is zero for empty arrays even with nonzero extents.
+        return 'mfvActual=('+args[0]+'); mfvExpected=('+args[1]+'); '+
+            'assert(isnumeric(mfvExpected)); assert(numel(mfvExpected)==1); assert(isreal(mfvExpected)); '+
+            'assert(length(mfvActual)*(numel(mfvActual)>0)==mfvExpected,'+message+');'
+    }
     if(kind==='NumElements')args[0]='numel('+args[0]+')'
     const parts=['mfvActual=('+args[0]+')','mfvExpected=('+args[1]+')']
     const op=scalarChecks[kind]

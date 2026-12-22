@@ -45,6 +45,15 @@ async function check(browser,session,language){
     assert.equal(await page.locator('#matrix tr:last-child td:last-child').innerText(),'240')
     assert.equal(requests,1)
     const cell=page.locator('[data-cell="19,11"]')
+    const jump=async(row,col)=>{
+        await page.locator('#matrix input[type=number]').first().fill(String(row))
+        await page.locator('#matrix input[type=number]').last().fill(String(col))
+        await page.getByRole('button',{name:language==='fr'?'Aller à la cellule':'Go to cell'}).click()
+        await page.locator('[data-cell="'+(row-1)+','+(col-1)+'"]:focus').waitFor()
+    }
+    await jump(2,1)
+    await jump(20,12)
+    assert.equal(requests,1)
     await cell.click()
     await page.fill('#cell-value','2+2')
     await page.press('#cell-value','Enter')

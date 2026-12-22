@@ -16,17 +16,17 @@ export class Native {
     private timer?: NodeJS.Timeout
     private closed = false
 
-    static async open() {
+    static async open(profile=false) {
         if (!MFV_TARGET || MFV_TARGET !== process.platform + '-' + process.arch) return
         const { spawn } = require('node:child_process') as typeof import('node:child_process')
         const exe = join(__dirname, process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker')
-        const pipe = spawn(exe, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
-        const native = new Native(pipe)
+        const pipe = spawn(exe, profile ? ['--profile-v2'] : [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
+        const native = new Native(pipe,profile)
         await native.wait(5000)
         return native
     }
 
-    private constructor(private pipe: Pipe) {
+    private constructor(private pipe: Pipe, private profile: boolean) {
         const stop = () => this.close()
         pipe.on('error', stop).on('exit', stop)
         pipe.stdin.on('error', stop)
@@ -67,10 +67,11 @@ export class Native {
             if (this.offset < dst.length) return
             this.offset = 0
             if (!this.ready) {
-                if (dst.toString() !== 'MFV1') return this.close()
+                if (dst.toString() !== (this.profile?'MFV2':'MFV1')) return this.close()
                 this.ready = true
+                if(this.profile)this.header=Buffer.alloc(12)
             } else if (!this.body) {
-                const size = Math.abs(dst.readInt32LE())
+                const size = Math.abs(dst.readInt32LE(this.profile?8:0))
                 if (!size || size > 256 * 1024 * 1024) return this.close()
                 // Small frames usually arrive in one read. Keep a view until
                 // decoding finishes instead of allocating and copying the body.
@@ -91,7 +92,7 @@ export class Native {
         }
     }
 
-    async request(operation: Operation, input: Uint8Array, compact=false, compactSequence=false) {
+    async request(operation: Operation, input: Uint8Array, compact=false, compactSequence=false, trace?:number[]) {
         if (this.closed) throw Error('Moteur arrêté')
         // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
         const separate = input.length >= 65536
@@ -99,11 +100,13 @@ export class Native {
         frame.writeUInt32LE(operations.indexOf(operation))
         frame.writeUInt32LE(input.length, 4)
         if (!separate) frame.set(input, 8)
+        trace?.push(performance.now())
         const reply = this.wait(8500)
         this.pipe.stdin.write(frame)
         if (separate) this.pipe.stdin.write(input)
         const bytes = await reply
-        if (this.header.readInt32LE() < 0) return { error: bytes.toString() }
+        if(trace && this.profile)trace.push(performance.now(),Number(this.header.readBigUInt64LE())/1e6)
+        if (this.header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}
         if (compact&&scriptText(operation,bytes)) return {result:bytes.toString()}
         if (!binaryReply(operation,bytes)) return { result: JSON.parse(bytes.toString()) }

@@ -12,6 +12,12 @@ A = reshape(1:4194312,524289,8);
 save('complex054.mat','Z','A','-v7.3','-nocompression');
 C={A(1:2,1:3),single(7);logical(1),Z};
 save('cells055.mat','C','-v7.3');
+N = {C,'rpm'};
+T = 'rpm';
+save('nested056.mat','N','T','-v7.3','-nocompression');
+root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+results = runtests(fullfile(root,'examples','tests','testLength056.m'));
+assert(numel(results)==2 && all([results.Passed]));
 clear C
 save('large050.mat','A','-v7.3','-nocompression');
 save('chunks050.mat','A','-v7.3');

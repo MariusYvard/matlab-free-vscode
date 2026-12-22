@@ -1,0 +1,168 @@
+// node test/perf/kernels056.cjs wasm|native extracted055 extracted056 [samples]
+// No worker_threads. Compare complete answer frames outside the timer.
+'use strict'
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const [mode, before, after, count = '40'] = process.argv.slice(2)
+const samples = Number(count)
+assert(['native', 'wasm'].includes(mode) && before && after)
+assert(Number.isSafeInteger(samples) && samples > 0)
+const sha = () => createHash('sha256')
+const warmup = 5
+
+async function open(root) {
+    const dir = path.join(root, 'extension', 'out')
+    const file = path.resolve(dir, mode === 'wasm' ? 'mfv_core.wasm'
+        : process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker')
+    const bytes = fs.readFileSync(file)
+    const hash = sha().update(bytes).digest('hex')
+    if (mode === 'wasm') {
+        const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+        return { hash, close() {}, call(op, payload) {
+            const start = api.reserve(payload.length)
+            new Uint8Array(api.memory.buffer, start, payload.length).set(payload)
+            const n = api.process(op)
+            const out = Buffer.from(api.memory.buffer, api.output(), Math.abs(n))
+            if (n < 0) throw Error(out.toString())
+            return out
+        }}
+    }
+    const child = spawn(file, [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+    const chunks = child.stdout[Symbol.asyncIterator]()
+    let remaining = Buffer.alloc(0)
+    async function read(size) {
+        if (remaining.length >= size) {
+            const result = remaining.subarray(0, size)
+            remaining = remaining.subarray(size)
+            return result
+        }
+        const parts = [remaining]
+        let used = remaining.length
+        while (used < size) {
+            const next = await chunks.next()
+            assert(!next.done, 'Interrupted native frame')
+            const n = Math.min(next.value.length, size - used)
+            parts.push(next.value.subarray(0, n))
+            remaining = next.value.subarray(n)
+            used += n
+        }
+        return parts.length === 2 && !parts[0].length ? parts[1] : Buffer.concat(parts, size)
+    }
+    assert.equal((await read(4)).toString(), 'MFV1')
+    return { hash, close() { child.stdin.end() }, async call(op, payload) {
+        const frame = Buffer.allocUnsafe(8 + payload.length)
+        frame.writeUInt32LE(op)
+        frame.writeUInt32LE(payload.length, 4)
+        payload.copy(frame, 8)
+        child.stdin.write(frame)
+        const n = (await read(4)).readInt32LE()
+        assert(Math.abs(n) <= 32 * 1024 * 1024)
+        const out = await read(Math.abs(n))
+        if (n < 0) throw Error(out.toString())
+        return out
+    }}
+}
+
+function* cases() {
+    // Keep rectangular cases under the 50 million multiply-add limit.
+    for (const n of [16, 32, 64, 96, 128, 192, 256, 384, 512, 1024]) {
+        const k = n > 256 ? 64 : n
+        const m = n > 256 ? 32 : n
+        const setup = `A=reshape(sin(1:${n*k}),${n},${k}); B=reshape(cos(1:${k*m}),${k},${m}); tiny=eye(16);`
+        yield [`shape-${n}x${k}x${m}`, setup, 'A(1,1)=pass; answer=A*B;']
+        if (n !== 128) continue
+        const product = 'answer=A*B;'
+        for (const [label, pos] of [['first', 1], ['middle', 64], ['last', 128]]) {
+            yield ['position-' + label, setup, `A(${pos},${pos})=pass; ` + product]
+        }
+        for (const edits of [1, 3, 4, 8, 12, 16, 24, 32, 48, 64]) {
+            const changes = Array.from({length: edits}, (_, i) =>
+                `A(${1 + Math.floor(n*i/edits)},${1 + (31*i)%k})=pass;`).join('\n')
+            for (const full of [false, true]) {
+                yield [`rows-${edits}-${full ? 'full' : 'auto'}`, setup, changes + '\n' + product, full]
+            }
+        }
+        let seed = 56
+        const random = () => 1 + ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 25)
+        const scattered = Array.from({length: 11}, () => `A(${random()},${random()})=pass;`).join('\n')
+        yield ['seed-56', setup, scattered + '\n' + product]
+        yield ['column', setup, 'B(1,1)=pass; ' + product]
+        const columns = 'B(1,1)=pass; B(64,64)=-pass; B(128,128)=pass; '
+        yield ['columns', setup, columns + product]
+        yield ['both', setup, 'A(1,1)=pass; A(64,64)=pass; A(128,128)=pass; ' + columns + product]
+        yield ['dense', setup, 'A=A+1; B=B-1; ' + product]
+    }
+    for (const n of [315, 512, 997, 1000, 1024, 1025, 2048, 4096]) {
+        for (const complex of [false, true]) {
+            const setup = `t=0:${n-1}; x=sin(t/31)${complex ? '+1i*cos(t/17)' : ''};`
+            yield [`fft-${n}-${complex ? 'complex' : 'real'}`, setup, 'x(1)=pass; answer=fft(x);']
+        }
+    }
+    // Keep a second live snapshot through the next assignment to prevent
+    // recycling. Publish both runs with the same bookkeeping instructions.
+    for (const n of [997, 2048]) {
+        const setup = `x=sin(1:${n}); answer=fft(x); keep=answer; saved=answer;`
+        for (const hold of [false, true]) {
+            yield [`spare-${n}-${hold ? 'held' : 'free'}`, setup,
+                `saved=${hold ? 'answer' : 'keep'}; x(1)=pass; answer=fft(x);`]
+        }
+    }
+    for (const dim of [1, 2]) {
+        yield ['axis-' + dim, 'x=reshape(sin(1:16384),64,256);', `x(1,1)=pass; answer=fft(x,[],${dim});`]
+    }
+}
+
+function summarize(raw) {
+    const sorted = raw.slice().sort((x, y) => x - y)
+    const pct = q => {
+        const pos = q * (sorted.length - 1), i = Math.floor(pos)
+        return sorted[i] + (sorted[Math.ceil(pos)] - sorted[i]) * (pos - i)
+    }
+    return { p50: pct(.5), p90: pct(.9), p95: pct(.95), p99: pct(.99), max: sorted.at(-1), raw }
+}
+
+async function main() {
+    const engines = []
+    try {
+        for (const root of [before, after]) engines.push(await open(root))
+        const results = { mode, samples, warmup, node: process.version,
+            cpu: os.cpus()[0].model, os: os.platform(), arch: os.arch(), release: os.release(),
+            sha256: engines.map(e => e.hash), cases: {} }
+        for (const [name, setup, code, force] of cases()) {
+            const digest = sha(), times = [[], []]
+            for (const e of engines) await e.call(0, Buffer.from(setup))
+            for (let i = 0; i < warmup + samples; i++) {
+                const input = Buffer.from(`pass=${i+1};\n${code}`)
+                const frames = []
+                for (const j of i % 2 ? [1, 0] : [0, 1]) {
+                    // Evict the one-entry product cache outside the measurement.
+                    if (force) await engines[j].call(0, Buffer.from('dummy=tiny*tiny;'))
+                    const start = performance.now()
+                    await engines[j].call(0, input)
+                    const ms = performance.now() - start
+                    if (i >= warmup) times[j].push(ms)
+                    frames[j] = await engines[j].call(30, Buffer.from('answer'))
+                }
+                assert(frames[0].length > 100 && frames[0].equals(frames[1]), `${name} #${i}`)
+                assert.equal(frames[0].toString('ascii', 0, 4), 'MFM1')
+                const cells = frames[0].readUInt32LE(4) * frames[0].readUInt32LE(8)
+                assert.equal(frames[0].length, 80 + cells * 8 * frames[0].readUInt32LE(12))
+                for (let k = 80; k < frames[0].length; k += 8) {
+                    if (!Number.isFinite(frames[0].readDoubleLE(k))) throw Error(`${name} #${i} nonfinite @${k}`)
+                }
+                digest.update(frames[0])
+            }
+            results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
+            if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
+            if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
+        }
+        console.log(JSON.stringify(results))
+    } finally {
+        for (const e of engines) e.close()
+    }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

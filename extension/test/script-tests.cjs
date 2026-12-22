@@ -409,6 +409,19 @@ test('Test Explorer • distinguishes double-quoted string from char',async t=>{
     assert.deepEqual(f.events.filter(e=>e[0]==='failed').map(e=>e[1]),['testSuite.m › testWrong'])
 })
 
+test('Test Explorer • distinguishes length from element count and rejects invalid expectations',async t=>{
+    const name='testLength056.m'
+    const body=fs.readFileSync(path.resolve(__dirname,'../../examples/tests',name),'utf8')
+    for(const broken of [false,true]){
+        const source=broken?body.replace('samples,3','samples,6').replace('[],0','[],[0 0]'):body
+        const f=setup(t,{[name]:source})
+        await f.controller.resolveHandler()
+        await f.controller.run({},token())
+        assert.deepEqual(f.events.filter(e=>e[0]===(broken?'failed':'passed')).map(e=>e[1]),
+            [name+' › sampleWindow',name+' › noSamples'],JSON.stringify(f.events))
+    }
+})
+
 test('Test Explorer • distinguishes missing labels and samples from valid measurements',async t=>{
     const name='testMissing054.m'
     const body=fs.readFileSync(path.resolve(__dirname,'../../examples/tests',name),'utf8')

@@ -1,9 +1,13 @@
-# Compatibilité de MATLAB Free 0.55.0
+# Compatibilité de MATLAB Free 0.56.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Algèbre 0.56 | Actualisation partielle d’un produit dense réel après modification des deux opérandes, sous conditions. FFT par axe, sous-ensemble des formes MATLAB. | [Matrices](matrices-056.md) et [FFT](fft-056.md) |
+| Sessions 0.56 | Restauration mixte via le protocole natif, reprise interactive sur journal complet. La saisie en cours peut être perdue. | [Worker](workers-056.md) |
+| Exploration 0.56 | Accès par coordonnées aux pages de matrices numériques admissibles. Références de cellules imbriquées et caractères v7.3 sur formats bornés. Méthodes publiques héritées simples et assertions de longueur. | [Cas et limites](donnees-056.md) |
+| Simulation 0.56 | Fonction spécifique mfv_multirate et condensateurs parallèles compatibles. Aucune équivalence générale avec Simscape. | [Hypothèses](simulation-056.md) |
 | Classes | F12 sur constructeur, méthode statique publique et [méthode d’instance résolue](donnees-055.md), survol, complétion et plan dans les cas résolus. Pas d’exécution générale des objets. | [Parcours](projet-054.md) |
 | Absences | `missing`, `ismissing`, `anymissing`, `fillmissing` constant sur les cas numériques et chaînes documentés. Sauvegarde locale de chaînes manquantes avec la [session v2](version-055.md). Export MAT général des chaînes manquantes non couvert. | [Types](types-054.md), [parité](../test/parity/scripts054.m) |
 | Simulation autonome | Réutilisation du dernier résultat binaire et de certains [modèles compilés](simulation-055.md) sur variation de durée. RK4 spécialisé à un ou deux états. L’arrêt de la résolution de fichiers ne préempte pas le code Rust synchrone. | [Mesures](performances-054.md) |

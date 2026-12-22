@@ -85,6 +85,25 @@ test('MAT • missing v7.3 signature and corrupt compressed stream',async t=>{
 })
 
 const cells055=path.resolve(__dirname,'../../test/fixtures/cells055.mat')
+test('MAT 7.3 • nested gzip cells, shared targets, cycle, UTF-16 pagination and no implicit import',async()=>{
+    const file=path.resolve(__dirname,'../../test/fixtures/nested056.mat')
+    const {matImportControls,handleMatImport}=load('MatImport')
+    const before=await fs.readFile(file)
+    const index=await inspectLargeMat(file)
+    assert.ok(index.readBytes<=2*1024*1024)
+    assert.equal(index.partial,true)
+    const [cells,text]=index.entries
+    const inner='cell [2×2] {double [2×3], cell [1×3]; char [1×6], ∅}'
+    assert.equal(cells.preview,[inner,inner,'char [1×6]'].join('\t'))
+    const select=(name,col,selection)=>inspectLargeMat(file,()=>false,{name,row:0,col,selection})
+    assert.equal((await select('N',1)).entries[0].preview,inner+'\tchar [1×6]')
+    assert.equal(text.preview,'r\tp\tm\tU+0009\té\tU+D800')
+    assert.equal((await select('T',4)).entries[0].preview,'é\tU+D800')
+    await assert.rejects(select('T',0,{rows:1,cols:1}),/preview only/)
+    assert.match(matImportControls(text,true),/UTF-16/)
+    assert.equal(await handleMatImport(file,index.source,text,{dest:'B',mode:'all'},false,()=>false,()=>assert.fail()),'Read-only characters.')
+    assert.deepEqual(await fs.readFile(file),before)
+})
 test('MAT 7.3 • bounded one-level cell metadata, gzip pages, no reference imports',async()=>{
     const {matImportControls,handleMatImport}=load('MatImport')
     const index=await inspectLargeMat(cells055)

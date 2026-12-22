@@ -575,6 +575,39 @@ fn simulate_inner(
                         continue;
                     }
                 }
+                // With zero series resistance, parallel capacitors impose the
+                // same voltage constraint at t=0. Stamp one independent state
+                // and add the leakage paths, respecting terminal orientation.
+                // Sensors keep their own branch indices. A series resistance
+                // gives a separate internal voltage, so never merge it.
+                if observation == Observation::Plain && r == 0. {
+                    let (a, b) = (pin(id, pos)?, pin(id, neg)?);
+                    if a == b {
+                        return Err("Condensateur idéal court-circuité".into());
+                    }
+                    if let Some(branch) = branches.iter_mut().find(|branch| {
+                        matches!(branch.kind, Element::Capacitor { r: 0., .. })
+                            && ((branch.p, branch.n) == (a, b) || (branch.p, branch.n) == (b, a))
+                    }) {
+                        let oriented = if branch.p == a { initial } else { -initial };
+                        if branch.state != oriented {
+                            return Err("Tensions initiales incompatibles sur des condensateurs en parallèle".into());
+                        }
+                        if let Element::Capacitor {
+                            c: total,
+                            g: leakage,
+                            ..
+                        } = &mut branch.kind
+                        {
+                            *total += c;
+                            *leakage += g;
+                            if !total.is_finite() || !leakage.is_finite() {
+                                return Err("Capacité ou conductance totale non finie".into());
+                            }
+                        }
+                        continue;
+                    }
+                }
                 states += 1;
                 (Element::Capacitor { c, r, g }, initial)
             }

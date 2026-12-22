@@ -1,10 +1,12 @@
 import {changes,isolated,journalAction} from './SessionPolicy'
 import { parentPort, workerData } from 'worker_threads'
 import { Core, encode, Operation } from './Core'
+import {closedAssignments} from './Repeat'
 import { Native } from './Native'
 
 type Request = { operation: Operation, data: Uint8Array | string }
 const profile=workerData?.profile===true
+const detailed=profile && workerData?.detail===2
 const compact=workerData?.scriptText===true
 const shortSource=workerData?.shortSource===true
 const compactSequence=workerData?.compactSequence===true
@@ -37,9 +39,9 @@ function recover(why: string) {
     journal.length = size = 0
 }
 
-async function executeNative({ operation, data = '' }: Request | {operation:'runtime',data?:string}) {
+async function executeNative({ operation, data = '' }: Request | {operation:'runtime',data?:string},trace?:number[]) {
     if (!native && !wasm) {
-        try { native = await Native.open() }
+        try { native = await Native.open(detailed) }
         catch(e) { reason = e instanceof Error && e.message==='MFV_HANDSHAKE_TIMEOUT' ? 'Délai de démarrage natif dépassé (5 s)' : 'Démarrage natif impossible' }
         if (!native) recover(reason || 'Édition portable ou plateforme différente')
     }
@@ -52,7 +54,7 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             recover('Limite du journal de session atteinte')
         } else {
             try {
-                const reply = await native.request(operation, input,compact,compactSequence)
+                const reply = await native.request(operation, input,compact,compactSequence,trace)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
                     const action = journalAction(operation,data)
                     if(action!=='append') journal.length = size = 0
@@ -143,7 +145,7 @@ function smallMatrices(source:string, limit:number){
     return found
 }
 
-async function automatic(request: Request | {operation:'runtime'}) {
+async function automatic(request: Request | {operation:'runtime'},trace?:number[]) {
     if (request.operation === 'runtime') {
         if (native?.stopped && workspace === 'native') recover('Interruption du moteur natif, session rejouée')
         const fallback = workspace === 'native' && wasm
@@ -160,8 +162,8 @@ async function automatic(request: Request | {operation:'runtime'}) {
     // Keep the native journal and its recovery Core separate from the local
     // workspace, even if an independent simulation loses its native process.
     const reply = engine === 'native'
-        ? await executeNative(request)
-        : {result: (local ??= new Core(compact,splitFigures,compactSequence)).call(operation, data)}
+        ? await executeNative(request,trace)
+        : {result: (local ??= new Core(compact,splitFigures,compactSequence)).call(operation, data,trace)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
         const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
@@ -196,6 +198,32 @@ function respond(reply: { result?: unknown, error?: string },trace?:number[]) {
     }
 }
 
+// Only consecutive closed, silent scripts. The host receives a clone, never
+// this object. Cache validation is lazy so varying sources do no parsing.
+// Never skip a snapshot, journal replay, project lookup or observable output.
+let previous:{source:string,reply:{result:any},eligible?:boolean}|undefined
+function repeat(req:Message,snapshot:unknown){
+    if(snapshot===undefined && !native?.stopped && (!profile||detailed) && previous && req.operation==='run'
+        && req.data===previous.source){
+        const {result}=previous.reply
+        if(previous.eligible===undefined){
+            const report=typeof result==='string'?JSON.parse(result):result
+            previous.eligible=report?.text==='' && report.plots?.length===0 &&
+                Array.isArray(report.vars) && !report.missing && closedAssignments(previous.source,report.vars)
+        }
+        if(previous.eligible)return previous.reply
+    }
+    previous=undefined
+}
+function remember(req:Message,reply:{result?:any,error?:string}){
+    if(req.operation==='run' && typeof req.data==='string' && req.data.length<=512 &&
+        req.data.trimEnd().endsWith(';') && reply.result && !reply.error &&
+        (typeof reply.result==='string'?reply.result.length<=8192:
+            reply.result.text==='' && reply.result.plots?.length===0 && reply.result.vars?.length<=128)){
+        previous={source:req.data,reply:{result:reply.result}}
+    }
+}
+
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
@@ -204,12 +232,16 @@ if (!MFV_TARGET || workerData?.wasm) {
     parentPort!.on('message', message => {
         try {
             const trace=profile?[performance.now()]:undefined
-            const {operation,data}=unpack(message)
+            const request=unpack(message)
+            const cached=repeat(request,message.snapshot)
+            if(cached)return respond({...cached},trace)
+            const {operation,data}=request
             if(message.snapshot!==undefined){
                 try { core.call('load',message.snapshot) }
                 catch(e){ return parentPort!.postMessage({error:(e as Error).message,importFailed:true}) }
             }
-            const result = operation === 'runtime' ? info : core.call(operation, data,trace)
+            const result = operation === 'runtime' ? info : core.call(operation, data,trace,detailed)
+            remember(request,{result})
             respond({result},trace)
         } catch (e) {
             parentPort!.postMessage({error: (e as Error).message})
@@ -223,6 +255,8 @@ if (!MFV_TARGET || workerData?.wasm) {
             trace?.push(performance.now())
             try {
                 const request=unpack(message)
+                const cached=repeat(request,message.snapshot)
+                if(cached)return respond({...cached},trace)
                 if(message.snapshot!==undefined){
                     const load={operation:'load' as const,data:message.snapshot}
                     try {
@@ -230,7 +264,10 @@ if (!MFV_TARGET || workerData?.wasm) {
                         if('error' in reply)return parentPort!.postMessage({error:reply.error,importFailed:true})
                     } catch(e) {return parentPort!.postMessage({error:(e as Error).message,importFailed:true})}
                 }
-                respond(await (workerData?.auto ? automatic(request) : executeNative(request)),trace)
+                const stages=detailed?trace:undefined
+                const reply=await (workerData?.auto ? automatic(request,stages) : executeNative(request,stages))
+                remember(request,reply)
+                respond(reply,trace)
             }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         })

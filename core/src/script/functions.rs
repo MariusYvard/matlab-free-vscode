@@ -340,6 +340,7 @@ impl<'a> Parser<'a> {
                     | "logspace"
                     | "tf"
                     | "feedback"
+                    | "mfv_multirate"
                     | "dcgain"
                     | "step"
                     | "impulse"

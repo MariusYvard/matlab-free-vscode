@@ -4,6 +4,8 @@ use nalgebra::DMatrix as M;
 use serde_json::json;
 use std::ops::AddAssign;
 
+mod multirate;
+
 pub(crate) fn multi(value: Option<&V>) -> bool {
     matches!(value, Some(V::Record(r)) if r.contains_key("A") &&
         (r.get("B").is_some_and(|v|v.shape().1>1) || r.get("C").is_some_and(|v|v.shape().0>1)))
@@ -365,6 +367,7 @@ impl System {
 pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let sys = System::read(args.remove(0))?;
     match (name, args.len(), nout) {
+        ("mfv_multirate", 3 | 4, 1..=4) => multirate::simulate(&sys, args, nout),
         ("series", 1, 1) => Ok(vec![sys
             .cascade(System::read(args.remove(0))?)?
             .export()?]),

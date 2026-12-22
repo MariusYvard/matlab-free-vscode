@@ -317,7 +317,7 @@ function sort(key) {
 }
 
 const panel=document.getElementById('matrix')
-let editing=false
+let editing=false,destination
 function load(name,row,col){
   if(editing)return
   panel.hidden=false;panel.textContent=name+' …';api.postMessage({type:'matrix',revision,id:++request,name,row,col})
@@ -342,6 +342,30 @@ window.addEventListener('message',e=>{
   button(fr?'↓ Lignes':'↓ Rows',m.row+12>=m.rows,()=>load(m.name,m.row+12,m.col))
   button(fr?'← Colonnes':'← Columns',!m.col,()=>load(m.name,m.row,m.col-6))
   button(fr?'→ Colonnes':'→ Columns',m.col+6>=m.cols,()=>load(m.name,m.row,m.col+6))
+  // Coordinates use MATLAB indexing. Only a bounded page is sent to the view.
+  const jump=document.createElement('form')
+  jump.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center'
+  function address(label,max,value){
+    const field=document.createElement('input')
+    field.type='number';field.min='1';field.max=String(max);field.step='1';field.required=true
+    field.value=String(value);field.style.width='7em'
+    field.setAttribute('aria-label',label)
+    const caption=document.createElement('label')
+    caption.append(label+' ',field);jump.append(caption)
+    return field
+  }
+  const line=address(fr?'Ligne':'Row',m.rows,m.row+1)
+  const column=address(fr?'Colonne':'Column',m.cols,m.col+1)
+  const go=document.createElement('button')
+  go.type='submit';go.textContent=fr?'Aller à la cellule':'Go to cell'
+  jump.append(go)
+  jump.onsubmit=e=>{
+    e.preventDefault()
+    if(editing||!jump.reportValidity())return
+    const row=line.valueAsNumber-1,col=column.valueAsNumber-1
+    load(m.name,Math.floor(row/12)*12,Math.floor(col/6)*6)
+    destination={row,col,id:request}
+  }
   const status=document.createElement('span');status.id='edit-status';status.setAttribute('role','status')
   function submit(change){
     if(editing)return
@@ -382,15 +406,17 @@ window.addEventListener('message',e=>{
     const r=table.insertRow();th(r,m.row+i+1)
     values.forEach((v,j)=>{
       const td=r.insertCell()
-      if(!m.editable){td.textContent=v;return}
+      const target=destination?.id===request&&destination.row===m.row+i&&destination.col===m.col+j
+      if(target)td.style.outline='2px solid var(--vscode-focusBorder)'
+      if(!m.editable){td.textContent=v;if(target){td.tabIndex=-1;focus=td}return}
       const row=m.row+i,col=m.col+j,b=document.createElement('button')
       b.textContent=v;b.dataset.cell=row+','+col
       b.setAttribute('aria-label',(fr?'Modifier ':'Edit ')+m.name+'('+(row+1)+', '+(col+1)+') = '+v)
       b.onclick=()=>edit(row,col,b);td.append(b)
-      if(m.changed?.row===row&&m.changed?.col===col)focus=b
+      if(target||(m.changed?.row===row&&m.changed?.col===col))focus=b
     })
   })
-  panel.replaceChildren(nav,status,slot,table);panel.scrollTop=0;focus?.focus()
+  panel.replaceChildren(nav,status,slot,table,jump);panel.scrollTop=0;focus?.focus();destination=undefined
 })
 window.addEventListener('message', e => {
   if (e.data?.type === 'update' && e.data.vars) {

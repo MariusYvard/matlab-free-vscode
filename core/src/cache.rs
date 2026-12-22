@@ -183,16 +183,30 @@ impl Cache {
                                     return Ok(result.clone());
                                 }
                             }
-                        } else if kind == "*"
-                            && op == "*"
-                            && (x.rows, x.cols, x.logical) == (left.rows, left.cols, left.logical)
-                            && std::ptr::eq(x.data.as_slice(), left.data.as_slice())
-                        {
+                        } else if kind == "*" && op == "*" {
                             if let Data::Num(previous) = &mut *result {
-                                if x.refresh_columns(right, y, previous) {
-                                    *right = y.clone();
-                                    self.packed_right = None;
-                                    return Ok(result.clone());
+                                if same(x, left) {
+                                    if x.refresh_columns(right, y, previous) {
+                                        *right = y.clone();
+                                        self.packed_right = None;
+                                        return Ok(result.clone());
+                                    }
+                                } else {
+                                    // First replace entire columns with X*Y_new.
+                                    // Then replace any dirty rows, including their
+                                    // intersections, using the same new RHS. Work
+                                    // on a detached snapshot until both succeed.
+                                    let mut next = previous.clone();
+                                    let mut packed = None;
+                                    if x.refresh_columns(right, y, &mut next)
+                                        && x.refresh_product(left, y, &mut next, &mut packed)
+                                    {
+                                        *previous = next;
+                                        *left = x.clone();
+                                        *right = y.clone();
+                                        self.packed_right = packed;
+                                        return Ok(result.clone());
+                                    }
                                 }
                             }
                         }
@@ -266,6 +280,48 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn simultaneous_edits_recompute_intersections_and_reject_invalid_snapshots() {
+        let mut a = Matrix::new(136, 72, |i, j| ((i + j * 7) as f64).sin()).unwrap();
+        let mut b = Matrix::new(72, 80, |i, j| ((i * 13 + j) as f64).cos()).unwrap();
+        let mut cache = Cache::default();
+        let check = |cache: &mut Cache, x: &Matrix, y: &Matrix| {
+            let actual = cache
+                .binary(Data::Num(x.clone()), "*", Data::Num(y.clone()))
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&actual, &x.clone().binary("*", y.clone()).unwrap()));
+            actual
+        };
+        let original = check(&mut cache, &a, &b);
+        let saved = a.clone().binary("*", b.clone()).unwrap();
+        for edits in [16, 9, 3, 1] {
+            for i in 0..edits {
+                a.data[136 * 71 + 8 * i].re -= 0.125;
+            }
+            b.data[72 * 79 + 71].re += 0.75;
+            check(&mut cache, &a, &b);
+            assert!(cache.packed_right.is_some());
+            a.data[135].re += 1.;
+            check(&mut cache, &a, &b);
+        }
+        for invalid in [f64::INFINITY, f64::NAN] {
+            let mut bad = a.clone();
+            bad.data[134].re = invalid;
+            b.data[0].re += 0.5;
+            check(&mut cache, &bad, &b);
+            assert!(cache.packed_right.is_none());
+            check(&mut cache, &a, &b);
+        }
+        a.data[0].im = 2.;
+        b.data[1].re += 2.;
+        check(&mut cache, &a, &b);
+        let reshaped = Matrix::new(64, 72, |i, j| a.get(i, j)).unwrap();
+        check(&mut cache, &reshaped, &b);
+        assert!(same(&original, &saved));
+    }
+
     #[test]
     fn dense_edits_recompute_complete_dot_products_and_preserve_aliases() {
         let mut cache = Cache::default();

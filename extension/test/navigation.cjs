@@ -107,7 +107,7 @@ function providerFixture(){
         },
         async stat(uri){
             if(docs.has(uri.path))return {type:1,size:Buffer.byteLength(docs.get(uri.path))}
-            if(['/root/math','/root/alt','/root/+lab','/root/+lab/+signal','/root/private','/root/+lab/private'].includes(uri.path))return {type:2}
+            if(['/root/math','/root/alt','/root/+lab','/root/+lab056','/root/+lab/+signal','/root/private','/root/+lab/private'].includes(uri.path))return {type:2}
             if(uri.path==='/root/+link')return {type:66}
             throw Error(uri.path)
         },
@@ -384,6 +384,41 @@ const sensorClass=[
     '            if x > 0','                y = 7*x;','            end','        end','    end',
     '    methods (Static, Access = private)','        function y = hidden(x)','            y=x;','        end','    end','end'
 ].join('\r\n')
+
+test('classes • inherited public methods resolve to their owner and respect visibility and overrides',async()=>{
+    const f=providerFixture()
+    const parent='/root/+lab056/Transducer056.m',child='/root/+lab056/Probe056.m'
+    for(const file of [parent,child]){
+        const source=require('node:fs').readFileSync(path.resolve(__dirname,'../../examples/project056',file.slice(6)),'utf8')
+        f.docs.set(file,source)
+    }
+    const prefix='p=lab056.Probe056();p.'
+    const ask=async(text,hook,method,where=text.length)=>{
+        f.docs.set(f.doc.uri.path,text)
+        return f.hooks[hook][method](f.doc,new host.Position(0,where),f.token)
+    }
+    const complete=async(text)=> (await ask(text,'registerCompletionItemProvider','provideCompletionItems')).map(i=>i.label)
+    const locate=(text,name)=>ask(text,'registerDefinitionProvider','provideDefinition',text.lastIndexOf(name)+1)
+    assert.deepEqual(await complete(prefix),['zero','convert'])
+    assert.deepEqual(await complete('lab056.Probe056.'),['coefficient'])
+    assert.equal((await locate(prefix+'convert(6,7);','convert')).uri.path,parent)
+    assert.equal((await locate('lab056.Probe056.coefficient();','coefficient')).uri.path,parent)
+    assert.equal(await locate(prefix+'correction();','correction'),undefined)
+    const sig=await ask(prefix+'convert(6,','registerSignatureHelpProvider','provideSignatureHelp')
+    assert.equal(sig.signatures[0].label,'y = convert(samples, gain)')
+    assert.equal(sig.activeParameter,1)
+    const source=f.docs.get(child)
+    f.docs.set(child,source.replace('zero(obj)','convert(obj)'))
+    assert.equal((await locate(prefix+'convert();','convert')).uri.path,child)
+    f.docs.set(child,f.docs.get(child).replace('methods','methods (Access = private)'))
+    assert.deepEqual(await complete(prefix),[])
+    f.docs.set(child,source.replace('methods','methods (Access = private)').replace('zero(obj)','Probe056()'))
+    assert.deepEqual(await complete(prefix),[])
+    assert.equal(await locate('p=lab056.Probe056();','Probe056'),undefined)
+    f.docs.set(child,source)
+    f.docs.set(parent,f.docs.get(parent).replace('classdef Transducer056','classdef Transducer056 < lab056.Probe056'))
+    assert.deepEqual(await complete(prefix),['zero','convert'])
+})
 
 test('classes • class outline preserves ranges, attributes, CRLF and excludes nested functions',()=>{
     const {classOutline}=load('Navigation')

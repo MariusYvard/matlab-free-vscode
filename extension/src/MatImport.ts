@@ -7,6 +7,7 @@ const reserved=new Set(('break case catch classdef continue else elseif end for 
 
 export function matImportControls(entry:LargeEntry,fr:boolean){
     if(!identifier.test(entry.name))return ''
+    if(entry.kind==='char')return '<small>'+(fr?'Unités UTF-16 en lecture seule.':'Read-only UTF-16 code units.')+'</small>'
     if(entry.kind==='cell')return '<small>'+(fr
         ?'Type et dimensions par cellule. Aperçu uniquement. ∅ référence nulle, ? format inconnu, … limite atteinte.'
         :'Type and size per cell. Preview only. ∅ null reference, ? unknown format, … limit reached.')+'</small>'
@@ -36,6 +37,7 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
     const changed=loc('Fichier modifié. Rechargez la vue.','File changed. Reload this view.')
     if(stopped())return cancelled
     if(entry.kind==='cell')return loc('Cellules en lecture seule.','Read-only cells.')
+    if(entry.kind==='char')return loc('Caractères en lecture seule.','Read-only characters.')
     const {mode,dest}=msg
     if(typeof dest!=='string'||!identifier.test(dest)||reserved.has(dest))
         return loc('Choisissez un nom de variable MATLAB valide.','Choose a valid MATLAB variable name.')

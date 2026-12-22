@@ -1,5 +1,13 @@
 # Historique
 
+## 0.56.0
+
+- Recompute intersecting edits to both operands of eligible dense products. Reuse FFT storage across eligible batches.
+- Reuse the last silent, self-contained script in the worker. Measure fresh calculations separately with optional native timing frames.
+- Keep mixed checkpoint restoration on the native engine. Recover committed changes on interactive worker exit and report incomplete journals.
+- Jump to a matrix cell by row and column. Follow inherited public methods in simple cases, inspect nested MAT cell references and run length assertions.
+- Explore connected blocks, sample a feedback loop at multiple periods and check compatible parallel capacitor constraints.
+
 ## 0.55.0
 
 - Reuse compiled simulation plans across horizon sweeps while resetting initial state, and specialize two-state RK4.

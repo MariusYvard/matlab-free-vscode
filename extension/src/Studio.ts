@@ -209,6 +209,44 @@ export function studio(select:HTMLSelectElement){
         field('copy-block').hidden=field('remove-block').hidden=boundary(b)
         field('copy-block').onclick=duplicate
         field('remove-block').onclick=remove
+        // Inspect one hop at a time, including branches and the actual port
+        // numbers. Navigation changes neither the document nor its undo stack.
+        const connections=document.createElement('div')
+        connections.id='block-links'
+        const heading=document.createElement('h3')
+        const en=navigator.language.startsWith('en')
+        heading.textContent=en?'Connections':'Connexions'
+        connections.append(heading)
+        const link=(to:number,incoming:boolean,port:number,other:number)=>{
+            const button=document.createElement('button')
+            button.type='button'
+            button.dataset.neighbor=String(to)
+            const input=en?'Input ':'Entrée ',output=en?'Output ':'Sortie '
+            button.textContent=(incoming?input:output)+port+(incoming?' ← ':' → ')+model.blocks[to].name+' · '+(incoming?output:input)+other
+            button.title=button.textContent
+            button.onclick=()=>{
+                selected=to
+                from=-1
+                render()
+                focusBlock()
+                sheet.querySelector('.chosen')?.scrollIntoView({block:'nearest',inline:'nearest'})
+            }
+            connections.append(button)
+        }
+        for(let i=1;i<=ports(b);i++){
+            const edge=model.wires.find(([,dst,p])=>dst===selected&&p===i)
+            if(edge)link(edge[0],true,i,edge[3]??1)
+            else{
+                const note=document.createElement('p')
+                note.className='placeholder'
+                note.textContent=(en?'Unconnected input ':'Entrée non reliée ')+i
+                connections.append(note)
+            }
+        }
+        for(const [src,dst,input,output=1] of model.wires){
+            if(src===selected)link(dst,false,output,input)
+        }
+        if(connections.childElementCount>1)tools.append(connections)
         tools.querySelectorAll<HTMLInputElement>('[data-key]').forEach(input=>{
             input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
             input.onchange=()=>{

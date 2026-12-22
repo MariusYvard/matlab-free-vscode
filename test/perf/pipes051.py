@@ -24,7 +24,7 @@ with ExitStack() as stack:
         assert worker.stdout.read(4) == b'MFV1'
     results = {'os':platform.system(),'machine':platform.machine(),'exe_sha256': [sha256(p.read_bytes()).hexdigest() for p in paths], 'cases': {}}
     keys = ['bands', 'drift', 'primefft', 'solve', 'varysvd', 'diffusion', 'oscillator051']
-    if os.environ.get('MFV_COMPARE') == '055':
+    if os.environ.get('MFV_COMPARE') in ('055', '056'):
         keys.extend(json.loads(Path('test/perf/extra055.json').read_text(encoding='utf-8')))
     for key in keys:
         script = Path('test/perf', key + '.m').read_bytes()

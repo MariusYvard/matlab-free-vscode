@@ -54,6 +54,7 @@ jobs:
           rustup default stable
           (cd extension && npm ci && npm run package)
           node extension/test/large050.cjs test/parity
+          node extension/test/nested056.cjs test/parity
           MFV_VSIX="$(ls extension/*.vsix)" MFV_REPORT=worker.json python test/parity/compare.py
       - name: Verify the native VSIX against the same MATLAB outputs
         run: |

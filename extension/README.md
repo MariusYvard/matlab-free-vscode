@@ -10,6 +10,12 @@
 
 ## English
 
+### 0.56.0 · Inspect and resume
+
+Open a numeric matrix in Variables. Enter a one-based row and column, then select **Go to cell** to jump across pages. Follow simple inherited public methods with F12 and run tests using `verifyLength` or `assertLength`. Mixed checkpoints now restore through the native pipe. Interactive recovery needs a complete journal. A change to either matrix operand may trigger a partial or full product.
+
+Try the [multirate feedback example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/multirate056.m). The `mfv_multirate` function is specific to MATLAB Free. [Scope and limitations](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-056.md).
+
 ### 0.55.0 · Resume an experiment
 
 Save and restore supported numeric and text variables together, including missing string labels, in a trusted local workspace. The snapshot is unencrypted. Use Go to Definition on a public method after a simple constructor assignment or preview supported MATLAB v7.3 cell references. The standalone simulator reuses a compiled model when only the duration changes. Each simulation starts from its initial state.
@@ -109,6 +115,12 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.56.0 · Inspecter et reprendre
+
+Dans Variables, ouvrez une matrice numérique, indiquez une ligne et une colonne à partir de 1 et choisissez **Aller à la cellule**. F12 suit certaines méthodes publiques héritées. Le panneau Tests reconnaît `verifyLength` et `assertLength`. Le moteur natif restaure les sauvegardes mixtes et une reprise interactive exige un journal complet. Une modification des deux opérandes peut déclencher un recalcul partiel du produit.
+
+Essayez la [boucle à plusieurs périodes](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/multirate056.m). La fonction `mfv_multirate` est propre à MATLAB Free. [Périmètre et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-056.md).
 
 ### 0.55.0 · Reprendre une expérience
 

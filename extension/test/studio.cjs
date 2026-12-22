@@ -103,6 +103,15 @@ async function main(){
             if(process.env.MFV_PREVIEW)await page.screenshot({path:process.env.MFV_PREVIEW.replace('figures.png',name+'.png'),fullPage:true})
         }
         await page.click('[data-kind=Gain]')
+        const startVersion=doc.version
+        const links=page.locator('#block-links button')
+        assert.equal(await links.count(),2)
+        await links.first().press('Enter')
+        assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),'Step')
+        assert.ok(await page.locator('.chosen .body').evaluate(el=>el===document.activeElement))
+        await links.first().click()
+        assert.equal(await page.locator('.chosen .body').getAttribute('data-kind'),'Gain')
+        assert.equal(doc.version,startVersion)
         await run()
         assert.match(await page.locator('#samples').innerText(),/1.977/)
         await snap('studio')
@@ -110,6 +119,7 @@ async function main(){
         assert.deepEqual(tiles,insertable)
         await page.click('#copy-block')
         assert.equal(await page.locator('[data-kind=Gain]').count(),2)
+        assert.equal(await page.locator('#block-links .placeholder').count(),1)
         assert.equal(await page.locator('[data-wire]').count(),3)
         await page.click('#undo')
         assert.equal(await page.locator('[data-kind=Gain]').count(),1)

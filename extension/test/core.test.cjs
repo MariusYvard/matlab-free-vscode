@@ -25,6 +25,7 @@ test('0.55 • mixed checkpoint preserves missing, empty, literal text and compl
     assert.equal(Buffer.from(bytes).subarray(0,8).toString(),'MFVS0002')
     await assert.rejects(b.call('restoreCheckpoint',bytes.slice(0,-1)))
     await b.call('restoreCheckpoint',bytes)
+    if(process.env.MFV_EXPECT==='native')assert.equal((await b.runtime()).engine,'native')
     await assert.rejects(b.call('restoreCheckpoint',bytes),/MFV_NOT_EMPTY/)
     const check=async()=>{
         await b.call('run',`m=ismissing(labels)+0; counts=strlength(fillmissing(labels,'constant',"Hz")); v=[length(unit) imag(z(1))];`)
@@ -1553,5 +1554,57 @@ test('0.37 loaded DC drive keeps both inputs and its speed response through MDL 
                 -(1+Math.exp(-d)*(Math.sin(d)-Math.cos(d)))
             assert.ok(Math.abs(traces[0].values[i]-exact)<1e-8)
         }
+    }
+})
+
+test('0.56 • unexpected worker exit restores committed mixed values, never an incomplete journal',async t=>{
+    const {RustSession}=bundle('RustSession')
+    const s=new RustSession(true)
+    t.after(()=>s.dispose())
+    await s.call('run','z=[1+4i 2]; name="Hz";')
+    await s.worker.terminate()
+    assert.equal((await s.call('run','disp(imag(z(1))+strlength(name))')).text.trim(),'6')
+    s.replayable=false
+    await s.worker.terminate()
+    await assert.rejects(s.call('run','x=4;'),/journal incomplet/)
+})
+
+test('0.56 • consecutive silent assignments never hide a free input or a mutation',async t=>{
+    const s=new (bundle('RustSession').RustSession)(true)
+    t.after(()=>s.dispose())
+    await s.call('run','x=[1 2];')
+    for(let i=0;i<5;i++)await s.call('run','x=x+1;')
+    assert.deepEqual(Array.from((await s.getMatrix('x')).real),[6,7])
+    const code='B=reshape(1:4,2,2); x=B*B;'
+    for(let i=0;i<3;i++)await s.call('run',code)
+    await s.call('run','x=[0 0];')
+    await s.call('run',code)
+    assert.deepEqual(Array.from((await s.getMatrix('x')).real),[7,10,15,22])
+})
+
+test('0.56 • delayed, missing and silent native handshake',async t=>{
+    const {PassThrough}=require('node:stream')
+    const {EventEmitter}=require('node:events')
+    const child=require('node:child_process')
+    const {outputFiles}=buildSync({entryPoints:['src/Native.ts'],bundle:true,platform:'node',write:false,
+        define:{MFV_TARGET:JSON.stringify(process.platform+'-'+process.arch)}})
+    const mod={exports:{}}
+    let pipe,delay=2700
+    const spawn=()=>{
+        pipe=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){this.killed=true}})
+        if(delay<0)process.nextTick(()=>pipe.emit('error',Error('ENOENT')))
+        else if(delay)setTimeout(()=>pipe.stdout.write('MFV1'),delay)
+        return pipe
+    }
+    new Function('module','require','__dirname',outputFiles[0].text)(mod,id=>id==='node:child_process'?{...child,spawn}:require(id),__dirname)
+    const {Native}=mod.exports
+    for(delay of [-1,2700,0]){
+        const start=performance.now()
+        if(delay===2700)(await Native.open()).close()
+        else await assert.rejects(Native.open(),delay===0?/MFV_HANDSHAKE_TIMEOUT/:/indisponible/)
+        const dt=performance.now()-start
+        t.diagnostic('handshake '+delay+' ms -> '+dt.toFixed(2)+' ms')
+        assert.ok(pipe.killed)
+        if(delay>=0)assert.ok(dt>=(delay||5000)-10)
     }
 })

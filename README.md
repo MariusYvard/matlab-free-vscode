@@ -12,6 +12,14 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.56.0 · Explorer et reprendre un calcul
+
+**Version du dépôt** · La [version Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode) reste la 0.55.0. Les paquets de la 0.56.0 se trouvent dans les artefacts de [compilation](https://github.com/MariusYvard/matlab-free-vscode/actions/workflows/build-vsix.yml).
+
+Ouvrez une matrice dans Variables pour atteindre une cellule par ses coordonnées. Essayez la [boucle à plusieurs périodes](examples/multirate056.m), le [circuit de condensateurs](examples/parallel056.mdl) et les [assertions de longueur](examples/tests/testLength056.m). Les produits denses acceptent des changements simultanés sous conditions. La reprise de sessions mixtes reste sur le moteur natif.
+
+[Bilan](docs/version-056.md) · [Mesures](docs/performances-056.md) · [Rapport interactif hors ligne](docs/performances-056.html) · [Données](docs/benchmark-056.json) · [Comparaison des extensions](docs/comparatif-056.md)
+
 ## Version 0.55.0 · Reprendre et comparer une expérience
 
 Avec un dossier local approuvé, lancez le script ci-dessous, enregistrez la session avec la palette de commandes et redémarrez le moteur. Restaurez la sauvegarde dans une session vide puis exécutez `disp(ismissing(labels))`. La deuxième position est la seule manquante.

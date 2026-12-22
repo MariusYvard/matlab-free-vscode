@@ -7,7 +7,7 @@ const {buildSync}=require(path.resolve('extension/node_modules/esbuild'))
 const code=buildSync({entryPoints:['extension/src/Core.ts'],bundle:true,platform:'node',write:false}).outputFiles[0].text
 const results={}
 const keys=['simulation','varysim','drift','matrix','bands','primefft','solve','varysvd','diffusion']
-if(process.env.MFV_COMPARE==='055')keys.push(...Object.keys(require('./extra055.json')))
+if(['055','056'].includes(process.env.MFV_COMPARE))keys.push(...Object.keys(require('./extra055.json')))
 for(const key of keys){
  const simulation=key==='simulation'||key==='varysim'
  const src=simulation?'':fs.readFileSync('test/perf/'+key+'.m','utf8')

@@ -145,10 +145,11 @@ impl Matrix {
         {
             return false;
         }
-        // Retain at most eight disjoint bands. Scattered changes to at most
-        // eight individual rows still fit into one padded micro-panel.
-        let mut bands = [0; STRIP];
-        let mut dirty = [0u8; STRIP];
+        // Keep enough row masks for two micro-panels, even when every
+        // change belongs to a different band.
+        const LIMIT: usize = 2 * STRIP;
+        let mut bands = [0; LIMIT];
+        let mut dirty = [0u8; LIMIT];
         let mut used = 0;
         // A successful refresh certifies both inputs as finite and real.
         // On later passes only changed strips can invalidate that invariant.
@@ -201,20 +202,24 @@ impl Matrix {
         if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
         }
-        // Interleave sparse edits from different strips in a single GEMM
-        // panel. Padding to eight rows retains the same inner reduction
-        // as a full strip. Only scatter rows actually modified.
-        if used > 1 && dirty.iter().map(|mask| mask.count_ones()).sum::<u32>() <= STRIP as u32 {
-            let mut rows = [0; STRIP];
+        // Only gather when it saves at least one full band. Keep the
+        // inner dimension unchanged so every dot product runs in full.
+        let changes = dirty[..used]
+            .iter()
+            .map(|mask| mask.count_ones() as usize)
+            .sum::<usize>();
+        let panel = changes.next_multiple_of(STRIP);
+        if panel <= LIMIT && panel < used * STRIP {
+            let mut rows = [0; LIMIT];
             let mut count = 0;
-            for (&base, mut mask) in bands.iter().zip(dirty) {
+            for (&base, mut mask) in bands[..used].iter().zip(dirty) {
                 while mask != 0 {
                     rows[count] = base + mask.trailing_zeros() as usize;
                     count += 1;
                     mask &= mask - 1;
                 }
             }
-            let a = nalgebra::DMatrix::from_fn(STRIP, self.cols, |i, j| {
+            let a = nalgebra::DMatrix::from_fn(panel, self.cols, |i, j| {
                 self.data[rows[i] + j * self.rows].re
             });
             let updates = real_product(&a, packed.get_or_insert_with(|| b.packed()));
@@ -222,7 +227,7 @@ impl Matrix {
                 .data
                 .as_mut_slice()
                 .chunks_exact_mut(self.rows)
-                .zip(updates.as_slice().as_chunks::<STRIP>().0)
+                .zip(updates.as_slice().chunks_exact(panel))
             {
                 for (&row, &value) in rows[..count].iter().zip(values) {
                     col[row] = Z::from(value);

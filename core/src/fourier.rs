@@ -229,15 +229,33 @@ fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
         } else {
             // The lane is overwritten in full before every invocation.
             // Reuse it for strided transforms on the same thread.
-            plan.lane.resize(n, Z::default());
+            // Gather neighbouring rows together. Each complete group
+            // reuses the same cache lines and one RustFFT batch call.
+            // Bound additional storage to 3 * 4096 complex numbers.
+            let grouped = n <= 4096 && stride >= 4;
+            plan.lane
+                .resize(if grouped { 4 * n } else { n }, Z::default());
             let lane = &mut plan.lane;
             for page in data.chunks_exact_mut(stride * n) {
-                for j in 0..stride {
-                    for (dst, src) in lane.iter_mut().zip(page[j..].iter().step_by(stride)) {
-                        *dst = *src;
+                let end = if grouped { stride / 4 * 4 } else { 0 };
+                for j in (0..end).step_by(4) {
+                    for (k, row) in page[j..].chunks(stride).enumerate() {
+                        [lane[k], lane[n + k], lane[2 * n + k], lane[3 * n + k]] =
+                            [row[0], row[1], row[2], row[3]];
                     }
                     plan.fft.process_with_scratch(lane, &mut plan.scratch);
-                    for (dst, src) in page[j..].iter_mut().step_by(stride).zip(lane.iter()) {
+                    for (k, row) in page[j..].chunks_mut(stride).enumerate() {
+                        [row[0], row[1], row[2], row[3]] =
+                            [lane[k], lane[n + k], lane[2 * n + k], lane[3 * n + k]];
+                    }
+                }
+                for j in end..stride {
+                    let single = &mut lane[..n];
+                    for (dst, src) in single.iter_mut().zip(page[j..].iter().step_by(stride)) {
+                        *dst = *src;
+                    }
+                    plan.fft.process_with_scratch(single, &mut plan.scratch);
+                    for (dst, src) in page[j..].iter_mut().step_by(stride).zip(single.iter()) {
                         *dst = *src;
                     }
                 }
@@ -342,15 +360,15 @@ fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
 // On even real vectors the packed real path retains its own arithmetic.
 pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Option<Matrix> {
     let n = input.data.len();
-    if input.rows.min(input.cols) != 1
-        || !(256..=32768).contains(&n)
-        || (!inverse && n.is_multiple_of(2) && !input.complex())
-    {
+    if input.rows.min(input.cols) != 1 || !(256..=32768).contains(&n) {
         return None;
     }
+    let real = !inverse && n.is_multiple_of(2) && !input.complex();
     let immutable = !cfg!(target_arch = "aarch64") && n % 2 == 1;
     let mut out = match spare {
         Some(m) if m.data.len() == n && !m.data.shared() => m,
+        // Without a spare, pack directly into a growing vector as before.
+        _ if real => return None,
         _ => Matrix {
             rows: input.rows,
             cols: input.cols,
@@ -361,7 +379,20 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     out.rows = input.rows;
     out.cols = input.cols;
     out.logical = false;
-    if immutable {
+    if real {
+        let (positive, negative) = out.data.split_at_mut(n / 2);
+        for (z, [a, b]) in positive.iter_mut().zip(input.data.as_chunks::<2>().0) {
+            // Non-finite real inputs use the general complex plan.
+            if !a.re.is_finite() || !b.re.is_finite() {
+                return None;
+            }
+            *z = Z::new(a.re, b.re);
+        }
+        with_plan(n / 2, false, |plan| negative[0] = packed(plan, positive));
+        for (dst, src) in negative[1..].iter_mut().zip(positive[1..].iter().rev()) {
+            *dst = src.conj();
+        }
+    } else if immutable {
         with_plan(n, inverse, |p| {
             let need = p.fft.get_immutable_scratch_len();
             if p.scratch.len() < need {
@@ -523,6 +554,68 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grouped_rows_and_tail_match_dft_on_each_page() {
+        for stride in [1, 3, 4, 7, 8, 11] {
+            let n = 19;
+            let mut rows: Vec<_> = (0..2 * stride * n)
+                .map(|k| Z::new((k % 17) as f64, (k % 13) as f64))
+                .collect();
+            let original = rows.clone();
+            axis(&mut rows, stride, n, false);
+            for (page, input) in rows.chunks(stride * n).zip(original.chunks(stride * n)) {
+                for (i, &v) in page.iter().enumerate() {
+                    let k = i / stride;
+                    let expected: Z = input[i % stride..]
+                        .iter()
+                        .step_by(stride)
+                        .enumerate()
+                        .map(|(j, &z)| {
+                            let angle = -std::f64::consts::TAU * (j * k) as f64 / n as f64;
+                            z * Z::from_polar(1., angle)
+                        })
+                        .sum();
+                    assert!((v - expected).norm() < 1e-10);
+                }
+            }
+            axis(&mut rows, stride, n, true);
+            assert!(rows
+                .iter()
+                .zip(original)
+                .all(|(a, b)| (*a - b).norm() < 1e-11));
+        }
+    }
+
+    #[test]
+    fn real_spare_preserves_phase_energy_and_aliases() {
+        for n in [512, 1000, 1024, 2048, 4096] {
+            let mut x = Matrix::new(n, 1, |i, _| {
+                (std::f64::consts::TAU * (7 * i) as f64 / n as f64 + 0.3).cos()
+            })
+            .unwrap();
+            let spare = Matrix::new(1, n, |_, _| 7.).unwrap();
+            let alias = spare.clone();
+            assert!(vector(&x, false, Some(spare)).is_none());
+            assert!(alias.data.iter().all(|z| *z == Z::from(7.)));
+            let ptr = alias.data.as_ptr();
+            let out = vector(&x, false, Some(alias)).unwrap();
+            assert_eq!(out.data.as_ptr(), ptr);
+            assert_eq!((out.rows, out.cols), (n, 1));
+            assert_eq!(out.data.as_slice(), real_columns(&x.data, n));
+            assert!((out.data[7] - Z::from_polar(n as f64 / 2., 0.3)).norm() < 1e-9);
+            let energy = |m: &Matrix| m.data.iter().map(|z| z.norm_sqr()).sum::<f64>();
+            assert!((energy(&out) / n as f64 - energy(&x)).abs() < 1e-9);
+            let inverse = vector(&out, true, None).unwrap();
+            assert!(inverse
+                .data
+                .iter()
+                .zip(&x.data)
+                .all(|(a, b)| (*a - *b).norm() < 1e-11));
+            x.data[n - 1].re = f64::INFINITY;
+            assert!(vector(&x, false, Some(out)).is_none());
+        }
+    }
+
     #[test]
     fn changing_vectors_match_general_path_and_never_overwrite_an_alias() {
         for n in [257, 315, 997, 1025, 2048] {

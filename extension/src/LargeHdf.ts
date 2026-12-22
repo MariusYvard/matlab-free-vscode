@@ -111,7 +111,7 @@ async function messages(buf:Buffer,count:number,read:Read,address:number){
     const format=kind==='cell'
         ?type.length===8&&type.readUInt32LE(0)===0x17&&type.readUInt32LE(4)===8
             ?{width:8,imag:undefined,get:(d:DataView,i:number)=>d.getBigUint64(i,true)}:undefined
-        :numericType(type,kind)
+        :kind==='char'&&type[0]===0x10?numericType(type,'uint16'):numericType(type,kind)
     if(!format)return
     // MATLAB stores the column count before the row count in HDF5.
     const rows=offset(space,16),cols=offset(space,8)
@@ -201,43 +201,63 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
         if(header[0]!==1||!length||length>65536)return
         return messages(await load(address+16,length),header.readUInt16LE(2),load,address)
     }
-    // Read one metadata level, never the child payload or another reference
-    // array. Bound distinct targets across the whole file, not just per cell.
-    const labels=new Map<number,string>()
-    async function describe(ref:string){
+    // Cache only compact labels, never payloads. Keep the active path
+    // distinct from the cache so that siblings may share a reference.
+    const labels=new Map<number,{label:string,cell:boolean}>()
+    const active=new Set<number>()
+    let remaining=64
+    async function describe(ref:string):Promise<string>{
         if(ref==='0')return '∅'
         const address=Number(ref)
         check(address,16)
-        const known=labels.get(address)
-        if(known)return known
-        if(labels.size>=128){partial=true;return '…'}
-        const child=await metadata(address)
-        if(!child)partial=true
-        const label=child?child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']':'?'
-        labels.set(address,label)
-        return label
+        let known=labels.get(address)
+        if(!known){
+            if(labels.size>=128){partial=true;return '…'}
+            const child=await metadata(address)
+            if(!child)partial=true
+            const label=child?child.kind+(child.imag?' complex':'')+' ['+child.rows+'×'+child.cols+']':'?'
+            known={label,cell:child?.kind==='cell'}
+            labels.set(address,known)
+        }
+        const {label}=known
+        if(!known.cell)return label
+        if(active.has(address)){partial=true;return label}
+        if(active.size>=3||remaining--<=0){partial=true;return label+' …'}
+        const child=await dataset('',address,true)
+        if(!child?.preview){partial=true;return label+' …'}
+        const rows=child.preview.split('\n'),cols=rows[0].split('\t')
+        const clipped=rows.length<child.shape[0]||cols.length<child.shape[1]
+        if(clipped)partial=true
+        return label+' {'+rows.join('; ').replace(/\t/g,', ')+(clipped?' …':'')+'}'
     }
-    async function dataset(name:string,address:number){
+    async function dataset(name:string,address:number,nested=false):Promise<LargeEntry|undefined>{
         const m=await metadata(address)
         if(!m)return
         const {layout,rows,cols,width,kind,filter,get,imag}=m
+        if(nested&&kind!=='cell')throw invalid()
         const item:LargeEntry={name,shape:[rows,cols],kind,complex:!!imag}
         const columns:string[][]=[]
-        const row0=page?.row??0,col0=page?.col??0
+        const row0=nested?0:page?.row??0,col0=nested?0:page?.col??0
         if(!Number.isSafeInteger(row0)||!Number.isSafeInteger(col0)||row0<0||col0<0||row0>=rows||col0>=cols)
             throw Error('MAT · hors limites / out of bounds')
         const selection=page?.selection
-        if(selection&&kind==='cell')throw Error('MAT · aperçu uniquement / preview only')
+        if(selection&&(kind==='cell'||kind==='char'))throw Error('MAT · aperçu uniquement / preview only')
         function consume(data:DataView,pos:number,column:string[]){
             const value=get(data,pos)
             if(imag){
                 const im=imag(data,pos)
                 if(selection)selection.putPair(Number(value),im)
                 else column.push(String(value)+(im<0?'':'+')+im+'i')
+            }else if(kind==='char'){
+                const unit=Number(value)
+                // Escape control characters, separators and surrogate halves
+                // so a code unit always occupies one grid position.
+                column.push(unit<33||unit===127||unit>=0xd800&&unit<=0xdfff||unit===0x2028||unit===0x2029
+                    ?'U+'+unit.toString(16).toUpperCase().padStart(4,'0'):String.fromCharCode(unit))
             }else if(selection)selection.put(value)
             else column.push(String(value))
         }
-        let height=selection?.rows??Math.min(8,rows-row0),count=selection?.cols??Math.min(6,cols-col0)
+        let height=selection?.rows??Math.min(nested?2:8,rows-row0),count=selection?.cols??Math.min(nested?2:6,cols-col0)
         if(height>rows-row0||count>cols-col0)throw invalid()
         let chunk:Buffer|undefined,at=0
         if(layout[1]===0&&!filter){
@@ -297,8 +317,13 @@ export async function inspectHdf(read:Read,size:number,page?:MatPage):Promise<{e
             if(!selection)columns.push(column)
         }
         if(selection)return item
-        if(kind==='cell')for(const column of columns){
-            for(let i=0;i<column.length;i++)column[i]=await describe(column[i])
+        if(kind==='cell'){
+            active.add(address)
+            try{
+                for(const column of columns){
+                    for(let i=0;i<column.length;i++)column[i]=await describe(column[i])
+                }
+            }finally{active.delete(address)}
         }
         item.preview=Array.from({length:height},(_,i)=>columns.map(col=>col[i]).join('\t')).join('\n')
         return item

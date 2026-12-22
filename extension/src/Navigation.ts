@@ -120,9 +120,9 @@ async function imports(file:vs.Uri,code:string){
     return aliases
 }
 
-type Member=Decl & {line:number,last:number,exposed:boolean,instance:boolean}
+type Member=Decl & {line:number,last:number,exposed:boolean,instance:boolean,constructorVisible:boolean}
 
-// Keep class navigation independent of execution and rename. Only direct,
+// Keep class navigation independent of execution and rename. Only
 // public static methods are callable through a class name. Nested functions
 // and code following the class must not be exposed as methods.
 export function classOutline(text:string){
@@ -135,6 +135,8 @@ export function classOutline(text:string){
     const header=/^\s*classdef\s+(?:\([^)]*\)\s*)?([a-zA-Z]\w*)\b/.exec(lines[first])
     if(!header)return
     const name=header[1]
+    // Multiple inheritance and continued headers need full MATLAB dispatch.
+    const parent=/^\s*<\s*([A-Za-z]\w*(?:\.[A-Za-z]\w*){0,4})\s*$/.exec(lines[first].slice(header[0].length))?.[1]
     const start=code.indexOf(lines[first])+header[0].length-name.length
     const methods:Member[]=[]
     const stack=['classdef']
@@ -148,7 +150,7 @@ export function classOutline(text:string){
         if(/^end\s*[;,]?\s*$/.test(row)){
             if(stack.length===3&&stack[2]==='function')methods[methods.length-1].last=i
             stack.pop()
-            if(!stack.length)return {name,start,line:first,last:i,methods,hasHelpers:!!code.slice(offset).trim()}
+            if(!stack.length)return {name,parent,start,line:first,last:i,methods,hasHelpers:!!code.slice(offset).trim()}
         }else if(stack.length===1){
             const block=/^(methods|events|properties|enumeration)\b(?:\s*\(([^()]*)\))?\s*$/.exec(row)
             if(!block)return
@@ -162,7 +164,8 @@ export function classOutline(text:string){
             const decl=declarations(lines[i],lines[i])[0]
             if(!decl||methods.length>=256)return
             const help=text.slice(at+lines[i].length,at+lines[i].length+600).match(/^\r?\n\s*%[ \t]*([^\r\n]+)/)?.[1]??''
-            methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed,instance:instance&&decl.name!==name})
+            methods.push({...decl,start:at+decl.start,help,line:i,last:i,exposed,instance:instance&&decl.name!==name,
+                constructorVisible:instance&&decl.name===name})
             stack.push('function')
         }else if(stack.length>=3&&/^(?:function|if|for|parfor|while|switch|try|arguments|spmd)\b/.test(row)){
             stack.push('block')
@@ -187,6 +190,39 @@ async function findClass(file:vs.Uri,code:string,path:string,token:vs.Cancellati
         if(cls?.name===name)return {cls,source,uri}
         return
     }
+}
+
+type Owner=NonNullable<Awaited<ReturnType<typeof findClass>>>
+function constructible(cls:Owner['cls']){
+    const constructors=cls.methods.filter(m=>m.name===cls.name)
+    return constructors.length===0||constructors.length===1&&constructors[0].constructorVisible
+}
+
+// Keep the defining URI for F12 and help. A hidden or ambiguous override
+// still shadows its ancestor. Never apply script imports to a superclass.
+async function publicMethods(file:vs.Uri,owner:Owner|undefined,token:vs.CancellationToken,instance:boolean){
+    const found=new Map<string,Decl & {uri:vs.Uri,source:string}>()
+    if(!owner||instance&&!constructible(owner.cls))return found
+    const seen=new Set<string>(),blocked=new Set<string>()
+    while(owner&&seen.size<8&&!token.isCancellationRequested){
+        const {uri,source,cls}=owner
+        if(seen.has(uri.toString()))break
+        seen.add(uri.toString())
+        const names=new Set<string>(),duplicates=new Set<string>()
+        for(const m of cls.methods){
+            if(names.has(m.name))duplicates.add(m.name)
+            names.add(m.name)
+        }
+        for(const m of cls.methods){
+            if(blocked.has(m.name)||duplicates.has(m.name)||m.name===cls.name)continue
+            const fn=instance?boundMethod(m):m.exposed?m:undefined
+            if(fn)found.set(m.name,{...fn,uri,source})
+        }
+        for(const name of names)blocked.add(name)
+        if(!cls.parent||cls.parent==='handle')break
+        owner=await findClass(file,'',cls.parent,token)
+    }
+    return found
 }
 
 // A straight-line script with exactly one direct constructor binding is the
@@ -232,11 +268,8 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     if(parts.length&&shadowed(code,parts[0])){
         if(!classes||parts.length!==1)return
         const owner=await instanceOf(file,code,parts[0],cursor,token)
-        if(!owner)return
-        const {cls,source,uri}=owner
-        const matches=cls.methods.filter(m=>m.name===leaf)
-        const method=matches.length===1&&boundMethod(matches[0])
-        if(method)return {...method,uri,at:position(source,method.start),source,primary:false}
+        const method=(await publicMethods(file,owner,token,true)).get(leaf)
+        if(method)return {...method,at:position(method.source,method.start),primary:false}
         return
     }
     for(const dir of await dirs(file,parts.join('.'))){
@@ -251,7 +284,7 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
             const cls=classOutline(source)
             if(!cls||cls.name!==leaf)return
             const constructors=cls.methods.filter(m=>m.name===leaf)
-            if(constructors.length>1)return
+            if(!constructible(cls))return
             const decl=constructors[0]??{name:leaf,signature:'classdef '+leaf,start:cls.start,help:''}
             return {...decl,uri,at:position(source,decl.start),source,primary:false}
         }
@@ -261,11 +294,8 @@ async function resolveText(file:vs.Uri,text:string,name:string,token:vs.Cancella
     }
     if(classes&&parts.length){
         const owner=await findClass(file,code,parts.join('.'),token)
-        if(!owner)return
-        const {cls,source,uri}=owner
-        const matches=cls.methods.filter(m=>m.name===leaf)
-        if(matches.length===1&&matches[0].exposed)
-            return {...matches[0],uri,at:position(source,matches[0].start),source,primary:false}
+        const method=(await publicMethods(file,owner,token,false)).get(leaf)
+        if(method)return {...method,at:position(method.source,method.start),primary:false}
     }
 }
 async function resolve(doc:vs.TextDocument,name:string,token:vs.CancellationToken,classes=false,cursor=-1){
@@ -370,18 +400,13 @@ export function registerNavigation(ctx:vs.ExtensionContext,signatures:Record<str
                     const code=mask(doc.getText())
                     if(shadowed(code,qualifier.split('.')[0])){
                         const instance=await instanceOf(doc.uri,code,qualifier,doc.offsetAt(pos),token)
-                        for(const m of instance?.cls.methods??[]){
-                            const fn=boundMethod(m)
-                            if(fn&&instance?.cls.methods.filter(other=>other.name===m.name).length===1)
-                                offer(fn.name,fn.signature,fn.help)
-                        }
+                        for(const fn of (await publicMethods(doc.uri,instance,token,true)).values())
+                            offer(fn.name,fn.signature,fn.help)
                         return [...items.values()]
                     }
                     const owner=await findClass(doc.uri,code,qualifier,token)
-                    for(const m of owner?.cls.methods??[]){
-                        if(m.exposed&&owner?.cls.methods.filter(other=>other.name===m.name).length===1)
-                            offer(m.name,m.signature,m.help)
-                    }
+                    for(const m of (await publicMethods(doc.uri,owner,token,false)).values())
+                        offer(m.name,m.signature,m.help)
                 }
                 for(const dir of await dirs(doc.uri,qualifier)){
                     if(token.isCancellationRequested||items.size>=256)break

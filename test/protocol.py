@@ -24,4 +24,9 @@ ids = {int(op) for arm in arms for op in arm.split("|")}
 diff = ids.symmetric_difference(registry.values())
 if diff:
     raise SystemExit(f"Unmatched Rust operation IDs in handle(): {sorted(diff)}")
+
+pipe = (root / "core/src/bin/mfv-worker.rs").read_text(encoding="utf-8")
+last = re.search(r"const LAST_OPERATION: u32 = (\d+);", pipe)
+if not last or int(last[1]) != max(registry.values()):
+    raise SystemExit("Native pipe does not accept the complete operation registry")
 print(f"{len(ops)} native and WASM operation IDs verified")
