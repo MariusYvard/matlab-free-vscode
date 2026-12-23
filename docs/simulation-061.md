@@ -37,6 +37,17 @@ Pour une commande logique 0 ou 1, `Rising`, `Falling` et `Either` détectent res
 
 Le [témoin Simulink](../test/parity/filter061.m) sauvegarde et rouvre `mfv_filter061.slx`. Le [comparateur](../test/parity/filter061.py) lit le même fichier et confronte les 402 valeurs de temps et de sortie à `filter061.mat` avec une tolérance absolue de 2 × 10⁻¹². Le scénario de référence couvre les deux vecteurs constants et le front montant. Les autres modes de remise à zéro et le gain scalaire variable sont contrôlés par les tests Rust. Le contrôle local du MDL face à `scipy.signal.lfilter` a mesuré un écart absolu maximal de 4,45 × 10⁻¹⁶, arrondi par excès.
 
+## Mesures sur les fichiers MathWorks
+
+Le [workflow de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51320476079) a créé les deux SLX instrumentés et leurs références avec MATLAB R2025b et Simscape. Les workers Windows 0.61, natif, automatique et portable, ont également exécuté les fichiers sauvegardés. Les maxima absolus ci-dessous sont arrondis par excès.
+
+| Réseau | Température du corps | Courant | Flux thermique | Température du boîtier |
+|---|---:|---:|---:|---:|
+| 8 V, une masse | 2,134 × 10⁻⁵ K | 8,501 × 10⁻⁹ A | 2,134 × 10⁻⁵ W | Sans boîtier |
+| 2 à 8 V, deux masses | 2,135 × 10⁻⁵ K | 8,513 × 10⁻⁹ A | 1,335 × 10⁻⁵ W | 1,335 × 10⁻⁵ K |
+
+Le filtre importé depuis le SLX Simulink a produit un écart maximal de 4,441 × 10⁻¹⁶ sur 402 valeurs, temps compris. Les scénarios et les [résultats de bout en bout](performances-061.md) délimitent la portée de cette comparaison.
+
 ## Reproduire les contrôles
 
 1. Dans MATLAB R2025b avec Simulink et Simscape, depuis `test/parity`, lancer `joule060; joule061; filter061`.

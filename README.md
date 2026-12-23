@@ -16,7 +16,7 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 Essayez les classes valeur dans les projets à packages imbriqués. Comparez deux tensions sur des axes liés. Exécutez les montages électrothermiques documentés à partir des fichiers SLX instrumentés. Cette version est distribuée en VSIX.
 
-[Guide 0.61](docs/version-061.md) · [Classes](docs/objets-061.md) · [Calcul](docs/calcul-061.md) · [Simulation](docs/simulation-061.md) · [Audit](docs/architecture-061.md) · [Comparatif](docs/comparatif-061.md)
+[Guide 0.61](docs/version-061.md) · [Mesures et contrôles](docs/performances-061.md) · [Rapport interactif à télécharger](docs/performances-061.html) · [Classes](docs/objets-061.md) · [Calcul](docs/calcul-061.md) · [Simulation](docs/simulation-061.md) · [Audit](docs/architecture-061.md) · [Comparatif](docs/comparatif-061.md)
 
 ## Version 0.60.0 · Mesurer et comparer des systèmes
 
