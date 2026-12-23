@@ -131,6 +131,32 @@ test('0.59 • replay only a closed final display and return a fresh report on e
     assert.equal((await run(text)).text,'90\n')
 })
 
+test('0.61 • short batches drain early and sustained output stays throttled',t=>{
+    const log=[]
+    const {RustTools}=bundle('RustTools',{window:{createOutputChannel:()=>({
+        show(){},append:x=>log.push(x),dispose(){}
+    })}})
+    t.mock.timers.enable({apis:['setTimeout']})
+    const tools=new RustTools()
+    try{
+        tools.write('a');tools.write('b')
+        t.mock.timers.tick(7)
+        assert.deepEqual(log,['a'])
+        t.mock.timers.tick(1)
+        tools.write('c')
+        t.mock.timers.tick(8)
+        assert.deepEqual(log,['a','b','c'])
+        tools.write('d');tools.write('e')
+        t.mock.timers.tick(23)
+        assert.deepEqual(log,['a','b','c'])
+        t.mock.timers.tick(1)
+        assert.deepEqual(log,['a','b','c','de'])
+        t.mock.timers.tick(24)
+        tools.write('f')
+        assert.deepEqual(log,['a','b','c','de','f'])
+    }finally{tools.dispose()}
+})
+
 test('0.58 • output bursts keep order, errors flush and disposal is idempotent',async()=>{
     const log=[]
     let shown=0,closed=0

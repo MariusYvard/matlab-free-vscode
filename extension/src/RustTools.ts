@@ -107,7 +107,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private vars: WorkspaceVar[] = []
     private figure?: vscode.WebviewPanel
     // Keep an isolated run immediate. Bursts of sections share one channel
-    // reveal and at most one buffered write per 24 ms, in completion order.
+    // reveal. Drain at 8 ms twice, then at 24 ms while output stays busy.
     private buffered=''
     private timer?:ReturnType<typeof setTimeout>
     private lastReveal=-Infinity
@@ -129,16 +129,18 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         if(this.buffered.length+text.length>65536)this.flush()
         if(this.timer){this.buffered+=text;return}
         this.output.append(text)
-        // Keep a burst on a single cadence. The first call after an idle
-        // window still writes immediately. Avoid two appends on each tick.
+        // A short batch should not pay the steady-state throttle. Retain
+        // batching for sustained logs and only schedule while data arrives.
+        let first=true
         const drain=()=>{
             const text=this.buffered
             this.buffered=''
             if(!text){this.timer=undefined;return}
             this.output.append(text)
-            this.timer=setTimeout(drain,24)
+            this.timer=setTimeout(drain,first?8:24)
+            first=false
         }
-        this.timer=setTimeout(drain,24)
+        this.timer=setTimeout(drain,8)
     }
     private line(text:string){
         if(this.disposed)return

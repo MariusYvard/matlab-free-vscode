@@ -10,6 +10,10 @@
 | Traitement ligne par ligne des données binaires | Le worker utilise un descripteur dupliqué. Le banc [MFV2](../test/perf/profile061.cjs) alterne deux versions puis deux chemins du même binaire. Les octets de chaque résultat FFT sont comparés | Durées Rust, appel aller-retour, lectures, octets et empreinte des résultats. Les commutations de contexte concernent le processus Node entier et peuvent être indisponibles selon l’OS |
 | Interpréteur et importeurs difficiles à faire évoluer ensemble | [Classes](../core/src/script/classes.rs), [sources de projet](../core/src/project_sources.rs), [filtres](../core/src/simulation/filter.rs) et [sondes](../core/src/electrical/joule/probes.rs) isolés | Tests des fichiers et validation séparée des valeurs. Le résolveur VS Code conserve les contrôles d’accès du projet |
 
+## Affichage des résultats
+
+Les petites rafales de sortie passent par deux fenêtres de 8 ms après la première écriture immédiate. Le délai de 24 ms reprend pour un flux continu. Un test à horloge contrôlée vérifie les échéances, le regroupement des fragments et la reprise immédiate après un silence. La durée jusqu’au rendu dépend aussi du panneau de sortie, du processus d’extension et du système.
+
 ## Limites et suivi
 
 Le CSV local exige un volume compatible et une destination nouvelle. Le plafond de 128 Mio en unités de texte ne garantit pas la même taille en octets UTF-8. L’aperçu autonome utilise toujours un Blob. Séparer ensuite les interactions clavier et le dessin du Scope. Mesurer la mémoire sur les très grandes sélections.
