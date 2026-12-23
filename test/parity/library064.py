@@ -33,13 +33,26 @@ def local():
         [True, False, True, True, False, True], [True, False, True, False, False, False],
         [0., 9.], [0., 4.], 21., s.iv([[0], [1], [2]], -2),
         s.polygamma(2, grid), empty, empty]
-    return {f'r{i:02d}': np.atleast_2d(x) for i, x in enumerate(values, 1)}
+    return {f'r{i:02d}': np.atleast_2d(x).T if i in (25, 26) else np.atleast_2d(x) for i, x in enumerate(values, 1)}
 
 
 def read(path):
     data = loadmat(path)
-    return {key: data[key].astype(bool) if kind == 'logical' else data[key]
-            for key, _, kind in whosmat(path) if key.startswith('r')}
+    result = {}
+    for key, _, kind in whosmat(path):
+        if not key.startswith('r'):
+            continue
+        a = data[key]
+        # MATLAB v7 can store an mxDOUBLE_CLASS payload as
+        # miUINT8 for integer-valued or empty matrices. Respect the class
+        # without casting away imaginary parts as mat_dtype=True can do.
+        assert kind in ('logical', 'double'), (key, kind)
+        if kind == 'logical':
+            a = a.astype(bool)
+        elif not np.iscomplexobj(a):
+            a = a.astype(np.float64)
+        result[key] = a
+    return result
 
 
 refs = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE

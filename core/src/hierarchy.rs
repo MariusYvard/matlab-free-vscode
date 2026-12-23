@@ -159,8 +159,8 @@ impl Graph {
             if !src {
                 if let Some((id, suffix)) = raw.rsplit_once('#') {
                     let mode = match suffix {
-                        "in:enable" | "enable:1" => Some("enable"),
-                        "in:trigger" | "trigger:1" => Some("trigger"),
+                        "in:enable" | "enable:1" | "enable" => Some("enable"),
+                        "in:trigger" | "trigger:1" | "trigger" => Some("trigger"),
                         _ => None,
                     };
                     if let Some(mode) = mode {

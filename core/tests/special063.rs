@@ -36,7 +36,7 @@ fn stable_tails_and_elliptic_integrals() {
 #[test]
 fn polygon_class_geometry_and_boundary() {
     assert_eq!(output("p=polyshape([0 3 3 0],[0 0 2 2]);disp(class(p));disp(size(p.Vertices));disp(area(p));disp(perimeter(p));[x,y]=centroid(p);disp([x y]);disp(numsides(p));"),"polyshape\n4\t2\n6\n10\n1.5\t1\n4");
-    assert_eq!(output("p=polyshape([0 0;3 0;3 1;1 1;1 3;0 3]);[i,b]=isinterior(p,[0 2 2],[1 2 0.5]);disp(i);disp(b);disp(area(translate(p,1e8,-1e8)));"),"1\t0\t1\n1\t0\t0\n5");
+    assert_eq!(output("p=polyshape([0 0;3 0;3 1;1 1;1 3;0 3]);[i,b]=isinterior(p,[0 2 2],[1 2 0.5]);disp(i);disp(b);disp(area(translate(p,1e8,-1e8)));"),"1\n0\n1\n1\n0\n0\n5");
 }
 #[test]
 fn reject_invalid_rings_and_preserve_session() {

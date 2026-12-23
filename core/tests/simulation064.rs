@@ -113,6 +113,24 @@ fn irregular_hits_and_live_initial_state_survive_slx_round_trip() {
         simulate(&read(&slx), 2., 0.01, 0.).unwrap()["traces"],
         out["traces"]
     );
+    // External R2025b writes a bare #trigger suffix, whereas our MDL
+    // conversion writes #in:trigger. The gate must be the same.
+    let mut imported = m.clone();
+    let control = imported["links"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|l| l["to"].as_str().is_some_and(|s| s.ends_with("#in:trigger")))
+        .unwrap();
+    let endpoint = control["to"]
+        .as_str()
+        .unwrap()
+        .replace("#in:trigger", "#trigger");
+    control["to"] = json!(endpoint);
+    assert_eq!(
+        simulate(&imported, 2., 0.01, 0.).unwrap()["traces"],
+        out["traces"]
+    );
     let mut w = 1.;
     let mut y = 0.;
     let mut strobe = 0.;

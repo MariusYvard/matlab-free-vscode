@@ -343,7 +343,8 @@ fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
                 .collect();
         }
         ("isinterior", _, _) => {
-            let (q, rows) = coords(tail, false)?;
+            let (q, _) = coords(tail, false)?;
+            let rows = q.len();
             if q.len() > 16_777_216 / n {
                 return Err("Trop de points pour ce contour".into());
             }

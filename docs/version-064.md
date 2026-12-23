@@ -17,7 +17,7 @@ P = polyshape([0 6 6 0 NaN 1 3 3 1 NaN 8 9 9 8],[0 0 4 4 NaN 1 1 3 3 NaN 0 0 1 1
 disp([area(P) perimeter(P) P.NumRegions P.NumHoles])
 ```
 
-La dernière ligne donne 21, 32, 2 et 1. Deux NaN à la même position marquent une séparation entre contours dans les vecteurs X et Y. La profondeur d'imbrication détermine si une boucle délimite un trou. La géométrie refuse les contours qui se touchent ou se croisent, les sommets colinéaires consécutifs et les entrées dépassant 2 048 points avec séparateurs ou 1 024 sommets par contour. Le moteur ne répare pas automatiquement les frontières. [Référence polyshape](https://www.mathworks.com/help/matlab/ref/polyshape.html).
+La dernière ligne donne 21, 32, 2 et 1. Deux NaN à la même position marquent une séparation entre contours dans les vecteurs X et Y. La profondeur d'imbrication détermine si une boucle délimite un trou. La géométrie refuse les contours qui se touchent ou se croisent, les sommets colinéaires consécutifs et les entrées dépassant 2 048 points avec séparateurs ou 1 024 sommets par contour. Les deux sorties de `isinterior` sont des colonnes logiques, y compris si les deux vecteurs de points sont en ligne. Le moteur ne répare pas automatiquement les frontières. [Référence polyshape](https://www.mathworks.com/help/matlab/ref/polyshape.html).
 
 ## Domaine numérique
 

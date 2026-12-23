@@ -12,7 +12,7 @@ fn tails_and_shapes() {
 }
 #[test]
 fn islands_and_edges() {
-    assert_eq!(run("P=polyshape([0 6 6 0 NaN 1 5 5 1 NaN 2 4 4 2],[0 0 6 6 NaN 1 1 5 5 NaN 2 2 4 4]);disp([P.NumRegions P.NumHoles area(P)]);disp(isinterior(P,[0 1.5 3],[1 2 3]));"),"2\t1\t24\n1\t0\t1");
+    assert_eq!(run("P=polyshape([0 6 6 0 NaN 1 5 5 1 NaN 2 4 4 2],[0 0 6 6 NaN 1 1 5 5 NaN 2 2 4 4]);disp([P.NumRegions P.NumHoles area(P)]);disp(isinterior(P,[0 1.5 3],[1 2 3]));"),"2\t1\t24\n1\n0\n1");
 }
 #[test]
 fn invalid_arguments_preserve_bindings() {
