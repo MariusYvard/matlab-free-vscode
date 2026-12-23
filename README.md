@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.63.0 · Mesures, polygones et simulation
+
+Exécutez un projet avec héritage de classes handle, analysez un polygone simple et comparez deux circuits de chauffage couplés. Dans le Scope, utilisez **N** et **P** pour parcourir les pics. Les longues sessions numériques disposent de points de reprise natifs.
+
+[Guide et limites](docs/version-063.md) · [Calcul](docs/calcul-063.md) · [Objets](docs/objets-063.md) · [Simulation](docs/simulation-063.md)
+
 ## Version 0.62.0 · Objets partagés et réseaux à plusieurs branches
 
 Modifiez un objet `handle` par deux références, comparez les températures de trois masses et utilisez **H** ou **B** dans le Scope pour retrouver les extrêmes visibles. Survolez une fonction pour consulter un exemple ciblé et la page correspondante chez MathWorks. Distribution en VSIX.

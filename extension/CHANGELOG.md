@@ -1,5 +1,13 @@
 # Historique
 
+## 0.63.0
+
+- Run selected handle subclasses, restricted methods, object lists and deal. Recover repeated committed changes after worker loss.
+- Evaluate real special functions, complete elliptic integrals, Pascal and Hilbert matrices and simple polygon geometry.
+- Simulate coupled electrical heating and multirate direct-form filters. Fix a one-sample reset delay.
+- Navigate Scope peaks with N and P. Reuse viewport paths and orthographic depth order. Checkpoint eligible native sessions.
+- Reuse FFT outputs and refine incremental dense products. Add separate allocation, GC and Apple Silicon diagnostics.
+
 ## 0.62.0
 
 - Run supported handle objects and homogeneous object arrays. Preserve aliases and restore committed changes after a worker restart.

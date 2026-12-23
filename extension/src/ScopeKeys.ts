@@ -8,6 +8,19 @@ export function sampleKey(key:string,current:number,lo:number,hi:number,values:A
         case 'pageup': return clamp(current-Math.max(1,Math.round((hi-lo)/10)))
         case 'pagedown': return clamp(current+Math.max(1,Math.round((hi-lo)/10)))
         case 'end': return hi
+        case 'n':
+        case 'p': {
+            const step=key==='n'?1:-1
+            for(let i=current+step;i>lo&&i<hi;i+=step){
+                // Use the first sample of a flat peak in both directions.
+                if(values[i]<=values[i-1])continue
+                let end=i
+                while(end<hi&&values[end+1]===values[i])end++
+                if(end<hi&&values[end+1]<values[i])return i
+                if(step===1)i=end
+            }
+            return current
+        }
         case 'h':
         case 'b': {
             let best=lo

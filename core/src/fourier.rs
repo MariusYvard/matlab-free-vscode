@@ -323,7 +323,8 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     let immutable = (n.is_power_of_two()
         && (n >= 1024 || (cfg!(target_arch = "x86_64") && n >= 512)))
         || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
-    let fresh_large = spare.is_none() && n >= 4096;
+    let fresh_large = spare.is_none() && n >= 1024;
+    let mut copied = false;
     let mut out = match spare {
         Some(mut m) if (n..=32768).contains(&m.data.capacity()) && !m.data.shared() => {
             // Shrink or extend within an existing allocation only. A
@@ -333,6 +334,18 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         }
         // Without a spare, pack directly into a growing vector as before.
         _ if direct_even && !fresh_large && !input.complex() => return None,
+        // The odd NEON plan and some mixed-radix lengths need mutable
+        // inputs. A new lane can start as a copy instead of being zeroed
+        // and then immediately overwritten.
+        _ if !immutable && !direct_even => {
+            copied = true;
+            Matrix {
+                rows: input.rows,
+                cols: input.cols,
+                logical: false,
+                data: input.data.to_vec().into(),
+            }
+        }
         _ => Matrix {
             rows: input.rows,
             cols: input.cols,
@@ -345,8 +358,13 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     out.logical = false;
     // A large variable signal used to be classified before packing.
     // Fold that scan into the pack; a rejected partial write is private.
-    if direct_even && n >= 4096 {
-        if kernel::pack_real(&input.data, &mut out.data[..n / 2]) {
+    if direct_even && n >= 1024 {
+        let packed = if input.data.known_real() {
+            kernel::pack_known_real(&input.data, &mut out.data[..n / 2])
+        } else {
+            kernel::pack_real(&input.data, &mut out.data[..n / 2])
+        };
+        if packed {
             with_plan(n / 2, false, |plan| {
                 kernel::finish_real_fused(plan, &mut out.data)
             });
@@ -375,7 +393,9 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     if immutable {
         with_plan(n, inverse, |p| p.read_into(&input.data, &mut out.data));
     } else {
-        out.data.copy_from_slice(&input.data);
+        if !copied {
+            out.data.copy_from_slice(&input.data);
+        }
         with_plan(n, inverse, |p| p.run(&mut out.data));
     }
     if inverse {
@@ -679,7 +699,7 @@ mod tests {
 
     #[test]
     fn fused_mirror_overwrites_every_bin_and_keeps_signed_zeros() {
-        for n in [4096, 4098, 4102, 8192, 16384, 32768] {
+        for n in [1024, 1026, 1994, 2048, 4096, 4098, 4102, 8192, 16384, 32768] {
             let mut plan = Plan::new(n / 2, false);
             let mut input = vec![Z::new(0., -0.); n];
             for passage in 0..3 {
@@ -728,6 +748,30 @@ mod tests {
             a.run(&mut reference[..n / 2]);
             b.run(&mut test[..n / 2]);
             identical(&reference, &test);
+        }
+    }
+
+    #[test]
+    fn certified_real_packing_checks_nonfinite_values_and_late_complex_edits() {
+        for n in [1024, 1026, 1994, 2048, 4096, 4098] {
+            let mut input = Matrix::new(1, n, |_, j| Z::new((j as f64 / 19.).sin(), -0.)).unwrap();
+            assert!(!input.complex());
+            let original = input.clone();
+            let expected = real_columns(&input.data, n);
+            let out = vector(&input, false, None).unwrap();
+            identical(&out.data, &expected);
+            input
+                .data
+                .assign(&[n - 1], &[Z::from(f64::INFINITY)], false);
+            assert!(input.data.known_real());
+            assert!(vector(&input, false, Some(out)).is_none());
+            input.data.assign(&[n - 1], &[Z::new(0., 2.)], false);
+            assert!(!input.data.known_real());
+            let mut expected = input.data.to_vec();
+            axis(&mut expected, 1, n, false);
+            let result = vector(&input, false, None).unwrap();
+            identical(&result.data, &expected);
+            assert_eq!(original.data[n - 1].im.to_bits(), (-0.0f64).to_bits());
         }
     }
 

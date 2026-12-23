@@ -12,6 +12,16 @@ const complete: Record<Exclude<Operation,Known>,never> = {}
 void complete
 export const changes: ReadonlySet<Operation> = new Set(mutations)
 export const isolated: ReadonlySet<Operation> = new Set(standalone)
+// Compress only identical mutations, never the number of times they execute.
+// Keep the original byte budgets and a separate bound on replay work.
+export type JournalItem={operation:Operation,data:string|Uint8Array,copies?:number}
+export function repeated(items:JournalItem[],operation:Operation,data:string|Uint8Array){
+    if(items.length<=128||operation!=='run'||typeof data!=='string'||data.length>4096)return false
+    const last=items[items.length-1]
+    if(last.operation!==operation||last.data!==data||(last.copies??1)>=64)return false
+    last.copies=(last.copies??1)+1
+    return true
+}
 export function journalAction(operation:Operation,data:string|Uint8Array){
     if(operation==='load'||operation==='restoreCheckpoint')return 'replace'
     if(data.length<=64 && (operation==='run'||operation==='projectSource'||operation==='chartSource')

@@ -1,4 +1,4 @@
-import {changes,journalAction} from './SessionPolicy'
+import {changes,journalAction,repeated,type JournalItem} from './SessionPolicy'
 import { Worker } from 'worker_threads'
 import {editableMatrix,cellIndex,type MatrixData} from './MatrixWindow'
 import { join } from 'path'
@@ -28,7 +28,8 @@ export class RustSession {
 
     // Only the interactive workspace retains committed operations. All inputs
     // are self-contained, including resolved project sources and binary imports.
-    private history:{operation:Operation,data:string|Uint8Array}[]=[]
+    private history:JournalItem[]=[]
+    private historyWrites=0
     private historyBytes=0
     private replayable=true
     private lost=false
@@ -38,16 +39,16 @@ export class RustSession {
         const action=journalAction(operation,data)
         if(action!=='append'){
             this.history=[]
-            this.historyBytes=0
+            this.historyBytes=this.historyWrites=0
             this.replayable=true
             if(action==='clear')return
         }
         if(!this.replayable)return
         this.historyBytes+=typeof data==='string'?2*data.length:data.length
-        if(this.historyBytes>16*1024*1024||this.history.length>=512){
+        if(this.historyBytes>16*1024*1024||this.history.length>=512||++this.historyWrites>8192){
             this.history=[]
             this.replayable=false
-        }else this.history.push({operation,data})
+        }else if(!repeated(this.history,operation,data))this.history.push({operation,data})
     }
 
     // A project may be waiting for VS Code to locate a file. Reject the
@@ -84,7 +85,7 @@ export class RustSession {
     private async recoverWorkspace(){
         this.restoring=true
         try{
-            for(const item of this.history){
+            for(const item of this.history)for(let i=0;i<(item.copies??1);i++){
                 const result=await this.dispatch(item.operation,item.data)
                 if(result?.missing)throw Error('Incomplete workspace replay')
             }
@@ -416,7 +417,7 @@ export class RustSession {
                 else this.remember(operation as Operation,copy)
                 // Never replay long numeric histories if the engine proves it
                 // can reconstruct every coefficient from a bounded snapshot.
-                if(this.replayable && this.history.length>=128 && this.history.length%128===0){
+                if(this.replayable && this.history.length>=128 && this.history.length%128===0&&!this.history[this.history.length-1].copies){
                     this.restoring=true
                     return this.dispatch('save','checkpoint-v2').then(bytes=>{
                         if(bytes instanceof Uint8Array && bytes.length>=12 && bytes.length<=2*1024*1024)

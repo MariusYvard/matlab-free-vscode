@@ -1241,7 +1241,7 @@ test('auto preserves variables across simulation, MAT and explicit clear', async
 })
 
 test('native crash recovers committed inputs, binary data and resolved source', {
-    skip: process.env.MFV_EXPECT !== 'native', timeout: 15000
+    skip: process.env.MFV_EXPECT !== 'native', timeout: 60000
 }, async t => {
     const { Worker } = require('node:worker_threads')
     const { once } = require('node:events')
@@ -1282,12 +1282,16 @@ test('native crash recovers committed inputs, binary data and resolved source', 
     await call('putMatrix',bundle('Binary').matrixFrame('binaryColumn',2,1,new Float64Array([5,12])))
     await assert.rejects(call('sequence',sequenceFrame(['d=999;', 'bad_var;'])), /Script 2/)
     await assert.rejects(call('run','a=90; a(0)'),/Ligne 1/)
+    await call('run','label="kHz";')
+    for(let n=0;n<1030;n++)await call('run','count='+n+';')
+    assert.equal((await call('runtime')).engine,'native')
     const stopped = new Promise(resolve => {
         worker.on('message',msg => { if (msg.stopped) resolve() })
     })
     await call('runtime','',true)
     await stopped
     assert.equal((await call('run','disp(a+x(2,2)+z)')).text,'20\n')
+    assert.equal((await call('run','disp(count+strlength(label))')).text,'1032\n')
     assert.equal((await call('run','disp(d)')).text,'14\n')
     assert.equal((await call('run','disp(sum(binaryColumn))')).text,'17\n')
     assert.equal((await call('runtime')).engine, 'wasm')
@@ -1313,7 +1317,7 @@ test('a missing packaged executable falls back before the first assignment', {
     },{auto:true})
 })
 
-test('journal switches to WebAssembly before exceeding the operation cap', {
+test('journal checkpoints retain native state across the operation cap', {
     skip: process.env.MFV_EXPECT !== 'native'
 }, async t => {
     const { RustSession } = bundle('RustSession')
@@ -1324,7 +1328,11 @@ test('journal switches to WebAssembly before exceeding the operation cap', {
     for(let i=0;i<1023;i++) await s.call('run','a=a+1;')
     assert.equal((await s.runtime()).engine,'native')
     assert.equal((await s.call('run','disp(a+1)')).text,'1024\n')
-    assert.equal((await s.runtime()).engine,'wasm')
+    assert.equal((await s.runtime()).engine,'native')
+    await s.call('run','label="Hz";')
+    for(let i=0;i<1100;i++)await s.call('run','a=a+1;')
+    assert.equal((await s.runtime()).engine,'native')
+    assert.equal((await s.call('run','disp(a+strlength(label))')).text.trim(),'2125')
 })
 
 test('0.25 binary transfers, moving extrema and integer powers', async t=>{
@@ -1833,17 +1841,23 @@ test('scope keys follow visible samples, stable ties and explicit interval bound
     assert.equal(sampleKey('arrowleft',1,1,4,values),1)
     assert.equal(sampleKey('end',1,1,4,values),4)
     assert.equal(sampleKey('pagedown',2,2,2,values),2)
+    const peaks=[0,5,5,4,0,2,1,6]
+    assert.equal(sampleKey('n',0,0,7,peaks),1)
+    assert.equal(sampleKey('n',1,0,7,peaks),5)
+    assert.equal(sampleKey('p',5,0,7,peaks),1)
+    assert.equal(sampleKey('n',5,0,7,peaks),5)
+    assert.equal(sampleKey('p',5,1,7,peaks),5)
     assert.equal(sampleKey('x',2,1,4,values),undefined)
 })
 
-test('0.62 • offline reference metadata stays tied to the reviewed parity scripts',()=>{
+test('0.63 • offline reference metadata stays tied to the reviewed parity scripts',()=>{
     const {referenceFor,exampleNames}=bundle('ReferenceExamples')
     const names=new Set()
-    for(const file of ['index062_cases.m','calcul062_cases.m']){
+    for(const file of ['index062_cases.m','calcul062_cases.m','library063_cases.m']){
         const code=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../test/parity',file),'utf8')
-        for(const m of code.matchAll(/^\w+\s*=\s*(\w+)\(/gm))names.add(m[1])
+        for(const m of code.matchAll(/^(?:\w+|\[[\w,]+\])\s*=\s*(\w+)\(/gm))names.add(m[1])
     }
-    assert.equal(exampleNames.length,230)
+    assert.equal(exampleNames.length,254)
     for(const key of exampleNames){
         assert.ok(names.has(key),key)
         const {url,example}=referenceFor(key)

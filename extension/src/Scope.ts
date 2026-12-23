@@ -222,6 +222,9 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         draw()
     }
     let ranges:{min:number;max:number;index:number}[]=[],rangeKey=''
+    // One viewport only. Path2D retains every sample including subpixel peaks.
+    let pathSize=''
+    const paths=new Map<number,Path2D>()
     function draw(){
         if(!result||scope.hidden||!canvas.clientWidth)return
         const {time}=result
@@ -237,6 +240,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         // Cursor motion only changes the readouts. Reuse interval extrema.
         const key=[separate,delta,lo,hi,...hidden].join(':')
         if(rangeKey!==key){
+            paths.clear()
             rangeKey=key
             ranges=[]
             traces.forEach((s,j)=>{
@@ -290,6 +294,25 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
                 c.globalAlpha=1;c.textAlign='right';c.fillText(fmt(value),59,py,54)
             }
         }
+        const size=w+':'+h
+        if(pathSize!==size){paths.clear();pathSize=size}
+        const cache=(hi-lo+1)*count*(overlay?2:1)<=500000&&typeof Path2D!=='undefined'
+        function stroke(id:number,values:Samples,y:(v:number)=>number){
+            if(!cache){
+                c.beginPath()
+                for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(values[i]))
+                c.stroke()
+                return
+            }
+            let path=paths.get(id)
+            if(!path){
+                path=new Path2D()
+                path.moveTo(x(lo),y(values[lo]))
+                for(let i=lo+1;i<=hi;i++)path.lineTo(x(i),y(values[i]))
+                paths.set(id,path)
+            }
+            c.stroke(path)
+        }
         const samples=byId('samples')
         samples.replaceChildren()
         const a=anchor,visible=a!==undefined&&a>=lo&&a<=hi
@@ -307,15 +330,11 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             c.strokeStyle=color
             if(overlay){
                 c.lineWidth=1.6;c.setLineDash([6,4]);c.globalAlpha=.72
-                c.beginPath()
-                for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(overlay[j].values[i]))
-                c.stroke()
+                stroke(~j,overlay[j].values,y)
                 c.globalAlpha=1
             }
             c.lineWidth=2;c.setLineDash(!baseline&&j%2?[6,4]:[])
-            c.beginPath()
-            for(let i=lo;i<=hi;i++)c.lineTo(x(i),y(s.values[i]))
-            c.stroke()
+            stroke(j,s.values,y)
             if(visible){
                 c.setLineDash([])
                 c.strokeRect(x(a)-5,y(s.values[a])-5,10,10)

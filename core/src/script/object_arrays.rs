@@ -18,7 +18,7 @@ impl V {
         }
     }
 
-    fn object_array(rows: usize, cols: usize, mut items: Vec<V>) -> Result<V> {
+    pub(super) fn object_array(rows: usize, cols: usize, mut items: Vec<V>) -> Result<V> {
         if items.is_empty()
             || items.len() > MAX_CELLS
             || rows.checked_mul(cols) != Some(items.len())
@@ -87,7 +87,36 @@ impl V {
         Self::object_array(rows, cols, out)
     }
 
-    pub(super) fn object_shape(self, rows: usize, cols: usize, repeat: bool) -> Result<V> {
+    pub(super) fn reshape_objects(mut args: Vec<V>, repeat: bool) -> Result<V> {
+        let object = args.remove(0);
+        let count = object.objects().len();
+        let (rows, cols) = match args.as_slice() {
+            [V::Num(m)] if m.data.len() <= 2 => {
+                let dims = m.real_data()?;
+                match dims.as_slice() {
+                    [n] if repeat => (matrix::count(*n)?, matrix::count(*n)?),
+                    [r, c] => (matrix::count(*r)?, matrix::count(*c)?),
+                    _ => return Err("Deux dimensions attendues".into()),
+                }
+            }
+            [V::Empty, n] if !repeat => {
+                let cols = matrix::count(n.clone().number()?)?;
+                (count / cols, cols)
+            }
+            [n, V::Empty] if !repeat => {
+                let rows = matrix::count(n.clone().number()?)?;
+                (rows, count / rows)
+            }
+            [r, c] => (
+                matrix::count(r.clone().number()?)?,
+                matrix::count(c.clone().number()?)?,
+            ),
+            _ => return Err("Deux dimensions attendues".into()),
+        };
+        object.object_shape(rows, cols, repeat)
+    }
+
+    fn object_shape(self, rows: usize, cols: usize, repeat: bool) -> Result<V> {
         if !repeat {
             return Self::object_array(rows, cols, self.into_objects());
         }
@@ -104,9 +133,39 @@ impl V {
 }
 
 impl Parser<'_> {
+    // Filling a gap calls the default constructor once. Each missing
+    // element of a handle array receives its own identity and a field copy.
+    pub(super) fn fill_objects(&mut self, shape: (usize, usize), mut items: Vec<V>) -> Result<V> {
+        if let Some(first) = items.iter().position(|v| matches!(v, V::Empty)) {
+            let exemplar = items
+                .iter()
+                .find(|v| v.object())
+                .ok_or("Objet initial attendu")?;
+            let prototype = self.construct(exemplar.kind(), Vec::new(), 1)?.remove(0);
+            exemplar.same_class(&prototype)?;
+            let weight = prototype.weight(0)?;
+            if weight > 2 * MAX / items.iter().filter(|v| matches!(v, V::Empty)).count() {
+                return Err("Tableau d’objets trop grand".into());
+            }
+            for item in &mut items[first + 1..] {
+                if matches!(item, V::Empty) {
+                    *item = if let V::Reference(class, id) = &prototype {
+                        let fields = self.references.fields(class, *id)?.clone();
+                        self.references.create(class, fields)?
+                    } else {
+                        prototype.clone()
+                    }
+                }
+            }
+            items[first] = prototype;
+        }
+        V::object_array(shape.0, shape.1, items)
+    }
+
     pub(super) fn object_set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
-        let (mut r, mut c) = slot.shape();
-        let (nr, nc, indices) = self.offsets(r, c, false, true)?;
+        let (r, c) = slot.shape();
+        let mut shape = (r, c);
+        let (nr, nc, indices) = self.offsets(r, c, false, Some(&mut shape))?;
         if indices.is_empty() || indices.len() > MAX_CELLS {
             return Err("Sélection d’objets vide ou trop grande".into());
         }
@@ -120,36 +179,31 @@ impl Parser<'_> {
             {
                 return Err("Dimensions incompatibles pour l’affectation d’objets".into());
             }
+            if shape != (r, c) {
+                let mut expanded = vec![V::Empty; shape.0 * shape.1];
+                for (k, item) in items.into_iter().enumerate() {
+                    expanded[k % r + k / r * shape.0] = item;
+                }
+                items = expanded;
+            }
             let mut weight = items
                 .iter()
                 .try_fold(0, |sum, v| v.weight(0).map(|w| sum + w))?;
             for (k, &index) in indices.iter().enumerate() {
                 let value = &values[k % values.len()];
-                if index == items.len() {
-                    if indices.len() != 1 || items.len() >= MAX_CELLS {
-                        return Err("Extension d’un seul objet à la fois".into());
-                    }
-                    if r == 1 {
-                        c += 1
-                    } else {
-                        r += 1
-                    }
-                    items.push(value.clone());
-                } else {
-                    weight = weight - items[index].weight(0)? + value.weight(0)?;
-                    if weight > 2 * MAX {
-                        return Err("Tableau d’objets trop grand".into());
-                    }
-                    items[index] = value.clone();
+                weight = weight - items[index].weight(0)? + value.weight(0)?;
+                if weight > 2 * MAX {
+                    return Err("Tableau d’objets trop grand".into());
                 }
+                items[index] = value.clone();
             }
         } else {
-            if indices.len() != 1 || indices[0] >= items.len() {
+            if indices.len() != 1 || shape != (r, c) {
                 return Err("Sélectionnez un seul objet pour écrire sa propriété".into());
             }
             self.set(&mut items[indices[0]], depth + 1)?;
         }
-        *slot = V::object_array(r, c, items)?;
+        *slot = self.fill_objects(shape, items)?;
         Ok(())
     }
 
@@ -165,6 +219,13 @@ impl Parser<'_> {
                 return Err("Liste de propriétés trop grande".into());
             }
             values.push(value);
+        }
+        Self::combine_list(values)
+    }
+
+    pub(super) fn combine_list(values: Vec<V>) -> Result<V> {
+        if values.is_empty() {
+            return Ok(V::Empty);
         }
         if values
             .iter()

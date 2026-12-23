@@ -6,7 +6,6 @@ use super::*;
 fn discrete_filter(p: &Value, bindings: &Value) -> Result<State> {
     let prop = |k: &str| p[k].as_str();
     for (key, supported) in [
-        ("FilterStructure", "Direct form II"),
         ("InputProcessing", "Elements as channels (sample based)"),
         ("NumeratorSource", "Dialog"),
         ("DenominatorSource", "Dialog"),
@@ -48,13 +47,22 @@ fn discrete_filter(p: &Value, bindings: &Value) -> Result<State> {
         Some("on") if a[0] == 1. => {}
         _ => return Err("L’option a0EqualsOne exige un premier coefficient égal à 1".into()),
     }
+    let transposed = match prop("FilterStructure").unwrap_or("Direct form II") {
+        "Direct form I" => return filter::direct_i(&b, &a),
+        "Direct form II" => false,
+        "Direct form II transposed" if a[0] == 1. => true,
+        "Direct form II transposed" => {
+            return Err("La forme directe II transposée requiert a0 égal à 1".into())
+        }
+        _ => return Err("Structure de filtre discret non prise en charge".into()),
+    };
     // Polynomials are in ascending powers of z^-1. Padding the tails keeps
     // the current input coefficient in position zero for FIR and IIR filters.
     b.resize(width, 0.);
     a.resize(width, 0.);
     let n = width - 1;
     let direct = b[0] / a[0];
-    let sys = State {
+    let mut sys = State {
         a: nalgebra::DMatrix::from_fn(n, n, |i, j| {
             if i == 0 {
                 -a[j + 1] / a[0]
@@ -68,6 +76,10 @@ fn discrete_filter(p: &Value, bindings: &Value) -> Result<State> {
         c: nalgebra::DVector::from_fn(n, |i, _| b[i + 1] - direct * a[i + 1]),
         direct,
     };
+    if transposed {
+        sys.a.transpose_mut();
+        std::mem::swap(&mut sys.b, &mut sys.c);
+    }
     if !direct.is_finite()
         || sys
             .a
@@ -599,7 +611,10 @@ pub(super) fn parse(
                 {
                     let t = num("Time", 1.)?;
                     if discrete {
-                        ((t / period - 1e-10).ceil() * period).max(0.)
+                        // Form the time from the integer base tick, as the
+                        // scheduler does. 24 * 0.05 is just above 120 * 0.01.
+                        let hit = (t / period - 1e-10).ceil().max(0.);
+                        hit * stride as f64 * step
                     } else {
                         t
                     }

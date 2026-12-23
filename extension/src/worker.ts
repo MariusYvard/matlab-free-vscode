@@ -1,4 +1,4 @@
-import {changes,isolated,journalAction} from './SessionPolicy'
+import {changes,isolated,journalAction,repeated,type JournalItem} from './SessionPolicy'
 import { parentPort, workerData } from 'worker_threads'
 import { Core, encode, Operation } from './Core'
 import {closedAssignments} from './Repeat'
@@ -22,7 +22,8 @@ let native: Native | undefined
 let wasm: Core | undefined
 let reason = ''
 
-const journal: Request[] = []
+const journal: JournalItem[] = []
+let writes=0
 let size = 0
 
 // Only committed, self-contained requests are replayable. Project requests include
@@ -30,13 +31,27 @@ let size = 0
 function recover(why: string) {
     const next = new Core(compact,splitFigures,compactSequence,true)
     for (const item of journal) {
-        if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
+        for(let i=0;i<(item.copies??1);i++)if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
     }
     native?.close()
     native = undefined
     wasm = next
     reason = why
-    journal.length = size = 0
+    journal.length = size = writes = 0
+}
+
+// checkpoint-v2 returns one zero byte if the live workspace is not exactly
+// representable. Never replace handle identity by an ordinary MAT export.
+async function compactJournal(engine:Native){
+    const snapshot=await engine.request('save',encode('save','checkpoint-v2'))
+    if('error' in snapshot)return false
+    const bytes=snapshot.result
+    if(!(bytes instanceof Uint8Array)||bytes.length<12||bytes.length>2*1024*1024)return false
+    journal.length=0
+    journal.push({operation:'restoreCheckpoint',data:bytes})
+    writes=1
+    size=bytes.length
+    return true
 }
 
 async function executeNative({ operation, data = '' }: Request | {operation:'runtime',data?:string},trace?:number[]) {
@@ -54,18 +69,25 @@ async function executeNative({ operation, data = '' }: Request | {operation:'run
             operation==='chartSource') ? data : encode(operation,data)
         const length=typeof input==='string'?Buffer.byteLength(input):input.length
         const mutates = changes.has(operation)
-        if (mutates && (size + length > 32 * 1024 * 1024 || journal.length >= 1024)) {
-            recover('Limite du journal de session atteinte')
-        } else {
+        if(mutates&&(size+length>32*1024*1024||journal.length>=1024||writes>=8192)){
+            try{
+                if(!await compactJournal(native)||size+length>32*1024*1024)
+                    recover('Limite du journal de session atteinte')
+            }catch{
+                if(!wasm)recover('Interruption du moteur natif, session rejouée')
+            }
+        }
+        if(native){
             try {
                 const reply = await native.request(operation, input,compact,compactSequence,trace)
                 if (mutates && !('error' in reply) && !reply.result?.missing) {
                     const action = journalAction(operation,data)
-                    if(action!=='append') journal.length = size = 0
+                    if(action!=='append') journal.length = size = writes = 0
                     if(action!=='clear') {
                         // The message port already cloned incoming byte arrays.
                         const owned = typeof input==='string'||input.buffer instanceof ArrayBuffer && input.buffer.byteLength === input.length
-                        journal.push({operation, data: owned || typeof data === 'string' ? input : Uint8Array.from(input)})
+                        writes++
+                        if(!repeated(journal,operation,input))journal.push({operation, data: owned || typeof data === 'string' ? input : Uint8Array.from(input)})
                         size += length
                     }
                 }

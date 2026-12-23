@@ -179,8 +179,18 @@ impl Op {
             1
         };
         if name == "pow2" && arity == 1 && args.len() == 2 {
-            return Self::Binary(|f, e| Ok(if f == 0. { f } else { f * e.trunc().exp2() }))
-                .apply("pow2", args);
+            return Self::Binary(|f, e| {
+                Ok(if f == 0. {
+                    f
+                } else {
+                    if e.is_nan() {
+                        f64::NAN
+                    } else {
+                        libm::ldexp(f, e.trunc() as i32)
+                    }
+                })
+            })
+            .apply("pow2", args);
         }
         if args.len() != arity {
             return Err(format!("{name} attend {arity} argument(s)"));

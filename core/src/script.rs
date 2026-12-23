@@ -139,7 +139,7 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
             Some("&&" | "||" | ".*" | "./" | ".\\" | ".^" | ".'" | "==" | "~=" | "<=" | ">=")
         ) {
             n = 2
-        } else if !b"\n'+-*/\\^:()[]{}.;,=<>~&|@".contains(&c) {
+        } else if !b"\n'+-*/\\^:()[]{}.;,=<>~&|@?".contains(&c) {
             return Err(format!(
                 "Ligne {line} — caractère non pris en charge : {}",
                 src.chars().next().unwrap()
@@ -169,6 +169,7 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
 
 #[derive(Clone)]
 struct Function<'a> {
+    name: &'a str,
     owner: Option<&'a str>,
     accessor: Option<(&'a str, bool)>,
     inputs: Vec<&'a str>,
@@ -184,6 +185,8 @@ enum LoopFlow {
 }
 
 struct Parser<'a> {
+    method: Option<&'a str>,
+    grants: Vec<Vec<String>>,
     references: &'a mut references::Store,
     owner: Option<&'a str>,
     accessor: Option<(&'a str, bool)>,
@@ -244,29 +247,11 @@ impl<'a> Parser<'a> {
             return Ok(args);
         }
         loop {
-            // Expand a comma-separated cell list only in a call argument
-            // position. Ordinary cell indexing still returns one value.
-            if self.t.get(self.at + 1).is_some_and(|t| t.s == "{")
-                && self
-                    .t
-                    .get(self.at + 4)
-                    .is_some_and(|t| matches!(t.s, "," | ")"))
-                && self.t[self.at + 2].s == ":"
-                && self.t[self.at + 3].s == "}"
-            {
-                let Some(V::Cells(_, _, values)) = self.vars.get(self.peek()) else {
-                    return Err("Un tableau de cellules est attendu pour {:}".into());
-                };
-                if args.len() + values.len() > 64 {
-                    return Err("64 arguments maximum".into());
-                }
-                args.extend_from_slice(values);
-                self.at += 4;
-            } else {
+            if let Some(value) = self.expression(0, false, false, Some((64, &mut args)))? {
                 if args.len() == 64 {
                     return Err("64 arguments maximum".into());
                 }
-                args.push(self.expr(0, false)?);
+                args.push(value);
             }
             if !self.take(",") {
                 break;
@@ -315,7 +300,7 @@ impl<'a> Parser<'a> {
                     return Err("Indice entier positif attendu".into());
                 }
                 let k = v.re as usize;
-                if k > n + usize::from(append) {
+                if k > if append { MAX_CELLS } else { n } {
                     Err(format!("Indice {k} hors limites (1 à {n})"))
                 } else {
                     Ok(k - 1)
@@ -324,6 +309,24 @@ impl<'a> Parser<'a> {
             .collect::<Result<Vec<_>>>()?;
         Ok((ids, ix.rows, ix.cols))
     }
+    fn list_end(&self, block: bool) -> Result<()> {
+        if matches!(self.peek(), "," | ")" | "}" | "]" | ";" | "\n")
+            || block && self.t[self.at].space
+        {
+            Ok(())
+        } else {
+            Err("Une liste doit occuper une position d’argument entière".into())
+        }
+    }
+
+    fn cell_list_indices(&mut self, r: usize, c: usize) -> Result<Vec<usize>> {
+        if (r == 0 || c == 0) && self.take(":") {
+            self.expect("}")?;
+            return Ok(vec![]);
+        }
+        Ok(self.offsets(r, c, true, None)?.2)
+    }
+
     fn index(&mut self, a: V, brace: bool) -> Result<V> {
         if let V::Tensor(d, m) = a {
             if brace {
@@ -337,7 +340,7 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = a.shape();
-        let (rows, cols, ids) = self.offsets(r, c, brace, false)?;
+        let (rows, cols, ids) = self.offsets(r, c, brace, None)?;
         if a.object() && !brace {
             return a.select_objects(rows, cols, &ids);
         }
@@ -399,7 +402,7 @@ impl<'a> Parser<'a> {
         rows: usize,
         cols: usize,
         brace: bool,
-        append: bool,
+        growth: Option<&mut (usize, usize)>,
     ) -> Result<(usize, usize, Vec<usize>)> {
         let mut level = 0;
         if rows == 0 || cols == 0 {
@@ -421,20 +424,38 @@ impl<'a> Parser<'a> {
         let colon = self.peek() == ":";
         let (r, mut nr, mut nc) = self.indices_with_append(
             if two { rows } else { rows * cols },
-            append && !two && (rows == 1 || cols == 1),
+            growth.is_some() && (two || rows == 1 || cols == 1),
         )?;
         let out = if two {
             self.expect(",")?;
-            let (c, _, _) = self.indices(cols)?;
+            let (c, _, _) = self.indices_with_append(cols, growth.is_some())?;
+            let stride = if let Some(shape) = growth {
+                shape.0 = rows.max(r.iter().max().map_or(0, |i| i + 1));
+                shape.1 = cols.max(c.iter().max().map_or(0, |i| i + 1));
+                if shape.0 > MAX_CELLS / shape.1 {
+                    return Err("Tableau d’objets trop grand".into());
+                }
+                shape.0
+            } else {
+                rows
+            };
             if r.len().saturating_mul(c.len()) > MAX {
                 return Err("Trop d’indices".into());
             }
             let ids = c
                 .iter()
-                .flat_map(|j| r.iter().map(move |i| j * rows + i))
+                .flat_map(|j| r.iter().map(move |i| j * stride + i))
                 .collect();
             (r.len(), c.len(), ids)
         } else {
+            if let Some(shape) = growth {
+                let count = r.iter().max().map_or(0, |i| i + 1);
+                if rows == 1 {
+                    shape.1 = cols.max(count)
+                } else if cols == 1 {
+                    shape.0 = rows.max(count)
+                }
+            }
             if nr == 0 && nc == 0 {
                 nr = r.len();
                 nc = 1;
@@ -541,12 +562,18 @@ impl<'a> Parser<'a> {
         loop {
             let before = items.len();
             loop {
-                let item = self.expr(0, true)?;
-                weight += item.weight(0)?;
-                if items.len() >= MAX_CELLS || weight > 2 * MAX {
+                let offset = items.len();
+                if let Some(item) =
+                    self.expression(0, true, false, Some((MAX_CELLS, &mut items)))?
+                {
+                    items.push(item);
+                }
+                for item in &items[offset..] {
+                    weight += item.weight(0)?;
+                }
+                if items.len() > MAX_CELLS || weight > 2 * MAX {
                     return Err("Tableau de cellules trop grand".into());
                 }
-                items.push(item);
                 if !self.take(",")
                     && (!self.t[self.at].space || matches!(self.peek(), ";" | "\n" | "}"))
                 {
@@ -669,13 +696,19 @@ impl<'a> Parser<'a> {
     }
 
     fn expr(&mut self, min: u8, block: bool) -> Result<V> {
-        self.expression(min, block, false)?
+        self.expression(min, block, false, None)?
             .ok_or_else(|| "Valeur attendue".into())
     }
 
     // Only a standalone call may omit the result. Resolve the receiver once,
     // including subscripts and getters with possible side effects.
-    fn expression(&mut self, min: u8, block: bool, statement: bool) -> Result<Option<V>> {
+    fn expression(
+        &mut self,
+        min: u8,
+        block: bool,
+        statement: bool,
+        mut expansion: Option<(usize, &mut Vec<V>)>,
+    ) -> Result<Option<V>> {
         self.depth += 1;
         if self.depth > 64 {
             return Err("Expression trop imbriquée".into());
@@ -723,6 +756,14 @@ impl<'a> Parser<'a> {
             }
             "end" if self.end.is_some() => V::scalar(self.end.unwrap() as f64),
             _ if s.len() >= 2 && s.starts_with(['\'', '"']) => V::quoted(s),
+            _ if valid_name(s) && self.peek() == "@" => {
+                let mut values = self.super_method(s, (!statement).then_some(1))?;
+                if values.is_empty() {
+                    self.depth -= 1;
+                    return Ok(None);
+                }
+                values.remove(0)
+            }
             _ if self.vars.contains_key(s) => self.vars[s].clone(),
             _ if self.peek() == "." && valid_name(s) => {
                 let name = self.qualified(s)?;
@@ -779,6 +820,24 @@ impl<'a> Parser<'a> {
                 if a.object() {
                     a = if name != "isvalid" && self.has_property(&a, name)? {
                         match a {
+                            V::Objects(_, _, items) if expansion.is_some() => {
+                                let (limit, out) = expansion.unwrap();
+                                self.list_end(block)?;
+                                if items.len() + out.len() > limit {
+                                    return Err(format!("Limite de {limit} valeurs après développement de la liste de propriétés"));
+                                }
+                                let mut weight = 0;
+                                for item in items {
+                                    let v = self.read_property(item, name)?;
+                                    weight += v.weight(0)?;
+                                    if weight > 2 * MAX {
+                                        return Err("Liste de propriétés trop grande".into());
+                                    }
+                                    out.push(v);
+                                }
+                                self.depth -= 1;
+                                return Ok(None);
+                            }
                             V::Objects(_, _, items) if block => self.object_list(items, name)?,
                             V::Objects(..) => {
                                 return Err(format!(
@@ -803,6 +862,37 @@ impl<'a> Parser<'a> {
             if matches!(op, "(" | "{") && !(block && self.t[self.at].space) {
                 self.next();
                 a = match a {
+                    V::Cells(r, c, items) if op == "{" && (expansion.is_some() || block) => {
+                        let ids = self.cell_list_indices(r, c)?;
+                        if ids.len() == 1 {
+                            items[ids[0]].clone()
+                        } else {
+                            self.list_end(block)?;
+                            let mut values = Vec::new();
+                            let (limit, out) = if let Some((limit, out)) = expansion.as_mut() {
+                                (*limit, &mut **out)
+                            } else {
+                                (MAX_CELLS, &mut values)
+                            };
+                            if ids.len() + out.len() > limit {
+                                return Err(format!("Limite de {limit} valeurs après développement de la liste de cellules"));
+                            }
+                            let mut weight = 0;
+                            for i in ids {
+                                let v = &items[i];
+                                weight += v.weight(0)?;
+                                if weight > 2 * MAX {
+                                    return Err("Liste de cellules trop grande".into());
+                                }
+                                out.push(v.clone());
+                            }
+                            if expansion.is_some() {
+                                self.depth -= 1;
+                                return Ok(None);
+                            }
+                            Self::combine_list(values)?
+                        }
+                    }
                     V::Handle(h) if op == "(" => {
                         let args = self.args()?;
                         self.apply(&h, args)?
@@ -932,12 +1022,22 @@ impl<'a> Parser<'a> {
         let old = self.end.replace(r * c);
         let mut i = matrix::count(self.expr(0, false)?.number()?)? - 1;
         self.end = old;
+        let mut initial = (1, i + 1);
+        let mut two = false;
         if self.take(",") {
+            two = true;
             let j = matrix::count(self.expr(0, false)?.number()?)? - 1;
-            if i >= r || j >= c {
+            if matches!(slot, V::Empty) {
+                if i + 1 > MAX_CELLS / (j + 1) {
+                    return Err("Tableau d’objets trop grand".into());
+                }
+                initial = (i + 1, j + 1);
+                i = initial.0 * initial.1 - 1;
+            } else if i >= r || j >= c {
                 return Err("Indice hors tableau de structures".into());
+            } else {
+                i += r * j;
             }
-            i += r * j;
         }
         self.expect(")")?;
         if i >= MAX_CELLS || r > 1 && i >= r * c {
@@ -951,9 +1051,14 @@ impl<'a> Parser<'a> {
         };
         let mut item = V::Record(records.get(i).cloned().unwrap_or_default());
         self.set(&mut item, depth + 1)?;
-        if item.object() && records.is_empty() && i == 0 && !matches!(item, V::Objects(..)) {
-            *slot = item;
+        if item.object() && records.is_empty() && !matches!(item, V::Objects(..)) {
+            let mut items = vec![V::Empty; i];
+            items.push(item);
+            *slot = self.fill_objects(initial, items)?;
             return Ok(());
+        }
+        if two && records.is_empty() {
+            return Err("Indice hors tableau de structures".into());
         }
         let V::Record(mut item) = item else {
             return Err("Structure attendue".into());
@@ -1027,7 +1132,7 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = slot.shape();
-        let (_, _, ix) = self.offsets(r, c, brace, false)?;
+        let (_, _, ix) = self.offsets(r, c, brace, None)?;
         match slot {
             V::Strings(_, _, items) if !brace && ix.len() == 1 => {
                 self.expect("=")?;
@@ -1184,26 +1289,36 @@ impl<'a> Parser<'a> {
                     return Err("Nom de boucle invalide".into());
                 }
                 self.expect("=")?;
-                let range = self.expr(0, false)?.matrix()?;
-                if range.rows != 1
-                    || range.cols > 10_000
+                let range = self.expr(0, false)?;
+                let (rows, cols) = range.shape();
+                if cols > 10_000
+                    || (!range.object() && rows != 1)
                     || !matches!(self.peek(), "\n" | "," | ";")
                 {
-                    return Err(
-                        "Boucle sur un vecteur ligne de 10 000 valeurs maximum attendue".into(),
-                    );
+                    return Err("Boucle sur un vecteur ligne ou un tableau d’objets de 10 000 colonnes maximum attendue".into());
                 }
                 let start = self.at;
                 let (alt, end) = self.bounds()?;
                 if alt.is_some() {
                     return Err("else inattendu".into());
                 }
-                for x in range.data {
-                    self.at = start;
-                    self.vars.insert(id.to_string(), V::scalar(x));
-                    check(self.vars)?;
-                    if !self.loop_body(depth, end)? {
-                        break;
+                let run_column = |parser: &mut Self, value: V| -> Result<bool> {
+                    parser.at = start;
+                    parser.vars.insert(id.to_string(), value);
+                    check(parser.vars)?;
+                    parser.loop_body(depth, end)
+                };
+                if range.object() {
+                    for column in range.objects().chunks(rows) {
+                        if !run_column(self, V::object_array(rows, 1, column.to_vec())?)? {
+                            break;
+                        }
+                    }
+                } else {
+                    for x in range.matrix()?.data {
+                        if !run_column(self, V::scalar(x))? {
+                            break;
+                        }
                     }
                 }
                 self.at = end + 1;
@@ -1362,7 +1477,7 @@ impl<'a> Parser<'a> {
                     }
                     check(self.vars)?;
                 }
-            } else if let Some(value) = self.expression(0, false, true)? {
+            } else if let Some(value) = self.expression(0, false, true, None)? {
                 if self.peek() != ";" {
                     self.text.push_str(&format!("ans =\n{}", value.display()))
                 }
@@ -1405,6 +1520,8 @@ pub(crate) fn run(
     references: &mut references::Store,
 ) -> Result<Output> {
     let mut p = Parser {
+        method: None,
+        grants: Vec::new(),
         references,
         owner: None,
         accessor: None,

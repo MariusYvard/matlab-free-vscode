@@ -69,6 +69,54 @@ impl Buffer {
     pub(crate) fn shared(&self) -> bool {
         matches!(self, Self::Dense(values) if Arc::strong_count(values) > 1)
     }
+    pub(crate) fn known_real(&self) -> bool {
+        match self {
+            Self::Scalar(z) => z.im == 0.,
+            Self::Dense(v) => v.complex.get() == Some(&false),
+        }
+    }
+
+    // A transaction must keep the original allocation unchanged. Build the
+    // detached vector in one pass, skipping all old coefficients we replace.
+    // The caller supplies strictly ascending, disjoint, validated blocks.
+    pub(crate) fn replace_ordered(
+        &mut self,
+        width: usize,
+        src: &Self,
+        logical: bool,
+        blocks: impl FnOnce(&mut dyn FnMut(usize)),
+    ) {
+        let mut values = Vec::with_capacity(self.len());
+        let mut offset = 0;
+        let convert = |z: Z| Z::from((z != Z::default()) as u8 as f64);
+        let scalar = if let [z] = src.as_slice() {
+            Some(if logical { convert(*z) } else { *z })
+        } else {
+            None
+        };
+        blocks(&mut |at| {
+            values.extend_from_slice(&self[values.len()..at]);
+            if let Some(value) = scalar {
+                values.resize(at + width, value);
+            } else {
+                let part = &src[offset..offset + width];
+                if logical {
+                    values.extend(part.iter().copied().map(convert));
+                } else {
+                    values.extend_from_slice(part);
+                }
+                offset += width;
+            }
+        });
+        values.extend_from_slice(&self[values.len()..]);
+        let real = self.known_real() && (logical || !src.complex());
+        *self = values.into();
+        if real {
+            if let Self::Dense(data) = self {
+                let _ = data.complex.set(false);
+            }
+        }
+    }
     pub fn complex(&self) -> bool {
         match self {
             Self::Scalar(z) => z.im != 0.,
@@ -124,9 +172,12 @@ impl Buffer {
         }
         let dst = match self {
             Self::Dense(v)
-                if (2048..=65536).contains(&v.values.len()) && positions.len() <= MAX_EDITS =>
+                if (256..=65536).contains(&v.values.len()) && positions.len() <= MAX_EDITS =>
             {
-                let source = (Arc::strong_count(v) > 1).then(|| Arc::downgrade(v));
+                // Small vectors also benefit from retaining the real flag.
+                // Their products still use the ordinary equality check.
+                let source =
+                    (v.values.len() >= 2048 && Arc::strong_count(v) > 1).then(|| Arc::downgrade(v));
                 let data = Arc::make_mut(v);
                 // A short real-to-real assignment preserves the previous
                 // classification used by workspace summaries. Removing a
@@ -157,6 +208,14 @@ impl Buffer {
             }
             _ => self.as_mut_slice(),
         };
+        if let ([pos], [z]) = (positions, src) {
+            dst[*pos] = if logical {
+                Z::from((*z != Z::default()) as u8 as f64)
+            } else {
+                *z
+            };
+            return;
+        }
         for (&pos, &z) in positions.iter().zip(src.iter().cycle()) {
             dst[pos] = if logical {
                 Z::from((z != Z::default()) as u8 as f64)

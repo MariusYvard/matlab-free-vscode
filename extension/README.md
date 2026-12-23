@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.63.0 · Measure peaks and explore coupled heating
+
+Use N and P in the Scope to move between local maxima. Try simple polygons, real special functions, handle subclasses and the two new simulation models. [Examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-063.md).
+
 ### 0.62.0 · Explore objects, pages and instrumented networks
 
 Run supported handle classes and object arrays. Use page matrix products and resampling. In Scope, press H or B to reach the highest or lowest visible sample on the first visible channel. Hover over a documented function for a targeted example and a MathWorks link. [Guide and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-062.md)
@@ -137,6 +141,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.63.0 · Pics et chauffages couplés
+
+Parcourez les maxima locaux dans le Scope avec N et P. Essayez les polygones simples, les fonctions spéciales réelles, les sous-classes handle et deux nouveaux modèles. [Exemples et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-063.md).
 
 ### 0.62.0 · Objets partagés, pages et réseaux instrumentés
 

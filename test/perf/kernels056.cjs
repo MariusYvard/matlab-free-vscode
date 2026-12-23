@@ -16,6 +16,10 @@ const warmup = 5
 // Keep the full set in normal campaigns. The three extra diagnostic runs
 // use identical FFT inputs, including the first five unrecorded pairs.
 const phase=process.argv[6]
+const target=process.argv[7]||'fft-4096-complex'
+const cross=phase&&process.env.MFV_COMPARE_CROSS==='1'
+let mismatch=0,maxAbsolute=0,maxScaled=0
+if(phase)assert.ok(['fft-4096-complex','fft-997-complex'].includes(target))
 if(phase)assert.ok(mode==='native' && ['AB','BA','rotate'].includes(phase))
 const rotate=phase==='rotate'||(!phase&&process.env.MFV_BALANCED==='1')
 const stamps=[[],[]],events=[]
@@ -144,7 +148,7 @@ async function main() {
             cpu: os.cpus()[0].model, os: os.platform(), arch: os.arch(), release: os.release(),
             sha256: engines.map(e => e.hash), cases: {} }
         for (const [name, setup, code, force] of cases()) {
-            if(phase&&name!=='fft-4096-complex')continue
+            if(phase&&name!==target)continue
             const digest = sha(), times = [[], []]
             for (const e of engines) await e.call(0, Buffer.from(setup))
             for (let i = 0; i < warmup + samples; i++) {
@@ -163,7 +167,20 @@ async function main() {
                     }
                     frames[j] = await engines[j].call(30, Buffer.from('answer'))
                 }
-                assert(frames[0].length > 100 && frames[0].equals(frames[1]), `${name} #${i}`)
+                // Separate same-revision cross-compiler diagnostic only. The
+                // release comparison between versions stays byte-exact.
+                if(cross&&!frames[0].equals(frames[1])){
+                    assert(frames[0].length>100&&frames[0].length===frames[1].length)
+                    assert(frames[0].subarray(0,80).equals(frames[1].subarray(0,80)))
+                    for(let k=80;k<frames[0].length;k+=8){
+                        const x=frames[0].readDoubleLE(k),y=frames[1].readDoubleLE(k)
+                        const delta=Math.abs(x-y),scaled=delta/Math.max(1,Math.abs(x),Math.abs(y))
+                        assert(scaled<=1e-10,name+' #'+i+' @'+k)
+                        if(!Object.is(x,y))mismatch++
+                        maxAbsolute=Math.max(delta,maxAbsolute)
+                        maxScaled=Math.max(scaled,maxScaled)
+                    }
+                }else assert(frames[0].length > 100 && frames[0].equals(frames[1]), `${name} #${i}`)
                 assert.equal(frames[0].toString('ascii', 0, 4), 'MFM1')
                 const cells = frames[0].readUInt32LE(4) * frames[0].readUInt32LE(8)
                 assert.equal(frames[0].length, 80 + cells * 8 * frames[0].readUInt32LE(12))
@@ -176,6 +193,7 @@ async function main() {
             if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
             if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
         }
+        if(cross)results.cross={mismatch,maxAbsolute,maxScaled}
         results.order=phase||(rotate?'rotate':'AB')
         if(phase){
             await new Promise(resolve=>setTimeout(resolve,60))

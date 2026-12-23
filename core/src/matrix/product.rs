@@ -66,6 +66,7 @@ const TILE_ROWS: usize = 64;
 const STRIP: usize = 8;
 const LIMIT: usize = 4 * STRIP;
 
+#[derive(Default)]
 struct Rows {
     bands: [usize; LIMIT],
     dirty: [u8; LIMIT],
@@ -73,8 +74,30 @@ struct Rows {
     changes: usize,
 }
 
+impl Rows {
+    #[inline]
+    fn mark(&mut self, at: usize, bits: u8) -> Option<()> {
+        let slot = if let Some(i) = self.bands[..self.used].iter().position(|&b| b == at) {
+            i
+        } else {
+            if self.used == LIMIT {
+                return None;
+            }
+            self.bands[self.used] = at;
+            self.used += 1;
+            self.used - 1
+        };
+        let new = bits & !self.dirty[slot];
+        self.changes += new.count_ones() as usize;
+        self.dirty[slot] |= bits;
+        (self.changes <= LIMIT).then_some(())
+    }
+}
+
 #[cfg(test)]
 mod profile062;
+#[cfg(test)]
+mod strict063;
 
 struct Columns {
     indices: [usize; MAX_COLUMNS],
@@ -290,23 +313,31 @@ impl Matrix {
 
     #[inline]
     fn changed_rows(&self, old: &Self, certified: bool) -> Option<Rows> {
-        // Bound gathers to a quarter of the rows, up to four micro-panels.
-        let mut bands = [0; LIMIT];
-        let mut dirty = [0u8; LIMIT];
-        let mut used = 0;
-        let mut changes = 0;
+        let mut rows = Rows::default();
+        // A certified input plus an exhaustive write list lets us visit
+        // individual coefficients. Validate every edit, including later
+        // columns of rows we already marked and repeated assignments.
+        if let Some(edits) = self.data.edits_since(&old.data).filter(|_| certified) {
+            for &index in edits {
+                let i = usize::from(index);
+                let (x, y) = (self.data[i], old.data[i]);
+                if x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits() {
+                    continue;
+                }
+                if x.im != 0. || !x.re.is_finite() {
+                    return None;
+                }
+                let r = i % self.rows;
+                rows.mark(r / STRIP * STRIP, 1 << (r % STRIP))?;
+            }
+            return Some(rows);
+        }
         // A successful refresh certifies both inputs as finite and real.
         // On later passes only changed strips can invalidate that invariant.
         let stride = self.rows / STRIP;
         let current = self.data.as_chunks::<STRIP>().0;
         let previous = old.data.as_chunks::<STRIP>().0;
-        // A certified snapshot plus an exhaustive write list lets us
-        // compare only touched strips. Repeated indices are harmless:
-        // the masks below count each changed row exactly once.
-        let edits = self.data.edits_since(&old.data).filter(|_| certified);
-        for index in 0..edits.map_or(current.len(), <[u16]>::len) {
-            let i = edits.map_or(index, |ids| usize::from(ids[index]) / STRIP);
-            let (x, y) = (&current[i], &previous[i]);
+        for (i, (x, y)) in current.iter().zip(previous).enumerate() {
             if certified && same_block(x, y) {
                 continue;
             }
@@ -321,36 +352,15 @@ impl Matrix {
                     continue;
                 }
             }
-            let at = (i % stride) * STRIP;
-            let slot = if let Some(slot) = bands[..used].iter().position(|&b| b == at) {
-                slot
-            } else {
-                if used == bands.len() {
-                    return None;
-                }
-                bands[used] = at;
-                used += 1;
-                used - 1
-            };
-            let before = dirty[slot];
+            let mut bits = 0;
             for (row, (a, b)) in x.iter().zip(y).enumerate() {
                 if a.re.to_bits() != b.re.to_bits() || a.im.to_bits() != b.im.to_bits() {
-                    dirty[slot] |= 1 << row;
+                    bits |= 1 << row;
                 }
             }
-            changes += (dirty[slot] ^ before).count_ones() as usize;
-            // Neither the four-band nor the sparse path can ever recover
-            // after observing a 33rd distinct row. No panel is dirty yet.
-            if changes > LIMIT {
-                return None;
-            }
+            rows.mark((i % stride) * STRIP, bits)?;
         }
-        Some(Rows {
-            bands,
-            dirty,
-            used,
-            changes,
-        })
+        Some(rows)
     }
 
     fn refresh_rows(
@@ -389,8 +399,9 @@ impl Matrix {
         if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
         }
-        // Only gather when it saves at least one full band. Keep the
-        // inner dimension unchanged so every dot product runs in full.
+        // Gather when it saves a band, or when at least half the padded
+        // panel can be zero-filled instead of loaded and scattered.
+        // Keep the entire inner dimension of every dot product.
         // With the portable 4x4 kernel all four outputs keep the same
         // summation order as in the full product. Native GEMM keeps 8.
         let panel = if cfg!(all(target_arch = "wasm32", target_feature = "simd128"))
@@ -401,7 +412,7 @@ impl Matrix {
         } else {
             changes.next_multiple_of(STRIP)
         };
-        if panel <= LIMIT.min(self.rows / 4) && panel < used * STRIP {
+        if panel <= LIMIT.min(self.rows / 4) && (panel < used * STRIP || 2 * changes <= panel) {
             let mut rows = [0; LIMIT];
             let mut count = 0;
             for (&base, mut mask) in bands[..used].iter().zip(dirty) {
@@ -411,9 +422,12 @@ impl Matrix {
                     mask &= mask - 1;
                 }
             }
-            let a = nalgebra::DMatrix::from_fn(panel, self.cols, |i, j| {
-                self.data[rows[i] + j * self.rows].re
-            });
+            let mut values = Vec::with_capacity(panel * self.cols);
+            for col in self.data.chunks_exact(self.rows) {
+                values.extend(rows[..count].iter().map(|&i| col[i].re));
+                values.resize(values.len() + panel - count, 0.);
+            }
+            let a = nalgebra::DMatrix::from_vec(panel, self.cols, values);
             // All rejection checks have passed. Reuse the gathered
             // coefficients in the next column calculation.
             if let Some(left) = prepared_left {

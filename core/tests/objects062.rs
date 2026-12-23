@@ -150,7 +150,7 @@ fn object_indexing_copy_and_bounds() {
         "arr(1)=lab062.Counter062();",
         "arr(1:2).Value=7;",
         "arr(5)=a;",
-        "vec(7)=a;",
+        "vec(16385)=a;",
         "arr(1)=[];",
         "q=[a 1];",
         "q=reshape(a,2,3);",

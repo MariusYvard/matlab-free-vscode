@@ -242,7 +242,7 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+type Geometry={orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     geometry.projectProbe=undefined
@@ -370,18 +370,25 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
                 faces.push({k,color,depth:0})
             }
         }
-        visible.length=0
-        for(const item of faces){
-            const k=item.k
-            if(codes){
-                if(codes[k]&codes[k+1]&codes[k+r+1]&codes[k+r])continue
-                visible.push(item)
+        // Orthographic zoom and pan preserve depth. Filter the sorted faces
+        // without sorting again. Break ties by cell index across rotations.
+        const last=geometry.orientation
+        if(!last||last[0]!==yaw||last[1]!==pitch){
+            for(const item of faces){
+                const k=item.k
+                item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
             }
-            item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
+            faces.sort((a,b)=>b.depth-a.depth||a.k-b.k)
+            geometry.orientation=[yaw,pitch]
         }
-        // Break ties by cell index, so reset is independent of past rotations.
+        if(codes){
+            visible.length=0
+            for(const item of faces){
+                const k=item.k
+                if(!(codes[k]&codes[k+1]&codes[k+r+1]&codes[k+r]))visible.push(item)
+            }
+        }
         const ordered=codes?visible:faces
-        ordered.sort((a,b)=>b.depth-a.depth||a.k-b.k)
         c.lineWidth=mesh?1.05:.65
         if(mesh)c.fillStyle=paper
         else c.strokeStyle='rgba(12,40,78,.32)'

@@ -101,6 +101,10 @@ impl Selection {
             m.data = rhs.data;
             return;
         }
+        if self.count == 1 && self.axes.is_empty() {
+            m.data.assign(&[self.base], &rhs.data, m.logical);
+            return;
+        }
         // Keep exact index provenance on short assignments to support the
         // incremental product cache. Long updates invalidate it once.
         if self.count <= crate::matrix::MAX_EDITS {
@@ -113,6 +117,21 @@ impl Selection {
                 }
             });
             m.data.assign(&indices[..p], &rhs.data, m.logical);
+            return;
+        }
+        // For large ordered writes into a shared snapshot, skip the old
+        // contents of every overwritten run. Repeated or reversed indices
+        // must still use the original last-write-wins loop below.
+        if self.width >= 16
+            && self.count >= m.data.len() / 4
+            && m.data.shared()
+            && self.axes.iter().all(|(axis, _)| match axis {
+                Axis::All(_) => true,
+                Axis::List(ids) => ids.windows(2).all(|p| p[0] < p[1]),
+            })
+        {
+            m.data
+                .replace_ordered(self.width, &rhs.data, m.logical, |visit| self.blocks(visit));
             return;
         }
         let dst = m.data.as_mut_slice();

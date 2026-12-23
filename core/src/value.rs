@@ -416,15 +416,23 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
 }
 
 mod elementary;
+mod geometry;
+mod special;
+pub(crate) use geometry::geometry;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
-    if let Some(op) = elementary::operation(name) {
+    if let Some(op) = elementary::operation(name).or_else(|| special::operation(name)) {
         return op.apply(name, args);
     }
     use Data::*;
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("pascal", 1 | 2) => special::pascal(args),
+        ("hilb", 1) => {
+            let n = count(0)?;
+            Ok(Num(Matrix::new(n, n, |i, j| 1.0 / ((i + j + 1) as f64))?))
+        }
         ("cross", 2 | 3) => cross(args),
         ("mldivide" | "mrdivide", 2) => {
             let left = args.remove(0);

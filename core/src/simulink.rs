@@ -258,6 +258,7 @@ const PARAMETERS: &[&str] = &[
     "C",
     "X0",
     "InitialStates",
+    "InitialDenominatorStates",
     "InitialStatesSource",
     "NumeratorSource",
     "DenominatorSource",

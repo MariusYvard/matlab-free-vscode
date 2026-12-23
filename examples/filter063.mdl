@@ -1,0 +1,112 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "InputTransposed"
+      Position [50 40 170 90]
+      Time "0.24"
+      Before "-0.5"
+      After "1.75"
+      SampleTime "0.02"
+    }
+    Block {
+      BlockType Step
+      Name "RestartTransposed"
+      Position [50 150 170 200]
+      Time "0.42"
+      Before "0"
+      After "1"
+      SampleTime "0.02"
+    }
+    Block {
+      BlockType DiscreteFilter
+      Name "FilterTransposed"
+      Position [300 60 500 180]
+      FilterStructure "Direct form II transposed"
+      Numerator "[0.5 0.25]"
+      Denominator "[1 -0.5 0.125]"
+      InitialStates "[1 -2]"
+      ExternalReset "Rising"
+      SampleTime "0.02"
+    }
+    Block {
+      BlockType Outport
+      Name "Transposed"
+      Position [610 90 700 140]
+      Port "1"
+    }
+    Block {
+      BlockType Step
+      Name "InputSeparate"
+      Position [50 320 170 370]
+      Time "0.5"
+      Before "0.5"
+      After "-1"
+      SampleTime "0.05"
+    }
+    Block {
+      BlockType Step
+      Name "RestartSeparate"
+      Position [50 430 170 480]
+      Time "1.2"
+      Before "0"
+      After "1"
+      SampleTime "0.05"
+    }
+    Block {
+      BlockType DiscreteFilter
+      Name "FilterSeparate"
+      Position [300 340 500 460]
+      FilterStructure "Direct form I"
+      Numerator "[0.25 0.5 0.125]"
+      Denominator "[1 -0.25]"
+      InitialStates "[0.125 -0.25]"
+      InitialDenominatorStates "0.5"
+      ExternalReset "Rising"
+      SampleTime "0.05"
+    }
+    Block {
+      BlockType Outport
+      Name "Separate"
+      Position [610 370 700 420]
+      Port "2"
+    }
+    Line {
+      SrcBlock "InputTransposed"
+      SrcPort 1
+      DstBlock "FilterTransposed"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "RestartTransposed"
+      SrcPort 1
+      DstBlock "FilterTransposed"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "FilterTransposed"
+      SrcPort 1
+      DstBlock "Transposed"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "InputSeparate"
+      SrcPort 1
+      DstBlock "FilterSeparate"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "RestartSeparate"
+      SrcPort 1
+      DstBlock "FilterSeparate"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "FilterSeparate"
+      SrcPort 1
+      DstBlock "Separate"
+      DstPort 1
+    }
+  }
+}

@@ -124,8 +124,8 @@ impl Node {
 }
 enum Quantity {
     Temperature(Node, Node),
-    Current(f64),
-    Voltage(f64),
+    Current(usize, f64),
+    Voltage(usize, usize),
     Heat(usize, f64),
 }
 struct Probe {
@@ -211,8 +211,7 @@ pub(super) fn collapse(
 
 pub(super) struct Nodes<'a> {
     pub masses: &'a [usize],
-    pub positive: usize,
-    pub ground: usize,
+    pub circuit: &'a circuit::Circuit<'a>,
     pub air: usize,
     pub zero: usize,
 }
@@ -345,20 +344,23 @@ impl Probes {
                 };
                 (Quantity::Temperature(a, b), u, d, o)
             } else if typ == "Voltage Sensor" {
-                let terminal = |port| match pin(pins, id, port)? {
-                    n if n == nodes.positive => Ok(1.),
-                    n if n == nodes.ground => Ok(0.),
-                    _ => Err("Voltmètre hors du circuit électrique".to_string()),
-                };
-                let sign = terminal("lconn:1")? - terminal("rconn:2")?;
+                let terminal = |port| nodes.circuit.terminal(pin(pins, id, port)?);
                 let (u, d) = super::super::converter_unit(p, false)?;
-                (Quantity::Voltage(sign), u, d, 0.)
+                (
+                    Quantity::Voltage(terminal("lconn:1")?, terminal("rconn:2")?),
+                    u,
+                    d,
+                    0.,
+                )
             } else {
                 let (element, side, sign) = series.remove(id).ok_or("Sonde série absente")?;
                 if typ == "Current Sensor" {
                     let (u, d) = super::super::converter_unit(p, true)?;
                     (
-                        Quantity::Current(if side == "lconn:1" { sign } else { -sign }),
+                        Quantity::Current(
+                            nodes.circuit.branch(&element)?,
+                            if side == "lconn:1" { sign } else { -sign },
+                        ),
                         u,
                         d,
                         0.,
@@ -405,15 +407,14 @@ impl Probes {
         &mut self,
         state: &[f64],
         ambient: f64,
-        current: f64,
-        voltage: f64,
+        sample: &circuit::Sample,
         flux: &[f64],
     ) -> Result<()> {
         for channel in &mut self.channels {
             let value = match channel.quantity {
                 Quantity::Temperature(a, b) => a.value(state, ambient) - b.value(state, ambient),
-                Quantity::Current(sign) => sign * current,
-                Quantity::Voltage(sign) => sign * voltage,
+                Quantity::Current(i, sign) => sign * sample.currents[i],
+                Quantity::Voltage(a, b) => sample.potential[a] - sample.potential[b],
                 Quantity::Heat(branch, sign) => sign * flux[branch],
             } / channel.divisor
                 + channel.offset;

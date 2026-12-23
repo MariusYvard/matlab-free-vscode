@@ -46,7 +46,7 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
-        for(const v of version==='062'?['062']:['059','060','061']){
+        for(const v of ['062','063'].includes(version)?[version]:['059','060','061']){
             root=new Uri(path.resolve(__dirname,'../../examples/project'+v))
             folders=v==='060'?JSON.parse(await fs.readFile(path.join(root.fsPath,'project060.code-workspace'),'utf8')).settings['matlabFree.sourceFolders']:[]
             const file=Uri.joinPath(root,'main'+v+'.m')
@@ -81,6 +81,26 @@ async function main(){
                 assert.equal((await run('delete(alias);disp(isvalid(h));')).text,'0\n')
                 await session.worker.terminate()
                 assert.equal((await run('disp(isvalid(h));')).text,'0\n')
+            }
+            if(v==='063'){
+                assert.equal(report.text,'16\t29\t15\t55\n99\t3\t7\t5\t11\t88\n22\t21\t18\t25\n')
+                assert.equal(resolve.locations.size,5)
+                await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
+                const run=source=>session.project(source,projectResolver(file))
+                await run('h=lab063.Channel063(3,2); t=[h lab063.Channel063(4,3)]; alias=t;')
+                await run('t.batch(6,7); result=lab063.Calibration063.adjust(h,4);')
+                await assert.rejects(run('t.batch(9,-1);'))
+                await assert.rejects(run('t.batch(11,12);h.Offset=7;'),/Accès interdit/)
+                await assert.rejects(run('delete(h);assert(false);'))
+                assert.equal((await run('disp([alias.Value h.reading()]);')).text,'6\t7\t16\n')
+                if(mode!=='auto'){
+                    await session.call('run','counter063=0;')
+                    for(let i=0;i<1100;i++)await session.call('run','counter063=counter063+1;')
+                    assert.equal((await session.runtime()).engine,mode)
+                }
+                await session.worker.terminate()
+                if(mode!=='auto')assert.equal((await session.call('run','disp(counter063)')).text,'1100\n')
+                assert.equal((await run('alias.batch(8,9);disp([t.Value h.reading()]);')).text,'8\t9\t20\n')
             }
             console.log('Executed project'+v,'using',resolve.locations.size,'sources')
         }

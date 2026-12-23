@@ -115,15 +115,14 @@ impl<'a> Graph<'a> {
             .position(|path| path.id == id)
             .ok_or_else(|| format!("Branche thermique absente · {id}"))
     }
-    pub fn rates(&self, y: &[f64], ambient: f64, power: f64) -> Result<HeatRates> {
+    pub fn rates(&self, y: &[f64], ambient: f64, power: [f64; MAX_MASSES]) -> Result<HeatRates> {
         let mut rates = HeatRates {
-            power,
+            power: power.iter().sum(),
             external: [0.; 3],
             internal: 0.,
-            net: [0.; MAX_MASSES],
+            net: power,
             flux: [0.; MAX_PATHS],
         };
-        rates.net[0] = power;
         let temp = |k| y.get(k).copied().unwrap_or(ambient);
         for (k, path) in self.paths.iter().enumerate() {
             let losses = path.cooling.losses(temp(path.a), temp(path.b));
@@ -149,6 +148,7 @@ impl<'a> Graph<'a> {
             .iter()
             .chain(&rates.external)
             .all(|x| x.is_finite())
+            || !rates.power.is_finite()
             || !rates.internal.is_finite()
         {
             return Err("Puissance électrothermique non finie".into());

@@ -1,0 +1,399 @@
+//! Ground-referenced sources and resistors coupled through their temperature.
+//! Rebuild the electrical conductance equations at BOTH implicit stages.
+use super::*;
+use graph::MAX_MASSES;
+use nalgebra::{DMatrix, DVector};
+type Pins = BTreeMap<String, usize>;
+const MAX_SOURCES: usize = 8;
+const MAX_NODES: usize = 2 * MAX_MASSES + 1;
+pub(super) type Levels = [f64; MAX_SOURCES];
+
+struct Source<'a> {
+    label: &'a str,
+    node: usize,
+    voltage: bool,
+    drive: Drive,
+    scale: f64,
+}
+
+pub(super) struct Heater<'a> {
+    pub id: &'a str,
+    pub block: &'a Value,
+    pub thermal: usize,
+    pub integrated: bool,
+    a: usize,
+    b: usize,
+    r: f64,
+    alpha: f64,
+    reference: f64,
+}
+pub(super) struct Circuit<'a> {
+    sources: Vec<Source<'a>>,
+    pub heaters: Vec<Heater<'a>>,
+    nodes: Vec<usize>,
+    pub commands: usize,
+    pub terminals: usize,
+    pub signals: Vec<usize>,
+    first_free: usize,
+}
+#[derive(Default)]
+pub(super) struct Sample {
+    pub potential: [f64; MAX_NODES],
+    pub currents: [f64; MAX_MASSES],
+    pub power: [f64; MAX_MASSES],
+    pub supplied: Levels,
+}
+pub(super) fn electrical(typ: &str) -> bool {
+    matches!(
+        typ,
+        "DC Voltage Source"
+            | "Controlled Voltage Source"
+            | "DC Current Source"
+            | "Controlled Current Source"
+            | "Thermal Resistor"
+            | "Resistor"
+            | "Simulink-PS Converter"
+            | "Step"
+            | "PulseGenerator"
+            | "DiscretePulseGenerator"
+    )
+}
+fn pin(pins: &Pins, id: &str, port: &str) -> Result<usize> {
+    pins.get(&endpoint(id, port))
+        .copied()
+        .ok_or_else(|| format!("Borne absente · {id}#{port}"))
+}
+fn command(generator: &Value, bind: &Value, time: &[f64], events: &mut Vec<f64>) -> Result<Drive> {
+    let p = &generator["params"];
+    let duration = time[time.len() - 1];
+    if kind(generator) == "Step" {
+        let at = super::super::param(p, "Time", 1., bind)?;
+        if at > 0. && at < duration {
+            events.push(at);
+        }
+        Ok(Drive::Step(
+            at,
+            super::super::param(p, "Before", 0., bind)?,
+            super::super::param(p, "After", 1., bind)?,
+        ))
+    } else {
+        let pulse = crate::simulation::Pulse::parse(p, bind, time[1])?;
+        pulse.events(duration, events)?;
+        Ok(Drive::Pulse(pulse))
+    }
+}
+impl<'a> Circuit<'a> {
+    pub fn compile(
+        blocks: &[(&'a str, &'a Value)],
+        sys: &Value,
+        pins: &Pins,
+        ground: usize,
+        time: &[f64],
+        events: &mut Vec<f64>,
+    ) -> Result<Self> {
+        let bind = &sys["bindings"];
+        let mut sources = Vec::new();
+        let mut loads = Vec::new();
+        let mut generators = BTreeMap::new();
+        let mut converters = BTreeMap::new();
+        let mut nodes = vec![ground];
+        let mut signals = Vec::new();
+        for &(id, b) in blocks {
+            match kind(b).as_str() {
+                "Thermal Resistor" | "Resistor" => loads.push((id, b)),
+                "Step" | "PulseGenerator" | "DiscretePulseGenerator" => {
+                    generators.insert(endpoint(id, "out:1"), b);
+                }
+                "Simulink-PS Converter" => {
+                    let signal = pin(pins, id, "rconn:1")?;
+                    if converters.insert(signal, (id, b)).is_some() {
+                        return Err("Commandes électriques confondues".into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        let commands = converters.len();
+        if loads.is_empty() || loads.len() > MAX_MASSES {
+            return Err("Une à huit résistances chauffantes attendues".into());
+        }
+        for &(id, b) in blocks {
+            let typ = kind(b);
+            if !typ.ends_with(" Source") {
+                continue;
+            }
+            let controlled = typ.starts_with("Controlled");
+            let voltage = typ.ends_with("Voltage Source");
+            let net = pin(pins, id, "lconn:1")?;
+            if pin(pins, id, if controlled { "rconn:2" } else { "rconn:1" })? != ground
+                || net == ground
+                || nodes.contains(&net)
+            {
+                return Err(
+                    "Sources sur des nœuds distincts avec retour commun à la masse attendues"
+                        .into(),
+                );
+            }
+            nodes.push(net);
+            let (drive, scale) = if controlled {
+                let signal = pin(pins, id, "rconn:1")?;
+                let (converter, c) = converters
+                    .remove(&signal)
+                    .ok_or("Convertisseur de commande absent ou partagé")?;
+                if c["params"]["FilteringAndDerivatives"] == "filter" {
+                    return Err("Filtrage du convertisseur de commande non pris en charge".into());
+                }
+                signals.push(signal);
+                let (_, scale) = super::super::converter_unit(&c["params"], !voltage)?;
+                let dst = endpoint(converter, "in:1");
+                let input = sys["links"]
+                    .as_array()
+                    .and_then(|links| {
+                        links
+                            .iter()
+                            .find(|l| l["physical"] != true && l["to"] == dst)
+                    })
+                    .and_then(|l| l["from"].as_str())
+                    .ok_or("Entrée de commande absente")?;
+                let generator = generators
+                    .remove(input)
+                    .ok_or("Un échelon ou une impulsion distincte par commande attendu")?;
+                (command(generator, bind, time, events)?, scale)
+            } else {
+                let (key, unit) = if voltage { ("v0", "V") } else { ("i0", "A") };
+                (Drive::Fixed(number(&b["params"], key, unit, bind)?), 1.)
+            };
+            sources.push(Source {
+                label: b["name"].as_str().unwrap_or(id),
+                node: nodes.len() - 1,
+                voltage,
+                drive,
+                scale,
+            });
+        }
+        if sources.is_empty()
+            || sources.len() > MAX_SOURCES
+            || !converters.is_empty()
+            || !generators.is_empty()
+        {
+            return Err("Une à huit sources attendues, sans commande orpheline".into());
+        }
+        // Ground and prescribed potentials come first. Current sources inject
+        // into the unknowns, just like internal junctions between resistors.
+        let original = nodes;
+        let mut nodes = vec![ground];
+        for voltage in [true, false] {
+            for src in sources.iter_mut().filter(|s| s.voltage == voltage) {
+                nodes.push(original[src.node]);
+                src.node = nodes.len() - 1;
+            }
+        }
+        let first_free = 1 + sources.iter().filter(|s| s.voltage).count();
+        let mut heaters = Vec::new();
+        let mut degree = [0usize; MAX_NODES];
+        for (id, b) in loads {
+            let mut index = |port| -> Result<usize> {
+                let net = pin(pins, id, port)?;
+                if let Some(pos) = nodes.iter().position(|&n| n == net) {
+                    return Ok(pos);
+                }
+                if nodes.len() >= MAX_NODES {
+                    return Err("Réseau électrique trop grand".into());
+                }
+                nodes.push(net);
+                Ok(nodes.len() - 1)
+            };
+            let a = index("lconn:1")?;
+            let negative = index("rconn:1")?;
+            if a == negative {
+                return Err(format!("Résistance court-circuitée · {id}"));
+            }
+            degree[a] += 1;
+            degree[negative] += 1;
+            let thermal = pin(pins, id, "rconn:2")?;
+            let integrated = kind(b) == "Thermal Resistor";
+            let p = &b["params"];
+            let r = number(p, if integrated { "R0" } else { "R" }, "Ohm", bind)?;
+            let alpha = if !integrated && p["alpha"].is_null() {
+                0.
+            } else {
+                number(p, "alpha", "1/K", bind)?
+            };
+            let reference = if integrated {
+                thermal::absolute(p, "T0", bind)?
+            } else if p["T_ref"].is_null() {
+                293.15
+            } else {
+                thermal::absolute(p, "T_ref", bind)?
+            };
+            if r <= 0. || !r.is_finite() || (integrated && (reference <= 0. || alpha <= 0.)) {
+                return Err("Propriétés électrothermiques non physiques".into());
+            }
+            heaters.push(Heater {
+                id,
+                block: b,
+                thermal,
+                integrated,
+                a,
+                b: negative,
+                r,
+                alpha,
+                reference,
+            });
+        }
+        if degree[1..=sources.len()].contains(&0)
+            || degree[sources.len() + 1..nodes.len()]
+                .iter()
+                .any(|&d| d < 2)
+        {
+            return Err("Source sans charge ou branche électrique ouverte".into());
+        }
+        // Reject floating components before numerical factorization.
+        let mut reachable = [false; MAX_NODES];
+        reachable[..first_free].fill(true);
+        for _ in first_free..nodes.len() {
+            for h in &heaters {
+                if reachable[h.a] || reachable[h.b] {
+                    reachable[h.a] = true;
+                    reachable[h.b] = true;
+                }
+            }
+        }
+        if reachable[..nodes.len()].contains(&false) {
+            return Err("Îlot électrique flottant".into());
+        }
+        let terminals = 2 * sources.len() + 2 * commands + 3 * heaters.len();
+        events.sort_by(f64::total_cmp);
+        events.dedup();
+        Ok(Self {
+            sources,
+            heaters,
+            nodes,
+            commands,
+            terminals,
+            signals,
+            first_free,
+        })
+    }
+
+    pub fn electrical_nodes(&self) -> &[usize] {
+        &self.nodes
+    }
+    pub fn terminal(&self, net: usize) -> Result<usize> {
+        self.nodes
+            .iter()
+            .position(|&n| n == net)
+            .ok_or_else(|| "Voltmètre hors du circuit électrique".into())
+    }
+    pub fn branch(&self, id: &str) -> Result<usize> {
+        self.heaters
+            .iter()
+            .position(|h| h.id == id)
+            .ok_or_else(|| "Ampèremètre sans branche".into())
+    }
+    pub fn fixed_resistance(&self) -> bool {
+        self.heaters.iter().all(|h| h.alpha == 0.)
+    }
+    pub fn levels(&self, t: f64) -> Levels {
+        let mut values = [0.; MAX_SOURCES];
+        for (value, src) in values.iter_mut().zip(&self.sources) {
+            *value = src.drive.value(t, t) * src.scale;
+        }
+        values
+    }
+    pub fn labels(&self) -> Vec<String> {
+        if self.heaters.len() == 1 && self.sources.len() == 1 {
+            return vec![];
+        }
+        self.sources
+            .iter()
+            .map(|s| format!("Puissance fournie · {} (W)", s.label))
+            .chain(self.heaters.iter().map(|h| {
+                format!(
+                    "Puissance dissipée · {} (W)",
+                    h.block["name"].as_str().unwrap_or(h.id)
+                )
+            }))
+            .collect()
+    }
+    pub fn powers<'b>(&self, s: &'b Sample) -> impl Iterator<Item = f64> + 'b {
+        s.supplied[..self.sources.len()]
+            .iter()
+            .chain(&s.power[..self.heaters.len()])
+            .copied()
+    }
+    pub fn sample(&self, y: &[f64], levels: Levels) -> Result<Sample> {
+        if y.iter().any(|t| *t < 0. || !t.is_finite()) {
+            return Err("Température hors domaine".into());
+        }
+        let mut result = Sample::default();
+        let v = &mut result.potential;
+        let mut g = [0.; MAX_MASSES];
+        for (i, h) in self.heaters.iter().enumerate() {
+            let resistance = h.r * (1. + h.alpha * (y[i] - h.reference));
+            if resistance <= 0. || !resistance.is_finite() {
+                return Err("Résistance hors domaine".into());
+            }
+            g[i] = resistance.recip();
+        }
+        let free = self.first_free;
+        let count = self.nodes.len() - free;
+        let mut rhs = DVector::zeros(count);
+        for (src, level) in self.sources.iter().zip(levels) {
+            if src.voltage {
+                v[src.node] = level;
+            } else {
+                rhs[src.node - free] = level;
+            }
+        }
+        if count > 0 {
+            let mut matrix = DMatrix::<f64>::zeros(count, count);
+            for (h, conductance) in self.heaters.iter().zip(g) {
+                for (i, j) in [(h.a, h.b), (h.b, h.a)] {
+                    if i < free {
+                        continue;
+                    }
+                    matrix[(i - free, i - free)] += conductance;
+                    if j < free {
+                        rhs[i - free] += conductance * v[j];
+                    } else {
+                        matrix[(i - free, j - free)] -= conductance;
+                    }
+                }
+            }
+            matrix
+                .cholesky()
+                .ok_or("Réseau de conductances singulier")?
+                .solve_mut(&mut rhs);
+            v[free..self.nodes.len()].copy_from_slice(rhs.as_slice());
+        }
+        let mut outgoing = [0.; MAX_NODES];
+        for (i, h) in self.heaters.iter().enumerate() {
+            let delta = v[h.a] - v[h.b];
+            let current = delta * g[i];
+            result.currents[i] = current;
+            outgoing[h.a] += current;
+            outgoing[h.b] -= current;
+            result.power[i] = delta * current;
+        }
+        for (i, src) in self.sources.iter().enumerate() {
+            result.supplied[i] = v[src.node]
+                * if src.voltage {
+                    outgoing[src.node]
+                } else {
+                    levels[i]
+                };
+        }
+        if !result
+            .supplied
+            .iter()
+            .chain(&result.power)
+            .chain(v.iter())
+            .chain(&result.currents)
+            .all(|x| x.is_finite())
+        {
+            return Err("Puissance électrothermique non finie".into());
+        }
+        Ok(result)
+    }
+}

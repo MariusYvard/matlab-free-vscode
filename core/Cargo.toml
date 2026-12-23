@@ -19,6 +19,7 @@ hdf5-pure = "0.48.0"
 rustfft = { version = "6.4.1", default-features = false, features = ["wasm_simd", "avx", "sse", "neon"] }
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 calamine = { version = "0.31", default-features = false }
+libm = "0.2"
 
 [profile.release]
 opt-level = "s"

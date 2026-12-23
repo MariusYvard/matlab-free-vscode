@@ -106,6 +106,7 @@ impl<'a> Parser<'a> {
         Ok((
             name,
             Function {
+                name,
                 owner,
                 accessor,
                 inputs,
@@ -210,6 +211,40 @@ impl<'a> Parser<'a> {
         {
             return self.map_handle(name, args).map(|v| vec![v]);
         }
+        if matches!(
+            name,
+            "ellipke"
+                | "polyshape"
+                | "perimeter"
+                | "centroid"
+                | "vertices"
+                | "numboundaries"
+                | "numsides"
+                | "isinterior"
+                | "area"
+                | "boundary"
+                | "isconvex"
+                | "boundingbox"
+                | "translate"
+                | "rotate"
+        ) && (matches!(name, "ellipke" | "polyshape")
+            || args.first().is_some_and(|v| v.kind() == "polyshape"))
+        {
+            return value::geometry(name, args, nout);
+        }
+        if name == "deal" && !self.functions.contains_key(name) {
+            if nout == 0 || nout > 64 || args.is_empty() || (args.len() != 1 && args.len() != nout)
+            {
+                return Err("deal attend un argument ou un argument par sortie".into());
+            }
+            if args.len() == 1 {
+                if args[0].weight(0)? > 2 * MAX / nout {
+                    return Err("Sorties de deal trop grandes".into());
+                }
+                return Ok(vec![args.into_iter().next().unwrap(); nout]);
+            }
+            return Ok(args);
+        }
         if let Some(obj) = args.first().filter(|v| v.object()) {
             let class = obj.kind();
             let controlled = !matches!(obj, V::Object(_, _, false));
@@ -223,11 +258,8 @@ impl<'a> Parser<'a> {
             {
                 return Ok(vec![self.references.compare(obj, &args[1], name)?]);
             }
-            if nout == 1 && matches!(name, "reshape" | "repmat") && args.len() == 3 {
-                let mut args = args;
-                let r = matrix::count(args.pop().unwrap().number()?)?;
-                let h = matrix::count(args.pop().unwrap().number()?)?;
-                return Ok(vec![args.remove(0).object_shape(h, r, name == "repmat")?]);
+            if nout == 1 && matches!(name, "reshape" | "repmat") {
+                return Ok(vec![V::reshape_objects(args, name == "repmat")?]);
             }
             if nout == 1 && name == "properties" && controlled && args.len() == 1 {
                 return Ok(vec![self.public_properties(class)?]);
@@ -571,9 +603,6 @@ impl<'a> Parser<'a> {
                 V::Cells(usize::from(cols > 0), cols, args.collect()),
             );
         }
-        if let Some(object) = instance {
-            frame.insert(f.outputs[0].into(), object);
-        }
         check(&frame)?;
         let caller = std::mem::replace(self.vars, frame);
         let resume = self.at;
@@ -584,7 +613,16 @@ impl<'a> Parser<'a> {
         let outer_arity = std::mem::replace(&mut self.arity, arity);
         let owner = std::mem::replace(&mut self.owner, f.owner);
         let accessor = std::mem::replace(&mut self.accessor, f.accessor);
-        let status = self.block(0, f.stop);
+        let method = std::mem::replace(&mut self.method, f.owner.map(|_| f.name));
+        let status = (|| {
+            if let Some(object) = instance {
+                let initialized = self.initialize_parent(&f, object)?;
+                self.vars.insert(f.outputs[0].into(), initialized);
+                check(self.vars)?;
+            }
+            self.block(0, f.stop)
+        })();
+        self.method = method;
         self.owner = owner;
         self.accessor = accessor;
         self.arity = outer_arity;
@@ -607,27 +645,97 @@ impl<'a> Parser<'a> {
             .collect()
     }
 
-    pub(super) fn multi(&mut self) -> Result<()> {
-        self.expect("[")?;
-        let ids = self.names("]")?;
+    // Evaluate the entire right side before the first write. This preserves
+    // permutations and lets the session roll back an error in a later setter.
+    fn list_assignment(&mut self) -> Result<()> {
+        let id = self.ident()?;
+        let mut target = self.vars[id].clone();
+        let (r, c) = target.shape();
+        let brace = self.take("{");
+        let indices = if brace {
+            self.cell_list_indices(r, c)?
+        } else if self.take("(") {
+            self.offsets(r, c, false, None)?.2
+        } else {
+            (0..r * c).collect()
+        };
+        if !(1..=64).contains(&indices.len()) {
+            return Err("Une à 64 sorties attendues".into());
+        }
+        let property = if brace {
+            None
+        } else {
+            self.expect(".")?;
+            Some(self.ident()?)
+        };
+        self.expect("]")?;
         self.expect("=")?;
+        let values = self.output_list(indices.len())?;
+        for (index, value) in indices.into_iter().zip(values) {
+            match (&mut target, property) {
+                (V::Cells(_, _, items), None) => items[index] = value,
+                (V::Objects(_, _, items), Some(key)) => {
+                    self.set_list_property(&mut items[index], key, value)?
+                }
+                (obj, Some(key)) if obj.object() => self.set_list_property(obj, key, value)?,
+                _ => return Err("Cible de liste incompatible".into()),
+            }
+        }
+        if self.peek() != ";" {
+            self.text.push_str(&format!("{id} =\n{}", target.display()))
+        }
+        self.vars.insert(id.to_string(), target);
+        check(self.vars)
+    }
+
+    fn output_list(&mut self, count: usize) -> Result<Vec<V>> {
         let name = self.ident()?;
-        let values = if self.peek() == "." && self.vars.get(name).is_some_and(V::object) {
-            let obj = self.vars[name].clone();
+        let values = if self.peek() == "@" {
+            self.super_method(name, Some(count))?
+        } else if self.peek() == "{" && matches!(self.vars.get(name), Some(V::Cells(..))) {
             self.next();
+            let (r, c) = self.vars[name].shape();
+            let ids = self.cell_list_indices(r, c)?;
+            if ids.len() < count {
+                return Err("Trop de sorties pour la liste de cellules".into());
+            }
+            let V::Cells(_, _, cells) = &self.vars[name] else {
+                unreachable!()
+            };
+            let mut weight = 0;
+            let mut values = Vec::with_capacity(count);
+            for &i in &ids[..count] {
+                weight += cells[i].weight(0)?;
+                if weight > 2 * MAX {
+                    return Err("Liste de cellules trop grande".into());
+                }
+                values.push(cells[i].clone());
+            }
+            values
+        } else if matches!(self.peek(), "." | "(") && self.vars.get(name).is_some_and(V::object) {
+            let mut obj = self.vars[name].clone();
+            if self.take("(") {
+                obj = self.index(obj, false)?
+            }
+            self.expect(".")?;
             let key = self.ident()?;
             if self.has_property(&obj, key)? {
-                if ids.len() > obj.objects().len() {
+                if count > obj.objects().len() {
                     return Err("Trop de sorties pour la liste de propriétés".into());
                 }
-                obj.objects()
-                    .iter()
-                    .take(ids.len())
-                    .cloned()
-                    .map(|item| self.read_property(item, key))
-                    .collect::<Result<Vec<_>>>()?
+                let mut values = Vec::with_capacity(count);
+                let mut weight = 0;
+                for item in &obj.objects()[..count] {
+                    let v = self.read_property(item.clone(), key)?;
+                    weight += v.weight(0)?;
+                    if weight > 2 * MAX {
+                        return Err("Liste de propriétés trop grande".into());
+                    }
+                    values.push(v);
+                }
+                values
             } else {
-                self.call_member(obj, key, Some(ids.len()))?
+                self.call_member(obj, key, Some(count))?
             }
         } else {
             let qualified;
@@ -639,8 +747,30 @@ impl<'a> Parser<'a> {
             };
             self.expect("(")?;
             let args = self.args()?;
-            self.invoke(name, args, ids.len())?
+            self.invoke(name, args, count)?
         };
+        if values.len() != count {
+            return Err("Nombre de sorties incompatible".into());
+        }
+        Ok(values)
+    }
+
+    pub(super) fn multi(&mut self) -> Result<()> {
+        self.expect("[")?;
+        if self
+            .t
+            .get(self.at + 1)
+            .is_some_and(|t| matches!(t.s, "." | "(" | "{"))
+            && self
+                .vars
+                .get(self.peek())
+                .is_some_and(|v| v.object() || matches!(v, V::Cells(..)))
+        {
+            return self.list_assignment();
+        }
+        let ids = self.names("]")?;
+        self.expect("=")?;
+        let values = self.output_list(ids.len())?;
         for (id, val) in ids.into_iter().zip(values) {
             if id == "~" {
                 continue;

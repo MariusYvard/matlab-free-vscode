@@ -9,6 +9,7 @@ enum Access {
     Public,
     Protected,
     Private,
+    Listed(usize),
 }
 
 #[derive(Clone, Copy, Default)]
@@ -18,6 +19,8 @@ struct Attributes {
     constant: bool,
     dependent: bool,
     static_method: bool,
+    hidden: bool,
+    sealed: bool,
 }
 
 #[derive(Clone)]
@@ -50,6 +53,7 @@ struct Method<'a> {
 pub(super) struct Class<'a> {
     parent: Option<String>,
     handle: bool,
+    sealed: bool,
     fields: BTreeMap<&'a str, Property>,
     methods: BTreeMap<&'a str, Method<'a>>,
     accessors: BTreeMap<(&'a str, bool), Function<'a>>,
@@ -113,11 +117,17 @@ impl<'a> Parser<'a> {
             match key {
                 "Access" | "GetAccess" | "SetAccess" if !methods || key == "Access" => {
                     self.expect("=")?;
-                    let access = match self.ident()? {
-                        "public" => Access::Public,
-                        "private" => Access::Private,
-                        "protected" => Access::Protected,
-                        value => return Err(format!("Visibilité non prise en charge · {value}")),
+                    let access = if matches!(self.peek(), "{" | "?") {
+                        self.access_list()?
+                    } else {
+                        match self.ident()? {
+                            "public" => Access::Public,
+                            "private" => Access::Private,
+                            "protected" => Access::Protected,
+                            value => {
+                                return Err(format!("Visibilité non prise en charge · {value}"))
+                            }
+                        }
                     };
                     if key != "SetAccess" {
                         attrs.read = access
@@ -126,6 +136,8 @@ impl<'a> Parser<'a> {
                         attrs.write = access
                     }
                 }
+                "Hidden" => attrs.hidden = self.attribute_flag()?,
+                "Sealed" if methods => attrs.sealed = self.attribute_flag()?,
                 "Static" if methods => attrs.static_method = self.attribute_flag()?,
                 "Dependent" if !methods => attrs.dependent = self.attribute_flag()?,
                 "Constant" if !methods => attrs.constant = self.attribute_flag()?,
@@ -142,6 +154,32 @@ impl<'a> Parser<'a> {
             return Err("Attributs de propriété incompatibles".into());
         }
         Ok(attrs)
+    }
+
+    fn access_list(&mut self) -> Result<Access> {
+        let many = self.take("{");
+        let mut allowed = Vec::new();
+        loop {
+            self.expect("?")?;
+            let first = self.ident()?;
+            let target = self.qualified(first)?;
+            if allowed.len() >= 32 || allowed.contains(&target) {
+                return Err("Liste d’accès de classe invalide ou trop grande".into());
+            }
+            allowed.push(target);
+            if !many || self.take("}") {
+                break;
+            }
+            if !self.take(",") && !self.t[self.at].space {
+                return Err("Séparateur de classes attendu".into());
+            }
+        }
+        allowed.sort();
+        if let Some(i) = self.grants.iter().position(|g| g == &allowed) {
+            return Ok(Access::Listed(i));
+        }
+        self.grants.push(allowed);
+        Ok(Access::Listed(self.grants.len() - 1))
     }
 
     fn attribute_flag(&mut self) -> Result<bool> {
@@ -174,11 +212,16 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn read_class(&mut self, expected: &'a str) -> Result<()> {
+        let mut class = Class::default();
+        if self.take("(") {
+            self.expect("Sealed")?;
+            class.sealed = self.attribute_flag()?;
+            self.expect(")")?;
+        }
         let name = self.ident()?;
         if expected.rsplit('.').next() != Some(name) || self.functions.contains_key(expected) {
             return Err("Nom de classe différent du fichier ou déjà utilisé".into());
         }
-        let mut class = Class::default();
         if self.take("<") {
             let first = self.ident()?;
             let parent = self.qualified(first)?;
@@ -327,6 +370,11 @@ impl<'a> Parser<'a> {
                     "Héritage cyclique ou profondeur supérieure à huit · {name}"
                 ));
             }
+            if def.sealed && !chain.is_empty() {
+                return Err(format!(
+                    "Héritage interdit depuis une classe Sealed · {name}"
+                ));
+            }
             chain.push(name);
             let Some(parent) = def.parent.as_deref() else {
                 return Ok(chain);
@@ -339,12 +387,57 @@ impl<'a> Parser<'a> {
         if access == Access::Public || self.owner == Some(owner) {
             return Ok(());
         }
-        if let (Access::Protected, Some(caller)) = (access, self.owner) {
-            if self.lineage(caller)?.contains(&owner) {
+        if let Some(caller) = self.owner {
+            if let Access::Listed(i) = access {
+                let lineage = self.lineage(caller)?;
+                if self.grants[i]
+                    .iter()
+                    .any(|name| lineage.contains(&name.as_str()))
+                {
+                    return Ok(());
+                }
+            } else if access == Access::Protected && self.lineage(caller)?.contains(&owner) {
                 return Ok(());
             }
         }
         Err(format!("Accès interdit · {owner}.{key}"))
+    }
+
+    fn validate_overrides(&self, chain: &[&str]) -> Result<()> {
+        let mut seen = BTreeMap::new();
+        for (i, &owner) in chain.iter().enumerate() {
+            for (&key, method) in &self.classes[owner].methods {
+                if owner.rsplit('.').next() == Some(key) {
+                    continue;
+                }
+                let attr = method.attributes;
+                if let Some(&(j, access, static_method)) = seen.get(key) {
+                    let child = chain[j];
+                    if attr.sealed {
+                        return Err(format!(
+                            "Redéfinition interdite de la méthode Sealed · {owner}.{key}"
+                        ));
+                    }
+                    if let Access::Listed(grant) = attr.read {
+                        if !self.grants[grant]
+                            .iter()
+                            .any(|name| chain[j..].contains(&name.as_str()))
+                        {
+                            return Err(format!(
+                                "Méthode parent inaccessible depuis {child} · {key}"
+                            ));
+                        }
+                    }
+                    if attr.read != Access::Private
+                        && (attr.read != access || attr.static_method != static_method)
+                    {
+                        return Err(format!("Redéfinition incompatible de {key} dans {child} · Access ou Static différent"));
+                    }
+                }
+                seen.insert(key, (i, attr.read, attr.static_method));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn construct(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
@@ -352,6 +445,7 @@ impl<'a> Parser<'a> {
             return Err("Un constructeur renvoie un objet".into());
         }
         let chain = self.lineage(name)?;
+        self.validate_overrides(&chain)?;
         let mut fields = Workspace::new();
         let mut controlled = chain.len() > 1;
         for &owner in &chain {
@@ -359,7 +453,8 @@ impl<'a> Parser<'a> {
             controlled |= !def.accessors.is_empty();
             for (&key, p) in &def.fields {
                 let a = p.attributes;
-                controlled |= a.read != Access::Public
+                controlled |= a.hidden
+                    || a.read != Access::Public
                     || a.write != Access::Public
                     || a.constant
                     || a.dependent
@@ -391,44 +486,142 @@ impl<'a> Parser<'a> {
                 return Err("Un mutateur de classe valeur renvoie l’objet, celui d’un handle ne renvoie rien".into());
             }
         }
-        let mut obj = if handle {
+        let obj = if handle {
             self.references.create(name, fields)?
         } else {
             V::Object(name.into(), fields, controlled)
         };
+        Ok(vec![self.initialize(chain[0], args, obj)?])
+    }
+
+    fn initialize(&mut self, class: &'a str, args: Vec<V>, obj: V) -> Result<V> {
+        let key = class.rsplit('.').next().unwrap();
+        let Some(method) = self.classes[class].methods.get(key).cloned() else {
+            if let Some(parent) = self.direct_parent(class)? {
+                let owner = self.owner.replace(class);
+                let result = self.initialize(parent, args, obj);
+                self.owner = owner;
+                return result;
+            }
+            return if args.is_empty() {
+                Ok(obj)
+            } else {
+                Err("Constructeur par défaut sans argument".into())
+            };
+        };
+        self.authorize(class, key, method.attributes.read)?;
+        let name = obj.kind().to_owned();
         let identity = if let V::Reference(_, id) = &obj {
             Some(*id)
         } else {
             None
         };
-        let mut supplied = Some(args);
-        for owner in chain.into_iter().rev() {
-            let key = owner.rsplit('.').next().unwrap();
-            let args = if owner == name {
-                supplied.take().unwrap()
-            } else {
-                vec![]
-            };
-            if let Some(method) = self.classes[owner].methods.get(key).cloned() {
-                if owner != name && !method.function.inputs.is_empty() {
-                    return Err(format!(
-                        "Constructeur parent avec arguments non pris en charge · {owner}"
-                    ));
+        let updated = self
+            .execute_function(class, method.function, args, 1, Some(obj))?
+            .remove(0);
+        if matches!(&updated,V::Object(actual,..) if actual==&name && identity.is_none())
+            || matches!(&updated,V::Reference(actual,id) if actual==&name && identity==Some(*id) && self.references.fields(actual,*id).is_ok())
+        {
+            Ok(updated)
+        } else {
+            Err("Objet constructeur invalide".into())
+        }
+    }
+
+    fn direct_parent(&mut self, owner: &str) -> Result<Option<&'a str>> {
+        Ok(self.lineage(owner)?.get(1).copied())
+    }
+
+    // Run pre-initialization statements without exposing the partially built
+    // object. The first use of the constructor output must be the parent call.
+    pub(super) fn initialize_parent(&mut self, f: &Function<'a>, obj: V) -> Result<V> {
+        let owner = f.owner.ok_or("Classe du constructeur absente")?;
+        let Some(parent) = self.direct_parent(owner)? else {
+            return Ok(obj);
+        };
+        let output = f.outputs[0];
+        let mut found = None;
+        let mut nested = 0;
+        let mut brackets = 0;
+        for i in f.start..f.stop {
+            match self.t[i].s {
+                "(" | "[" | "{" => brackets += 1,
+                ")" | "]" | "}" => brackets -= 1,
+                "if" | "for" | "while" if brackets == 0 => nested += 1,
+                "end" if brackets == 0 => nested -= 1,
+                name if name == output && self.t[i + 1].s == "@" => {
+                    let begin = if i >= f.start + 2
+                        && self.t[i - 2].s == output
+                        && self.t[i - 1].s == "="
+                    {
+                        i - 2
+                    } else {
+                        i
+                    };
+                    if found.is_some()
+                        || nested != 0
+                        || brackets != 0
+                        || begin == f.start
+                        || !matches!(self.t[begin - 1].s, ";" | "," | "\n")
+                        || self.t[f.start..begin].iter().any(|t| t.s == output)
+                    {
+                        return Err(
+                            "Appel du constructeur parent tardif, conditionnel ou répété".into(),
+                        );
+                    }
+                    found = Some((begin, i));
                 }
-                self.authorize(owner, key, method.attributes.read)?;
-                obj = self
-                    .execute_function(owner, method.function, args, 1, Some(obj))?
-                    .remove(0);
-                if !matches!(&obj,V::Object(actual,..) if actual==name && !handle)
-                    && !matches!(&obj,V::Reference(actual,id) if actual==name && identity==Some(*id) && self.references.fields(actual,*id).is_ok())
-                {
-                    return Err("Objet constructeur invalide".into());
-                }
-            } else if !args.is_empty() {
-                return Err("Constructeur par défaut sans argument".into());
+                _ => {}
             }
         }
-        Ok(vec![obj])
+        let mut args = Vec::new();
+        if let Some((begin, i)) = found {
+            self.block(0, begin)?;
+            if self.returning {
+                return Err("Retour avant le constructeur parent".into());
+            }
+            self.at = i + 2;
+            let first = self.ident()?;
+            if self.qualified(first)? != parent {
+                return Err(format!(
+                    "Le constructeur doit appeler le parent direct · {parent}"
+                ));
+            }
+            self.expect("(")?;
+            args = self.args()?;
+            if !matches!(self.peek(), "\n" | ";" | ",") {
+                return Err("Fin d’appel du constructeur parent attendue".into());
+            }
+        }
+        self.initialize(parent, args, obj)
+    }
+
+    pub(super) fn super_method(&mut self, key: &str, requested: Option<usize>) -> Result<Vec<V>> {
+        let owner = self.owner.ok_or("Appel parent hors d’une méthode")?;
+        if self.method != Some(key) {
+            return Err("Une méthode ne peut appeler que son homonyme parent".into());
+        }
+        self.expect("@")?;
+        let first = self.ident()?;
+        let class = self.qualified(first)?;
+        if self.direct_parent(owner)? != Some(class.as_str()) {
+            return Err("Appel limité à la classe mère directe".into());
+        }
+        self.expect("(")?;
+        let args = self.args()?;
+        let object = args
+            .first()
+            .filter(|v| v.object())
+            .ok_or("Objet de la classe dérivée attendu")?;
+        if !self.lineage(object.kind())?.contains(&owner) {
+            return Err("Objet étranger à la classe dérivée".into());
+        }
+        self.check_instance(object)?;
+        let method = self
+            .lookup_method(&class, key, false)?
+            .ok_or("Méthode parente inconnue")?;
+        let nout = requested.unwrap_or_else(|| usize::from(!method.outputs.is_empty()));
+        self.execute_function(key, method, args, nout, None)
     }
 
     pub(super) fn lookup_method(
@@ -437,7 +630,22 @@ impl<'a> Parser<'a> {
         key: &str,
         static_call: bool,
     ) -> Result<Option<Function<'a>>> {
-        for owner in self.lineage(class)? {
+        // A private method belongs to its defining class even if a subclass
+        // declares an unrelated public method with the same name.
+        let mut chain = self.lineage(class)?;
+        if let Some(caller) = self.owner {
+            if let Some(i) = chain.iter().position(|name| *name == caller) {
+                if i > 0
+                    && self.classes[caller]
+                        .methods
+                        .get(key)
+                        .is_some_and(|m| m.attributes.read == Access::Private)
+                {
+                    chain.swap(0, i)
+                }
+            }
+        }
+        for owner in chain {
             if owner.rsplit('.').next() == Some(key) {
                 return Ok(None);
             }
@@ -511,7 +719,7 @@ impl<'a> Parser<'a> {
                 if owner != class && owner.rsplit('.').next() == Some(key) {
                     continue;
                 }
-                if seen.insert(key) && m.attributes.read == Access::Public {
+                if seen.insert(key) && m.attributes.read == Access::Public && !m.attributes.hidden {
                     names.insert(key);
                 }
             }
@@ -530,7 +738,7 @@ impl<'a> Parser<'a> {
         let mut names = BTreeSet::new();
         for owner in self.lineage(class)? {
             for (&key, p) in &self.classes[owner].fields {
-                if p.attributes.read == Access::Public {
+                if p.attributes.read == Access::Public && !p.attributes.hidden {
                     names.insert(key);
                 }
             }
@@ -635,6 +843,24 @@ impl<'a> Parser<'a> {
             self.read_property(slot.clone(), key)?
         };
         self.set(&mut value, depth)?;
+        self.store_property(slot, key, value, owner, attrs)
+    }
+
+    pub(super) fn set_list_property(&mut self, slot: &mut V, key: &str, value: V) -> Result<()> {
+        self.check_instance(slot)?;
+        let (owner, attrs) = self.property(slot.kind(), key, true)?;
+        self.store_property(slot, key, value, owner, attrs)
+    }
+
+    fn store_property(
+        &mut self,
+        slot: &mut V,
+        key: &str,
+        value: V,
+        owner: &'a str,
+        attrs: Attributes,
+    ) -> Result<()> {
+        let class = slot.kind().to_owned();
         self.classes[owner].fields[key].validate(&value, key)?;
         if self.owner != Some(owner) || self.accessor != Some((key, true)) {
             if let Some(f) = self.classes[owner].accessors.get(&(key, true)).cloned() {

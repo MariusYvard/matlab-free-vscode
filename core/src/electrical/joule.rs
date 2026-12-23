@@ -1,12 +1,13 @@
-//! A DC or switched resistive load coupled to a thermal network.
+//! Switched and DC resistive circuits coupled to a thermal network.
 //! Validate every net before eliminating the algebraic voltage and current.
 use super::{
     endpoint, foundation::number, json, kind, thermal, BTreeMap, BTreeSet, Drive, Result, Value,
 };
 
+mod circuit;
 mod graph;
 mod probes;
-use graph::{Graph, HeatRates};
+use graph::Graph;
 
 #[derive(Default)]
 struct Cooling {
@@ -147,6 +148,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut ids = BTreeSet::new();
     let mut blocks = BTreeMap::new();
     let mut paths = Vec::new();
+    let mut electrical = Vec::new();
     let mut masses = Vec::new();
     for b in raw {
         let id = b["id"].as_str().ok_or("Identifiant absent")?;
@@ -159,152 +161,80 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         }
         if typ == "Thermal Mass" {
             masses.push((id, b));
+        } else if circuit::electrical(&typ) {
+            electrical.push((id, b));
         } else if graph::path_kind(&typ) {
             paths.push((typ, id, &b["params"]));
         } else if blocks.insert(typ, (id, b)).is_some() {
             return Err("Un exemplaire de chaque composant électrothermique attendu".into());
         }
     }
-    let integrated = blocks.contains_key("Thermal Resistor");
-    let resistor = if integrated {
-        "Thermal Resistor"
-    } else {
-        "Resistor"
-    };
-    let heater = blocks
-        .get(resistor)
-        .and_then(|(id, _)| pins.get(&endpoint(id, "rconn:2")))
-        .ok_or("Port thermique de la résistance chauffante manquant")?;
-    if !integrated {
-        let heated = masses
-            .iter()
-            .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(heater))
-            .ok_or("Relier une masse thermique à la résistance chauffante")?;
-        blocks.insert("Thermal Mass".into(), masses.swap_remove(heated));
-    }
-    if masses.len() >= graph::MAX_MASSES {
-        return Err(format!(
-            "Au plus {} masses thermiques, chauffage inclus",
-            graph::MAX_MASSES
-        ));
-    }
-    let housing = if let [(_, b)] = masses.as_slice() {
-        Some(*b)
-    } else {
-        None
-    };
-    let mut sources = [
-        "DC Voltage Source",
-        "DC Current Source",
-        "Controlled Voltage Source",
-        "Controlled Current Source",
-    ]
-    .into_iter()
-    .filter(|name| blocks.contains_key(*name));
-    let source = sources.next().ok_or("Source électrothermique manquante")?;
-    if sources.next().is_some() {
-        return Err("Une seule source électrothermique attendue".into());
-    }
-    let controlled = source.starts_with("Controlled");
-    let voltage = source.ends_with("Voltage Source");
     let get = |k: &str| {
         blocks
             .get(k)
             .copied()
             .ok_or_else(|| format!("Composant manquant · {k}"))
     };
-    let mut nets = BTreeSet::new();
-    let mut terminals = 0;
-    for group in [
-        &[(source, "lconn:1"), (resistor, "lconn:1")][..],
-        &[
-            (source, if controlled { "rconn:2" } else { "rconn:1" }),
-            (resistor, "rconn:1"),
-            ("Electrical Reference", "lconn:1"),
-        ],
-        &[(resistor, "rconn:2")],
-        &[("Temperature Source", "lconn:1")],
-        &[("Thermal Reference", "lconn:1")],
-    ] {
-        let mut net = None;
-        for &(name, port) in group {
-            let key = endpoint(get(name)?.0, port);
-            let pin = *pins
-                .get(&key)
-                .ok_or_else(|| format!("Borne manquante · {key}"))?;
-            if net.replace(pin).is_some_and(|p| p != pin) {
-                return Err(format!("Connexion incorrecte · {name}"));
-            }
-            terminals += 1;
-        }
-        if !nets.insert(net.unwrap()) {
-            return Err("Nœuds électrothermiques confondus".into());
-        }
-    }
     let bind = &sys["bindings"];
     let mut events = Vec::new();
-    let mut command = None;
-    let (drive, scale) = if controlled {
-        let duration = time[time.len() - 1];
-        let (converter, block) = get("Simulink-PS Converter")?;
-        if block["params"]["FilteringAndDerivatives"] == "filter" {
-            return Err("Filtrage du convertisseur de commande non pris en charge".into());
-        }
-        let signal = pins
-            .get(&endpoint(converter, "rconn:1"))
+    let mut nets = BTreeSet::new();
+    let mut terminals = 3 + 2 * paths.len() + masses.len();
+    let net = |name| -> Result<usize> {
+        pins.get(&endpoint(get(name)?.0, "lconn:1"))
             .copied()
-            .ok_or("Convertisseur de commande non relié")?;
-        if pins.get(&endpoint(get(source)?.0, "rconn:1")) != Some(&signal) || !nets.insert(signal) {
-            return Err("Port de commande de la source mal relié".into());
-        }
-        terminals += 2;
-        let (_, scale) = super::converter_unit(&block["params"], !voltage)?;
-        let mut generators = ["Step", "PulseGenerator", "DiscretePulseGenerator"]
-            .into_iter()
-            .filter_map(|name| blocks.get(name).copied());
-        let (id, generator) = generators
-            .next()
-            .ok_or("Échelon ou impulsion de commande attendu")?;
-        if generators.next().is_some() {
-            return Err("Une seule commande électrique attendue".into());
-        }
-        command = Some((id, converter));
-        let p = &generator["params"];
-        let drive = if kind(generator) == "Step" {
-            let at = super::param(p, "Time", 1., bind)?;
-            if at > 0. && at < duration {
-                events.push(at);
-            }
-            Drive::Step(
-                at,
-                super::param(p, "Before", 0., bind)?,
-                super::param(p, "After", 1., bind)?,
-            )
-        } else {
-            let pulse = crate::simulation::Pulse::parse(p, bind, time[1])?;
-            pulse.events(duration, &mut events)?;
-            Drive::Pulse(pulse)
-        };
-        (drive, scale)
-    } else {
-        let (key, unit) = if voltage { ("v0", "V") } else { ("i0", "A") };
-        (
-            Drive::Fixed(number(&get(source)?.1["params"], key, unit, bind)?),
-            1.,
-        )
+            .ok_or_else(|| format!("Borne absente · {name}"))
     };
-    let supply = |t| drive.value(t, t) * scale;
-    let net = |name| -> Result<usize> { Ok(pins[&endpoint(get(name)?.0, "lconn:1")]) };
+    let ground = net("Electrical Reference")?;
+    let air = net("Temperature Source")?;
+    let zero = net("Thermal Reference")?;
     if let Some(pin) = pins.get(&endpoint(get("Temperature Source")?.0, "rconn:1")) {
-        if *pin != net("Thermal Reference")? {
+        if *pin != zero {
             return Err("Relier la source de température à la référence thermique".into());
         }
         terminals += 1;
     }
-    let air = net("Temperature Source")?;
-    let mut mass_nets = vec![*heater];
-    terminals += usize::from(!integrated) + masses.len() + 2 * paths.len();
-    for (id, _) in &masses {
+    let circuit = circuit::Circuit::compile(&electrical, sys, pins, ground, time, &mut events)?;
+    terminals += circuit.terminals;
+    for &pin in circuit
+        .electrical_nodes()
+        .iter()
+        .chain(&circuit.signals)
+        .chain(&[air, zero])
+    {
+        if !nets.insert(pin) {
+            return Err("Nœuds électrothermiques confondus".into());
+        }
+    }
+    let mut mass_nets = Vec::new();
+    let mut storage = Vec::new();
+    // The first state slots correspond directly to heating branches. A
+    // separate resistor takes its capacity from the mass on its H terminal.
+    for heater in &circuit.heaters {
+        if !nets.insert(heater.thermal) {
+            return Err("Nœuds de chauffages confondus".into());
+        }
+        mass_nets.push(heater.thermal);
+        storage.push(if heater.integrated {
+            Mass::integrated(&heater.block["params"], bind)?
+        } else {
+            let i = masses
+                .iter()
+                .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(&heater.thermal))
+                .ok_or("Relier une masse thermique à la résistance chauffante")?;
+            Mass::read(masses.remove(i).1, bind)?
+        });
+    }
+    if storage.len() + masses.len() > graph::MAX_MASSES {
+        return Err(format!(
+            "Au plus {} masses thermiques, chauffage inclus",
+            graph::MAX_MASSES
+        ));
+    }
+    let housing = match masses.as_slice() {
+        [(_, b)] if storage.len() == 1 => Some(*b),
+        _ => None,
+    };
+    for (id, b) in masses {
         let pin = *pins
             .get(&endpoint(id, "lconn:1"))
             .ok_or("Masse non connectée")?;
@@ -312,6 +242,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             return Err("Nœud thermique de masse confondu avec un autre nœud".into());
         }
         mass_nets.push(pin);
+        storage.push(Mass::read(b, bind)?);
     }
     let graph = Graph::compile(paths, pins, &mass_nets, air, bind)?;
     let mut probes = probes::Probes::compile(
@@ -319,10 +250,9 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         pins,
         probes::Nodes {
             masses: &mass_nets,
-            positive: net(resistor)?,
-            ground: net("Electrical Reference")?,
+            circuit: &circuit,
             air,
-            zero: net("Thermal Reference")?,
+            zero,
         },
         series,
         &graph,
@@ -337,17 +267,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         .iter()
         .filter(|l| l["physical"] != true)
         .collect();
-    let wired = |from, to| {
-        links.iter().any(|link| {
-            link["from"] == endpoint(from, "out:1") && link["to"] == endpoint(to, "in:1")
-        })
-    };
-    if blocks.len() != 5 + usize::from(!integrated) + 2 * usize::from(controlled)
+    if blocks.len() != 3
         || pins.len() != terminals
-        || links.len() != probes.count() + usize::from(controlled)
-        || command.is_some_and(|(from, to)| !wired(from, to))
+        || links.len() != probes.count() + circuit.commands
     {
-        return Err("Une mesure de température vers un oscilloscope est attendue".into());
+        return Err("Connexion électrothermique supplémentaire ou incomplète".into());
     }
     let mut balance = match get("Thermal Reference")?.1["params"].get("EnergyBalance") {
         None => None,
@@ -355,54 +279,17 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         Some(v) if v == "on" => Some(Balance::default()),
         _ => return Err("EnergyBalance attend on ou off".into()),
     };
-    let read = |k, key, unit| number(&get(k)?.1["params"], key, unit, bind);
-    let p = &get(resistor)?.1["params"];
-    let r = read(resistor, if integrated { "R0" } else { "R" }, "Ohm")?;
-    let body_mass = if integrated {
-        Mass::integrated(p, bind)?
-    } else {
-        Mass::read(get("Thermal Mass")?.1, bind)?
-    };
-    let mut storage = vec![body_mass];
-    for (_, b) in masses {
-        storage.push(Mass::read(b, bind)?);
-    }
     let ambient = thermal::absolute(&get("Temperature Source")?.1["params"], "temperature", bind)?;
-    let alpha = if !integrated && p["alpha"].is_null() {
-        0.
-    } else {
-        read(resistor, "alpha", "1/K")?
-    };
-    let reference = if integrated {
-        thermal::absolute(p, "T0", bind)?
-    } else if p["T_ref"].is_null() {
-        293.15
-    } else {
-        thermal::absolute(p, "T_ref", bind)?
-    };
-    if r <= 0. || !r.is_finite() || (integrated && (reference <= 0. || alpha <= 0.)) {
-        return Err("Propriétés électrothermiques non physiques".into());
-    }
-    let rates = |y: &[f64], drive: f64| -> Result<HeatRates> {
-        let temp = y[0];
-        let resistance = r * (1. + alpha * (temp - reference));
-        if y.iter().any(|t| *t < 0. || !t.is_finite())
-            || resistance <= 0.
-            || !resistance.is_finite()
-        {
-            return Err("Température ou résistance hors domaine".into());
-        }
-        let power = drive.powi(2) * if voltage { 1. / resistance } else { resistance };
-        graph.rates(y, ambient, power)
-    };
-    let mut implicit = if alpha == 0. {
+    let supply = |t| circuit.levels(t);
+    let mut implicit = if circuit.fixed_resistance() {
         graph.linear(&storage)
     } else {
         None
     };
     let mut evolve = |state: &mut [f64], a, b, drive| {
         let mut rhs = |_: f64, y: &[f64], dx: &mut [f64]| {
-            let q = rates(y, drive)?;
+            let sample = circuit.sample(y, drive)?;
+            let q = graph.rates(y, ambient, sample.power)?;
             for (i, mass) in storage.iter().enumerate() {
                 dx[i] = q.net[i] / mass.capacity;
             }
@@ -418,8 +305,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut state: Vec<_> = storage.iter().map(|m| m.initial).collect();
     let mut case_values = Vec::new();
     let mut transfers = Vec::new();
+    let labels = circuit.labels();
+    let mut branch_values = vec![Vec::<f64>::new(); labels.len()];
     let mut record = |t: f64, y: &[f64], drive, output: bool| -> Result<()> {
-        let q = rates(y, drive)?;
+        let sample = circuit.sample(y, drive)?;
+        let q = graph.rates(y, ambient, sample.power)?;
         if let Some(observer) = &mut balance {
             let stored = storage
                 .iter()
@@ -429,6 +319,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             if housing.is_some() && output {
                 transfers.push(q.internal);
             }
+            if output {
+                for (trace, value) in branch_values.iter_mut().zip(circuit.powers(&sample)) {
+                    trace.push(value);
+                }
+            }
             observer.record(t, q.power, q.external, stored, output)?;
         }
         if !output {
@@ -437,13 +332,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         if housing.is_some() {
             case_values.push(y[1])
         }
-        let resistance = r * (1. + alpha * (y[0] - reference));
-        let (current, potential) = if voltage {
-            (drive / resistance, drive)
-        } else {
-            (drive, drive * resistance)
-        };
-        probes.record(y, ambient, current, potential, &q.flux)
+        probes.record(y, ambient, &sample, &q.flux)
     };
     // Both sides of an edge share the same thermal state. Record the left
     // power for integration and the right power for the next interval.
@@ -482,6 +371,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         for (i, (name, series)) in LABELS.into_iter().zip(observer.traces).enumerate() {
             traces.push(
                 json!({"scope":"Bilan électrothermique","port":i+1,"source":name,"values":series}),
+            );
+        }
+        for (i, (name, series)) in labels.into_iter().zip(branch_values).enumerate() {
+            traces.push(
+                json!({"scope":"Puissances électriques","port":i+1,"source":name,"values":series}),
             );
         }
         if housing.is_some() {

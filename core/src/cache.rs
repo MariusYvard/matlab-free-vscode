@@ -20,7 +20,9 @@ pub(crate) struct Cache {
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
     fft: Option<(bool, Matrix, Data)>,
-    retired_fft: Option<Matrix>,
+    // At most two older FFT outputs, with a combined capacity <= 32768.
+    // The workspace can still own the previous two during a transaction.
+    retired_fft: [Option<Matrix>; 2],
     trig: [Trig; 2],
     grids: [Grid; 2],
     victim: usize,
@@ -274,11 +276,15 @@ impl Cache {
         let reusable = |m: &Matrix| !m.data.shared() && (len..=32768).contains(&m.data.capacity());
         if matches!(&self.fft, Some((_, _, Data::Num(m))) if reusable(m)) {
             if let Some((_, _, Data::Num(m))) = self.fft.take() {
-                self.retired_fft = None;
+                self.retired_fft = [None, None];
                 return Some(m);
             }
         }
-        self.retired_fft.take().filter(reusable)
+        if self.retired_fft[0].as_ref().is_some_and(reusable) {
+            self.retired_fft[1] = None;
+            return self.retired_fft[0].take();
+        }
+        self.retired_fft[1].take().filter(reusable)
     }
 
     pub fn transform(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
@@ -305,14 +311,18 @@ impl Cache {
                 } else {
                     value::call(name, args)?
                 };
-                // The most recent result is often still bound to the variable
-                // being assigned. Wait one more evaluation before trying reuse.
+                // In "saved=answer; answer=fft(x)" two snapshots can be
+                // alive until the workspace commits. Give the older one
+                // another turn, without raising the retained capacity cap.
                 if let Some((_, _, Data::Num(previous))) =
                     self.fft.replace((inverse, input, result.clone()))
                 {
-                    if previous.data.capacity() <= 32768 {
-                        self.retired_fft = Some(previous);
-                    }
+                    let capacity = previous.data.capacity();
+                    let older = self.retired_fft[0].take().filter(|m| {
+                        m.data.capacity() + capacity <= 32768
+                            && m.data.capacity() >= previous.data.len()
+                    });
+                    self.retired_fft = [(capacity <= 32768).then_some(previous), older];
                 }
                 return Ok(result);
             }
@@ -324,6 +334,48 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fft_recycles_after_two_live_snapshots_and_preserves_a_saved_alias() {
+        for n in [997, 2048, 4096, 16385] {
+            let mut s = crate::Session::default();
+            s.run(&format!(
+                "x=sin(1:{n}); answer=fft(x); keep=answer; saved=answer;"
+            ))
+            .unwrap();
+            let answer = |s: &crate::Session| s.vars["answer"].clone().matrix().unwrap();
+            let saved = answer(&s);
+            let before = saved.data.to_vec();
+            let mut addresses = vec![];
+            for pass in 1..=7 {
+                let prev = answer(&s);
+                s.run(&format!("saved=answer; x(1)={pass}; answer=fft(x);"))
+                    .unwrap();
+                let out = answer(&s);
+                assert_ne!(out.data.as_ptr(), prev.data.as_ptr());
+                assert_ne!(out.data.as_ptr(), saved.data.as_ptr());
+                assert!(same(&prev, &s.vars["saved"].clone().matrix().unwrap()));
+                let expected = crate::fourier::transform("fft", vec![s.vars["x"].clone()])
+                    .unwrap()
+                    .matrix()
+                    .unwrap();
+                assert!(same(&out, &expected));
+                let size = s
+                    .cache
+                    .retired_fft
+                    .iter()
+                    .flatten()
+                    .map(|m| m.data.capacity())
+                    .sum::<usize>();
+                assert!(size <= 32768);
+                if n <= 16384 && pass > 3 {
+                    assert_eq!(out.data.as_ptr(), addresses[pass - 4]);
+                }
+                addresses.push(out.data.as_ptr());
+            }
+            assert_eq!(saved.data.as_slice(), before);
+        }
+    }
 
     #[test]
     fn indexed_assignments_preserve_rhs_order_and_rollback() {

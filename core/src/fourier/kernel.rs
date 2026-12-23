@@ -54,6 +54,16 @@ impl Plan {
 // Pack two real inputs per complex bin. Reject the fast path if any
 // coefficient is complex or nonfinite. Signed imaginary zeros are real.
 pub(super) fn pack_real(input: &[Z], output: &mut [Z]) -> bool {
+    pack::<false>(input, output)
+}
+
+// The caller can only elide imaginary checks when the same shared
+// allocation has an exact real classification. Finiteness is independent.
+pub(super) fn pack_known_real(input: &[Z], output: &mut [Z]) -> bool {
+    pack::<true>(input, output)
+}
+
+fn pack<const REAL: bool>(input: &[Z], output: &mut [Z]) -> bool {
     debug_assert_eq!(input.len(), output.len() * 2);
     let (blocks, tail) = input.as_chunks::<8>();
     let (packed, rest) = output.as_chunks_mut::<4>();
@@ -61,7 +71,9 @@ pub(super) fn pack_real(input: &[Z], output: &mut [Z]) -> bool {
         let mut imaginary = 0u64;
         let mut finite = true;
         for (pair, z) in src.as_chunks::<2>().0.iter().zip(dst) {
-            imaginary |= pair[0].im.to_bits() | pair[1].im.to_bits();
+            if !REAL {
+                imaginary |= pair[0].im.to_bits() | pair[1].im.to_bits();
+            }
             finite &= pair[0].re.is_finite() & pair[1].re.is_finite();
             *z = Z::new(pair[0].re, pair[1].re);
         }
@@ -70,7 +82,7 @@ pub(super) fn pack_real(input: &[Z], output: &mut [Z]) -> bool {
         }
     }
     for ([a, b], z) in tail.as_chunks::<2>().0.iter().zip(rest) {
-        if a.im != 0. || b.im != 0. || !a.re.is_finite() || !b.re.is_finite() {
+        if (!REAL && (a.im != 0. || b.im != 0.)) || !a.re.is_finite() || !b.re.is_finite() {
             return false;
         }
         *z = Z::new(a.re, b.re);

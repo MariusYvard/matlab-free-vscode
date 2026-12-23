@@ -87,6 +87,8 @@ impl Parser<'_> {
             return Err("Expression trop longue".into());
         }
         let mut child = Parser {
+            method: None,
+            grants: self.grants.clone(),
             references: self.references,
             owner: None,
             accessor: None,
@@ -150,6 +152,7 @@ impl Parser<'_> {
         let mut logical = None;
         for i in 0..rows * cols {
             let v = match &arg {
+                item if name == "arrayfun" && item.object() => item.objects()[i].clone(),
                 V::Num(m) if name == "arrayfun" => V::Num(M::scalar(m.data[i]).typed(m.logical)),
                 V::Cells(_, _, cells) if name == "cellfun" => cells[i].clone(),
                 _ => return Err(format!("Tableau incompatible avec {name}")),
