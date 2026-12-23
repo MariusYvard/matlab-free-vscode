@@ -190,6 +190,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 
 ## Benchmarks
 
+**Version 0.63.0 · MATLAB R2025b · Linux x64**
+
+Sur seize scénarios, le calcul Rust seul obtient seize médianes et seize P95 inférieurs à MATLAB. Le worker natif et le mode automatique en obtiennent chacun quinze et treize, le worker WASM quatorze et sept. Face à la 0.62 sur les six éditions, le P95 baisse pour 25 des 36 cas du worker et 168 des 360 cas directs de calcul. Les résultats varient selon les tailles et les machines.
+
+[Résultats et régressions](docs/performances-063.md) · [Rapport interactif à télécharger](docs/performances-063.html) · [Séries brutes](docs/benchmark-063.json) · [304 contrôles](docs/signatures-063.md) · [Couverture](docs/couverture-063.md) · [Audit](docs/architecture-063.md) · [Comparatif](docs/comparatif-063.md)
+
 **Version 0.62.0 · MATLAB R2025b · Linux x64**
 
 Sur les 16 scénarios du banc de référence, le moteur Rust seul réalise 16 médianes et 16 P95 inférieurs à MATLAB. Le mode automatique en obtient 14 et 13, le worker natif 13 et 13 et le worker WASM 14 et 7. Les mesures de bout en bout dans VS Code, les changements de moteur en session longue et les régressions sont détaillés séparément.
