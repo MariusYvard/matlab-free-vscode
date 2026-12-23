@@ -21,7 +21,7 @@ jobs:
         include:
           - { target: linux-x64, runner: ubuntu-24.04 }
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-26 }
+          - { target: darwin-arm64, runner: macos-15 }
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win32-x64, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Fetch binaries from successful main pushes only
+      - name: Fetch verified main builds and require this exact revision for manual builds
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,9 +47,14 @@ jobs:
             if [[ "$version" = 0.61.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
-              select(.head_branch=="main" and .event=="push" and .conclusion=="success"
+              select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            if [[ "$id" = "$NEW" ]]; then
+              [[ "$sha" = "$GITHUB_SHA" ]]
+            else
+              [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .event)" = push ]]
+            fi
             name="matlab-free-vscode-$TARGET-$sha"
             if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
             gh run download "$id" -n "$name" -D "$version"
@@ -71,6 +76,23 @@ jobs:
               archive.extractall(sys.argv[2],["extension/package.json","extension/out/mfv_core.wasm","extension/out/worker.js"])' "$base/matlab-free-vscode$suffix-$version.vsix" "$base"
             done
           done
+      - uses: actions/setup-node@v4
+        if: matrix.target == 'darwin-arm64'
+        with:
+          node-version: '24'
+      - name: Exercise the exact packaged Apple Silicon worker on ARM
+        if: matrix.target == 'darwin-arm64'
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          npm ci --prefix extension
+          cp 0.61.0/*-darwin-arm64-*.vsix extension/
+          python test/check_vsix.py 0.61.0 darwin-arm64 --smoke
+          cd extension
+          unzip -o ./*-darwin-arm64-*.vsix 'extension/out/*' -d "$RUNNER_TEMP/apple"
+          cp -R "$RUNNER_TEMP/apple/extension/out" .
+          chmod +x out/mfv-worker
+          MFV_EXPECT=native npm run test:engines
       - name: Alternate execution and compare every result
         shell: bash
         run: MFV_COMPARE=061 python test/perf/pipes051.py 0.60.0 0.61.0 > results.json

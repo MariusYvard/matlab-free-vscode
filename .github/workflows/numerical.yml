@@ -9,6 +9,8 @@ on:
       - 'test/perf/**'
       - 'core/examples/timings.rs'
       - 'extension/package-lock.json'
+      - 'extension/build-core.js'
+      - 'extension/package-native.js'
       - 'extension/src/Core.ts'
       - 'extension/src/Binary.ts'
       - 'extension/src/worker.ts'

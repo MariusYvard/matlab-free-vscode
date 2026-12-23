@@ -23,14 +23,18 @@ if (process.env.MFV_BUILD_NATIVE) {
         'darwin-x64': ['x86_64-apple-darwin'],
         'darwin-arm64': ['aarch64-apple-darwin']
     }
-    if (platform !== process.env.MFV_BUILD_NATIVE || !hosts[platform]?.includes(host))
+    const cross = process.env.MFV_CROSS_APPLE === '1'
+    if (cross && (platform !== 'darwin-x64' || process.env.MFV_BUILD_NATIVE !== 'darwin-arm64'))
+        throw Error('Only Intel Mac to Apple Silicon cross builds are supported')
+    if ((!cross && platform !== process.env.MFV_BUILD_NATIVE) || !hosts[platform]?.includes(host))
         throw Error('Rust host mismatch: ' + host + ' / ' + platform)
-    targets.push(host)
-    execFileSync('cargo', ['build','--locked','--release','--target',host,'--bin','mfv-worker'], {
+    const triple = cross ? 'aarch64-apple-darwin' : host
+    targets.push(triple)
+    execFileSync('cargo', ['build','--locked','--release','--target',triple,'--bin','mfv-worker'], {
         cwd: path.join(root,'core'), stdio:'inherit'
     })
     const exe = process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker'
-    fs.copyFileSync(path.join(targetDir,host,'release',exe), path.join('out',exe))
+    fs.copyFileSync(path.join(targetDir,triple,'release',exe), path.join('out',exe))
     if (process.platform !== 'win32') fs.chmodSync(path.join('out',exe),0o755)
 }
 
