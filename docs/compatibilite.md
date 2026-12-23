@@ -1,9 +1,14 @@
-# Compatibilité de MATLAB Free 0.59.0
+# Compatibilité de MATLAB Free 0.60.0
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 
 | Domaine | État et limites | Vérification |
 |---|---|---|
+| Figures et Scope 0.60 | Zoom X lié sur domaines compatibles, caméra en degrés, CSV, voies séparées, écarts signés et pic sur une grille identique. Unités saisies sans conversion des valeurs de courbe. | [Guide](version-060.md) |
+| Données et classes 0.60 | Produit matrice-vecteur creux sur fichier et navigation entre dossiers de classes. Pas d’exécution générale des objets. | [Cas vérifiés](donnees-060.md) |
+| Calcul 0.60 | Sept méthodes interp1, options de symétrie des FFT inverses 2D et nD, réduction des copies sur les écritures matricielles admissibles. | [Données](donnees-060.md) et [moteur](calcul-060.md) |
+| Simulation 0.60 | Filtre discret en forme directe II à coefficients fixes et résistance électrothermique à capacité interne. Comparaison numérique sur deux tensions. | [Import, réseaux et limites](simulation-060.md) |
+| Workers 0.60 | Vues WASM réutilisables, délai natif réarmé, instrumentation optionnelle des transferts. | [Audit](architecture-060.md) et [mesures](performances-060.md) |
 | Figures 0.59 | Curseur lié aux échantillons de courbes compatibles, unités saisies, repère XYZ et mémorisation du cadrage par figure. | [Guide](version-059.md) |
 | Scope 0.59 | Superposition de deux simulations de même système, voies et instants identiques. Maximum des écarts sur la plage visible. | [Scénario](version-059.md#superposer-les-réponses-de-deux-solveurs) |
 | Données et projets 0.59 | Statistiques directes sur colonnes creuses. Huit exports et navigation statique dans des dossiers de classes. | [Périmètre](donnees-059.md) |

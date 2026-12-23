@@ -12,6 +12,14 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.60.0 · Mesurer et comparer des systèmes
+
+Ouvrir [compare060.m](examples/compare060.m) et lancer la section. Activer **Axes X** et **Curseur X** pour suivre deux interpolations de température et l’écart entre elles. Sur les surfaces 3D, **Angles** règle le point de vue au degré près. Le Scope propose des voies séparées, une vue de l’écart seul, un accès au pic et un export CSV des mesures.
+
+[Guide 0.60](docs/version-060.md) · [Calcul](docs/calcul-060.md) · [Données et classes](docs/donnees-060.md) · [Simulation](docs/simulation-060.md) · [Audit](docs/architecture-060.md) · [Comparatif](docs/comparatif-060.md) · [Mesures](docs/performances-060.md) · [Rapport interactif à télécharger](docs/performances-060.html) · [JSON](docs/benchmark-060.json)
+
+Le [contrôle R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/51113427810) compare désormais les résultats de deux filtres discrets importés depuis Simulink et ceux d’un circuit avec une résistance thermique. Le contrôle Simscape compare deux câblages indépendants. Les [limites de compatibilité](docs/compatibilite.md) restent applicables aux projets et modèles non couverts.
+
 ## Version 0.59.0 · Comparer des courbes et des simulations
 
 Exécutez [compare059.m](examples/compare059.m) et activez **Curseur X** pour suivre le déplacement et la vitesse au même instant. Sur une surface, fixez un sommet avec Entrée et faites pivoter la vue pour mesurer les écarts en X, Y et Z. Dans l’oscilloscope, gardez la première simulation comme référence et relancez le calcul avec un autre solveur sur la même grille temporelle.
