@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.61.0 · Des objets aux réseaux instrumentés
+
+Essayez les classes valeur dans les projets à packages imbriqués. Comparez deux tensions sur des axes liés. Exécutez les montages électrothermiques documentés à partir des fichiers SLX instrumentés. Cette version est distribuée en VSIX.
+
+[Guide 0.61](docs/version-061.md) · [Classes](docs/objets-061.md) · [Calcul](docs/calcul-061.md) · [Simulation](docs/simulation-061.md) · [Audit](docs/architecture-061.md) · [Comparatif](docs/comparatif-061.md)
+
 ## Version 0.60.0 · Mesurer et comparer des systèmes
 
 Ouvrir [compare060.m](examples/compare060.m) et lancer la section. Activer **Axes X** et **Curseur X** pour suivre deux interpolations de température et l’écart entre elles. Sur les surfaces 3D, **Angles** règle le point de vue au degré près. Le Scope propose des voies séparées, une vue de l’écart seul, un accès au pic et un export CSV des mesures.

@@ -75,10 +75,31 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
     Ok(())
 }
 
+// Stdout is line-buffered. An arbitrary LF inside an MFM1 payload can
+// split one flush into multiple OS writes. Use the binary handle directly
+// on supported native targets without taking ownership of stdout itself.
+#[cfg(unix)]
+fn binary_output() -> io::Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    Ok(io::stdout().as_fd().try_clone_to_owned()?.into())
+}
+#[cfg(windows)]
+fn binary_output() -> io::Result<std::fs::File> {
+    use std::os::windows::io::AsHandle;
+    Ok(io::stdout().as_handle().try_clone_to_owned()?.into())
+}
+#[cfg(not(any(unix, windows)))]
+fn binary_output() -> io::Result<io::Stdout> {
+    Ok(io::stdout())
+}
+
 fn main() -> io::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--line-v2")) {
+        return serve(io::stdin().lock(), io::stdout().lock(), Mode::Profile);
+    }
     serve(
         io::stdin().lock(),
-        io::stdout().lock(),
+        binary_output()?,
         match std::env::args_os()
             .nth(1)
             .as_deref()

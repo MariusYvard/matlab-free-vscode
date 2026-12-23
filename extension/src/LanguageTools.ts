@@ -65,6 +65,11 @@ const signatures: Record<string,string> = {
     filtfilt:"y = filtfilt(b,a,x)",
     butter:"[b,a] = butter(n,[f1 f2],'bandpass')",
     sparse:'sparse(i,j,v,m,n)',speye:'speye(m,n)',full:'full(S)',issparse:'issparse(A)',
+    kaiser:'w = kaiser(n,beta)',nuttallwin:'w = nuttallwin(n)',flattopwin:'w = flattopwin(n)',
+    barthannwin:'w = barthannwin(n)',bohmanwin:'w = bohmanwin(n)',parzenwin:'w = parzenwin(n)',triang:'w = triang(n)',
+    dct:"y = dct(x,n,dim,'Type',2)",idct:"x = idct(y,n,dim,'Type',2)",
+    dct2:'Y = dct2(X)',idct2:'X = idct2(Y)',dctmtx:'D = dctmtx(n)',dftmtx:'F = dftmtx(n)',
+    interpft:'y = interpft(x,n,dim)',
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
     cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'
 }

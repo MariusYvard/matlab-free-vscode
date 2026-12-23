@@ -27,7 +27,9 @@ pub enum Data {
     // '<missing>' is a sentinel. Storage follows MATLAB column-major order.
     Strings(usize, usize, Vec<Data>),
     Record(Workspace),
-    Object(String, Workspace),
+    // Controlled classes must reload their definition before member access.
+    // This flag follows value copies across separate project executions.
+    Object(String, Workspace, bool),
     Cells(usize, usize, Vec<Data>),
     Empty,
 }
@@ -90,7 +92,7 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
             Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
             Self::Handle(_) => "function_handle",
-            Self::Object(class, _) => class,
+            Self::Object(class, ..) => class,
             Self::Records(..) | Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
@@ -106,7 +108,7 @@ impl Data {
                 rows.iter().flat_map(|m| m.values()).map(Self::bytes).sum()
             }
             Self::Tensor(_, m) | Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
-            Self::Object(_, v) | Self::Record(v) => v.values().map(Self::bytes).sum(),
+            Self::Object(_, v, _) | Self::Record(v) => v.values().map(Self::bytes).sum(),
             Self::Strings(_, _, v) | Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
             Self::Text(t) => t.encode_utf16().count() * 2,
             Self::Missing | Self::Handle(_) | Self::Empty => 0,
@@ -126,7 +128,7 @@ impl Data {
             Self::Sparse(s) => Ok(s.ptr.len() + 2 * s.val.len()),
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
-            Self::Object(_, v) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
+            Self::Object(_, v, _) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
             Self::Strings(_, _, v) | Self::Cells(_, _, v) => {
                 v.iter().try_fold(8 * v.len() + 1, add)
             }
@@ -176,7 +178,8 @@ impl Data {
                 text
             }
             Self::Num(m) => m.display(),
-            Self::Object(_, map) | Self::Record(map) => map
+            Self::Object(class, _, true) => format!("1×1 {class}\n"),
+            Self::Object(_, map, false) | Self::Record(map) => map
                 .iter()
                 .take(32)
                 .map(|(k, v)| format!("{k}: {}\n", v.brief()))
@@ -220,7 +223,7 @@ impl Data {
         }
     }
     pub fn field(&self, name: &str) -> Result<&Self> {
-        if let Self::Object(_, map) | Self::Record(map) = self {
+        if let Self::Object(_, map, false) | Self::Record(map) = self {
             map.get(name)
                 .ok_or_else(|| format!("Champ inconnu : {name}"))
         } else {
@@ -469,24 +472,36 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         ("conv2", 2..=4) => crate::signal::conv2(args),
         ("hilbert", 1 | 2) => crate::fourier::hilbert(args),
+        ("dct" | "idct", 1..=5)
+        | ("dct2" | "idct2", 1..=3)
+        | ("dctmtx" | "dftmtx", 1)
+        | ("interpft", 2 | 3) => crate::fourier::transform(name, args),
         ("cummin" | "cummax" | "cumsum" | "cumprod", 1..=4) => {
             crate::signal::cumulative::call(name, args)
         }
         ("interp1", 2..=5) => crate::signal::interpolation::call(args),
+        ("mag2db" | "db2mag" | "pow2db" | "db2pow", 1) if matches!(args[0], Tensor(..)) => {
+            let Tensor(dims, m) = args.remove(0) else {
+                unreachable!()
+            };
+            Data::shaped(dims, matrix::call(name, vec![m])?)
+        }
         ("conv", 2 | 3)
         | ("xcorr", 1 | 2)
         | ("polyval", 2)
         | ("trapz" | "cumtrapz", 1..=3)
         | ("blackman" | "hann" | "hamming" | "rms", 1 | 2)
         | ("tukeywin" | "gausswin" | "blackmanharris", 1 | 2)
+        | ("flattopwin" | "nuttallwin" | "kaiser", 1 | 2)
+        | ("barthannwin" | "bohmanwin" | "parzenwin" | "triang", 1)
         | ("diff", 1..=3)
         | ("movsum" | "movmean" | "movmin" | "movmax", 2..=6)
         | ("bartlett" | "rectwin", 1) => crate::signal::call(name, args),
         ("isobject", 1) => bool_value(matches!(args[0], Object(..))),
         ("class", 1) => Ok(Text(args[0].kind().trim_start_matches("complex ").into())),
         ("isa", 2) => bool_value(args[0].kind().trim_start_matches("complex ") == args[1].text()?),
-        ("properties", 1) if matches!(args[0], Object(..)) => {
-            let Object(_, map) = args.remove(0) else {
+        ("properties", 1) if matches!(args[0], Object(_, _, false)) => {
+            let Object(_, map, _) = args.remove(0) else {
                 unreachable!()
             };
             if map.is_empty() {

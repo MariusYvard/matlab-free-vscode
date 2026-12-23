@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: Successful 0.59.0 main build ID
-        required: true
-        default: '51082092226'
-      candidate:
         description: Successful 0.60.0 main build ID
+        required: true
+        default: '51113427950'
+      candidate:
+        description: Successful 0.61.0 main build ID
         required: true
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
         include:
           - { target: linux-x64, runner: ubuntu-24.04 }
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-arm64, runner: macos-26 }
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win32-x64, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
@@ -42,9 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.59.0 0.60.0; do
+          for version in 0.60.0 0.61.0; do
             id="$OLD"
-            if [[ "$version" = 0.60.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.61.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and .event=="push" and .conclusion=="success"
@@ -73,7 +73,7 @@ jobs:
           done
       - name: Alternate execution and compare every result
         shell: bash
-        run: MFV_COMPARE=060 python test/perf/pipes051.py 0.59.0 0.60.0 > results.json
+        run: MFV_COMPARE=061 python test/perf/pipes051.py 0.60.0 0.61.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}
@@ -85,12 +85,14 @@ jobs:
       - name: Measure warm worker tails and kernels on each target
         shell: bash
         run: |
-          node test/perf/transport060.cjs 0.60.0 600 > transport060.json
-          node test/perf/tails056.cjs native 0.59.0 0.60.0 > tails.json
-          node test/perf/kernels056.cjs native 0.59.0 0.60.0 120 > kernels.json
+          node test/perf/profile061.cjs 0.60.0 0.61.0 > profile061.json
+          node test/perf/profile061.cjs 0.61.0 0.61.0 line > framing061.json
+          node test/perf/transport060.cjs 0.61.0 600 > transport060.json
+          node test/perf/tails056.cjs native 0.60.0 0.61.0 > tails.json
+          node test/perf/kernels056.cjs native 0.60.0 0.61.0 120 > kernels.json
           if [[ "$RUNNER_OS" = Windows ]]; then
-            node test/perf/tails056.cjs wasm portable-0.59.0 portable-0.60.0 > portable.json
-            node test/perf/kernels056.cjs wasm portable-0.59.0 portable-0.60.0 120 > spectral.json
+            node test/perf/tails056.cjs wasm portable-0.60.0 portable-0.61.0 > portable.json
+            node test/perf/kernels056.cjs wasm portable-0.60.0 portable-0.61.0 120 > spectral.json
           fi
       - name: Alternate FFT paths in process and check every coefficient
         shell: bash
@@ -106,6 +108,8 @@ jobs:
             scratch059.csv
             mirror060.csv
             transport060.json
+            profile061.json
+            framing061.json
             tails.json
             kernels.json
             portable.json
@@ -116,13 +120,13 @@ jobs:
         shell: bash
         run: |
           npm ci --prefix extension --ignore-scripts --no-audit --no-fund
-          MFV_COMPARE=060 node test/perf/direct054.cjs portable-0.59.0 portable-0.60.0 > direct060.json
-          MFV_COMPARE=060 node test/perf/compare046.cjs portable-0.59.0 portable-0.60.0 0.59.0 0.60.0 bench.html
+          MFV_COMPARE=061 node test/perf/direct054.cjs portable-0.60.0 portable-0.61.0 > direct061.json
+          MFV_COMPARE=061 node test/perf/compare046.cjs portable-0.60.0 portable-0.61.0 0.60.0 0.61.0 bench.html
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: workers-win
           path: |
-            benchmark-060.json
-            direct060.json
+            benchmark-061.json
+            direct061.json
           if-no-files-found: error

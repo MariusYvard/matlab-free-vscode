@@ -203,7 +203,11 @@ fn integrate(
         for (i, b) in model.blocks.iter().enumerate() {
             if matches!(
                 b.op,
-                Op::Motor(_) | Op::Dynamic { .. } | Op::Bounded { .. } | Op::ContinuousPi { .. }
+                Op::Motor(_)
+                    | Op::Dynamic { .. }
+                    | Op::Filter(_)
+                    | Op::Bounded { .. }
+                    | Op::ContinuousPi { .. }
             ) {
                 signals.push(("Sonde".to_owned(), signals.len() + 1, i, Vec::new(), None));
             }
@@ -345,6 +349,7 @@ fn integrate(
                         | Op::Slew { .. }
                         | Op::Machine(_)
                         | Op::Limited(_)
+                        | Op::Filter(_)
                         | Op::Transport { .. }
                         | Op::Backlash { .. }
                         | Op::SampledSource(..)

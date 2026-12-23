@@ -56,16 +56,29 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
     action('exportData').onclick=()=>{
         const labels=['X'+unit(0),'Y'+unit(1)]
         if(ref!==undefined)labels.push('ΔX'+unit(0),'ΔY'+unit(1))
+        // The user can pan or move the anchor while the host asks for a filename.
+        const {x:left,y:top,width,height}=v,reference=ref,referenceSign=refSign
         function* rows(){
             for(let i=0;i<data.coords.length;i++){
                 for(const sign of data.mirror?[1,-1]:[1]){
-                    if(!at(i,sign<0).every(v=>v>=0&&v<=1))continue
+                    const [u,p]=data.coords[i],h=sign<0?360-p:p
+                    if(u<left||u>left+width||h<top||h>top+height)continue
                     const x=data.x[i],y=sign*data.y[i]
-                    yield ref===undefined?[x,y]:[x,y,x-data.x[ref],y-refSign*data.y[ref]]
+                    yield reference===undefined?[x,y]:[x,y,x-data.x[reference],y-referenceSign*data.y[reference]]
                 }
             }
         }
         measurements('courbe',labels,rows())
+    }
+    const group=units.querySelector<HTMLSelectElement>('.y-group')
+    const shareY=()=>linked&&!!group?.value&&gallery.classList.contains('linked-y')
+    function publishY(){
+        if(!shareY())return
+        const dy=(data.high-data.low)/300
+        const start=data.low+(330-v.y-v.height)*dy
+        gallery.dispatchEvent(new CustomEvent('limits-y',{detail:{
+            svg,group:group!.value,unit:unit(1),log:!!data.logY,home:v.height===300,start,end:start+v.height*dy
+        }}))
     }
     function publish(){
         if(!linked||!gallery.classList.contains('linked-axes'))return
@@ -75,6 +88,18 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
     }
     if(linked){
         svg.addEventListener('publish-x',publish,{signal})
+        svg.addEventListener('publish-y',publishY,{signal})
+        gallery.addEventListener('limits-y',event=>{
+            const src=(event as CustomEvent).detail
+            if(!src||src.svg===svg||!shareY()||src.group!==group!.value||src.unit!==unit(1)||src.log!==!!data.logY)return
+            if(src.home){v.height=300;v.y=30;redraw();return}
+            const span=data.high-data.low
+            const bottom=(src.start-data.low)/span,top=(src.end-data.low)/span
+            if(!(bottom>=-1e-10&&top<=1+1e-10&&top-bottom>=1/64-1e-10))return
+            v.height=Math.min(300,300*(top-bottom))
+            v.y=30+300*Math.max(0,1-top)
+            redraw()
+        },{signal})
         gallery.addEventListener('limits-x',event=>{
             const src=(event as CustomEvent).detail
             if(!src||src.svg===svg||src.unit!==unit(0)||src.log!==!!data.logX)return
@@ -156,7 +181,7 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         label.hidden=true
         broadcast()
         svg.classList.toggle('cropped',zoom>1||v.height<300)
-        factor.textContent=Math.round(zoom*100)+' %'
+        factor.textContent=Math.round(zoom*100)+' %'+(shareY()?' · Y '+Math.round(30000/v.height)+' %':'')
         positionAnchor()
         parent.style.setProperty('--grid-x',100/Math.max(1,xt.length-1)+'%')
         svg.style.setProperty('--zoom',String(1/zoom))
@@ -179,12 +204,14 @@ export function bindAxes(svg:SVGSVGElement,data:AxesData,signal:AbortSignal){
         v.y=Math.max(30,Math.min(330-v.height,top))
         redraw()
         publish()
+        publishY()
     }
     function zoom(scale:number,x=.5,y=.5){
         const z=Math.min(64,Math.max(1,670/v.width*scale))
         const px=v.x+x*v.width,py=v.y+y*v.height
-        v.width=670/z
-        if(scale===0||!linked||!gallery.classList.contains('linked-axes'))v.height=300/z
+        const shareX=linked&&gallery.classList.contains('linked-axes')
+        if(!scale||shareX||!shareY())v.width=670/z
+        if(!scale||shareY()||!shareX)v.height=300/Math.min(64,Math.max(1,300/v.height*scale))
         move(px-x*v.width,py-y*v.height)
     }
     action('in').onclick=()=>zoom(1.5)

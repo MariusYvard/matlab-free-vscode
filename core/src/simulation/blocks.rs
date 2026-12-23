@@ -83,12 +83,25 @@ fn discrete_filter(p: &Value, bindings: &Value) -> Result<State> {
 
 pub(super) fn parse(
     b: &Value,
-    bindings: &Value,
+    system: &Value,
     state: &mut Vec<f64>,
     input: f64,
     step: f64,
 ) -> Result<Block> {
-    let p = &b["params"];
+    let bindings = &system["bindings"];
+    let mut resolved;
+    let mut ports = None;
+    let p = if b["type"] == "DiscreteFilter"
+        || (b["type"] == "Reference"
+            && b["params"]["SourceBlock"].as_str().is_some_and(|s| {
+                s.split_whitespace().collect::<String>() == "simulink/Discrete/DiscreteFilter"
+            })) {
+        resolved = b["params"].clone();
+        ports = Some(filter::Ports::parse(b, system, &mut resolved)?);
+        &resolved
+    } else {
+        &b["params"]
+    };
     let prop = |k: &str| p[k].as_str();
     let num = |key: &str, fallback: f64| {
         prop(key)
@@ -175,6 +188,9 @@ pub(super) fn parse(
         ("SineType", "Time based"),
         ("TimeSource", "Use simulation time"),
     ] {
+        if key == "ExternalReset" && kind == "DiscreteFilter" {
+            continue;
+        }
         if kind == "Integrator"
             && ((key == "LimitOutput" && prop(key) == Some("on"))
                 || (key == "InitialConditionSource" && prop(key) == Some("external")))
@@ -572,6 +588,14 @@ pub(super) fn parse(
             ),
             0,
         ),
+        "Constant" if prop("Value").is_some_and(|v| v.trim().starts_with('[')) => {
+            let values = coefficients(prop("Value").unwrap(), bindings)?;
+            match values.as_slice() {
+                [x] => (Op::Constant(*x), 0),
+                [] => return Err("Constante vide".into()),
+                _ => (Op::Vector(values), 0),
+            }
+        }
         "Constant" => (Op::Constant(num("Value", 1.)?), 0),
         "Clock" => (Op::Clock, 0),
         "Step" => (
@@ -855,16 +879,30 @@ pub(super) fn parse(
             for i in 0..n {
                 state.push(initial[if initial.len() == 1 { 0 } else { i }])
             }
-            (
-                Op::Dynamic {
-                    sys,
-                    start,
-                    stride,
-                    held: 0.,
-                    load: None,
-                },
-                1,
-            )
+            if let Some(ports) = ports.filter(|p| p.count > 1) {
+                let count = ports.count;
+                (
+                    Op::Filter(Box::new(filter::Filter::new(
+                        ports,
+                        stride,
+                        start,
+                        sys,
+                        &state[start..],
+                    ))),
+                    count,
+                )
+            } else {
+                (
+                    Op::Dynamic {
+                        sys,
+                        start,
+                        stride,
+                        held: 0.,
+                        load: None,
+                    },
+                    1,
+                )
+            }
         }
         "Scope" | "ToWorkspace" | "Outport" => {
             let count = prop("NumInputPorts")

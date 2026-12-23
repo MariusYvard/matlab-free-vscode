@@ -1,4 +1,6 @@
-# Compatibilité de MATLAB Free 0.60.0
+# Compatibilité de MATLAB Free 0.61.0
+
+Les compléments 0.61 précisent les limites des versions précédentes dans le tableau historique. Voir les [objets valeur scalaires](objets-061.md), les [transformées et écritures nD](calcul-061.md), les [réseaux instrumentés et filtres](simulation-061.md) et les [figures et produits creux](version-061.md).
 
 Les preuves portent sur les cas indiqués. Conserver les originaux et enregistrer les résultats dans de nouveaux fichiers. Une conversion peut omettre des propriétés inconnues.
 

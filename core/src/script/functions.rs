@@ -46,7 +46,8 @@ impl<'a> Parser<'a> {
         self.at = stop;
         while self.take("function") {
             // Only a standalone function file can close at its own EOF.
-            let (name, def) = self.function_header(file_function && self.at == stop + 1)?;
+            let (name, def) =
+                self.function_header(file_function && self.at == stop + 1, None, false)?;
             if self.functions.insert(name, def).is_some() {
                 return Err(format!("Fonction en double : {name}"));
             }
@@ -61,7 +62,12 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn function_header(&mut self, file_function: bool) -> Result<(&'a str, Function<'a>)> {
+    pub(super) fn function_header(
+        &mut self,
+        file_function: bool,
+        owner: Option<&'a str>,
+        prototype: bool,
+    ) -> Result<(&'a str, Function<'a>)> {
         let outputs = if self.take("[") {
             let ids = self.names("]")?;
             self.expect("=")?;
@@ -74,6 +80,11 @@ impl<'a> Parser<'a> {
             vec![]
         };
         let name = self.ident()?;
+        let accessor = if owner.is_some() && matches!(name, "get" | "set") && self.take(".") {
+            Some((self.ident()?, name == "set"))
+        } else {
+            None
+        };
         let inputs = if self.take("(") {
             self.names(")")?
         } else {
@@ -83,7 +94,11 @@ impl<'a> Parser<'a> {
             return Err(format!("Signature incorrecte : {name}"));
         }
         let start = self.at;
-        let (alt, end) = self.block_bounds(file_function)?;
+        let (alt, end) = if prototype {
+            (None, start)
+        } else {
+            self.block_bounds(file_function)?
+        };
         if alt.is_some() {
             return Err("else hors condition".into());
         }
@@ -91,6 +106,8 @@ impl<'a> Parser<'a> {
         Ok((
             name,
             Function {
+                owner,
+                accessor,
                 inputs,
                 outputs,
                 start,
@@ -99,97 +116,21 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn separators(&mut self) {
+    pub(super) fn separators(&mut self) {
         while matches!(self.peek(), "\n" | ";" | ",") {
             self.next();
         }
     }
-    pub(super) fn read_class(&mut self, expected: &str) -> Result<()> {
-        let name = self.ident()?;
-        if expected != name || self.functions.contains_key(name) {
-            return Err("Nom de classe différent du fichier ou déjà utilisé".into());
-        }
-        let mut class = Class::default();
-        self.separators();
-        while !self.take("end") {
-            let section = self.next();
-            if !matches!(section, "properties" | "methods") || self.peek() == "(" {
-                return Err(
-                    "Seuls les blocs properties et methods publics sans attribut sont disponibles"
-                        .into(),
-                );
-            }
-            self.separators();
-            while !self.take("end") {
-                if section == "properties" {
-                    let field = self.ident()?;
-                    let value = if self.take("=") {
-                        // No expressions or user code run while registering a class.
-                        if self.take("[") {
-                            self.expect("]")?;
-                            V::Empty
-                        } else {
-                            let neg = self.take("-");
-                            let v = self.next();
-                            match v {
-                                "true" | "false" if !neg => V::boolean(v == "true"),
-                                _ if !neg && v.starts_with(['\'', '"']) && v.len() >= 2 => {
-                                    V::quoted(v)
-                                }
-                                _ => V::scalar(
-                                    v.parse::<f64>()
-                                        .map_err(|_| "Valeur initiale littérale attendue")?
-                                        * if neg { -1. } else { 1. },
-                                ),
-                            }
-                        }
-                    } else {
-                        V::Empty
-                    };
-                    if !matches!(self.peek(), "\n" | ";" | ",")
-                        || class.fields.len() >= 256
-                        || class.fields.insert(field.into(), value).is_some()
-                    {
-                        return Err(
-                            "Propriété invalide, dupliquée ou limite de 256 atteinte".into()
-                        );
-                    }
-                } else {
-                    self.expect("function")?;
-                    let (key, f) = self.function_header(false)?;
-                    if (key == name && f.outputs.len() != 1)
-                        || (key != name && f.inputs.is_empty())
-                        || class.methods.insert(key, f).is_some()
-                    {
-                        return Err(format!(
-                            "Signature de méthode invalide ou dupliquée · {key}"
-                        ));
-                    }
-                }
-                self.separators();
-            }
-            self.separators();
-        }
-        self.separators();
-        if self.peek() != "" || class.methods.keys().any(|k| class.fields.contains_key(*k)) {
-            return Err("Fin de classe ou nom de méthode invalide".into());
-        }
-        self.classes.insert(name, class);
-        Ok(())
-    }
-    pub(super) fn method(&mut self, class: &str, key: &str) -> Result<Function<'a>> {
-        let Some(def) = self.classes.get(class) else {
-            self.missing = Some(class.into());
-            return Err(format!("Classe introuvable · {class}"));
-        };
-        def.methods
-            .get(key)
-            .filter(|_| class != key)
-            .cloned()
-            .ok_or_else(|| format!("Méthode inconnue · {class}.{key}"))
-    }
-
     pub(super) fn invoke(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if let Some((head, tail)) = name.split_once('.') {
+            if let Some(full) = self.class_alias(head)? {
+                return self.invoke_global(&format!("{full}.{tail}"), args, nout);
+            }
+        } else if let Some(owner) = self.owner {
+            if owner.rsplit('.').next() == Some(name) {
+                return self.construct(owner, args, nout);
+            }
+        }
         if self.calls == 0 && !self.imports.is_empty() && !self.vars.contains_key(name) {
             let mut candidates = self
                 .imports
@@ -241,6 +182,17 @@ impl<'a> Parser<'a> {
     }
 
     fn invoke_global(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        if self.classes.contains_key(name) {
+            return self.construct(name, args, nout);
+        }
+        if let Some((class, key)) = name.rsplit_once('.') {
+            if self.classes.contains_key(class) {
+                let f = self
+                    .lookup_method(class, key, true)?
+                    .ok_or_else(|| format!("Méthode statique inconnue · {name}"))?;
+                return self.execute_function(name, f, args, nout, None);
+            }
+        }
         if name.contains('.') && !self.functions.contains_key(name) {
             self.missing = Some(name.to_string());
             return Err(format!("Fonction de package inconnue : {name}"));
@@ -258,31 +210,42 @@ impl<'a> Parser<'a> {
         {
             return self.map_handle(name, args).map(|v| vec![v]);
         }
-        if let Some(class) = self.classes.get(name) {
-            let obj = V::Object(name.into(), class.fields.clone());
-            if nout != 1 {
-                return Err("Un constructeur renvoie un objet".into());
+        if let Some(V::Object(class, _, controlled)) = args.first() {
+            if nout == 1 && name == "properties" && *controlled && args.len() == 1 {
+                return Ok(vec![self.public_properties(class)?]);
             }
-            if let Some(f) = class.methods.get(name) {
-                let out = self.execute_function(name, f.clone(), args, nout, Some(obj))?;
-                if !matches!(&out[0],V::Object(actual,_) if actual==name) {
-                    return Err("Objet constructeur invalide".into());
-                }
-                return Ok(out);
+            if nout == 1 && name == "methods" && args.len() == 1 {
+                return Ok(vec![self.public_methods(class)?]);
             }
-            if !args.is_empty() {
-                return Err("Constructeur par défaut sans argument".into());
+            if nout == 1 && name == "isa" && args.len() == 2 && *controlled {
+                return Ok(vec![V::boolean(
+                    self.lineage(class)?.contains(&args[1].text()?),
+                )]);
             }
-            return Ok(vec![obj]);
+            if !self.classes.contains_key(class.as_str())
+                && !matches!(
+                    name,
+                    "class"
+                        | "isa"
+                        | "isobject"
+                        | "properties"
+                        | "size"
+                        | "numel"
+                        | "isempty"
+                        | "length"
+                )
+            {
+                self.missing = Some(class.clone());
+                return Err(format!("Classe introuvable · {class}"));
+            }
         }
-        if let Some(V::Object(class, _)) = args.first() {
-            if class != name {
-                if let Some(f) = self
-                    .classes
-                    .get(class.as_str())
-                    .and_then(|c| c.methods.get(name))
-                {
-                    return self.execute_function(name, f.clone(), args, nout, None);
+        if !self.classes.is_empty() {
+            if let Some(class) = args.iter().find_map(|v| match v {
+                V::Object(class, ..) if self.classes.contains_key(class.as_str()) => Some(class),
+                _ => None,
+            }) {
+                if let Some(method) = self.lookup_method(class, name, false)? {
+                    return self.execute_function(name, method, args, nout, None);
                 }
             }
         }
@@ -596,7 +559,11 @@ impl<'a> Parser<'a> {
         self.calls += 1;
         let loops = std::mem::take(&mut self.loops);
         let outer_arity = std::mem::replace(&mut self.arity, arity);
+        let owner = std::mem::replace(&mut self.owner, f.owner);
+        let accessor = std::mem::replace(&mut self.accessor, f.accessor);
         let status = self.block(0, f.stop);
+        self.owner = owner;
+        self.accessor = accessor;
         self.arity = outer_arity;
         self.loops = loops;
         let line = self.t[self.at.saturating_sub(1)].line;
@@ -622,16 +589,23 @@ impl<'a> Parser<'a> {
         let ids = self.names("]")?;
         self.expect("=")?;
         let name = self.ident()?;
-        let qualified;
-        let name = if self.peek() == "." && !self.vars.contains_key(name) {
-            qualified = self.qualified(name)?;
-            qualified.as_str()
+        let values = if self.peek() == "." && matches!(self.vars.get(name), Some(V::Object(..))) {
+            let obj = self.vars[name].clone();
+            self.next();
+            let key = self.ident()?;
+            self.call_member(obj, key, ids.len())?
         } else {
-            name
+            let qualified;
+            let name = if self.peek() == "." && !self.vars.contains_key(name) {
+                qualified = self.qualified(name)?;
+                qualified.as_str()
+            } else {
+                name
+            };
+            self.expect("(")?;
+            let args = self.args()?;
+            self.invoke(name, args, ids.len())?
         };
-        self.expect("(")?;
-        let args = self.args()?;
-        let values = self.invoke(name, args, ids.len())?;
         for (id, val) in ids.into_iter().zip(values) {
             if id == "~" {
                 continue;

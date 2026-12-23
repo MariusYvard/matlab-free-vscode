@@ -1,4 +1,4 @@
-import {saveMeasurements} from './SaveMeasurements'
+import {measurementReceiver} from './SaveMeasurements'
 import { chooseBlock } from './Addons'
 import * as vscode from 'vscode'
 import { promises as fs } from 'node:fs'
@@ -83,8 +83,9 @@ export class BlockEditor implements vscode.CustomTextEditorProvider {
             if(pending!==undefined&&document.getText().replace(/\r\n/g,'\n')===pending)return
             void load()
         })
+        const exportTable=measurementReceiver(panel)
         const receive=view.onDidReceiveMessage(async msg=>{
-            if(msg?.type==='measurements')return saveMeasurements(msg.content)
+            if(msg?.type==='measurements')return exportTable(msg)
             if(msg?.type==='ready'){await load();return}
             if(msg?.type==='save'){await send({type:'saved',ok:await document.save()});return}
             if(msg?.type==='insertModule'){

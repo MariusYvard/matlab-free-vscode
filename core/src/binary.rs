@@ -111,12 +111,17 @@ pub fn get(session: &Session, name: &str) -> Result<Vec<u8>> {
     out.extend_from_slice(&planes.to_le_bytes());
     out.extend_from_slice(name.as_bytes());
     out.resize(80, 0);
-    for z in &m.data {
-        out.extend_from_slice(&z.re.to_le_bytes());
+    // Fixed-size slices let LLVM pack adjacent coefficients without a
+    // reserve branch for every scalar. Preserve IEEE bits, including -0.
+    let values = m.data.as_slice();
+    out.resize(80 + values.len() * 8 * planes as usize, 0);
+    let (real, imag) = out[80..].split_at_mut(values.len() * 8);
+    for (dst, z) in real.as_chunks_mut::<8>().0.iter_mut().zip(values) {
+        dst.copy_from_slice(&z.re.to_le_bytes());
     }
     if planes == 2 {
-        for z in &m.data {
-            out.extend_from_slice(&z.im.to_le_bytes());
+        for (dst, z) in imag.as_chunks_mut::<8>().0.iter_mut().zip(values) {
+            dst.copy_from_slice(&z.im.to_le_bytes());
         }
     }
     Ok(out)

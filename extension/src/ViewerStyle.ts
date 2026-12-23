@@ -384,6 +384,8 @@ div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px 
 .camera-settings label{display:flex;gap:5px;align-items:center;flex:1}
 .camera-settings input{min-width:60px;width:100%;accent-color:var(--accent)}
 .camera-settings .degrees{min-width:35px;text-align:right}
+#channel-ref{max-width:min(220px,48vw)}
+#compare-bar label[hidden]{display:none}
 #scope-info{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:5px 12px;color:var(--muted);font-size:12px}
 #peak-reading{font-weight:600;color:var(--accent);overflow-wrap:anywhere}
 #scope-csv{margin-left:auto;gap:6px}
@@ -392,5 +394,6 @@ div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px 
 #scope.residual #error-view{color:white;background:#096fa9;border-color:#096fa9}
 #scope.residual #comparison::before{display:none}
 #scope button:focus-visible,.figures button:focus-visible,.camera-settings input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-@media(max-width:520px){.topbar button[data-action=linkAxes] span{display:none}.topbar .actions{gap:2px}}
+.units select{background:var(--vscode-dropdown-background,white);color:inherit;border:1px solid currentColor;padding:2px 6px}
+@media(max-width:520px){.topbar button[data-action=linkY] span,.topbar button[data-action=linkAxes] span{display:none}.topbar .actions{gap:2px}}
 `

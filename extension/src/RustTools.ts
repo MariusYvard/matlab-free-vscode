@@ -1,7 +1,7 @@
-import {saveMeasurements} from './SaveMeasurements'
+import {measurementReceiver} from './SaveMeasurements'
 import {inspectLargeMat} from './LargeMat'
 import {handleMatImport,matImportControls} from './MatImport'
-import {additionalSource, specialSource, projectIdentifier, wildcardNames} from './ProjectPath'
+import {additionalSource, specialSource, projectIdentifier, wildcardNames, classFolder, classSource} from './ProjectPath'
 import {readApp,appPage,runAction} from './AppDesigner'
 import {lookup,libraryModel,bindComponents,compiledFile} from './Addons'
 import { randomBytes } from 'node:crypto'
@@ -59,8 +59,9 @@ export function showFigures(panel:vscode.WebviewPanel,packet:PlotPacket,file='',
     }
     const state={ready:false,revision:0,packet,file,reconstructed}
     figures.set(panel,state)
+    const exportTable=measurementReceiver(panel)
     const listener=panel.webview.onDidReceiveMessage(m=>{
-        if(m?.type==='measurements')return saveMeasurements(m.content)
+        if(m?.type==='measurements')return exportTable(m)
         if(m?.type==='figuresReady'){state.ready=true;send(state)}
     })
     panel.onDidDispose(()=>{listener.dispose();figures.delete(panel)})
@@ -128,7 +129,16 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         if(this.buffered.length+text.length>65536)this.flush()
         if(this.timer){this.buffered+=text;return}
         this.output.append(text)
-        this.timer=setTimeout(()=>this.flush(),24)
+        // Keep a burst on a single cadence. The first call after an idle
+        // window still writes immediately. Avoid two appends on each tick.
+        const drain=()=>{
+            const text=this.buffered
+            this.buffered=''
+            if(!text){this.timer=undefined;return}
+            this.output.append(text)
+            this.timer=setTimeout(drain,24)
+        }
+        this.timer=setTimeout(drain,24)
     }
     private line(text:string){
         if(this.disposed)return
@@ -460,8 +470,9 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
                 const solver=new RustSession()
                 let last:{index:number,report:Uint8Array}|undefined
                 let busy=false
+                const exportTable=measurementReceiver(panel)
                 const receiver=panel.webview.onDidReceiveMessage(async msg=>{
-                    if(msg?.type==='measurements')return saveMeasurements(msg.content)
+                    if(msg?.type==='measurements')return exportTable(msg)
                     if(busy||!Number.isInteger(msg?.index)||!systems[msg.index])return
                     if(msg.type==='pullBindings'||msg.type==='storeTraces'){
                         busy=true
@@ -578,11 +589,16 @@ export function projectResolver(uri?: vscode.Uri):SourceReader|ScopedReader{
             locations.set(key,found.target)
             return {key,body:found.text}
         }
+        const cls=await classSource(uri,name,locations)
+        if(cls){
+            locations.set(cls.key,cls.target)
+            return {key:cls.key,body:cls.text}
+        }
         if(!name.includes('.')){
             const body=await ordinary(name)
             if(body)return {key:name,body}
         }
     }
     return Object.assign(async(name:string)=>(await scoped(name))?.body,
-        {scoped,locations,wildcard:(packages:string[])=>wildcardNames(uri,packages)})
+        {scoped,locations,wildcard:(packages:string[])=>wildcardNames(uri,packages,async(dir,name)=>!!await classFolder(dir,name))})
 }

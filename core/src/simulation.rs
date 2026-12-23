@@ -44,6 +44,7 @@ mod frames;
 pub(crate) use frames::FrameCache;
 mod rk4;
 pub(crate) use rk4::advance;
+mod filter;
 mod lookup;
 mod machine;
 mod operators;
@@ -104,6 +105,7 @@ enum Op {
     DigitalClock(usize, f64),
     Delay(VecDeque<f64>),
     Limited(LimitedPi),
+    Filter(Box<filter::Filter>),
     Stop,
     Constant(f64),
     Clock,
@@ -151,6 +153,7 @@ impl Block {
             | Op::DeadZone(..)
             | Op::Formula(_)
             | Op::Limited(_)
+            | Op::Filter(_)
             | Op::Machine(_) => true,
             Op::Delay(q) => q.is_empty(),
             _ => false,
@@ -670,7 +673,7 @@ impl Network {
                 return Err("Identifiant vide ou dupliqué".into());
             }
             blocks.push(
-                parse(b, &sys["bindings"], state, input, step)
+                parse(b, sys, state, input, step)
                     .map_err(|e| format!("{} · {e}", b["name"].as_str().unwrap_or(id)))?,
             );
         }
@@ -686,6 +689,7 @@ impl Network {
             let b = *ids.get(dst).ok_or("Destination inconnue")?;
             if let Op::Vector(ref values) = blocks[a].op {
                 match blocks[b].op {
+                    Op::Filter(ref filter) if filter.vector_port(pin) => {}
                     Op::Select(index, width)
                         if index < values.len() && (width == 0 || width == values.len()) => {}
                     _ => {
@@ -737,6 +741,7 @@ impl Network {
                     .get(blocks[i].inputs[0])
                     .ok_or("Entrée de maintien non reliée")?;
                 let period = match &source.op {
+                    Op::Filter(f) => f.stride,
                     Op::SampledSource(_, k, _)
                     | Op::DigitalClock(k, _)
                     | Op::Dynamic { stride: k, .. }
@@ -920,6 +925,7 @@ impl Network {
                 Op::Machine(m) => m.output(v[inputs[0]], tick),
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
+                Op::Filter(f) => f.output(inputs, v, x, tick),
                 Op::Delay(q) => q.front().copied().unwrap_or_else(|| v[inputs[0]]),
                 Op::DigitalClock(stride, held) => {
                     if tick.is_some_and(|k| k % stride == 0) {
@@ -1059,6 +1065,9 @@ impl Network {
                 Op::Machine(m) => m.latch(self.values[b.inputs[0]], tick),
                 Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
                     pi.update(&b.inputs, &self.values, x, self.values[i])
+                }
+                Op::Filter(f) if tick.is_multiple_of(f.stride) => {
+                    f.update(&b.inputs, &self.values, x, self.values[i])
                 }
                 Op::DigitalClock(stride, held) if tick.is_multiple_of(*stride) => {
                     *held = self.values[i]

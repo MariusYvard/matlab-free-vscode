@@ -4,6 +4,8 @@ use super::{
     endpoint, foundation::number, json, kind, thermal, BTreeMap, BTreeSet, Drive, Result, Value,
 };
 
+mod probes;
+
 #[derive(Default)]
 struct Cooling {
     tables: Vec<thermal::Table>,
@@ -150,16 +152,23 @@ impl Balance {
 }
 
 pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>) -> Result<Value> {
+    let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
+    let mut normalized = probes::normalize(raw, pins)?;
+    let series = probes::collapse(raw, &mut normalized)?;
+    let pins = &normalized;
     let mut ids = BTreeSet::new();
     let mut blocks = BTreeMap::new();
     let mut paths = Vec::new();
     let mut masses = Vec::new();
-    for b in sys["blocks"].as_array().ok_or("Blocs absents")? {
+    for b in raw {
         let id = b["id"].as_str().ok_or("Identifiant absent")?;
         if !ids.insert(id) {
             return Err("Identifiant électrothermique dupliqué".into());
         }
         let typ = kind(b);
+        if probes::instrument(&typ) {
+            continue;
+        }
         if typ == "Thermal Mass" {
             masses.push((id, b));
         } else if matches!(
@@ -226,16 +235,9 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             (resistor, "rconn:1"),
             ("Electrical Reference", "lconn:1"),
         ],
-        &[(resistor, "rconn:2"), ("Temperature Sensor", "lconn:1")],
+        &[(resistor, "rconn:2")],
         &[("Temperature Source", "lconn:1")],
-        &[
-            ("Thermal Reference", "lconn:1"),
-            ("Temperature Sensor", "rconn:2"),
-        ],
-        &[
-            ("Temperature Sensor", "rconn:1"),
-            ("PS-Simulink Converter", "lconn:1"),
-        ],
+        &[("Thermal Reference", "lconn:1")],
     ] {
         let mut net = None;
         for &(name, port) in group {
@@ -258,6 +260,9 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let (drive, scale) = if controlled {
         let duration = time[time.len() - 1];
         let (converter, block) = get("Simulink-PS Converter")?;
+        if block["params"]["FilteringAndDerivatives"] == "filter" {
+            return Err("Filtrage du convertisseur de commande non pris en charge".into());
+        }
         let signal = pins
             .get(&endpoint(converter, "rconn:1"))
             .copied()
@@ -383,8 +388,21 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     if !cooling.active() && !case_cooling.active() {
         return Err("Relier au moins une masse au milieu ambiant".into());
     }
-    let (conv, c) = get("PS-Simulink Converter")?;
-    let (scope, s) = get("Scope")?;
+    let mut probes = probes::Probes::compile(
+        sys,
+        pins,
+        probes::Nodes {
+            body,
+            case,
+            air,
+            zero: net("Thermal Reference")?,
+        },
+        series,
+    )?;
+    terminals += probes.terminals;
+    if probes.config.is_some_and(|pin| !nets.contains(&pin)) {
+        return Err("Configuration de solveur hors du réseau physique".into());
+    }
     let links: Vec<_> = sys["links"]
         .as_array()
         .unwrap()
@@ -396,24 +414,13 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             link["from"] == endpoint(from, "out:1") && link["to"] == endpoint(to, "in:1")
         })
     };
-    if blocks.len() != 8 + usize::from(!integrated) + 2 * usize::from(controlled)
+    if blocks.len() != 5 + usize::from(!integrated) + 2 * usize::from(controlled)
         || pins.len() != terminals
-        || links.len() != 1 + usize::from(controlled)
-        || !wired(conv, scope)
+        || links.len() != probes.count() + usize::from(controlled)
         || command.is_some_and(|(from, to)| !wired(from, to))
-        || s["params"]["NumInputPorts"].as_str().unwrap_or("1") != "1"
     {
         return Err("Une mesure de température vers un oscilloscope est attendue".into());
     }
-    let (unit, divisor, offset) = match c["params"]["Unit"].as_str() {
-        None | Some("inherit" | "K") => ("K", 1., 0.),
-        Some("degC" | "degF") if c["params"]["AffineConversion"] == "on" => {
-            thermal::reading(&c["params"], true)?
-        }
-        _ => {
-            return Err("Mesure absolue en K ou conversion affine en degC ou degF attendue".into())
-        }
-    };
     let mut balance = match get("Thermal Reference")?.1["params"].get("EnergyBalance") {
         None => None,
         Some(v) if v == "off" => None,
@@ -523,7 +530,6 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     if let Some(m) = &case_mass {
         state.push(m.initial);
     }
-    let mut values = Vec::with_capacity(time.len());
     let mut case_values = Vec::new();
     let mut transfers = Vec::new();
     let mut record = |t: f64, y: &[f64], drive, output: bool| -> Result<()> {
@@ -543,14 +549,15 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         if !output {
             return Ok(());
         }
-        for (&temp, series) in y.iter().zip([&mut values, &mut case_values]) {
-            let output = temp / divisor + offset;
-            if !output.is_finite() {
-                return Err("Température convertie non finie".into());
-            }
-            series.push(output);
+        if let Some(&t) = y.get(1) {
+            case_values.push(t)
         }
-        Ok(())
+        let current = if voltage {
+            drive / (r * (1. + alpha * (y[0] - reference)))
+        } else {
+            drive
+        };
+        probes.record(y, ambient, current)
     };
     // Both sides of an edge share the same thermal state. Record the left
     // power for integration and the right power for the next interval.
@@ -584,16 +591,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             start = end;
         }
     }
-    let label = get("Temperature Sensor")?.1["name"]
-        .as_str()
-        .unwrap_or("Température");
-    let mut traces = vec![
-        json!({"scope":s["name"],"port":1,"source":format!("{label} ({unit})"),"values":values}),
-    ];
-    if let Some((_, block)) = housing {
-        let label = block["name"].as_str().unwrap_or("Boîtier");
-        traces.push(json!({"scope":"État thermique","port":1,"source":format!("{label} ({unit})"),"values":case_values}));
-    }
+    let mut traces = probes.finish(housing.map(|(_, block)| block), case_values);
     if let Some(observer) = balance {
         for (i, (name, series)) in LABELS.into_iter().zip(observer.traces).enumerate() {
             traces.push(

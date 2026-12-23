@@ -1,0 +1,300 @@
+Model {
+  Name "Chauffage instrumenté"
+  System {
+    Block {
+      BlockType Step
+      SID "1"
+      Name "Control"
+      Position [40, 40, 194, 106]
+      Time "0.012525"
+      Before "2"
+      After "8"
+    }
+    Block {
+      BlockType Reference
+      SID "2"
+      Name "Applied"
+      Position [250, 40, 404, 106]
+      SourceType "Simulink-PS Converter"
+      Unit "V"
+    }
+    Block {
+      BlockType Reference
+      SID "3"
+      Name "Voltage"
+      Position [460, 40, 614, 106]
+      SourceType "Controlled Voltage Source"
+    }
+    Block {
+      BlockType Reference
+      SID "4"
+      Name "Ammeter"
+      Position [670, 40, 824, 106]
+      SourceType "Current Sensor"
+    }
+    Block {
+      BlockType Reference
+      SID "5"
+      Name "Heater"
+      Position [880, 40, 1034, 106]
+      SourceType "Thermal Resistor"
+      R0 "1"
+      T0 "298.15"
+      alpha "50e-6"
+      tc "10"
+      K_d "0.001"
+      T "300"
+    }
+    Block {
+      BlockType Reference
+      SID "6"
+      Name "Ground"
+      Position [1090, 40, 1244, 106]
+      SourceType "Electrical Reference"
+    }
+    Block {
+      BlockType Reference
+      SID "7"
+      Name "Solver"
+      Position [40, 200, 194, 266]
+      SourceType "Solver Configuration"
+    }
+    Block {
+      BlockType Reference
+      SID "8"
+      Name "Contact"
+      Position [250, 200, 404, 266]
+      SourceType "Thermal Resistance"
+      resistance "1"
+    }
+    Block {
+      BlockType Reference
+      SID "9"
+      Name "Housing"
+      Position [460, 200, 614, 266]
+      SourceType "Thermal Mass"
+      mass "0.01"
+      sp_heat "2"
+      T "300"
+    }
+    Block {
+      BlockType Reference
+      SID "10"
+      Name "HeatFlow"
+      Position [670, 200, 824, 266]
+      SourceType "Heat Flow Rate Sensor"
+    }
+    Block {
+      BlockType Reference
+      SID "11"
+      Name "Wall"
+      Position [880, 200, 1034, 266]
+      SourceType "Thermal Resistance"
+      resistance "1"
+    }
+    Block {
+      BlockType Reference
+      SID "12"
+      Name "Air"
+      Position [1090, 200, 1244, 266]
+      SourceType "Temperature Source"
+      temperature "293.15"
+    }
+    Block {
+      BlockType Reference
+      SID "13"
+      Name "Case sensor"
+      Position [40, 360, 194, 426]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      SID "14"
+      Name "ReadCase"
+      Position [250, 360, 404, 426]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Outport
+      SID "15"
+      Name "Case"
+      Position [460, 360, 614, 426]
+      Port "4"
+    }
+    Block {
+      BlockType Reference
+      SID "16"
+      Name "Thermometer"
+      Position [670, 360, 824, 426]
+      SourceType "Temperature Sensor"
+    }
+    Block {
+      BlockType Reference
+      SID "17"
+      Name "ReadTemp"
+      Position [880, 360, 1034, 426]
+      SourceType "PS-Simulink Converter"
+      Unit "K"
+    }
+    Block {
+      BlockType Outport
+      SID "18"
+      Name "Temperature"
+      Position [1090, 360, 1244, 426]
+      Port "1"
+    }
+    Block {
+      BlockType Reference
+      SID "19"
+      Name "ReadLoss"
+      Position [40, 520, 194, 586]
+      SourceType "PS-Simulink Converter"
+      Unit "W"
+    }
+    Block {
+      BlockType Outport
+      SID "20"
+      Name "Loss"
+      Position [250, 520, 404, 586]
+      Port "3"
+    }
+    Block {
+      BlockType Reference
+      SID "21"
+      Name "ReadCurrent"
+      Position [460, 520, 614, 586]
+      SourceType "PS-Simulink Converter"
+      Unit "A"
+    }
+    Block {
+      BlockType Outport
+      SID "22"
+      Name "Current"
+      Position [670, 520, 824, 586]
+      Port "2"
+    }
+    Block {
+      BlockType Reference
+      SID "23"
+      Name "Zero"
+      Position [880, 520, 1034, 586]
+      SourceType "Thermal Reference"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "2#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "2#rconn:1"
+      Dst "3#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#rconn:2"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#rconn:2"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "7#rconn:1"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "8#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:1"
+      Dst "9#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#lconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:2"
+      Dst "11#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "11#rconn:1"
+      Dst "12#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "9#lconn:1"
+      Dst "13#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "13#rconn:1"
+      Dst "14#lconn:1"
+    }
+    Line {
+      Src "14#out:1"
+      Dst "15#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "5#rconn:2"
+      Dst "16#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "16#rconn:1"
+      Dst "17#lconn:1"
+    }
+    Line {
+      Src "17#out:1"
+      Dst "18#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "10#rconn:1"
+      Dst "19#lconn:1"
+    }
+    Line {
+      Src "19#out:1"
+      Dst "20#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "4#rconn:1"
+      Dst "21#lconn:1"
+    }
+    Line {
+      Src "21#out:1"
+      Dst "22#in:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "13#rconn:2"
+      Dst "23#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "16#rconn:2"
+      Dst "23#lconn:1"
+    }
+  }
+}

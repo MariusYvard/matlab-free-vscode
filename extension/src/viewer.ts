@@ -111,6 +111,12 @@ if(figures){
         bounds.setAttribute('aria-pressed',String(active))
         if(active)figures.querySelector('svg[data-spectrum]')?.dispatchEvent(new Event('publish-x'))
     }
+    const vertical=byName('linkY')
+    if(vertical)vertical.onclick=()=>{
+        const active=figures.classList.toggle('linked-y')
+        vertical.setAttribute('aria-pressed',String(active))
+        if(active)figures.querySelector('svg[data-spectrum]')?.dispatchEvent(new Event('publish-y'))
+    }
     const follow=byName('follow')
     if(follow)follow.onclick=()=>{
         const active=follow.getAttribute('aria-pressed')!=='true'

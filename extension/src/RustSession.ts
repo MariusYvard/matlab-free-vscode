@@ -104,7 +104,7 @@ export class RustSession {
     private allowLocal?:boolean
     // Keep only the last successful, reproducible reply. Never retain a mutable
     // object supplied to a client. Any potential write invalidates it.
-    private literals?:{operation:string;source:string;json:string;eligible?:boolean}
+    private literals?:{operation:string;source:string;json:string;eligible?:boolean;copy?:()=>unknown}
     // Negative eligibility is only a hint to run Rust. It never allows a
     // cache hit, even if a later workspace no longer shadows a builtin.
     private excluded?:string
@@ -179,12 +179,14 @@ export class RustSession {
 
     project(code: string, resolve: Resolver, graphics=false) {
         const task = this.queue.then(async () => {
+            // Most sections are self-contained. Allocate project state only
+            // on a dependency request, never on a closed-section replay.
+            let report = await this.execute(graphics?'chartSource':'projectSource', code)
+            if(!report.missing)return report
             const files: Record<string,string> = Object.create(null)
             const routes=new Set<string>()
             let inventory:string[]=[]
             const metadata=()=>'v2\n'+[...inventory,...routes].join('\n')
-            // Send raw source until a dependency actually needs resolving.
-            let report = await this.execute(graphics?'chartSource':'projectSource', code)
             for (;;) {
                 if (!report.missing) return report
                 const request: string = report.missing
@@ -335,10 +337,23 @@ export class RustSession {
         if(this.restore)return this.recoverWorkspace().then(()=>this.execute(operation,data,transfer))
         const last=this.literals
         if(last && last.operation===operation && last.source===data){
+            if(last.copy)return Promise.resolve(last.copy())
             const reply=JSON.parse(last.json)
             last.eligible ??= reply.text==='' ? constantSettings(last.source)||closedAssignments(last.source,reply.vars)
                 : closedDisplay(last.source,reply.vars)
-            if(last.eligible)return Promise.resolve(reply)
+            if(last.eligible){
+                // JSON contains only primitives and a flat list of variable
+                // summaries in the common case. Keep a private parsed template
+                // and clone every level, including the first returned object.
+                if(Array.isArray(reply.vars)&&Array.isArray(reply.plots)&&!reply.plots.length&&
+                    Object.keys(reply).every(k=>k==='vars'||k==='plots'||typeof reply[k]!=='object')&&
+                    reply.vars.every((v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)&&
+                        Object.values(v).every(x=>typeof x!=='object'))){
+                    last.copy=()=>({...reply,plots:[],vars:reply.vars.map((v:object)=>({...v}))})
+                    return Promise.resolve(last.copy())
+                }
+                return Promise.resolve(reply)
+            }
             this.excluded=last.source
         }
         if(operation!=='getMatrix' && operation!=='save')this.literals=undefined

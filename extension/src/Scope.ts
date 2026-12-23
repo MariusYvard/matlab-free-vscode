@@ -1,3 +1,4 @@
+import {timeAxis,amplitudeAxis} from './ScopeGeometry'
 import {attachExport,measurements} from './Measurements'
 import { decodeTraces } from './Binary'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
@@ -44,6 +45,8 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     unit.onchange=()=>{statsKey='';peakKey='';draw()}
     // Hold one decoded result by reference. Never transfer it back to the engine.
     let saved:{data:Result;system:number;stamp?:number}|undefined
+    const channel=byId('channel-ref') as HTMLSelectElement
+    let refName=''
     let baseline:Trace[]|undefined
     const errors=byId('error-view'),peak=byId('peak'),summary=byId('peak-reading')
     let residuals:Trace[]|undefined
@@ -59,6 +62,15 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         keep.setAttribute('aria-pressed',String(!!saved))
         keep.textContent=saved?'Libérer la référence':'Garder la référence'
         const current=result
+        const picked=current&&channel.value!==''?current.traces[Number(channel.value)]:undefined
+        if(current&&picked){
+            refName=picked.scope+' / '+picked.source+' · '+picked.port
+            baseline=current.traces.map(()=>picked)
+            comparison.dataset.ready='true'
+            comparison.textContent='Réf. '+refName+' en tirets · unités brutes'
+            errors.hidden=peak.hidden=summary.hidden=false
+            return
+        }
         if(!saved||!current){comparison.textContent='';return}
         const prior=saved.data
         const title='Réf. '+prior.method
@@ -76,10 +88,17 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         }
         comparison.dataset.ready='true'
         comparison.textContent=title+' en tirets · '+current.method+' en trait plein'
+        refName=prior.method
         baseline=prior.traces
         errors.hidden=peak.hidden=summary.hidden=false
     }
+    channel.onchange=()=>{
+        statsKey=''
+        compare()
+        draw()
+    }
     keep.onclick=()=>{
+        channel.value=''
         if(!result)return
         saved=saved?undefined:{data:result,system:select.selectedIndex,stamp:stamp?.()}
         statsKey=''
@@ -94,7 +113,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             const reference=baseline
             residuals=result.traces.map((s,j)=>({...s,values:Float64Array.from(s.values,(y,i)=>y-reference[j].values[i])}))
         }
-        comparison.textContent=active?result.method+' − '+saved!.data.method:'Réf. '+saved!.data.method+' en tirets · '+result.method+' en trait plein'
+        comparison.textContent=active?result.method+' − '+refName:'Réf. '+refName+' en tirets · '+result.method+' en trait plein'
         errors.setAttribute('aria-pressed',String(active))
         statsKey=''
         draw()
@@ -107,7 +126,8 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         if(!result)return
         const {traces,time,method}=result
         const headers=['Temps ('+unit.selectedOptions[0].text+')']
-        const columns:Array<(i:number)=>number>=[i=>time[i]*Number(unit.value)]
+        const start=lo,end=hi,multiplier=Number(unit.value)
+        const columns:Array<(i:number)=>number>=[i=>time[i]*multiplier]
         traces.forEach((s,j)=>{
             if(hidden.has(j))return
             const name=s.scope+' / '+s.source+' · '+s.port
@@ -115,12 +135,12 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             columns.push(i=>s.values[i])
             const prior=baseline?.[j]
             if(prior){
-                headers.push(name+' (réf. '+saved!.data.method+')',name+' (écart)')
+                headers.push(name+' (réf. '+refName+')',name+' (écart)')
                 columns.push(i=>prior.values[i],i=>s.values[i]-prior.values[i])
             }
         })
         function* rows(){
-            for(let i=lo;i<=hi;i++)yield columns.map(col=>col(i))
+            for(let i=start;i<=end;i++)yield columns.map(col=>col(i))
         }
         measurements('signaux',headers,rows())
     }
@@ -193,15 +213,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     const clamp=(i:number)=>Math.min(hi,Math.max(lo,i))
     function index(x:number){
         if(!result)return 0
-        const time=result.time
-        const t=time[lo]+(x-66)/Math.max(1,canvas.clientWidth-100)*(time[hi]-time[lo])
-        let a=lo,b=hi
-        while(b-a>1){
-            const m=(a+b)>>1
-            if(time[m]>t)b=m
-            else a=m
-        }
-        return t-time[a]<time[b]-t?a:b
+        return timeAxis(result.time,lo,hi,canvas.clientWidth).nearest(x)
     }
     const stack=byId('stack')
     stack.onclick=()=>{
@@ -245,7 +257,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         c.setTransform(d,0,0,d,0,0)
         c.clearRect(0,0,w,h)
         const ink=getComputedStyle(canvas).color
-        const x=(i:number)=>66+(time[i]-time[lo])/(time[hi]-time[lo]||1)*(w-100)
+        const {x}=timeAxis(time,lo,hi,w)
         const palette=scope.classList.contains('scope-dark')?['#ffde54','#56cbfa','#ff895f','#aee48a','#ed96ff','#d6e0ff']:colors
         const ticks=w<480?2:5
         c.strokeStyle=c.fillStyle=ink
@@ -261,12 +273,8 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         const gap=separate?25:0
         const laneHeight=(h-50+gap)/ranges.length-gap
         for(const [lane,r] of ranges.entries()){
-            const amplitude=Math.max(Math.abs(r.min),Math.abs(r.max))
-            const low=delta?-amplitude:r.min,high=delta?amplitude:r.max
-            const pad=(high-low)*.08||1
-            const min=low-pad,max=high+pad
             const top=18+lane*(laneHeight+gap)
-            const y=(value:number)=>top+laneHeight-(value-min)/(max-min)*laneHeight
+            const {y,ticks}=amplitudeAxis(r.min,r.max,delta,top,laneHeight)
             axes.set(r.index,y)
             if(separate){
                 c.fillStyle=palette[r.index%palette.length];c.textAlign='left'
@@ -274,14 +282,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
                 c.fillText((delta?'Δ ':'')+traces[r.index].source+' · '+traces[r.index].port,70,top-9,w-118)
                 c.font='11px system-ui';c.fillStyle=ink
             }
-            // Use round tick intervals without changing the displayed sample range.
-            const rough=(max-min)/Math.max(3,Math.floor(laneHeight/38))
-            const base=10**Math.floor(Math.log10(rough))
-            const spacing=([1,2,2.5,5,10].find(n=>n*base>=rough)??10)*base
-            const first=Math.ceil(min/spacing)
-            for(let i=0;i<24;i++){
-                const value=(first+i)*spacing
-                if(!Number.isFinite(value)||value>max)break
+            for(const value of ticks){
                 const py=y(value)
                 c.globalAlpha=value===0?.45:.16
                 c.beginPath();c.moveTo(66,py);c.lineTo(w-34,py);c.stroke()
@@ -369,6 +370,9 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     }
     function display(data:Result){
         result=data
+        channel.replaceChildren(new Option('Essai mémorisé ou aucun',''))
+        channel.parentElement!.hidden=data.traces.length<2
+        data.traces.forEach((s,i)=>channel.add(new Option(s.scope+' / '+s.source+' · '+s.port,String(i))))
         stack.hidden=data.traces.length<2||data.traces.length>22
         if(stack.hidden)stack.setAttribute('aria-pressed','false')
         const counts=data.stepCounts,info=byId('step-counts')

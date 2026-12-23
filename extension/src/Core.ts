@@ -79,7 +79,8 @@ export class Core {
     // callers and invalidate it when reserve/process grows linear memory.
     private inputView?:Buffer
     private outputView?:Buffer
-    constructor(private compact=false,private splitFigures=false,private compactSequence=false) {
+    private summary?:{json:string,report:unknown}
+    constructor(private compact=false,private splitFigures=false,private compactSequence=false,private workerOnly=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
     }
@@ -123,6 +124,16 @@ export class Core {
             if(start>output.length||output.length%8)throw Error('Trame de figures tronquée')
             return {figureHeader:output.toString('utf8',8,end),values:Uint8Array.from(output.subarray(start)).buffer}
         }
-        return binaryReply(operation,output) ? Uint8Array.from(output) : JSON.parse(output.toString())
+        if(binaryReply(operation,output))return Uint8Array.from(output)
+        const json=output.toString()
+        // Only a worker has the structured-clone boundary. Never share a
+        // mutable summary with API consumers or retain any WASM memory.
+        if(this.workerOnly&&operation==='run'&&length<=8192&&json.startsWith('{"text":"","plots":[],"vars":[')){
+            if(this.summary?.json===json)return this.summary.report
+            const report=JSON.parse(json)
+            this.summary={json,report}
+            return report
+        }
+        return JSON.parse(json)
     }
 }

@@ -2,7 +2,7 @@ import {inspectLargeMat,readSparse,type LargeEntry} from './LargeMat'
 import {fitsSelection,MatSelection,maxCols,maxRows,maxCells} from './MatSelection'
 import {exportSparse,writeSparse} from './MatSparseWriter'
 import {sparseStats} from './MatSparseStats'
-import {denseProduct,maxVectorChars,parseVector,productPreview,sparseProduct} from './MatSparseProduct'
+import {denseProduct,maxVectorChars,parseColumns,productPreview,sparseBlock} from './MatSparseProduct'
 
 const identifier=/^[A-Za-z]\w{0,62}$/
 const reserved=new Set(('break case catch classdef continue else elseif end for function global if otherwise '+
@@ -16,8 +16,8 @@ function productControls(entry:LargeEntry,fr:boolean){
     const example=cols<=8?'['+Array.from({length:cols},(_,i)=>i===0?'1+i':i+1).join('; ')+']':'ones'
     return '<details><summary>'+loc('Multiplier par un vecteur','Multiply by a vector')+'</summary>'+
         '<p>'+entry.name+' × x · '+loc('Longueur de x ','Length of x ')+cols+loc('. Exemple ','. Example ')+
-        '<code>'+example+'</code>. '+(cols?loc('Séparez les nombres par des espaces ou utilisez ones pour un vecteur de 1.',
-            'Separate numbers with spaces or use ones for an all-ones vector.'):'')+'</p>'+
+        '<code>'+example+'</code>. '+(cols?loc('Utilisez ones ou des nombres séparés par des espaces. Séparez jusqu’à 16 colonnes par |.',
+            'Use ones or space-separated numbers. Separate up to 16 columns with |.'):'')+'</p>'+
         '<label>x <input type="text" name="vector" maxlength="'+maxVectorChars+'" value="'+(cols?'ones':'[]')+'"></label> '+
         button('multiply',loc('Aperçu du produit creux','Preview sparse product'))+
         '<label>'+loc('Nom du résultat','Result name')+' <input type="text" name="productDest" maxlength="63" value="'+
@@ -78,12 +78,13 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
             return loc('Import dense limité à 1–8 192 lignes. Exportez le produit creux.',
                 'Dense import requires 1–8,192 rows. Export the sparse product.')
         try{
-            const vector=parseVector(msg.vector,cols)
+            const vector=parseColumns(msg.vector,cols)
+            if(mode==='multiplyInsert'&&!fitsSelection(rows,vector.length))throw Error('MAT_LIMIT')
             const target=mode==='multiplySave'?await chooseFile?.():undefined
             if(mode==='multiplySave'&&!target)return loc('Export annulé.','Export cancelled.')
             if(stopped())return cancelled
             const item=await readSparse(path,source,entry,stopped)
-            const result=sparseProduct(item,vector,name)
+            const result=sparseBlock(item,vector,name)
             const preview=productPreview(result)
             if(target){
                 await writeSparse(result,target,stopped)
@@ -91,7 +92,7 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
             }
             if(mode==='multiplyInsert'){
                 const {real,imag}=denseProduct(result)
-                await insert(name,rows,1,real,imag)
+                await insert(name,rows,vector.length,real,imag)
                 return loc('Résultat dense importé · ','Dense result imported · ')+name+' · '+preview
             }
             return preview
@@ -99,6 +100,8 @@ export async function handleMatImport(path:string,source:string|undefined,entry:
             const message=(error as Error).message
             if(stopped()||message==='Cancelled')return cancelled
             if(message==='MAT_CHANGED')return changed
+            if(message==='MAT_LIMIT')return loc('Trop de données. Réduisez le nombre de colonnes ou de coefficients.',
+                'Too much data. Reduce the number of columns or stored coefficients.')
             if(message==='MAT_VECTOR')return loc('Vecteur invalide. Saisissez '+cols+' valeurs finies.',
                 'Invalid vector. Enter '+cols+' finite values.')
             if(message==='MAT_NONFINITE')return loc('Coefficient ou résultat non fini.','Non-finite coefficient or result.')

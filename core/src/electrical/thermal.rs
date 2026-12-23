@@ -40,6 +40,7 @@ pub(super) fn capacity(p: &Value, bind: &Value) -> Result<f64> {
         _ => number(p, "mass", "kg", bind)?,
     };
     let c = match p["sp_heat_unit"].as_str() {
+        Some("J/(K*kg)") => number(p, "sp_heat", "J/(K*kg)", bind)?,
         Some(unit @ ("kJ/(kg*K)" | "J/(g*K)")) => number(p, "sp_heat", unit, bind)? * 1e3,
         _ => number(p, "sp_heat", "J/(kg*K)", bind)?,
     };

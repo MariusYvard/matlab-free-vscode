@@ -1,4 +1,5 @@
 use mfv_core::{extract, Session};
+mod project_sources;
 use std::{
     env, fs,
     io::{Read, Write},
@@ -127,18 +128,12 @@ fn command() -> Result<(), String> {
                 let Some(name) = result["missing"].as_str() else {
                     break result;
                 };
-                let sibling = std::path::Path::new(&path).with_file_name(format!("{name}.m"));
-                if !sibling
-                    .symlink_metadata()
-                    .is_ok_and(|m| m.is_file() && m.len() <= 1024 * 1024)
-                    || files.contains_key(name)
-                {
+                let Some((key, source)) =
+                    project_sources::resolve(std::path::Path::new(&path), name, &files)
+                else {
                     return Err(result["error"].as_str().unwrap().into());
-                }
-                files.insert(
-                    name.to_string(),
-                    fs::read_to_string(sibling).map_err(|e| e.to_string())?,
-                );
+                };
+                files.insert(key, source);
             };
             print!("{}", report["text"].as_str().unwrap());
             if let Some(dest) = save {

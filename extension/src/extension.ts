@@ -13,14 +13,20 @@ import { RustTools,file } from './RustTools'
 
 const { window, commands } = vscode
 
-function currentSection(editor: vscode.TextEditor) {
-    const lines = editor.document.getText().split(/\r?\n/)
-    const marker = /^\s*%%/
-    let start = editor.selection.active.line
-    let end = start + 1
-    while (start > 0 && !marker.test(lines[start])) start--
-    while (end < lines.length && !marker.test(lines[end])) end++
-    return lines.slice(start,end).join('\n')
+// Keep at most one small section per live document. A cursor movement
+// within its bounds does not require re-reading the entire source.
+const sections=new WeakMap<vscode.TextDocument,{version:number,start:number,end:number,text:string}>()
+function currentSection(editor:vscode.TextEditor){
+    const doc=editor.document,line=editor.selection.active.line
+    const saved=sections.get(doc)
+    if(saved&&saved.version===doc.version&&line>=saved.start&&line<saved.end)return saved.text
+    const marker=/^\s*%%/
+    let start=line,end=start+1
+    while(start>0&&!marker.test(doc.lineAt(start).text))start--
+    while(end<doc.lineCount&&!marker.test(doc.lineAt(end).text))end++
+    const text=doc.getText(new vscode.Range(start,0,end-1,doc.lineAt(end-1).text.length)).replace(/\r\n?/g,'\n')
+    if(text.length<=65536)sections.set(doc,{version:doc.version,start,end,text})
+    return text
 }
 
 export async function activate(context: vscode.ExtensionContext) {

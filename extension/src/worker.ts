@@ -28,7 +28,7 @@ let size = 0
 // Only committed, self-contained requests are replayable. Project requests include
 // the resolved source files. No editor callbacks or disk reads during recovery.
 function recover(why: string) {
-    const next = new Core(compact,splitFigures,compactSequence)
+    const next = new Core(compact,splitFigures,compactSequence,true)
     for (const item of journal) {
         if (next.call(item.operation, item.data)?.missing) throw Error('Restauration incomplète du projet')
     }
@@ -167,7 +167,7 @@ async function automatic(request: Request | {operation:'runtime'},trace?:number[
     // workspace, even if an independent simulation loses its native process.
     const reply = engine === 'native'
         ? await executeNative(request,trace)
-        : {result: (local ??= new Core(compact,splitFigures,compactSequence)).call(operation, data,trace)}
+        : {result: (local ??= new Core(compact,splitFigures,compactSequence,true)).call(operation, data,trace)}
     last = engine === 'native' && native ? 'native' : 'wasm'
     if (!('error' in reply) && !reply.result?.missing && changes.has(operation)) {
         const clear = (operation === 'run' || operation === 'projectSource' || operation === 'chartSource') && data.length <= 64 &&
@@ -231,7 +231,7 @@ function remember(req:Message,reply:{result?:any,error?:string}){
 declare const MFV_TARGET: string
 if (!MFV_TARGET || workerData?.wasm) {
     // MessagePort FIFO already serializes synchronous WASM operations.
-    const core = new Core(compact,splitFigures,compactSequence)
+    const core = new Core(compact,splitFigures,compactSequence,true)
     const info = {engine: 'wasm', reason: workerData?.wasm ? 'WebAssembly sélectionné' : 'Édition portable'}
     parentPort!.on('message', message => {
         try {

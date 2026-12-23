@@ -469,11 +469,27 @@ test('classes • wildcard constructor, getter, external instance and static met
     assert.equal((await f.locate(f.main,'zeroShift')).uri.path,'/root/'+f.parent+'zeroShift.m')
     assert.equal((await f.signature(prefix+'gauge.scale(')).signatures[0].label,'output = scale(factor)')
     assert.equal((await f.hover(f.main,'zeroShift')).contents.help,'Subtract the baseline from the given measurement.')
-    // The execution inventory still only includes ordinary functions.
+    // Without a class validator, only direct function files are included.
     assert.deepEqual(await load('ProjectPath').wildcardNames(f.doc.uri,['lab060']),[])
     settings.pop()
     assert.equal(await f.locate(f.main,'scale('),undefined)
     assert.equal((await f.locate(prefix,'Gauge060')).uri.path,'/root/'+f.child)
+})
+test('classes • project resolver follows wildcard classes and external members without crossing links',async t=>{
+    const f=splitProject(t)
+    const {projectResolver}=load('RustTools')
+    const resolve=projectResolver(f.doc.uri)
+    assert.deepEqual(await resolve.wildcard(['lab060']),['lab060.Gauge060'])
+    assert.equal((await resolve.scoped('lab060.Gauge060')).key,'lab060.Gauge060')
+    assert.equal((await resolve.scoped('sensors060.Sensor060.zeroShift')).key,'sensors060.Sensor060')
+    assert.equal((await resolve.scoped('sensors060.Sensor060.zeroShift')).key,'sensors060.Sensor060.zeroShift')
+    assert.match((await resolve.scoped('sensors060.Sensor060.scale')).body,/function output = scale/)
+    assert.equal(resolve.locations.get('sensors060.Sensor060.scale').path,'/root/'+f.parent+'scale.m')
+    assert.equal(await resolve.scoped('sensors060.Sensor060.nonexistent'),undefined)
+    assert.equal(await resolve.scoped('sensors060.Sensor060../scale'),undefined)
+    f.put('@LinkTrap/LinkTrap.m','classdef LinkTrap\nend')
+    assert.equal(await resolve.scoped('LinkTrap'),undefined)
+    assert.ok(!f.reads.some(name=>name.includes('@LinkTrap')))
 })
 test('classes • wildcard homonyms suppress suggestions, explicit names win and scans stay bounded',async t=>{
     const f=splitProject(t)

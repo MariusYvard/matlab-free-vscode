@@ -1,5 +1,5 @@
 use crate::{
-    matrix::{count, Matrix as M, MAX, Z},
+    matrix::{count, Matrix as M, MAX},
     value::{Data as V, MAX_CELLS},
     Result, Workspace,
 };
@@ -170,13 +170,6 @@ pub fn assign(m: &mut M, ids: Vec<usize>, rhs: V) -> Result<()> {
     if values.len() != 1 && values.len() != ids.len() {
         return Err("Taille de la sélection incompatible".into());
     }
-    for (i, k) in ids.into_iter().enumerate() {
-        let v = values[i % values.len()];
-        m.data[k] = if m.logical {
-            Z::from((v != Z::default()) as u8 as f64)
-        } else {
-            v
-        }
-    }
+    m.data.assign(&ids, &values, m.logical);
     Ok(())
 }

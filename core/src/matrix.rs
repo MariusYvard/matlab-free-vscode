@@ -3,7 +3,7 @@ mod buffer;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 mod tiles;
 use crate::Result;
-pub(crate) use buffer::Buffer;
+pub(crate) use buffer::{Buffer, MAX_EDITS};
 pub use rustfft::num_complex::Complex64 as Z;
 
 fn divide(x: Z, y: Z) -> Z {

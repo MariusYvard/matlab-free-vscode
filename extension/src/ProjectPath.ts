@@ -95,8 +95,52 @@ export async function specialSource(file:Uri,name:string){
     }
 }
 
-// Execution only sees direct .m children. Read-only navigation can also
-// validate class folders. Never omit a homonym by returning a partial scan.
+// Only classdef sources are eligible. A directory named @Class alone is
+// insufficient, including when building a wildcard import inventory.
+export async function classFolder(dir:Uri,name:string){
+    if(!workspace.isTrusted||dir.scheme!=='file'||dir.authority||
+        !workspace.getWorkspaceFolder(dir)||!/^[A-Za-z]\w{0,62}$/.test(name))return
+    const folder=await descend(dir,['@'+name])
+    if(!folder)return
+    const target=Uri.joinPath(folder,name+'.m')
+    const text=await readSource(target)
+    if(text&&/^\s*classdef\b/m.test(text))return {target,text}
+}
+
+// A static call can request pkg.Type.method before Type has been loaded.
+// First return the class. Only a later request can load a sibling method.
+export async function classSource(file:Uri,name:string,locations:Map<string,Uri>){
+    if(!workspace.isTrusted||file.scheme!=='file'||file.authority||
+        !workspace.getWorkspaceFolder(file)||!projectIdentifier.test(name))return
+    const parts=name.split('.'),member=parts.pop()!
+    const parent=parts.join('.'),loaded=locations.get(parent)
+    if(loaded&&parts.length){
+        const type=parts[parts.length-1]
+        if(!loaded.path.endsWith('/@'+type+'/'+type+'.m')||member===type)return
+        const folder=Uri.joinPath(loaded,'..')
+        try{if((await workspace.fs.stat(folder)).type!==FileType.Directory)return}catch{return}
+        const target=Uri.joinPath(folder,member+'.m')
+        const text=await readSource(target)
+        if(text&&/^\s*function\b/m.test(text))return {key:name,target,text}
+        return
+    }
+    const search=async(key:string,regular:boolean)=>{
+        const path=key.split('.'),type=path.pop()!
+        const dirs=path.length?await specialDirs(file,path.join('.')):[Uri.joinPath(file,'..'),...await searchDirs(file)]
+        for(const dir of dirs){
+            if(regular){
+                const target=Uri.joinPath(dir,type+'.m')
+                const text=await readSource(target)
+                if(text!==undefined)return /^\s*classdef\b/m.test(text)?{key,target,text}:undefined
+            }
+            const found=await classFolder(dir,type)
+            if(found)return {key,...found}
+        }
+    }
+    return await search(name,false)??(parent?await search(parent,true):undefined)
+}
+
+// Never omit a homonym by returning a partial scan.
 export async function wildcardNames(file:Uri,packages:string[],classFolder?:(dir:Uri,name:string)=>Promise<boolean>){
     const invalid=()=>Error('Import générique invalide ou trop grand / Invalid or oversized wildcard import')
     if(packages.length>8||new Set(packages).size!==packages.length||

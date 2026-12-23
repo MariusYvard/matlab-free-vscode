@@ -6,6 +6,73 @@ const path = require('node:path')
 
 require('./format.cjs')(bundle)
 
+test('0.61 • stable scope geometry at subnormal, small and extreme amplitudes',()=>{
+    const {amplitudeAxis,timeAxis}=bundle('ScopeGeometry')
+    for(const scale of [Number.MIN_VALUE,1e-310,1e-30,.01,1,1e300,Number.MAX_VALUE]){
+        const {y,ticks}=amplitudeAxis(-scale,scale,true,10,200)
+        assert.ok(y(scale)<110&&y(-scale)>110)
+        assert.ok(Math.abs(y(0)-110)<1e-10)
+        assert.ok(ticks.every(n=>Number.isFinite(n)&&Number.isFinite(y(n))))
+        assert.ok(ticks.length&&new Set(ticks).size===ticks.length)
+    }
+    const {nearest,x}=timeAxis([0,.002,1,2],1,3,450)
+    for(const i of [1,2,3])assert.equal(nearest(x(i)),i)
+    assert.equal(nearest(-5),1)
+    assert.equal(nearest(700),3)
+    assert.equal(timeAxis([0],0,0,1).nearest(30),0)
+})
+
+test('0.61 • CSV streamed on demand, protected header, cancellation and no overwrite',async t=>{
+    const fs=require('node:fs')
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-stream-'))
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+    const target=path.join(dir,'traces.csv')
+    const messages=[],errors=[]
+    let dispose,done=0
+    const {measurementReceiver}=bundle('SaveMeasurements',{window:{
+        showSaveDialog:async()=>({scheme:'file',path:target,fsPath:target}),
+        showErrorMessage:m=>errors.push(m),showInformationMessage:()=>done++
+    }})
+    const receive=measurementReceiver({onDidDispose:f=>dispose=f,webview:{
+        postMessage:async m=>{messages.push(m);return true}
+    }})
+    const {chunks}=bundle('Measurements')
+    function* rows(){for(let i=0;i<20000;i++)yield [i,-i]}
+    const data=[...chunks(['=1+2','T (°C)'],rows())]
+    assert.ok(data.length>=3&&data[0].startsWith('"\'=1+2"'))
+    await receive({action:'begin',id:1})
+    await receive({action:'chunk',id:4,content:'"wrong"'})
+    for(const content of data){
+        assert.equal(fs.existsSync(target),false)
+        await receive({action:'chunk',id:1,content})
+    }
+    await receive({action:'end',id:1})
+    assert.equal(done,1)
+    assert.equal(messages.length,data.length+2)
+    assert.equal(messages.at(-1).done,true)
+    await receive({action:'begin',id:2})
+    await receive({action:'chunk',id:2,content:'"replacement"'})
+    await receive({action:'end',id:2})
+    assert.equal(errors.length,1)
+    assert.equal(fs.readFileSync(target,'utf8'),'\ufeff'+data.join(''))
+    await receive({action:'begin',id:3})
+    dispose()
+    for(let i=0;i<40&&fs.readdirSync(dir).length>1;i++)await new Promise(r=>setTimeout(r,10))
+    assert.deepEqual(fs.readdirSync(dir),['traces.csv'])
+})
+
+test('0.61 • sparse products with several complex right-hand sides and cancellation',()=>{
+    const {parseColumns,sparseBlock,denseProduct,productPreview}=bundle('MatSparseProduct')
+    const A={shape:[3,2],csc:{real:[1,2,1],indices:[0,1,0],columns:[0,2,3]}}
+    const result=sparseBlock(A,parseColumns('1 -1 | 0 0 | 1+i 2',2),'Y')
+    assert.deepEqual([...result.csc.columns],[0,1,1,3])
+    assert.deepEqual([...denseProduct(result).real],[0,2,0,0,0,0,3,2,0])
+    assert.deepEqual([...denseProduct(result).imag],[0,0,0,0,0,0,1,2,0])
+    assert.match(productPreview(result),/\(1,3\) = 3\+1i/)
+    for(const bad of ['1|2','ones |','ones|ones()','ones|'+Array(16).fill('ones').join('|')])
+        assert.throws(()=>parseColumns(bad,2))
+})
+
 test('0.60 • only a newly chosen local CSV receives a measurement export',async t=>{
     const fs=require('node:fs')
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'mfv-csv-'))
@@ -54,6 +121,10 @@ test('0.59 • replay only a closed final display and return a fresh report on e
     assert.equal(again.text,'90\n')
     assert.ok(again.vars.length>=2)
     assert.equal(s.literals?.eligible,true)
+    again.vars[0].name='changed';again.plots.push({})
+    const third=await run(text)
+    assert.notEqual(third.vars[0].name,'changed')
+    assert.equal(third.plots.length,0)
     await run('q=0;')
     for(let i=1;i<=5;i++)assert.equal(+(await run('q=q+1;disp(q)')).text,i)
     await run('b=0;')

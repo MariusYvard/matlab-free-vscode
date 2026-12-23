@@ -5,6 +5,7 @@ use crate::{
     value::Data,
     Result,
 };
+mod cosine;
 mod kernel;
 use kernel::{packed, Plan};
 use std::cell::RefCell;
@@ -384,13 +385,124 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     }
     Some(out)
 }
+// A shared input needs a new buffer. Gather the final layout directly,
+// instead of detaching and rewriting all the pages once for every axis.
+fn shifted_copy(src: &[Z], dims: &[usize], only: Option<usize>, inverse: bool) -> Vec<Z> {
+    fn gather(src: &[Z], shape: &[usize], inverse: bool, out: &mut Vec<Z>) {
+        let (&n, lower) = shape.split_last().expect("nonempty dimensions");
+        let stride = src.len() / n;
+        let pivot = if inverse { n / 2 } else { n.div_ceil(2) } * stride;
+        for part in [&src[pivot..], &src[..pivot]] {
+            if lower.is_empty() || stride == 1 {
+                out.extend_from_slice(part);
+            } else {
+                for page in part.chunks_exact(stride) {
+                    gather(page, lower, inverse, out);
+                }
+            }
+        }
+    }
+    let mut dst = Vec::with_capacity(src.len());
+    if let Some(d) = only {
+        let page_size = dims[..=d].iter().product();
+        for page in src.chunks_exact(page_size) {
+            gather(page, &dims[d..=d], inverse, &mut dst);
+        }
+    } else {
+        gather(src, dims, inverse, &mut dst);
+    }
+    dst
+}
+
+// Sample the periodic Fourier interpolant at a new spacing. Fold bins
+// modulo the destination length so shorter grids need no oversampled array.
+fn interpolate(mut m: Matrix, dims: Vec<usize>, d: usize, n: usize) -> Result<Data> {
+    let size = volume(&dims)?;
+    let stride: usize = dims[..d].iter().product();
+    let target = dims[d];
+    if n == target {
+        return Data::shaped(dims, m.typed(false));
+    }
+    let real = !m.complex();
+    axis(&mut m.data, stride, n, false);
+    let mut dst = vec![Z::default(); size];
+    for (input, output) in m
+        .data
+        .chunks_exact(n * stride)
+        .zip(dst.chunks_exact_mut(target * stride))
+    {
+        for (k, row) in input.chunks_exact(stride).enumerate() {
+            let pos = k % target;
+            let neg = (target - (n - k) % target) % target;
+            if 2 * k == n {
+                // The old Nyquist coefficient represents both frequencies.
+                for (j, z) in row.iter().enumerate() {
+                    output[pos * stride + j] += *z * 0.5;
+                    output[neg * stride + j] += *z * 0.5;
+                }
+            } else {
+                let offset = if 2 * k < n { pos } else { neg } * stride;
+                for (v, z) in output[offset..offset + stride].iter_mut().zip(row) {
+                    *v += *z;
+                }
+            }
+        }
+    }
+    axis(&mut dst, stride, target, true);
+    let scale = target as f64 / n as f64;
+    for z in &mut dst {
+        *z *= scale;
+        if real {
+            z.im = 0.;
+        }
+    }
+    m.data = dst.into();
+    Data::shaped(dims, m.typed(false))
+}
+
 pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
+    if matches!(name, "dftmtx" | "dctmtx") {
+        let n = count(args.remove(0).number()?)?;
+        let mut basis = Matrix::new(n, n, |i, j| usize::from(i == j) as f64)?;
+        if name == "dftmtx" {
+            axis(&mut basis.data, 1, n, false);
+        } else {
+            cosine::transform(&mut basis.data, 1, n, 2, true)?;
+        }
+        return Ok(Data::Num(basis));
+    }
     let mut dims = args[0].dims();
     let mut m = match args.remove(0) {
         Data::Num(m) | Data::Tensor(_, m) => m,
         _ => return Err("Tableau numérique attendu".into()),
     };
     let inverse = name.starts_with('i');
+    let cosine = matches!(name, "dct" | "idct" | "dct2" | "idct2");
+    let mut kind = 2;
+    if matches!(name, "dct" | "idct")
+        && args.len() >= 2
+        && args[args.len() - 2]
+            .text()
+            .is_ok_and(|s| s.eq_ignore_ascii_case("type"))
+    {
+        kind = count(args.pop().unwrap().number()?)?;
+        args.pop();
+        if kind > 4 {
+            return Err("Type de DCT attendu entre 1 et 4".into());
+        }
+    }
+    if matches!(name, "dct2" | "idct2") {
+        if dims.len() != 2 {
+            return Err("Matrice 2D attendue".into());
+        }
+        if args.len() == 1 {
+            let shape = args.pop().unwrap().matrix()?.real_data()?;
+            if shape.len() != 2 {
+                return Err("Dimensions [m n] attendues".into());
+            }
+            args = shape.into_iter().map(Data::scalar).collect();
+        }
+    }
     let symmetric = if matches!(name, "ifft" | "ifft2" | "ifftn")
         && matches!(args.last(), Some(Data::Text(_) | Data::Strings(1, 1, _)))
     {
@@ -423,6 +535,10 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
         } else {
             Some(index(0)?)
         };
+        if m.data.shared() && only.is_none_or(|d| dims.get(d).is_some_and(|&n| n > 1)) {
+            m.data = shifted_copy(&m.data, &dims, only, inverse).into();
+            return Data::shaped(dims, m);
+        }
         let mut stride = 1;
         for (i, &n) in dims.iter().enumerate() {
             if n > 1 && only.is_none_or(|d| d == i) {
@@ -437,7 +553,7 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
     }
     let mut target = dims.clone();
     let axes = match name {
-        "fft" | "ifft" if args.len() <= 2 => {
+        "fft" | "ifft" | "interpft" | "dct" | "idct" if args.len() <= 2 => {
             let d = if args.len() == 2 {
                 index(1)?
             } else {
@@ -447,12 +563,15 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 dims.resize(d + 1, 1);
                 target.resize(d + 1, 1);
             }
-            if !args.is_empty() && !matches!(args[0], Data::Empty) {
+            if name == "interpft" || (!args.is_empty() && !matches!(args[0], Data::Empty)) {
                 target[d] = length(0)?;
+            }
+            if name == "interpft" {
+                return interpolate(m, target, d, dims[d]);
             }
             d..d + 1
         }
-        "fft2" | "ifft2" if matches!(args.len(), 0 | 2) => {
+        "fft2" | "ifft2" | "dct2" | "idct2" if matches!(args.len(), 0 | 2) => {
             if !args.is_empty() {
                 target[0] = length(0)?;
                 target[1] = length(1)?;
@@ -483,6 +602,18 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 resize(&mut m, &mut dims, d, target[d])?;
             }
         }
+    }
+    if cosine {
+        let kind = if inverse && matches!(kind, 2 | 3) {
+            5 - kind
+        } else {
+            kind
+        };
+        let real = !m.complex();
+        for d in axes {
+            cosine::transform(&mut m.data, dims[..d].iter().product(), dims[d], kind, real)?;
+        }
+        return Data::shaped(dims, m.typed(false));
     }
     if symmetric {
         if axes.len() == 1 {
@@ -815,6 +946,72 @@ mod tests {
         }
         PLANS.with_borrow(|p| assert_eq!(p.len(), 4));
     }
+    #[test]
+    fn shared_shift_matches_in_place_rotations_on_all_axes() {
+        for dims in [vec![1, 17], vec![8, 5], vec![3, 4, 5], vec![1, 2, 3, 1, 7]] {
+            let count = volume(&dims).unwrap();
+            let make = || {
+                Data::shaped(
+                    dims.clone(),
+                    Matrix::new(count, 1, |i, _| Z::new(i as f64, 1. - i as f64)).unwrap(),
+                )
+                .unwrap()
+            };
+            let shared = make();
+            let extract = |v: Data| match v {
+                Data::Num(m) | Data::Tensor(_, m) => m,
+                _ => panic!(),
+            };
+            for name in ["fftshift", "ifftshift"] {
+                for d in 0..=dims.len() + 1 {
+                    let args = |v| {
+                        if d == 0 {
+                            vec![v]
+                        } else {
+                            vec![v, Data::scalar(d as f64)]
+                        }
+                    };
+                    let a = extract(transform(name, args(shared.clone())).unwrap());
+                    let b = extract(transform(name, args(make())).unwrap());
+                    identical(&a.data, &b.data);
+                }
+            }
+            identical(&extract(shared).data, &extract(make()).data);
+        }
+    }
+
+    #[test]
+    fn periodic_sampling_handles_nyquist_aliases_and_complex_negative_bins() {
+        for n in [1, 2, 3, 8, 11, 16] {
+            for target in [1, 3, 4, 7, 20] {
+                let signal = |theta: f64| {
+                    if n == 1 {
+                        Z::from(2.)
+                    } else if n == 2 {
+                        Z::from(theta.cos())
+                    } else {
+                        Z::from_polar(1., -theta) + Z::from((theta * (n / 2) as f64).cos())
+                    }
+                };
+                let m = Matrix::new(1, n, |_, j| {
+                    signal(std::f64::consts::TAU * j as f64 / n as f64)
+                })
+                .unwrap();
+                let out = interpolate(m, vec![1, target], 1, n)
+                    .unwrap()
+                    .matrix()
+                    .unwrap();
+                for (j, z) in out.data.iter().enumerate() {
+                    let expected = signal(std::f64::consts::TAU * j as f64 / target as f64);
+                    assert!(
+                        (*z - expected).norm() < 1e-11,
+                        "n={n} target={target} k={j}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn symmetric_inverse_reflects_frequency_tuples_and_keeps_pages_independent() {
         let mut data = vec![Z::default(); 5 * 4 * 3 * 2];

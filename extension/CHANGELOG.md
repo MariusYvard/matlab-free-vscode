@@ -1,5 +1,13 @@
 # Historique
 
+## 0.61.0
+
+- Run scalar value classes in nested packages, including simple inheritance and external methods. Compute sparse products with multiple right-hand sides.
+- Assign numerical blocks across dimensions. Use cosine transforms, Fourier interpolation and seven more signal windows.
+- Read supported instrumented electrothermal SLX models, run two thermal masses and reset discrete filters with coefficient inputs.
+- Link vertical axes by unit and group, select a reference channel in Scope and stream CSV measurements into new local files.
+- Reduce worker copies and separate signal geometry from drawing.
+
 ## 0.60.0
 
 - Link horizontal limits between compatible plots and export numeric measurements to a new CSV. Adjust the 3D camera in degrees.

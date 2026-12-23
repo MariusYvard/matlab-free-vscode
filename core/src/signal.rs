@@ -2,6 +2,7 @@
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
 pub(crate) mod interpolation;
+mod windows;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},
     value::Data as V,
@@ -195,6 +196,10 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         return Ok(V::Num(a));
     }
     let m = match name {
+        "kaiser" => windows::kaiser(
+            count(a.number()?)?,
+            args.pop().map(V::number).transpose()?.unwrap_or(0.5),
+        )?,
         "tukeywin" | "gausswin" => {
             let size = count(a.number()?)?;
             let gaussian = name == "gausswin";
@@ -220,7 +225,8 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                 }
             })?
         }
-        "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" | "blackmanharris" => {
+        "hann" | "hamming" | "rectwin" | "blackman" | "bartlett" | "blackmanharris"
+        | "flattopwin" | "nuttallwin" | "barthannwin" | "bohmanwin" | "parzenwin" | "triang" => {
             let size = count(a.number()?)?;
             let periodic = match args
                 .first()
@@ -246,6 +252,36 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                                 - 0.01168 * (3. * phi).cos()
                         }
                         "bartlett" => 1. - (2. * x - 1.).abs(),
+                        "flattopwin" => {
+                            0.21557895 - 0.41663158 * phi.cos() + 0.277263158 * (2. * phi).cos()
+                                - 0.083578947 * (3. * phi).cos()
+                                + 0.006947368 * (4. * phi).cos()
+                        }
+                        "nuttallwin" => {
+                            0.3635819 - 0.4891775 * phi.cos() + 0.1365995 * (2. * phi).cos()
+                                - 0.0106411 * (3. * phi).cos()
+                        }
+                        "barthannwin" => 0.62 - 0.48 * (x - 0.5).abs() - 0.38 * phi.cos(),
+                        "bohmanwin" => {
+                            let u = (2. * x - 1.).abs();
+                            let theta = std::f64::consts::PI * u;
+                            if u == 1. {
+                                0.
+                            } else {
+                                (1. - u) * theta.cos() + theta.sin() / std::f64::consts::PI
+                            }
+                        }
+                        "parzenwin" => {
+                            let u = (2 * i + 1).abs_diff(size) as f64 / size as f64;
+                            if u <= 0.5 {
+                                1. - 6. * u * u * (1. - u)
+                            } else {
+                                2. * (1. - u).powi(3)
+                            }
+                        }
+                        "triang" => {
+                            1. - (2 * i + 1).abs_diff(size) as f64 / (size + size % 2) as f64
+                        }
                         _ => alpha - (1. - alpha) * phi.cos(),
                     }
                 }

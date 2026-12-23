@@ -87,6 +87,8 @@ impl Parser<'_> {
             return Err("Expression trop longue".into());
         }
         let mut child = Parser {
+            owner: None,
+            accessor: None,
             sources: self.sources.clone(),
             public_routes: self.public_routes,
             imports: Vec::new(),

@@ -53,7 +53,15 @@ export const swatches=swatchRGB.map(rgb=>`rgb(${rgb.join(',')})`)
 const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
+// Only explicit units. Never reinterpret arbitrary axis captions as units.
+export function axisUnit(label=''){
+    const s=label.trim()
+    const m=/(?:\(([^()]{1,12})\)|\[([^\[\]]{1,12})\])$/.exec(s)
+    const value=(m?.[1]??m?.[2]??s).trim()
+    return m||/^(?:°[CF]|rad|deg|rpm|[kMGmunµ]?(?:s|Hz|V|A|K|N|W|J|Pa|m|Ω))$/.test(value)?value:''
+}
 const icons = {
+    linkY:'M12 3v18 M8 7l4-4 4 4 M8 17l4 4 4-4 M4 3h2 M18 3h2 M4 21h2 M18 21h2',
     exportData:'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5',
     orientation:'M4 7h16M4 17h16M9 4v6M15 14v6',
     linkAxes:'M3 12h18 M7 8l-4 4 4 4 M17 8l4 4-4 4 M3 4v2 M21 4v2 M3 18v2 M21 18v2',
@@ -273,14 +281,14 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}${button('units','Unités de lecture (sans conversion)','','aria-expanded="false"')}
         ${button('exportData','Exporter les échantillons visibles en CSV')}
         <span class="factor">100 %</span></div>
-        <div class="units" hidden><label>X <input maxlength="12" placeholder="s"></label><label>Y <input maxlength="12" placeholder="V"></label><small>Libellés seuls</small></div>`:''}
+        <div class="units" hidden><label>X <input maxlength="12" value="${html(axisUnit(p.xlabel))}" placeholder="s"></label><label>Y <input maxlength="12" value="${html(axisUnit(p.ylabel))}" placeholder="V"></label>${linkable>1?'<label>Groupe Y <select class="y-group" title="Partager les limites Y du groupe si les unités et les échelles correspondent"><option>A</option><option>B</option><option>C</option><option value="">Aucun</option></select></label>':''}<small>Libellés seuls</small></div>`:''}
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
     })
     const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''
     return `<main class="figures">
     <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
-    <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"')+button('linkAxes','Lier le zoom horizontal des axes compatibles','Axes X','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
+    <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"')+button('linkAxes','Lier le zoom horizontal des axes compatibles','Axes X','aria-pressed="false"')+button('linkY','Lier les ordonnées par groupe et unité (réglages dans Unités)','Axes Y','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
     ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
     <aside id="help" hidden><strong>Commandes 3D</strong>
     <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
@@ -417,6 +425,7 @@ export function diagrams(systems:System[],editing=false) {
     <button id="keep-run" aria-pressed="false" title="Conserver ce résultat pour le comparer au prochain calcul">Garder la référence</button>
     <button id="error-view" hidden aria-pressed="false" title="Tracer la différence signée entre le calcul et sa référence">Écart seul</button>
     <button id="peak" hidden title="Aller au plus grand écart absolu visible">Pic |Δ|</button>
+    <label hidden>Référence <select id="channel-ref" title="Comparer à une voie de même unité ou à l’essai mémorisé"></select></label>
     <span id="comparison" role="status"></span>
     <label>Temps <select id="time-unit"><option value="1">s</option><option value="1000">ms</option><option value="1000000">µs</option></select></label>
     </div>

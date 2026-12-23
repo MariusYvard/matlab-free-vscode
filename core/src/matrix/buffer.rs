@@ -9,7 +9,7 @@ use std::{
 // Optional evidence for sparse indexed writes to a shared snapshot. A
 // weak reference prevents address reuse without retaining the old vector.
 // Any write that exposes an unrestricted slice discards the evidence.
-const MAX_EDITS: usize = 64;
+pub(crate) const MAX_EDITS: usize = 64;
 
 #[derive(Debug)]
 struct Edits {

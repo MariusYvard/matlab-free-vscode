@@ -247,6 +247,8 @@ const PARAMETERS: &[&str] = &[
     "SourceBlock",
     "SourceType",
     "ComponentPath",
+    "InternalSimscapePortConfiguration",
+    "FilteringAndDerivatives",
     "P",
     "I",
     "D",

@@ -1,11 +1,13 @@
 pub(crate) mod analysis;
 mod charts;
+mod classes;
 mod commands;
 mod functions;
 mod handles;
 mod reductions;
 mod reorder;
 mod science;
+mod selection;
 mod sorting;
 mod text;
 use crate::{
@@ -13,6 +15,7 @@ use crate::{
     value::{self, check, Data as V, MAX_CELLS},
     Result, Workspace,
 };
+use classes::Class;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -164,6 +167,8 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
 
 #[derive(Clone)]
 struct Function<'a> {
+    owner: Option<&'a str>,
+    accessor: Option<(&'a str, bool)>,
     inputs: Vec<&'a str>,
     outputs: Vec<&'a str>,
     start: usize,
@@ -176,13 +181,9 @@ enum LoopFlow {
     Continue,
 }
 
-#[derive(Clone, Default)]
-struct Class<'a> {
-    fields: Workspace,
-    methods: BTreeMap<&'a str, Function<'a>>,
-}
-
 struct Parser<'a> {
+    owner: Option<&'a str>,
+    accessor: Option<(&'a str, bool)>,
     // Loaded file token spans. Only the VS Code resolver opts into private scopes.
     sources: Vec<(usize, usize, &'a str)>,
     public_routes: Option<&'a str>,
@@ -313,64 +314,17 @@ impl<'a> Parser<'a> {
             .collect::<Result<Vec<_>>>()?;
         Ok((ids, ix.rows, ix.cols))
     }
-    fn tensor_offsets(&mut self, dims: &[usize]) -> Result<(Vec<usize>, Vec<usize>)> {
-        let mut depth = 0;
-        let mut axes = 1;
-        for token in &self.t[self.at..] {
-            match token.s {
-                "(" | "[" | "{" => depth += 1,
-                ")" if depth == 0 => break,
-                ")" | "]" | "}" => depth -= 1,
-                "," if depth == 0 => axes += 1,
-                _ => {}
-            }
-        }
-        if axes > 16 {
-            return Err("Trop d’indices".into());
-        }
-        if axes <= 2 {
-            let (r, c, ids) = self.offsets(dims[0], dims[1..].iter().product(), false)?;
-            return Ok((vec![r, c], ids));
-        }
-        let mut ids = vec![0];
-        let mut shape = vec![];
-        let mut stride = 1;
-        for axis in 0..axes {
-            if axis > 0 {
-                self.expect(",")?
-            }
-            let n = if axis + 1 == axes && axis < dims.len() {
-                dims[axis..].iter().product()
-            } else {
-                dims.get(axis).copied().unwrap_or(1)
-            };
-            let (ix, _, _) = self.indices(n)?;
-            shape.push(ix.len());
-            if ix.len().saturating_mul(ids.len()) > MAX {
-                return Err("Sélection trop grande".into());
-            }
-            ids = ix
-                .iter()
-                .flat_map(|x| ids.iter().map(move |k| k + x * stride))
-                .collect();
-            stride *= n;
-        }
-        self.expect(")")?;
-        Ok((shape, ids))
-    }
     fn index(&mut self, a: V, brace: bool) -> Result<V> {
         if let V::Tensor(d, m) = a {
             if brace {
                 return Err("Accolades réservées aux cellules".into());
             }
-            let (shape, ids) = self.tensor_offsets(&d)?;
-            if ids.is_empty() {
-                return Ok(V::Empty);
+            return self.selection(&d)?.read(m);
+        }
+        if !brace {
+            if let V::Num(m) = a {
+                return self.selection(&[m.rows, m.cols])?.read(m);
             }
-            return V::shaped(
-                shape,
-                M::new(ids.len(), 1, |i, _| m.data[ids[i]])?.typed(m.logical),
-            );
         }
         let (r, c) = a.shape();
         let (rows, cols, ids) = self.offsets(r, c, brace)?;
@@ -400,10 +354,7 @@ impl<'a> Parser<'a> {
                     M::new(rows, cols, |i, j| s.get(ids[i + j * rows]))?.typed(s.logical),
                 )],
             ),
-            V::Num(_) | V::Sparse(_) if !brace && ids.is_empty() => Ok(V::Empty),
-            V::Num(m) if !brace => Ok(V::Num(
-                M::new(rows, cols, |r, c| m.data[ids[c * rows + r]])?.typed(m.logical),
-            )),
+            V::Sparse(_) if !brace && ids.is_empty() => Ok(V::Empty),
             V::Cells(_, _, cells) | V::Strings(_, _, cells) if brace && ids.len() == 1 => {
                 Ok(cells[ids[0]].clone())
             }
@@ -716,10 +667,19 @@ impl<'a> Parser<'a> {
             "[" => self.literal()?,
             "{" => self.cells()?,
             "@" => self.handle()?,
-            "~" => value::call("not", vec![self.expr(10, block)?])?,
+            "~" => {
+                let arg = self.expr(10, block)?;
+                if matches!(arg, V::Object(..)) {
+                    self.operator("not", vec![arg])?
+                } else {
+                    value::call("not", vec![arg])?
+                }
+            }
             "-" => {
                 let arg = self.expr(10, block)?;
-                if matches!(arg, V::Sparse(_)) {
+                if matches!(arg, V::Object(..)) {
+                    self.operator("uminus", vec![arg])?
+                } else if matches!(arg, V::Sparse(_)) {
                     arg.binary("*", V::scalar(-1.))?
                 } else {
                     let mut m = arg.matrix()?;
@@ -729,15 +689,25 @@ impl<'a> Parser<'a> {
                     V::Num(m.typed(false))
                 }
             }
-            "+" => self.expr(10, block)?,
+            "+" => {
+                let arg = self.expr(10, block)?;
+                if matches!(arg, V::Object(..)) {
+                    self.operator("uplus", vec![arg])?
+                } else {
+                    arg
+                }
+            }
             "end" if self.end.is_some() => V::scalar(self.end.unwrap() as f64),
             _ if s.len() >= 2 && s.starts_with(['\'', '"']) => V::quoted(s),
             _ if self.vars.contains_key(s) => self.vars[s].clone(),
             _ if self.peek() == "." && valid_name(s) => {
                 let name = self.qualified(s)?;
-                self.expect("(")?;
-                let args = self.args()?;
-                self.invoke(&name, args, 1)?.remove(0)
+                if self.take("(") {
+                    let args = self.args()?;
+                    self.invoke(&name, args, 1)?.remove(0)
+                } else {
+                    self.constant(&name)?
+                }
             }
             _ if valid_name(s) && self.take("(") => {
                 let args = self.args()?;
@@ -766,16 +736,13 @@ impl<'a> Parser<'a> {
             let op = self.peek();
             if self.take(".") {
                 let name = self.next();
-                if let V::Object(class, fields) = &a {
-                    if !fields.contains_key(name) && self.take("(") {
-                        let method = self.method(class, name)?;
-                        let mut args = vec![a];
-                        args.extend(self.args()?);
-                        a = self
-                            .execute_function(name, method, args, 1, None)?
-                            .remove(0);
-                        continue;
-                    }
+                if let V::Object(_, fields, _) = &a {
+                    a = if fields.contains_key(name) {
+                        self.read_property(a, name)?
+                    } else {
+                        self.call_member(a, name, 1)?.remove(0)
+                    };
+                    continue;
                 }
                 a = a.field(name)?.clone();
                 continue;
@@ -814,7 +781,12 @@ impl<'a> Parser<'a> {
             }
             self.next();
             if prec == 12 {
-                a = value::call(if op == "'" { "ctranspose" } else { "transpose" }, vec![a])?;
+                let key = if op == "'" { "ctranspose" } else { "transpose" };
+                a = if matches!(a, V::Object(..)) {
+                    self.operator(key, vec![a])?
+                } else {
+                    value::call(key, vec![a])?
+                };
                 continue;
             }
             if matches!(op, "&&" | "||") {
@@ -842,7 +814,9 @@ impl<'a> Parser<'a> {
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
                 a = V::Num(self.cache.grid(x, step, n)?);
             } else {
-                a = if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
+                a = if matches!(a, V::Object(..)) || matches!(b, V::Object(..)) {
+                    self.operator(op, vec![a, b])?
+                } else if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
                     text::binary(a, op, b)?
                 } else {
                     self.cache.binary(a, op, b)?
@@ -952,33 +926,6 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    // Keep the entire old value visible while resolving indices and RHS.
-    // Even A([2 1]) = A must read the pre-assignment matrix throughout.
-    fn numeric_update(
-        &mut self,
-        rows: usize,
-        cols: usize,
-        logical: bool,
-    ) -> Result<(Vec<usize>, M)> {
-        let (nr, nc, ix) = self.offsets(rows, cols, false)?;
-        self.expect("=")?;
-        let value = match self.expr(0, false)? {
-            V::Missing if !logical => M::scalar(f64::NAN),
-            v => v.matrix()?,
-        };
-        if value.data.len() != 1
-            && (value.data.len() != ix.len()
-                || (nr > 1 && nc > 1 && (value.rows != nr || value.cols != nc)))
-        {
-            return Err("Dimensions incompatibles pour l’affectation".into());
-        }
-        Ok((ix, value))
-    }
-
-    fn apply_numeric_update(m: &mut M, (ix, value): (Vec<usize>, M)) {
-        m.data.assign(&ix, &value.data, m.logical);
-    }
-
     fn set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
         if depth > 16 {
             return Err("Affectation trop imbriquée".into());
@@ -992,11 +939,8 @@ impl<'a> Parser<'a> {
             if matches!(slot, V::Empty) {
                 *slot = V::Record(Workspace::new())
             }
-            if let V::Object(class, fields) = slot {
-                let target = fields
-                    .get_mut(name)
-                    .ok_or_else(|| format!("{class} · propriété inconnue {name}"))?;
-                return self.set(target, depth + 1);
+            if matches!(slot, V::Object(..)) {
+                return self.write_property(slot, name, depth + 1);
             }
             let V::Record(map) = slot else {
                 return Err("Structure attendue".into());
@@ -1009,14 +953,14 @@ impl<'a> Parser<'a> {
         }
         if !brace {
             if let V::Num(m) = slot {
-                let update = self.numeric_update(m.rows, m.cols, m.logical)?;
-                Self::apply_numeric_update(m, update);
+                let (selection, rhs) = self.numeric_update(&[m.rows, m.cols], m.logical)?;
+                selection.apply(m, rhs);
                 return Ok(());
             }
             if let V::Tensor(d, m) = slot {
-                let (_, ids) = self.tensor_offsets(d)?;
-                self.expect("=")?;
-                return crate::arrays::assign(m, ids, self.expr(0, false)?);
+                let (selection, rhs) = self.numeric_update(d, m.logical)?;
+                selection.apply(m, rhs);
+                return Ok(());
             }
             if matches!(slot, V::Empty | V::Record(_) | V::Records(..)) {
                 return self.record_set(slot, depth);
@@ -1318,22 +1262,25 @@ impl<'a> Parser<'a> {
                 self.next();
                 let args = self.args()?;
                 self.invoke(name, args, 0)?;
+            } else if self.t[self.at + 1].s == "." && self.void_member()? {
+                // A method with no return value must not update ans.
             } else if self.assignment() {
                 if self.peek() == "[" {
                     self.multi()?;
                 } else {
                     let id = self.ident()?;
-                    if let ("(", Some(V::Num(m))) = (self.peek(), self.vars.get(id)) {
-                        // The interpreter does not assign in expressions. The
-                        // binding survives evaluation, including local calls.
-                        // Only actual aliases should force a COW detachment.
-                        let shape = (m.rows, m.cols, m.logical);
+                    if let ("(", Some(value @ (V::Num(m) | V::Tensor(_, m)))) =
+                        (self.peek(), self.vars.get(id))
+                    {
+                        // Resolve indices and RHS before borrowing the target
+                        // mutably. Existing aliases detach once on first write.
+                        let (dims, logical) = (value.dims(), m.logical);
                         self.next();
-                        let update = self.numeric_update(shape.0, shape.1, shape.2)?;
-                        let Some(V::Num(m)) = self.vars.get_mut(id) else {
+                        let (selection, rhs) = self.numeric_update(&dims, logical)?;
+                        let Some(V::Num(m) | V::Tensor(_, m)) = self.vars.get_mut(id) else {
                             return Err("Cible d’affectation incompatible".into());
                         };
-                        Self::apply_numeric_update(m, update);
+                        selection.apply(m, rhs);
                     } else {
                         let mut value = if self.peek() == "=" {
                             V::Empty
@@ -1392,6 +1339,8 @@ pub(crate) fn run(
     cache: &mut crate::cache::Cache,
 ) -> Result<Output> {
     let mut p = Parser {
+        owner: None,
+        accessor: None,
         sources: Vec::new(),
         public_routes: files.get(":").and_then(|s| s.strip_prefix("v2\n")),
         imports: Vec::new(),
@@ -1457,7 +1406,7 @@ pub(crate) fn run(
         if !matches!(tokens[initial].s, "function" | "classdef")
             || qualified.split('.').count() > 5
             || !qualified.split('.').all(valid_name)
-            || (leaf != name && tokens[initial].s == "classdef")
+            || (qualified != name && tokens[initial].s == "classdef")
         {
             return Err(format!("{name}.m : fichier de fonction attendu"));
         }

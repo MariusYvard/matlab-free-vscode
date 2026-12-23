@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.61.0 · Compare measurements and run value classes
+
+Link vertical axes by group and unit. Choose a reference channel in Scope. Try the [value classes, cosine transforms and supported instrumented models](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-061.md).
+
 ### 0.60.0 · Measure and compare signals
 
 Use **Axes X** for linked horizontal zoom or set 3D angles with the keyboard. In Scope, choose **Voies séparées** for individual scales, save a reference and select **Écart seul** to inspect signed differences. Export the visible data to a new CSV. Try [interpolation, discrete filters and electrothermal simulation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-060.md). Only documented model subsets run locally.
@@ -130,9 +134,9 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 
 ## Guide FR
 
-### 0.60.0 · Measure and compare signals
+### 0.61.0 · Comparer des mesures et exécuter des classes
 
-Use **Axes X** for linked horizontal zoom or set 3D angles with the keyboard. In Scope, choose **Voies séparées** for individual scales, save a reference and select **Écart seul** to inspect signed differences. Export the visible data to a new CSV. Try [interpolation, discrete filters and electrothermal simulation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-060.md). Only documented model subsets run locally.
+Liez les axes Y par groupe et par unité. Choisissez une voie de référence dans le Scope. Essayez les [objets valeur, les transformées cosinus et les modèles instrumentés compatibles](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-061.md).
 
 ### 0.60.0 · Mesurer et comparer les signaux
 

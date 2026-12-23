@@ -1,23 +1,41 @@
-// Only the label row contains text. Keep names and units in a quoted cell,
-// including when a model name would otherwise start a spreadsheet formula.
-export function measurements(name:string,labels:string[],rows:Iterable<readonly number[]>){
+// CSV text is produced lazily. Only the local browser preview needs a Blob.
+export function* chunks(labels:string[],rows:Iterable<readonly number[]>){
     const header=labels.map(label=>{
         const text=label.replace(/[\u0000-\u001f]/g,' ').replace(/"/g,'""')
         return '"'+(/^[\s]*[=+@-]/.test(text)?"'":'')+text+'"'
     })
-    const lines=[header.join(',')]
-    for(const row of rows)lines.push(row.join(','))
-    const content=lines.join('\r\n')+'\r\n'
+    let part=header.join(',')+'\r\n'
+    for(const row of rows){
+        part+=row.join(',')+'\r\n'
+        if(part.length>=65536){yield part;part=''}
+    }
+    if(part)yield part
+}
+
+let serial=0
+let pending:{id:number,stream:Generator<string>}|undefined
+let send:((value:Record<string,unknown>)=>void)|undefined
+export function measurements(name:string,labels:string[],rows:Iterable<readonly number[]>){
+    const stream=chunks(labels,rows)
     if(location.protocol==='file:'||location.protocol==='about:'){
         const link=document.createElement('a')
-        link.href=URL.createObjectURL(new Blob(['\ufeff',content],{type:'text/csv;charset=utf-8'}))
+        link.href=URL.createObjectURL(new Blob(['\ufeff',...stream],{type:'text/csv;charset=utf-8'}))
         link.download=name+'.csv'
         link.click()
         setTimeout(()=>URL.revokeObjectURL(link.href),30000)
-    }else{
-        document.dispatchEvent(new CustomEvent('measurement-csv',{detail:{type:'measurements',content}}))
+    }else if(!pending&&send){
+        pending={id:++serial,stream}
+        send({type:'measurements',id:serial,action:'begin'})
     }
 }
 export function attachExport(api:{postMessage(message:Record<string,unknown>):void}){
-    document.addEventListener('measurement-csv',event=>api.postMessage((event as CustomEvent).detail))
+    if(send)return
+    send=message=>api.postMessage(message)
+    window.addEventListener('message',({data})=>{
+        if(!pending||data?.type!=='csv-request'||data.id!==pending.id)return
+        if(data.done){pending=undefined;return}
+        const {id,stream}=pending
+        const part=stream.next()
+        send!({type:'measurements',id,action:part.done?'end':'chunk',content:part.value})
+    })
 }

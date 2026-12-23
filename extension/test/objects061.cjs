@@ -1,0 +1,74 @@
+// Exercise the actual project resolver and RustSession with disk-backed
+// source files, a small VS Code filesystem double and the packaged worker.
+const path=require('node:path')
+const fs=require('node:fs/promises')
+const assert=require('node:assert/strict')
+const [out,dest]=process.argv.slice(2)
+class Uri{
+    constructor(p){
+        this.fsPath=p
+        this.path=p.replaceAll('\\','/')
+        this.scheme='file'
+    }
+    static joinPath(base,...parts){return new Uri(path.join(base.fsPath,...parts))}
+    toString(){return this.path}
+}
+const fileType=entry=>entry.isSymbolicLink()?64:entry.isDirectory()?2:entry.isFile()?1:0
+let root,folders=[]
+const host={Uri,FileType:{File:1,Directory:2},workspace:{
+    isTrusted:true,textDocuments:[],
+    getWorkspaceFolder:()=>({uri:root}),
+    getConfiguration:()=>({get:()=>folders}),
+    fs:{
+        async stat(uri){
+            const entry=await fs.lstat(uri.fsPath)
+            return {type:fileType(entry),size:entry.size}
+        },
+        readFile:uri=>fs.readFile(uri.fsPath),
+        async readDirectory(uri){
+            const entries=await fs.readdir(uri.fsPath,{withFileTypes:true})
+            return entries.map(e=>[e.name,fileType(e)])
+        }
+    }
+}}
+function load(file){
+    const code=require('esbuild').buildSync({entryPoints:[path.resolve(__dirname,'../src',file+'.ts')],
+        platform:'node',bundle:true,external:['vscode'],write:false}).outputFiles[0].text
+    const mod={exports:{}}
+    new Function('module','require','__dirname',code)(mod,key=>key==='vscode'?host:require(key),path.resolve(out))
+    return mod.exports
+}
+async function main(){
+    const {projectResolver}=load('RustTools')
+    const {RustSession}=load('RustSession')
+    const mode=process.env.MFV_EXPECT||'wasm'
+    RustSession.preferWasm=()=>mode==='wasm'
+    RustSession.automatic=()=>mode==='auto'
+    const session=new RustSession(true)
+    try{
+        for(const v of ['059','060','061']){
+            root=new Uri(path.resolve(__dirname,'../../examples/project'+v))
+            folders=v==='060'?JSON.parse(await fs.readFile(path.join(root.fsPath,'project060.code-workspace'),'utf8')).settings['matlabFree.sourceFolders']:[]
+            const file=Uri.joinPath(root,'main'+v+'.m')
+            const src=await fs.readFile(file.fsPath,'utf8')
+            await session.call('run','clear;')
+            const resolve=projectResolver(file)
+            const report=await session.project(src,resolve)
+            assert.equal(report.missing,undefined)
+            if(v==='059'){
+                assert.equal((await session.project('disp(meter.Reading)',projectResolver(file))).text.trim(),'8')
+                await assert.rejects(session.project('disp(meter.Raw)',projectResolver(file)),/Accès interdit/)
+            }
+            if(v==='061'){
+                assert.equal(report.text,'12\t20\t60\t10\t10\t32\n-10\t36\t80\t42\t2\n')
+                assert.equal(resolve.locations.size,4)
+                await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
+            }
+            console.log('Executed project'+v,'using',resolve.locations.size,'sources')
+        }
+        const info=await session.runtime()
+        if(mode==='auto')assert.ok(info.last&&info.reason.startsWith('Auto'),JSON.stringify(info))
+        else assert.equal(info.engine,mode)
+    }finally{session.dispose()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

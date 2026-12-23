@@ -43,6 +43,38 @@ export function parseVector(input:unknown,size:number):Vector{
 
 // The source was validated by readSparse. The accumulator only contains
 // touched rows, even when the last index exceeds 32 bits.
+// Each right-hand column is a separate literal vector. The bar is a
+// separator in the MAT form, not a MATLAB expression or an operator.
+export function parseColumns(input:unknown,size:number){
+    if(typeof input!=='string'||input.length>maxVectorChars)throw Error('MAT_VECTOR')
+    const parts=input.split('|',17)
+    if(parts.length>16||parts.length*size>262144)throw Error('MAT_LIMIT')
+    return parts.map(part=>parseVector(part,size))
+}
+
+export function sparseBlock(item:SparseEntry,vectors:Vector[],name:string):SparseEntry{
+    if(!vectors.length||vectors.length>16)throw Error('MAT_LIMIT')
+    if(vectors.length===1)return sparseProduct(item,vectors[0],name)
+    const columns=new Uint32Array(vectors.length+1)
+    const blocks:SparseColumns[]=[]
+    for(const x of vectors){
+        const next=sparseProduct(item,x,name).csc
+        const n=columns[blocks.length]+next.indices.length
+        if(n>65536)throw Error('MAT_LIMIT')
+        blocks.push(next)
+        columns[blocks.length]=n
+    }
+    const length=columns[blocks.length]
+    const indices=new Float64Array(length),real=new Float64Array(length)
+    const imag=blocks.some(v=>v.imag)?new Float64Array(length):undefined
+    blocks.forEach((v,j)=>{
+        indices.set(v.indices,columns[j])
+        real.set(v.real,columns[j])
+        if(v.imag)imag!.set(v.imag,columns[j])
+    })
+    return {name,kind:'sparse double',shape:[item.shape[0],vectors.length],complex:!!imag,csc:{columns,indices,real,imag}}
+}
+
 export function sparseProduct(item:SparseEntry,x:Vector,name:string):SparseEntry{
     const {real,imag,indices,columns}=item.csc
     if(x.real.length!==columns.length-1||x.imag&&x.imag.length!==x.real.length)throw Error('MAT_VECTOR')
@@ -83,20 +115,28 @@ export function sparseProduct(item:SparseEntry,x:Vector,name:string):SparseEntry
 // Only on an explicit workspace import, after checking the dense size.
 export function denseProduct(result:SparseEntry):Vector{
     const [rows,cols]=result.shape
-    if(cols!==1||!fitsSelection(rows,cols))throw Error('MAT_LIMIT')
+    if(!fitsSelection(rows,cols))throw Error('MAT_LIMIT')
     const csc=result.csc
-    const real=new Float64Array(rows),imag=csc.imag?new Float64Array(rows):undefined
-    csc.indices.forEach((row,i)=>{
-        real[row]=csc.real[i]
-        if(imag&&csc.imag)imag[row]=csc.imag[i]
-    })
+    const real=new Float64Array(rows*cols),imag=csc.imag?new Float64Array(rows*cols):undefined
+    for(let col=0;col<cols;col++){
+        for(let i=csc.columns[col];i<csc.columns[col+1];i++){
+            const offset=col*rows+csc.indices[i]
+            real[offset]=csc.real[i]
+            if(imag&&csc.imag)imag[offset]=csc.imag[i]
+        }
+    }
     return {real,imag}
 }
 
 export function productPreview(result:SparseEntry){
     const {real,imag,indices}=result.csc
-    const values=Array.from(indices.subarray(0,8),(row,i)=>
-        '('+(row+1)+') = '+real[i]+(imag?(imag[i]<0?'':'+')+imag[i]+'i':''))
+    const values:string[]=[]
+    for(let col=0;col<result.shape[1];col++){
+        for(let i=result.csc.columns[col];i<Math.min(8,result.csc.columns[col+1]);i++){
+            const suffix=result.shape[1]===1?'':','+(col+1)
+            values.push('('+(indices[i]+1)+suffix+') = '+real[i]+(imag?(imag[i]<0?'':'+')+imag[i]+'i':''))
+        }
+    }
     if(indices.length>8)values.push('…')
-    return [result.shape[0]+' × 1','nnz = '+indices.length,...values].join(' · ')
+    return [result.shape.join(' × '),'nnz = '+indices.length,...values].join(' · ')
 }

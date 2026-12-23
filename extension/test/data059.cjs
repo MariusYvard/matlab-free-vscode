@@ -14,7 +14,7 @@ function load(name){
 const {inspectLargeMat,readSparse}=load('LargeMat')
 const {exportSparse}=load('MatSparseWriter')
 const {sparseStats}=load('MatSparseStats')
-const {parseVector,sparseProduct,denseProduct}=load('MatSparseProduct')
+const {parseVector,sparseProduct,denseProduct,sparseBlock}=load('MatSparseProduct')
 const folder=path.resolve(__dirname,'../../test/fixtures')
 const golden=path.join(folder,'sparse059')
 async function checkProducts(referenceDir,expected){
@@ -25,16 +25,30 @@ async function checkProducts(referenceDir,expected){
     for(const entry of index.entries){
         const A=await readSparse(file,index.source,entry,()=>false)
         const n=A.shape[1]
+        const vectors=[]
         for(const mode of [0,1]){
             const text=Array.from({length:n},(_,i)=>(i+1)+(mode?'+'+(n-i)+'i':'')).join(';')
-            const result=sparseProduct(A,parseVector(text,n),'y')
+            vectors.push(parseVector(text,n))
+            const result=sparseProduct(A,vectors[mode],'y')
             const {real,imag}=denseProduct(result)
             const y=expected[A.name][mode]
             // All fixtures use exactly representable small integers or quarters.
             assert.deepEqual([...real],y.re,A.name+' real, mode '+mode)
             assert.deepEqual([...(imag??new Float64Array(real.length))],y.im,A.name+' imaginary, mode '+mode)
         }
+        const block=sparseBlock(A,vectors,'Y')
+        const {real,imag}=denseProduct(block)
+        assert.deepEqual([...real],expected[A.name].flatMap(v=>v.re))
+        assert.deepEqual([...(imag??new Float64Array(real.length))],expected[A.name].flatMap(v=>v.im))
+        const temp=await fs.mkdtemp(path.join(os.tmpdir(),'mfv-block-'))
+        try{
+            const save=path.join(temp,'block.mat')
+            await load('MatSparseWriter').writeSparse(block,save,()=>false)
+            const read=await inspectLargeMat(save,undefined,{name:'Y',row:0,col:0,sparse:true})
+            assert.deepEqual(read.entries,[block])
+        }finally{await fs.rm(temp,{recursive:true,force:true})}
     }
+    console.log(names.length,'two-column sparse products matched MATLAB columns and round-tripped')
     console.log(2*names.length,'sparse matrix-vector products matched MATLAB')
 }
 async function check(referenceDir,generate=false){
