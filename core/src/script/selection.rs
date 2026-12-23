@@ -34,6 +34,10 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    pub(super) fn single_cell(&self) -> bool {
+        self.count == 1 && self.axes.is_empty()
+    }
+
     fn push(&mut self, axis: Axis, stride: usize) -> Result<()> {
         let len = axis.len();
         if self.count.saturating_mul(len) > MAX {
@@ -101,7 +105,7 @@ impl Selection {
             m.data = rhs.data;
             return;
         }
-        if self.count == 1 && self.axes.is_empty() {
+        if self.single_cell() {
             m.data.assign(&[self.base], &rhs.data, m.logical);
             return;
         }

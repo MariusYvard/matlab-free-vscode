@@ -83,6 +83,21 @@ async function open(root) {
 }
 
 function* cases() {
+    // Separate diagnostic. Include the cost of the same-value slice write in
+    // scan, but evict the cache outside the timer for the full control.
+    if(process.env.MFV_PATHS==='1'){
+        for(const [m,k,n] of [[32,32,32],[128,128,128],[384,64,32]]){
+            const setup=`A=reshape(sin(1:${m*k}),${m},${k}); B=reshape(cos(1:${k*n}),${k},${n}); tiny=eye(16);`
+            for(const edits of [1,3]){
+                const changes=Array.from({length:edits},(_,j)=>`A(${1+Math.floor(j*m/edits)},${1+7*j})=pass;`).join(' ')
+                const label=`path-${m}x${k}x${n}-${edits}`
+                yield [label+'-auto',setup,changes+' answer=A*B;']
+                yield [label+'-scan',setup,changes+' A(1:65)=A(1:65); answer=A*B;']
+                yield [label+'-full',setup,changes+' answer=A*B;',true]
+            }
+        }
+        return
+    }
     // Keep rectangular cases under the 50 million multiply-add limit.
     for (const n of [16, 32, 64, 96, 128, 192, 256, 384, 512, 1024]) {
         const k = n > 256 ? 64 : n
@@ -190,6 +205,7 @@ async function main() {
                 digest.update(frames[0])
             }
             results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
+            if (name.endsWith('-scan')) assert.equal(results.cases[name].digest,results.cases[name.replace('-scan','-auto')].digest)
             if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
             if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
         }

@@ -164,7 +164,7 @@ impl Columns {
 impl Matrix {
     // Locate and validate the changes before touching either cache.
     fn changed_columns(&self, old: &Self, b: &Self, out: &Self) -> Option<Columns> {
-        if self.rows < 64
+        if self.rows < 32
             || self.cols < 32
             || self.cols != b.rows
             || !b.rows.is_multiple_of(WIDTH)
@@ -289,11 +289,27 @@ impl Matrix {
             changes.scatter(out, &updates);
         }
         let packed = packed_right.as_mut().expect("successful row refresh");
-        for (&j, col) in changes.indices[..changes.count]
-            .iter()
-            .zip(panel.column_iter())
-        {
-            packed.column_mut(j).copy_from(&col);
+        if !right.patch_traced(old_right, packed) {
+            for (&j, col) in changes.indices[..changes.count]
+                .iter()
+                .zip(panel.column_iter())
+            {
+                packed.column_mut(j).copy_from(&col);
+            }
+        }
+        true
+    }
+
+    // Called after the complete edit set has passed the finite/real checks.
+    // The prepared matrix is an exact image of old, in the same column order.
+    fn patch_traced(&self, old: &Self, packed: &mut nalgebra::DMatrix<f64>) -> bool {
+        let Some(indices) = self.data.edits_since(&old.data) else {
+            return false;
+        };
+        let dst = packed.as_mut_slice();
+        for &i in indices {
+            let i = usize::from(i);
+            dst[i] = self.data[i].re;
         }
         true
     }
@@ -371,7 +387,7 @@ impl Matrix {
         packed: &mut Option<nalgebra::DMatrix<f64>>,
         prepared_left: Option<&mut nalgebra::DMatrix<f64>>,
     ) -> bool {
-        if self.rows < 64
+        if self.rows < 32
             || !self.rows.is_multiple_of(STRIP)
             || self.cols < 32
             || b.cols < 32
@@ -422,22 +438,28 @@ impl Matrix {
                     mask &= mask - 1;
                 }
             }
-            let mut values = Vec::with_capacity(panel * self.cols);
-            for col in self.data.chunks_exact(self.rows) {
-                values.extend(rows[..count].iter().map(|&i| col[i].re));
-                values.resize(values.len() + panel - count, 0.);
+            let mut values = vec![0.; panel * self.cols];
+            for (dst, col) in values
+                .chunks_exact_mut(panel)
+                .zip(self.data.chunks_exact(self.rows))
+            {
+                for (value, &i) in dst.iter_mut().zip(&rows[..count]) {
+                    *value = col[i].re;
+                }
             }
             let a = nalgebra::DMatrix::from_vec(panel, self.cols, values);
             // All rejection checks have passed. Reuse the gathered
             // coefficients in the next column calculation.
             if let Some(left) = prepared_left {
-                for (col, values) in left
-                    .as_mut_slice()
-                    .chunks_exact_mut(self.rows)
-                    .zip(a.as_slice().chunks_exact(panel))
-                {
-                    for (&row, &value) in rows[..count].iter().zip(values) {
-                        col[row] = value;
+                if !self.patch_traced(old, left) {
+                    for (col, values) in left
+                        .as_mut_slice()
+                        .chunks_exact_mut(self.rows)
+                        .zip(a.as_slice().chunks_exact(panel))
+                    {
+                        for (&row, &value) in rows[..count].iter().zip(values) {
+                            col[row] = value;
+                        }
                     }
                 }
             }
@@ -462,13 +484,15 @@ impl Matrix {
         }
         let a = nalgebra::DMatrix::from_vec(height, self.cols, values);
         if let Some(left) = prepared_left {
-            for (col, values) in left
-                .as_mut_slice()
-                .chunks_exact_mut(self.rows)
-                .zip(a.as_slice().chunks_exact(height))
-            {
-                for (&at, band) in bands[..used].iter().zip(values.as_chunks::<STRIP>().0) {
-                    col[at..at + STRIP].copy_from_slice(band);
+            if !self.patch_traced(old, left) {
+                for (col, values) in left
+                    .as_mut_slice()
+                    .chunks_exact_mut(self.rows)
+                    .zip(a.as_slice().chunks_exact(height))
+                {
+                    for (&at, band) in bands[..used].iter().zip(values.as_chunks::<STRIP>().0) {
+                        col[at..at + STRIP].copy_from_slice(band);
+                    }
                 }
             }
         }

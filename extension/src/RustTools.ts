@@ -1,3 +1,4 @@
+import {channel} from 'node:diagnostics_channel'
 import {measurementReceiver} from './SaveMeasurements'
 import {inspectLargeMat} from './LargeMat'
 import {handleMatImport,matImportControls} from './MatImport'
@@ -98,6 +99,9 @@ export async function readDiagram(engine:RustSession,uri:vscode.Uri,data:Uint8Ar
     return report
 }
 
+// Subscribe only during a benchmark. No source, variable, URI or output
+// content is ever sent on this in-process channel.
+const latency=channel('matlab-free.section')
 export class RustTools implements vscode.CustomReadonlyEditorProvider {
     readonly output = window.createOutputChannel('MATLAB · Rust')
     private engine = new RustSession(true)
@@ -136,7 +140,9 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
             const text=this.buffered
             this.buffered=''
             if(!text){this.timer=undefined;return}
+            const start=latency.hasSubscribers?performance.now():undefined
             this.output.append(text)
+            if(start!==undefined)latency.publish({drain:start,appended:performance.now(),length:text.length})
             this.timer=setTimeout(drain,first?8:24)
             first=false
         }
@@ -259,13 +265,18 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
 
     async run(source: string, uri?: vscode.Uri) {
+        const measured=latency.hasSubscribers
+        const enter=measured?performance.now():0
         this.reveal()
         try {
             const engine=this.engine
-            const result = await engine.project(source, projectResolver(uri),true)
+            const start=measured?performance.now():0
+            const result = await engine.project(source, {create:()=>projectResolver(uri)},true)
+            const ready=measured?performance.now():0
             if(this.disposed||engine!==this.engine)throw Error('Session fermée')
             const {report,packet}=isFigureFrame(result)?readFigures(result):{report:result,packet:undefined}
             this.present(report,uri,packet)
+            if(measured)latency.publish({enter,start,ready,present:performance.now(),buffered:!!this.buffered})
             return report
         } catch (e) {
             this.line((e as Error).message)

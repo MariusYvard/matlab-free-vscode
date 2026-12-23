@@ -1,6 +1,8 @@
 //! Private, local session format. The existing MAT export stays numeric.
 //! A mixed snapshot has an 8-byte magic, a u32 LE JSON length, a typed
 //! text map and, optionally, a canonical v1 MAT payload. Never execute source.
+mod objects;
+
 use super::{mat, summary, value, Result, Session, Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,6 +60,19 @@ impl Session {
         }
         if self.vars.values().all(|v| matches!(v, Data::Num(_))) {
             return self.checkpoint();
+        }
+        if self.vars.values().any(|v| {
+            matches!(
+                v,
+                Data::Object(..)
+                    | Data::Reference(..)
+                    | Data::Objects(..)
+                    | Data::Cells(..)
+                    | Data::Record(..)
+                    | Data::Records(..)
+            )
+        }) {
+            return objects::encode(self);
         }
         let mut numeric = Self::default();
         let mut text = BTreeMap::new();
@@ -118,7 +133,9 @@ impl Session {
         }
         let mut candidate = Self::default();
         let mut response = serde_json::json!({"entries":[]});
-        if let Some(raw) = bytes.strip_prefix(PREFIX) {
+        if let Some(raw) = bytes.strip_prefix(objects::PREFIX) {
+            candidate = objects::decode(raw)?;
+        } else if let Some(raw) = bytes.strip_prefix(PREFIX) {
             let n = u32::from_le_bytes(raw.get(..4)?.try_into().ok()?) as usize;
             if n > 512 * 1024 {
                 return None;

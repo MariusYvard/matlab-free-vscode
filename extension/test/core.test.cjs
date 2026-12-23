@@ -1853,11 +1853,11 @@ test('scope keys follow visible samples, stable ties and explicit interval bound
 test('0.63 • offline reference metadata stays tied to the reviewed parity scripts',()=>{
     const {referenceFor,exampleNames}=bundle('ReferenceExamples')
     const names=new Set()
-    for(const file of ['index062_cases.m','calcul062_cases.m','library063_cases.m']){
+    for(const file of ['index062_cases.m','calcul062_cases.m','library063_cases.m','library064_cases.m']){
         const code=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../test/parity',file),'utf8')
         for(const m of code.matchAll(/^(?:\w+|\[[\w,]+\])\s*=\s*(\w+)\(/gm))names.add(m[1])
     }
-    assert.equal(exampleNames.length,254)
+    assert.equal(exampleNames.length,258)
     for(const key of exampleNames){
         assert.ok(names.has(key),key)
         const {url,example}=referenceFor(key)

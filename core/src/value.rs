@@ -417,6 +417,7 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
 
 mod elementary;
 mod geometry;
+mod integrals;
 mod special;
 pub(crate) use geometry::geometry;
 
@@ -428,6 +429,9 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
+        ("betainc" | "gammainc" | "psi" | "besselj" | "besseli", _) => {
+            integrals::evaluate(name, args)
+        }
         ("pascal", 1 | 2) => special::pascal(args),
         ("hilb", 1) => {
             let n = count(0)?;

@@ -12,6 +12,10 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.64.0 · Reprise, fonctions spéciales et mesures
+
+Découvrez les [nouveautés et limites](docs/version-064.md), le [pont électrothermique et le filtre sur front](docs/simulation-064.md), les [graphes d’objets](docs/objets-064.md) et les [contrôles matriciels et FFT](docs/calcul-064.md).
+
 ## Version 0.63.0 · Mesures, polygones et simulation
 
 Exécutez un projet avec héritage de classes handle, analysez un polygone simple et comparez deux circuits de chauffage couplés. Dans le Scope, utilisez **N** et **P** pour parcourir les pics. Les longues sessions numériques disposent de points de reprise natifs.

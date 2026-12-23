@@ -1,6 +1,10 @@
 // Static metadata only. The commands in the parity suites are never evaluated on hover.
 // For project-based signal tests the second field is the signature, not the input arrays.
 const entries:Record<string,[string,string]>={
+    betainc:["matlab/ref/betainc.html", "betainc([0 0.1 0.5 0.9 1],2,5)"],
+    gammainc:["matlab/ref/gammainc.html", "gammainc([0 0.125 1 10 50],2.5)"],
+    psi:["matlab/ref/psi.html", "psi([0.125 1 3 10 100])"],
+    besseli:["matlab/ref/besseli.html", "besseli(0,[0 0.5 4 25])"],
     area:["matlab/ref/polyshape.area.html", "area(P)"],
     besselj:["matlab/ref/besselj.html", "besselj(1,2)"],
     bessely:["matlab/ref/bessely.html", "bessely(2,[0.25 0.5 1 9])"],

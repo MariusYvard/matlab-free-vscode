@@ -66,6 +66,49 @@ impl Default for Buffer {
     }
 }
 impl Buffer {
+    // Include 32-by-32 panels without introducing trace allocations for
+    // small odd-length FFT vectors. All product strips have eight rows.
+    fn traceable(len: usize) -> bool {
+        (2048..=65536).contains(&len) || (1024..2048).contains(&len) && len.is_multiple_of(8)
+    }
+
+    // Only the allocation is reused. Even a perfectly matching size is not
+    // evidence about the values. Copy every coefficient from the live input
+    // before the validated edit. Arc::make_mut dissociates any stale Weak
+    // pointers to the destination and leaves the source snapshot unchanged.
+    pub(crate) fn detach_cached(&mut self, slot: &mut Option<Self>, limit: usize, trace: bool) {
+        let Self::Dense(src) = self else {
+            return;
+        };
+        let n = src.values.len();
+        if n < 256 || src.values.capacity() > limit || Arc::strong_count(src) == 1 {
+            *slot = None;
+            return;
+        }
+        let Some(Self::Dense(mut dst)) = slot.replace(Self::Dense(src.clone())) else {
+            return;
+        };
+        if dst.values.len() != n || Arc::strong_count(&dst) != 1 {
+            return;
+        }
+        let data = Arc::make_mut(&mut dst);
+        data.values.copy_from_slice(&src.values);
+        data.complex = src.complex.clone();
+        if trace && Self::traceable(n) {
+            let edits = data.edits.get_or_insert_with(|| {
+                Box::new(Edits {
+                    source: Weak::new(),
+                    indices: [0; MAX_EDITS],
+                    count: 0,
+                })
+            });
+            edits.source = Arc::downgrade(src);
+            edits.count = 0;
+        } else {
+            data.edits = None;
+        }
+        *src = dst;
+    }
     pub(crate) fn shared(&self) -> bool {
         matches!(self, Self::Dense(values) if Arc::strong_count(values) > 1)
     }
@@ -176,8 +219,8 @@ impl Buffer {
             {
                 // Small vectors also benefit from retaining the real flag.
                 // Their products still use the ordinary equality check.
-                let source =
-                    (v.values.len() >= 2048 && Arc::strong_count(v) > 1).then(|| Arc::downgrade(v));
+                let source = (Self::traceable(v.values.len()) && Arc::strong_count(v) > 1)
+                    .then(|| Arc::downgrade(v));
                 let data = Arc::make_mut(v);
                 // A short real-to-real assignment preserves the previous
                 // classification used by workspace summaries. Removing a

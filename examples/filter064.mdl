@@ -1,0 +1,441 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Hit1"
+      Position [30, 25, 145, 73]
+      Time "0.04"
+      Before "0"
+      After "1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit2"
+      Position [30, 90, 145, 138]
+      Time "0.12"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit3"
+      Position [30, 155, 145, 203]
+      Time "0.19"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit4"
+      Position [30, 220, 145, 268]
+      Time "0.31"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit5"
+      Position [30, 285, 145, 333]
+      Time "0.5"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit6"
+      Position [30, 350, 145, 398]
+      Time "0.56"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit7"
+      Position [30, 415, 145, 463]
+      Time "0.73"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit8"
+      Position [30, 480, 145, 528]
+      Time "0.85"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit9"
+      Position [30, 545, 145, 593]
+      Time "1.02"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit10"
+      Position [30, 610, 145, 658]
+      Time "1.26"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit11"
+      Position [30, 675, 145, 723]
+      Time "1.39"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit12"
+      Position [30, 740, 145, 788]
+      Time "1.52"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit13"
+      Position [30, 805, 145, 853]
+      Time "1.81"
+      Before "0"
+      After "2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "Hit14"
+      Position [30, 870, 145, 918]
+      Time "1.94"
+      Before "0"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Sum
+      Name "Schedule"
+      Position [225, 30, 270, 910]
+      Inputs "14"
+      IconShape "rectangular"
+    }
+    Block {
+      BlockType Step
+      Name "Signal"
+      Position [355, 60, 470, 112]
+      Time "0.28"
+      Before "-0.5"
+      After "1.75"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "ResetA"
+      Position [355, 162, 470, 214]
+      Time "0.65"
+      Before "0"
+      After "1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "ResetB"
+      Position [355, 264, 470, 316]
+      Time "1.07"
+      Before "0"
+      After "-1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "ResetC"
+      Position [355, 366, 470, 418]
+      Time "1.45"
+      Before "0"
+      After "1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "StateA"
+      Position [355, 468, 470, 520]
+      Time "0.6"
+      Before "1"
+      After "-2"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "StateB"
+      Position [355, 570, 470, 622]
+      Time "1.38"
+      Before "0"
+      After "2.75"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Sum
+      Name "Restart"
+      Position [550, 175, 600, 390]
+      Inputs "3"
+      IconShape "rectangular"
+    }
+    Block {
+      BlockType Sum
+      Name "State"
+      Position [550, 460, 600, 620]
+      Inputs "2"
+      IconShape "rectangular"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Burst"
+      Position [740, 230, 940, 500]
+      System {
+        Block {
+          BlockType Inport
+          Name "Input"
+          Position [50, 70, 100, 105]
+          Port "1"
+        }
+        Block {
+          BlockType Inport
+          Name "Reset"
+          Position [50, 150, 100, 185]
+          Port "2"
+        }
+        Block {
+          BlockType Inport
+          Name "Initial"
+          Position [50, 230, 100, 265]
+          Port "3"
+        }
+        Block {
+          BlockType TriggerPort
+          Name "Edge"
+          TriggerType "either"
+          Position [225, 15, 290, 45]
+        }
+        Block {
+          BlockType DiscreteFilter
+          Name "Recursive"
+          Position [215, 85, 380, 260]
+          FilterStructure "Direct form II"
+          Numerator "[0.5 0.25]"
+          Denominator "[1 -0.5]"
+          SampleTime "-1"
+          ExternalReset "Rising"
+          InitialStatesSource "Input port"
+        }
+        Block {
+          BlockType Outport
+          Name "Output"
+          Position [485, 130, 535, 165]
+          InitialOutput "0"
+          OutputWhenDisabled "held"
+        }
+        Line {
+          SrcBlock "Input"
+          SrcPort 1
+          DstBlock "Recursive"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "Reset"
+          SrcPort 1
+          DstBlock "Recursive"
+          DstPort 2
+        }
+        Line {
+          SrcBlock "Initial"
+          SrcPort 1
+          DstBlock "Recursive"
+          DstPort 3
+        }
+        Line {
+          SrcBlock "Recursive"
+          SrcPort 1
+          DstBlock "Output"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Outport
+      Name "Filtered"
+      Position [1030, 320, 1130, 360]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Strobe"
+      Position [1030, 735, 1130, 775]
+      Port "2"
+    }
+    Line {
+      SrcBlock "Hit1"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Hit2"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Hit3"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Hit4"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 4
+    }
+    Line {
+      SrcBlock "Hit5"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 5
+    }
+    Line {
+      SrcBlock "Hit6"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 6
+    }
+    Line {
+      SrcBlock "Hit7"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 7
+    }
+    Line {
+      SrcBlock "Hit8"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 8
+    }
+    Line {
+      SrcBlock "Hit9"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 9
+    }
+    Line {
+      SrcBlock "Hit10"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 10
+    }
+    Line {
+      SrcBlock "Hit11"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 11
+    }
+    Line {
+      SrcBlock "Hit12"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 12
+    }
+    Line {
+      SrcBlock "Hit13"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 13
+    }
+    Line {
+      SrcBlock "Hit14"
+      SrcPort 1
+      DstBlock "Schedule"
+      DstPort 14
+    }
+    Line {
+      SrcBlock "ResetA"
+      SrcPort 1
+      DstBlock "Restart"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "ResetB"
+      SrcPort 1
+      DstBlock "Restart"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "ResetC"
+      SrcPort 1
+      DstBlock "Restart"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "StateA"
+      SrcPort 1
+      DstBlock "State"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "StateB"
+      SrcPort 1
+      DstBlock "State"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Signal"
+      SrcPort 1
+      DstBlock "Burst"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Restart"
+      SrcPort 1
+      DstBlock "Burst"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "State"
+      SrcPort 1
+      DstBlock "Burst"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Schedule"
+      SrcPort 1
+      DstBlock "Burst"
+      DstPort "trigger"
+    }
+    Line {
+      SrcBlock "Burst"
+      SrcPort 1
+      DstBlock "Filtered"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Schedule"
+      SrcPort 1
+      DstBlock "Strobe"
+      DstPort 1
+    }
+  }
+}

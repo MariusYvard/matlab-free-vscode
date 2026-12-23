@@ -116,7 +116,7 @@ function interactive(p:Chart,refs?:unknown[]) {
         return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
     })
     return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point." data-plot="${bind(p,refs)}"></canvas>
-    <div class="probe" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
+    <div class="probe" role="status" aria-atomic="true" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
 function grid(p:Chart) {
     const rows=p.rows!,cols=p.cols!,z=p.z!
@@ -431,10 +431,11 @@ export function diagrams(systems:System[],editing=false) {
     </div>
     <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
     <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
-    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
-    <div class="readings" role="status" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
-    <p id="scope-help">Cliquez pour fixer le curseur · M pour mesurer · N et P pour les pics · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
+    <div class="readings" role="status" aria-live="polite" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
+    <span id="scope-repeat" role="status" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
+    <p id="scope-help">R pour relire les valeurs · Cliquez pour fixer le curseur · M pour mesurer · N et P pour les pics · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
     ${systems.map((s,i)=>systemGraph(s,i,systems)).join('')}</main>`
 }

@@ -8,7 +8,7 @@ const assert=require('node:assert/strict')
 const [engine,...roots]=process.argv.slice(2)
 assert.ok(['native','wasm'].includes(engine)&&roots.length===2)
 const versions=roots.map(r=>require(resolve(r,'extension/package.json')).version)
-assert.deepEqual(versions,versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:['0.62.0','0.63.0'])
+assert.deepEqual(versions,versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:versions[0]==='0.62.0'?['0.62.0','0.63.0']:['0.63.0','0.64.0'])
 const report={engine,versions,cpu:os.cpus()[0].model,os:os.platform(),arch:os.arch(),
     node:process.version,memory:os.totalmem(),cases:{}}
 const script=key=>readFileSync(resolve(__dirname,key+'.m'),'utf8')

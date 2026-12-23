@@ -195,6 +195,15 @@ impl Op {
         if args.len() != arity {
             return Err(format!("{name} attend {arity} argument(s)"));
         }
+        if !matches!(self, Self::Operator(_)) && args.iter().any(|v| matches!(v, Data::Empty)) {
+            if args.iter().all(|v| {
+                matches!(v, Data::Empty)
+                    || matches!(v,Data::Num(m) if !m.logical && m.data.len()==1)
+            }) {
+                return Ok(Data::Empty);
+            }
+            return Err("Même forme ou expansion scalaire attendue".into());
+        }
         let first = args.remove(0);
         if let Self::Operator(op) = self {
             return first.binary(op, args.remove(0));

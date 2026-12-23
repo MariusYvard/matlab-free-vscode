@@ -28,7 +28,7 @@ fn stirling(x: f64) -> f64 {
             + t * (1.0 / 1260.0 + t * (-1.0 / 1680.0 + t * (1.0 / 1188.0 - t * 691.0 / 360360.0)))))
         / x
 }
-fn betaln(x: f64, y: f64) -> Result<f64> {
+pub(super) fn betaln(x: f64, y: f64) -> Result<f64> {
     if x.is_nan() || y.is_nan() {
         return Ok(f64::NAN);
     }
@@ -73,18 +73,21 @@ pub(super) fn operation(name: &str) -> Option<Op> {
         "erfcx" => Real(erfcx),
         "beta" => Binary(|x, y| Ok(betaln(x, y)?.exp())),
         "betaln" => Binary(betaln),
-        "besselj" => Binary(|n, x| bessel(n, x, false)),
         "bessely" => Binary(|n, x| bessel(n, x, true)),
         _ => return None,
     })
 }
 
 pub(super) fn pascal(args: Vec<Data>) -> Result<Data> {
-    let n = crate::matrix::count(args[0].clone().number()?)?;
+    let order = args[0].clone().number()?;
     let triangular = args.len() == 2;
     if triangular && args[1].clone().number()? != 1.0 {
         return Err("Formes pascal(n) et pascal(n,1) attendues".into());
     }
+    if order == 0.0 {
+        return Ok(Data::Empty);
+    }
+    let n = crate::matrix::count(order)?;
     let mut m = Matrix::new(n, n, |_, _| 0.0)?;
     for j in 0..n {
         for i in 0..n {

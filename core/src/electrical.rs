@@ -346,7 +346,9 @@ fn simulate_inner(
 ) -> Result<Value> {
     let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
     let links = sys["links"].as_array().ok_or("Connexions absentes")?;
-    if raw.len() > 80 || links.len() > 256 {
+    let electrothermal = raw.iter().any(|b| kind(b) == "Electrical Reference")
+        && raw.iter().any(|b| kind(b) == "Thermal Reference");
+    if raw.len() > (if electrothermal { 128 } else { 80 }) || links.len() > 256 {
         return Err("Réseau physique trop grand".into());
     }
     let pins = ports(sys)?;
@@ -375,9 +377,7 @@ fn simulate_inner(
         return Err("Bilan électrique limité aux réseaux RLC linéaires".into());
     }
     let audit = observation == Observation::RotationBalance || electrical_balance;
-    if raw.iter().any(|b| kind(b) == "Electrical Reference")
-        && raw.iter().any(|b| kind(b) == "Thermal Reference")
-    {
+    if electrothermal {
         return joule::simulate(sys, time, &pins);
     }
     if raw.iter().any(|b| kind(b) == "BLDC") {

@@ -38,6 +38,51 @@ function load(file){
     new Function('module','require','__dirname',code)(mod,key=>key==='vscode'?host:require(key),path.resolve(out))
     return mod.exports
 }
+async function checkpoint064(session,projectResolver,mode){
+    root=new Uri(path.resolve(__dirname,'../../examples/project062'))
+    const file=Uri.joinPath(root,'main062.m')
+    const run=source=>session.project(source,projectResolver(file))
+    await run('h=lab062.Counter062(5);peer=lab062.Counter062(7);dead=lab062.Counter062(1);alias=h;h.Peer=peer;peer.Peer=h;allRefs=[alias peer dead];delete(dead);v=lab062.Sample062(3);samples=[v v];samples(2).Value=4;')
+    // Resolve the class once for the long run. Every operation still executes
+    // a distinct method call and its setter with the real project file.
+    const source=await projectResolver(file).scoped('lab062.Counter062')
+    assert.equal(source.key,'lab062.Counter062')
+    const files={[source.key]:source.body}
+    const writes=1100
+    for(let i=1;i<=writes;i++){
+        const report=await session.call('project',JSON.stringify(['alias.add('+i+');',files]))
+        assert.equal(report.missing,undefined)
+    }
+    const expected=5+writes*(writes+1)/2
+    assert.equal(session.history[0].operation,'restoreCheckpoint')
+    assert.equal(Buffer.from(session.history[0].data).subarray(0,8).toString(),'MFVS0003')
+    assert.ok(session.history.length<128)
+    if(mode!=='auto')assert.equal((await session.runtime()).engine,mode)
+    const snapshot=async()=>Buffer.from(await session.call('save','checkpoint-v2'))
+    const before=await snapshot()
+    assert.equal(before.subarray(0,8).toString(),'MFVS0003')
+    await assert.rejects(run('alias.add(1);peer.Amount=-1;'))
+    await assert.rejects(run('delete(h);assert(false);'))
+    assert.deepEqual(await snapshot(),before)
+    await session.worker.terminate()
+    assert.deepEqual(await snapshot(),before)
+    assert.equal((await run('disp([peer.Peer.Amount allRefs(1).Amount isvalid(allRefs) samples.Value]);')).text,
+        [expected,expected,1,1,0,3,4].join('\t')+'\n')
+    await run('alias.add(2);fresh=lab062.Counter062(3);samples(2).Value=11;')
+    await session.worker.terminate()
+    assert.equal((await run('disp([h.Amount isvalid(dead) fresh~=dead v.Value samples.Value]);')).text,
+        [expected+2,0,1,3,3,11].join('\t')+'\n')
+    // Also cover the explicit session command path and an invalid frame.
+    await session.call('run','clear;')
+    await assert.rejects(session.call('restoreCheckpoint',before.subarray(0,before.length-1)),/MFV_INVALID_CHECKPOINT/)
+    await session.call('restoreCheckpoint',before)
+    await assert.rejects(run('disp(alias.Raw);'),/Accès interdit/)
+    assert.equal((await run('result064=[h.Amount isvalid(dead) samples.Value];disp(result064);')).text,
+        [expected,0,3,4].join('\t')+'\n')
+    await run('clear h peer dead alias allRefs v samples')
+    if(dest&&dest!=='-')await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
+    console.log('Restored project062 through',writes,'distinct handle writes and two worker restarts')
+}
 async function main(){
     const {projectResolver}=load('RustTools')
     const {RustSession}=load('RustSession')
@@ -46,7 +91,8 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
-        for(const v of ['062','063'].includes(version)?[version]:['059','060','061']){
+        if(version==='064')await checkpoint064(session,projectResolver,mode)
+        for(const v of version==='064'?[]:['062','063'].includes(version)?[version]:['059','060','061']){
             root=new Uri(path.resolve(__dirname,'../../examples/project'+v))
             folders=v==='060'?JSON.parse(await fs.readFile(path.join(root.fsPath,'project060.code-workspace'),'utf8')).settings['matlabFree.sourceFolders']:[]
             const file=Uri.joinPath(root,'main'+v+'.m')

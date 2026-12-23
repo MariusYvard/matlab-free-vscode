@@ -122,6 +122,7 @@ impl Node {
         }
     }
 }
+#[derive(Clone, Copy)]
 enum Quantity {
     Temperature(Node, Node),
     Current(usize, f64),
@@ -221,7 +222,7 @@ impl Probes {
         sys: &Value,
         pins: &Pins,
         nodes: Nodes<'_>,
-        mut series: BTreeMap<String, (String, String, f64)>,
+        series: BTreeMap<String, (String, String, f64)>,
         graph: &Graph<'_>,
     ) -> Result<Self> {
         let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
@@ -253,11 +254,10 @@ impl Probes {
                 }
                 "PS-Simulink Converter" => {
                     let signal = pin(pins, id, "lconn:1")?;
-                    if pins.values().filter(|&&net| net == signal).count() != 2
-                        || converters.insert(signal, (id, b)).is_some()
-                    {
-                        return Err("Connexion de mesure physique ambiguë".into());
-                    }
+                    converters
+                        .entry(signal)
+                        .or_insert_with(Vec::new)
+                        .push((id, b));
                     terminals += 1;
                 }
                 "Scope" | "Outport" => {
@@ -279,8 +279,8 @@ impl Probes {
                         .unwrap_or("1")
                         .parse::<usize>()
                         .map_err(|_| "Nombre de voies invalide")?;
-                    if !(1..=16).contains(&count) || (out && count != 1) {
-                        return Err("Une à seize voies de mesure attendues".into());
+                    if !(1..=32).contains(&count) || (out && count != 1) {
+                        return Err("Une à trente-deux voies de mesure attendues".into());
                     }
                     for port in 1..=count {
                         sinks.insert(
@@ -305,92 +305,100 @@ impl Probes {
             }
             let id = b["id"].as_str().ok_or("Identifiant de sonde absent")?;
             let signal = pin(pins, id, "rconn:1")?;
-            let (converter, c) = converters
+            let receivers = converters
                 .remove(&signal)
                 .ok_or("Convertisseur de mesure absent")?;
-            let output = endpoint(converter, "out:1");
-            let mut wired = links
-                .iter()
-                .filter(|l| l["physical"] != true && l["from"] == output);
-            let dst = wired
-                .next()
-                .and_then(|l| l["to"].as_str())
-                .ok_or("Signal de mesure non relié")?;
-            if wired.next().is_some() {
-                return Err("Une sortie par convertisseur de mesure attendue".into());
+            // Physical signals can fan out to converters with independent
+            // units. Each net must still have exactly one sensor driving it.
+            if pins.values().filter(|&&net| net == signal).count() != receivers.len() + 1 {
+                return Err("Connexion de mesure physique ambiguë".into());
             }
-            let (order, port, scope) = sinks
-                .remove(dst)
-                .ok_or("Sortie de mesure absente ou déjà utilisée")?;
-            let p = &c["params"];
-            let unit = p["Unit"].as_str().unwrap_or("inherit");
             let absolute = typ == "Temperature Sensor" && absolute_sensor(b)?;
-            if typ != "Temperature Sensor" && p["AffineConversion"] == "on" {
-                return Err("Conversion affine réservée aux températures".into());
-            }
-            let (quantity, unit, divisor, offset) = if typ == "Temperature Sensor" {
-                let a = node(pin(pins, id, "lconn:1")?)?;
-                let b = if absolute {
-                    Node::Zero
-                } else {
-                    node(pin(pins, id, "rconn:2")?)?
-                };
-                let (u, d, o) = match unit {
-                    "inherit" | "K" => ("K", 1., 0.),
-                    "degC" | "degF" if b != Node::Zero || p["AffineConversion"] == "on" => {
-                        thermal::reading(p, b == Node::Zero)?
-                    }
-                    _ => return Err("Conversion de température incompatible".into()),
-                };
-                (Quantity::Temperature(a, b), u, d, o)
-            } else if typ == "Voltage Sensor" {
-                let terminal = |port| nodes.circuit.terminal(pin(pins, id, port)?);
-                let (u, d) = super::super::converter_unit(p, false)?;
-                (
-                    Quantity::Voltage(terminal("lconn:1")?, terminal("rconn:2")?),
-                    u,
-                    d,
-                    0.,
-                )
-            } else {
-                let (element, side, sign) = series.remove(id).ok_or("Sonde série absente")?;
-                if typ == "Current Sensor" {
-                    let (u, d) = super::super::converter_unit(p, true)?;
+            terminals += if absolute { 2 } else { 3 };
+            for (converter, c) in receivers {
+                let p = &c["params"];
+                let unit = p["Unit"].as_str().unwrap_or("inherit");
+                if typ != "Temperature Sensor" && p["AffineConversion"] == "on" {
+                    return Err("Conversion affine réservée aux températures".into());
+                }
+                let (quantity, unit, divisor, offset) = if typ == "Temperature Sensor" {
+                    let a = node(pin(pins, id, "lconn:1")?)?;
+                    let b = if absolute {
+                        Node::Zero
+                    } else {
+                        node(pin(pins, id, "rconn:2")?)?
+                    };
+                    let (u, d, o) = match unit {
+                        "inherit" | "K" => ("K", 1., 0.),
+                        "degC" | "degF" if b != Node::Zero || p["AffineConversion"] == "on" => {
+                            thermal::reading(p, b == Node::Zero)?
+                        }
+                        _ => return Err("Conversion de température incompatible".into()),
+                    };
+                    (Quantity::Temperature(a, b), u, d, o)
+                } else if typ == "Voltage Sensor" {
+                    let terminal = |port| nodes.circuit.terminal(pin(pins, id, port)?);
+                    let (u, d) = super::super::converter_unit(p, false)?;
                     (
-                        Quantity::Current(
-                            nodes.circuit.branch(&element)?,
-                            if side == "lconn:1" { sign } else { -sign },
-                        ),
+                        Quantity::Voltage(terminal("lconn:1")?, terminal("rconn:2")?),
                         u,
                         d,
                         0.,
                     )
                 } else {
-                    let branch = graph.branch(&element)?;
-                    let sign = if side == "lconn:1" { sign } else { -sign };
-                    let (u, d) = match unit {
-                        "inherit" | "W" => ("W", 1.),
-                        "mW" => ("mW", 1e-3),
-                        "kW" => ("kW", 1e3),
-                        _ => return Err("Flux thermique attendu en W, mW ou kW".into()),
-                    };
-                    (Quantity::Heat(branch, sign), u, d, 0.)
+                    let (element, side, sign) =
+                        series.get(id).cloned().ok_or("Sonde série absente")?;
+                    if typ == "Current Sensor" {
+                        let (u, d) = super::super::converter_unit(p, true)?;
+                        (
+                            Quantity::Current(
+                                nodes.circuit.branch(&element)?,
+                                if side == "lconn:1" { sign } else { -sign },
+                            ),
+                            u,
+                            d,
+                            0.,
+                        )
+                    } else {
+                        let branch = graph.branch(&element)?;
+                        let sign = if side == "lconn:1" { sign } else { -sign };
+                        let (u, d) = match unit {
+                            "inherit" | "W" => ("W", 1.),
+                            "mW" => ("mW", 1e-3),
+                            "kW" => ("kW", 1e3),
+                            _ => return Err("Flux thermique attendu en W, mW ou kW".into()),
+                        };
+                        (Quantity::Heat(branch, sign), u, d, 0.)
+                    }
+                };
+                let output = endpoint(converter, "out:1");
+                let mut wired = links
+                    .iter()
+                    .filter(|l| l["physical"] != true && l["from"] == output)
+                    .peekable();
+                if wired.peek().is_none() {
+                    return Err("Signal de mesure non relié".into());
                 }
-            };
-            terminals += if absolute { 2 } else { 3 };
-            channels.push(Probe {
-                name: b["name"].as_str().unwrap_or(id).to_owned(),
-                scope: scope.to_owned(),
-                port,
-                order,
-                quantity,
-                unit: unit.to_owned(),
-                divisor,
-                offset,
-                values: Vec::new(),
-            });
+                for link in wired {
+                    let dst = link["to"].as_str().ok_or("Sortie de mesure manquante")?;
+                    let (order, port, scope) = sinks
+                        .remove(dst)
+                        .ok_or("Sortie de mesure absente ou déjà utilisée")?;
+                    channels.push(Probe {
+                        name: b["name"].as_str().unwrap_or(id).to_owned(),
+                        scope: scope.to_owned(),
+                        port,
+                        order,
+                        quantity,
+                        unit: unit.to_owned(),
+                        divisor,
+                        offset,
+                        values: Vec::new(),
+                    });
+                }
+            }
         }
-        if !converters.is_empty() || !sinks.is_empty() || !(1..=16).contains(&channels.len()) {
+        if !converters.is_empty() || !sinks.is_empty() || !(1..=32).contains(&channels.len()) {
             return Err("Relier chaque capteur à un convertisseur et une sortie".into());
         }
         channels.sort_by_key(|c| (c.order, c.port));

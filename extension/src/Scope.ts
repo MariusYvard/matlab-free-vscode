@@ -30,7 +30,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         measure.setAttribute('aria-pressed',String(active))
         pin.hidden=!active
         help.textContent=active
-            ? 'Clic ou flèches ← → pour B · Avec Maj pour A · Écarts B − A · Échap pour quitter'
+            ? 'Clic ou flèches ← → pour B · Avec Maj pour A · R pour relire · Écarts B − A · Échap pour quitter'
             : normalHelp
     }
     measure.onclick=()=>{
@@ -348,7 +348,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
                 const diff=document.createElement('b')
                 diff.className='difference'
                 diff.textContent='Δy = '+precise(end-start)
-                readout.append(diff)
+                readout.append(document.createTextNode(' '),diff)
             }
             if(delta)readout.prepend('Δ ')
             if(overlay){
@@ -442,9 +442,20 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         drag=undefined;draw()
     }
     canvas.onpointercancel=()=>{drag=undefined;draw()}
+    let repeats=0
     canvas.onkeydown=e=>{
         if(!result||e.ctrlKey||e.altKey||e.metaKey)return
         const key=e.key.toLowerCase()
+        if(key==='r'){
+            e.preventDefault()
+            if(!e.repeat){
+                const values=Array.from(byId('samples').children,node=>node.textContent).join('. ')
+                const text=byId('time').textContent+'. '+values
+                byId('scope-repeat').textContent=(++repeats%2?'Mesure. ':'Lecture. ')+text
+                    .replace(/Δt =/g,'écart de temps').replace(/Δy =/g,'écart de valeur')
+            }
+            return
+        }
         if(key==='home'||key==='0')fit()
         else if(key==='m'||(key==='escape'&&anchor!==undefined)){
             if(!e.repeat)measure.click()

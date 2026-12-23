@@ -821,6 +821,7 @@ impl Network {
         for &i in &self.order {
             let Block { op, inputs, .. } = &self.blocks[i];
             let mut x = x;
+            let mut restarting = false;
             if let Some(c) = &mut self.conditional {
                 if tick.is_none() && c.owner[i].is_some() {
                     v[i] = c.held[i];
@@ -844,6 +845,7 @@ impl Network {
                         continue;
                     }
                     if restart {
+                        restarting = true;
                         x = &c.initial_state;
                     }
                 }
@@ -925,7 +927,7 @@ impl Network {
                 Op::Machine(m) => m.output(v[inputs[0]], tick),
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
-                Op::Filter(f) => f.output(inputs, v, x, tick),
+                Op::Filter(f) => f.output(inputs, v, x, tick, restarting),
                 Op::Delay(q) => q.front().copied().unwrap_or_else(|| v[inputs[0]]),
                 Op::DigitalClock(stride, held) => {
                     if tick.is_some_and(|k| k % stride == 0) {
@@ -1023,6 +1025,9 @@ impl Network {
                     c.held[i] = self.values[i];
                     let gate = c.gates[k].as_ref().unwrap();
                     if gate.restarting {
+                        if let Op::Filter(ref mut f) = b.op {
+                            f.restart(x);
+                        }
                         if let Op::Dynamic { start, ref sys, .. } = b.op {
                             let range = start..start + sys.order();
                             x[range.clone()].copy_from_slice(&c.initial_state[range]);

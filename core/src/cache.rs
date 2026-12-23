@@ -3,7 +3,7 @@
 //! or bindings.
 use crate::{
     linalg::SpectrumCache,
-    matrix::Matrix,
+    matrix::{Buffer, Matrix},
     value::{self, Data},
     Result,
 };
@@ -16,6 +16,10 @@ pub(crate) struct Cache {
     // edits on large inputs stream A instead. Both live with dense.
     packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
+    // COW storage for the previous left operand (or FFT input), right
+    // operand and product. Limits sum to 65536 complex coefficients.
+    retired_inputs: [Option<Buffer>; 2],
+    retired_product: Option<Buffer>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
@@ -65,7 +69,39 @@ fn same(a: &Matrix, b: &Matrix) -> bool {
 }
 
 impl Cache {
+    // Called after expression evaluation and index validation, only for
+    // a single numeric cell. Ordinary variables keep their normal COW path.
+    pub(crate) fn prepare_scalar_edit(&mut self, target: &mut Matrix) {
+        if !target.data.shared() || !(256..=32768).contains(&target.data.len()) {
+            return;
+        }
+        let is_target = |m: &Matrix| std::ptr::eq(m.data.as_slice(), target.data.as_slice());
+        let slot = if matches!(&self.fft,Some((_,m,_)) if is_target(m)) {
+            0
+        } else if let Some((kind, a, b, _)) = &self.dense {
+            if kind != "*" {
+                return;
+            }
+            if is_target(a) {
+                0
+            } else if is_target(b) {
+                1
+            } else {
+                return;
+            }
+        } else {
+            return;
+        };
+        target.data.detach_cached(
+            &mut self.retired_inputs[slot],
+            if slot == 0 { 32768 } else { 16384 },
+            true,
+        );
+    }
+
     fn release_dense(&mut self) {
+        self.retired_product = None;
+        self.retired_inputs = [None, None];
         self.packed_left = None;
         self.packed_right = None;
         self.dense = None;
@@ -201,6 +237,11 @@ impl Cache {
                                 return Ok(result.clone());
                             }
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
+                                previous.data.detach_cached(
+                                    &mut self.retired_product,
+                                    16384,
+                                    false,
+                                );
                                 if x.refresh_product(left, y, previous, &mut self.packed_right) {
                                     *left = x.clone();
                                     self.packed_left = None;
@@ -209,6 +250,11 @@ impl Cache {
                             }
                         } else if kind == "*" && op == "*" {
                             if let Data::Num(previous) = &mut *result {
+                                previous.data.detach_cached(
+                                    &mut self.retired_product,
+                                    16384,
+                                    false,
+                                );
                                 if same(x, left) {
                                     if x.refresh_columns(right, y, previous, &mut self.packed_left)
                                     {
@@ -330,6 +376,9 @@ impl Cache {
         value::call(name, args)
     }
 }
+
+#[cfg(test)]
+mod recycle064;
 
 #[cfg(test)]
 mod tests {

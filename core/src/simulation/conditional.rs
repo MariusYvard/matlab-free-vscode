@@ -117,8 +117,10 @@ impl Controls {
                 return Err("Commande invalide".into());
             }
             match blocks[i].op {
+                Op::Filter(ref f) if f.stride == 1 => {}
                 Op::Dynamic { stride: 1, .. }
                 | Op::Gain(_)
+                | Op::Vector(_)
                 | Op::Constant(_)
                 | Op::Sum(_)
                 | Op::Saturate(..)

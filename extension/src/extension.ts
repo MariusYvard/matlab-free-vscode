@@ -173,7 +173,7 @@ export async function activate(context: vscode.ExtensionContext) {
                 if(action==='checkpoint'){
                     const bytes=await rust.snapshot()
                     if(bytes.length<12||bytes.length>2097152)
-                        throw Error(tr('Save 1–128 numeric or text variables within the session limits.','Enregistrez 1 à 128 variables numériques ou textuelles dans les limites de session.'))
+                        throw Error(tr('Save 1–128 supported variables, including project objects, within the session limits.','Enregistrez de 1 à 128 variables prises en charge, objets du projet compris, dans les limites de session.'))
                     await fs.mkdir(dir.fsPath,{recursive:true})
                     const tmp=target+'.'+randomUUID()
                     try{

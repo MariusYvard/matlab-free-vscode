@@ -63,7 +63,7 @@ pub(crate) fn geometry(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<
     Ok(outputs)
 }
 
-// A single simple boundary. Check crossings before computing moments.
+// One or more non-touching boundaries, separated by paired NaNs.
 // Translate the origin to the first point to avoid cancellation on offset meshes.
 type Point = (f64, f64);
 fn sub(a: Point, b: Point) -> Point {
@@ -87,7 +87,7 @@ fn intersects(a: Point, b: Point, c: Point, d: Point) -> bool {
         || ((r > 0.0 && s < 0.0 || r < 0.0 && s > 0.0)
             && (t > 0.0 && u < 0.0 || t < 0.0 && u > 0.0))
 }
-fn coords(args: &[V]) -> Result<(Vec<Point>, usize)> {
+fn coords(args: &[V], separators: bool) -> Result<(Vec<Point>, usize)> {
     let (points, rows): (Vec<Point>, _) = match args {
         [V::Num(m)] if m.cols == 2 && !m.complex() => (
             (0..m.rows)
@@ -116,10 +116,10 @@ fn coords(args: &[V]) -> Result<(Vec<Point>, usize)> {
     if rows == 0 || points.is_empty() {
         return Err("Coordonnées non vides attendues".into());
     }
-    if points
-        .iter()
-        .any(|(x, y)| !x.is_finite() || !y.is_finite() || x.abs() > 1e90 || y.abs() > 1e90)
-    {
+    if points.iter().any(|(x, y)| {
+        !(separators && x.is_nan() && y.is_nan())
+            && (!x.is_finite() || !y.is_finite() || x.abs() > 1e90 || y.abs() > 1e90)
+    }) {
         return Err("Coordonnées finies de module ≤ 1e90 attendues".into());
     }
     Ok((points, rows))
@@ -131,8 +131,7 @@ struct Ring {
     center: Point,
 }
 impl Ring {
-    fn new(args: &[V]) -> Result<Self> {
-        let (mut p, _) = coords(args)?;
+    fn new(mut p: Vec<Point>) -> Result<Self> {
         if p.len() > 1 && p.first() == p.last() {
             p.pop();
         }
@@ -175,23 +174,6 @@ impl Ring {
             center,
         })
     }
-    fn vertices(&self) -> Result<V> {
-        Ok(V::Num(Matrix::new(self.p.len(), 2, |i, j| {
-            if j == 0 {
-                self.p[i].0
-            } else {
-                self.p[i].1
-            }
-        })?))
-    }
-    fn object(&self) -> Result<V> {
-        let fields = [
-            ("Vertices".into(), self.vertices()?),
-            ("NumRegions".into(), V::scalar(1.0)),
-            ("NumHoles".into(), V::scalar(0.0)),
-        ];
-        Ok(V::Object("polyshape".into(), fields.into(), false))
-    }
     fn locate(&self, p: Point) -> (bool, bool) {
         let mut inside = false;
         for (i, &a) in self.p.iter().enumerate() {
@@ -207,13 +189,121 @@ impl Ring {
         (inside, false)
     }
 }
+struct Shape {
+    rings: Vec<Ring>,
+    holes: usize,
+    area: f64,
+    length: f64,
+    center: Point,
+}
+impl Shape {
+    fn new(args: &[V]) -> Result<Self> {
+        let (points, _) = coords(args, true)?;
+        if points.len() > 2048 {
+            return Err("Trop de sommets".into());
+        }
+        let mut rings = points
+            .split(|p| p.0.is_nan())
+            .map(|pts| Ring::new(pts.to_vec()))
+            .collect::<Result<Vec<_>>>()?;
+        let origin = rings[0].center;
+        let (mut holes, mut area, mut length, mut cx, mut cy) = (0, 0.0, 0.0, 0.0, 0.0);
+        for i in 0..rings.len() {
+            let r = &rings[i];
+            let mut hole = false;
+            for (j, other) in rings.iter().enumerate() {
+                if j == i {
+                    continue;
+                }
+                if j < i {
+                    for (k, &a) in r.p.iter().enumerate() {
+                        let b = r.p[(k + 1) % r.p.len()];
+                        if other
+                            .p
+                            .iter()
+                            .enumerate()
+                            .any(|(l, &c)| intersects(a, b, c, other.p[(l + 1) % other.p.len()]))
+                        {
+                            return Err("Contours en contact ou en intersection".into());
+                        }
+                    }
+                }
+                hole ^= other.locate(r.p[0]).0;
+            }
+            let w = if hole { -r.area } else { r.area };
+            area += w;
+            length += r.length;
+            cx += w * (r.center.0 - origin.0);
+            cy += w * (r.center.1 - origin.1);
+            if hole {
+                rings[i].p[1..].reverse();
+                holes += 1;
+            }
+        }
+        if area <= 0.0 {
+            return Err("Aire non représentable".into());
+        }
+        Ok(Self {
+            rings,
+            area,
+            length,
+            holes,
+            center: (origin.0 + cx / area, origin.1 + cy / area),
+        })
+    }
+    fn points(&self, closed: bool) -> Vec<Point> {
+        let mut v = vec![];
+        for r in &self.rings {
+            if !v.is_empty() {
+                v.push((f64::NAN, f64::NAN))
+            }
+            v.extend_from_slice(&r.p);
+            if closed {
+                v.push(r.p[0])
+            }
+        }
+        v
+    }
+    fn vertices(&self) -> Result<V> {
+        let v = self.points(false);
+        Ok(V::Num(Matrix::new(v.len(), 2, |i, j| {
+            if j == 0 {
+                v[i].0
+            } else {
+                v[i].1
+            }
+        })?))
+    }
+    fn object(&self) -> Result<V> {
+        let fields = [
+            ("Vertices".into(), self.vertices()?),
+            (
+                "NumRegions".into(),
+                V::scalar((self.rings.len() - self.holes) as f64),
+            ),
+            ("NumHoles".into(), V::scalar(self.holes as f64)),
+        ];
+        Ok(V::Object("polyshape".into(), fields.into(), false))
+    }
+    fn locate(&self, p: Point) -> (bool, bool) {
+        let mut inside = false;
+        for r in &self.rings {
+            let (hit, edge) = r.locate(p);
+            if edge {
+                return (true, true);
+            }
+            inside ^= hit;
+        }
+        (inside, false)
+    }
+}
 fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
     let bad = || format!("Signature de {name} non prise en charge");
     if !(1..=2).contains(&nout) {
         return Err(bad());
     }
     if name == "polyshape" && nout == 1 {
-        return Ok(vec![Ring::new(args)?.object()?]);
+        return Ok(vec![Shape::new(args)?.object()?]);
     }
     let [V::Object(class, fields, false), tail @ ..] = args else {
         return Err(bad());
@@ -221,15 +311,15 @@ fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
     if class != "polyshape" {
         return Err(bad());
     }
-    let mut ring = Ring::new(std::slice::from_ref(
+    let mut ring = Shape::new(std::slice::from_ref(
         fields.get("Vertices").ok_or_else(bad)?,
     ))?;
-    let n = ring.p.len();
+    let n: usize = ring.rings.iter().map(|r| r.p.len()).sum();
     let result = match (name, tail, nout) {
         ("area", [], 1) => V::scalar(ring.area),
         ("perimeter", [], 1) => V::scalar(ring.length),
         ("numsides", [], 1) => V::scalar(n as f64),
-        ("numboundaries", [], 1) => V::scalar(1.0),
+        ("numboundaries", [], 1) => V::scalar(ring.rings.len() as f64),
         ("centroid", [], _) => {
             return Ok([ring.center.0, ring.center.1]
                 .into_iter()
@@ -238,20 +328,22 @@ fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
                 .collect())
         }
         ("boundary" | "boundingbox", [], _) => {
+            let points = ring.points(true);
+            let n = points.len();
             return (0..nout)
                 .map(|j| {
-                    let val = |i: usize| if j == 0 { ring.p[i].0 } else { ring.p[i].1 };
+                    let val = |i: usize| if j == 0 { points[i].0 } else { points[i].1 };
                     if name == "boundary" {
-                        return Matrix::new(n + 1, 1, |i, _| val(i % n)).map(V::Num);
+                        return Matrix::new(n, 1, |i, _| val(i)).map(V::Num);
                     }
                     let lo = (0..n).map(val).fold(f64::INFINITY, f64::min);
                     let hi = (0..n).map(val).fold(f64::NEG_INFINITY, f64::max);
                     Matrix::new(1, 2, |_, k| [lo, hi][k]).map(V::Num)
                 })
-                .collect()
+                .collect();
         }
         ("isinterior", _, _) => {
-            let (q, rows) = coords(tail)?;
+            let (q, rows) = coords(tail, false)?;
             if q.len() > 16_777_216 / n {
                 return Err("Trop de points pour ce contour".into());
             }
@@ -284,14 +376,14 @@ fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
                 _ => return Err(bad()),
             };
             let (sin, cos) = angle.to_radians().sin_cos();
-            for p in &mut ring.p {
+            for p in ring.rings.iter_mut().flat_map(|r| r.p.iter_mut()) {
                 let (x, y) = sub(*p, center);
                 *p = (
                     x * cos - y * sin + center.0 + shift.0,
                     x * sin + y * cos + center.1 + shift.1,
                 )
             }
-            Ring::new(&[ring.vertices()?])?.object()?
+            Shape::new(&[ring.vertices()?])?.object()?
         }
         _ => return Err(bad()),
     };

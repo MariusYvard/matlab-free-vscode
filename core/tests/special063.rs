@@ -20,7 +20,7 @@ fn special_shapes_and_domains() {
     );
     for bad in [
         "ellipke(1.1)",
-        "besselj(0.5,1)",
+        "besselj(0.5,1,2)",
         "besselj(1e8,1)",
         "beta(-1,4)",
         "gammaln(-1)",

@@ -3,7 +3,7 @@
 use super::*;
 use std::{collections::BTreeSet, sync::Arc};
 
-const LIMIT: usize = 4096;
+pub(crate) const LIMIT: usize = 4096;
 
 #[derive(Clone)]
 struct Entry {
@@ -28,7 +28,7 @@ impl Store {
             let V::Reference(class, id) = item else {
                 unreachable!()
             };
-            if self.entries.get(id).is_some_and(|e| e.class == *class) {
+            if self.live(class, *id) {
                 self.weight -= self.entries.remove(id).unwrap().weight;
             }
         }
@@ -46,7 +46,7 @@ impl Store {
                 let V::Reference(class, id) = &objects[i + j * r] else {
                     unreachable!()
                 };
-                f64::from(self.entries.get(id).is_some_and(|e| e.class == *class))
+                f64::from(self.live(class, *id))
             })?
             .typed(true),
         ))
@@ -87,18 +87,24 @@ impl Store {
     }
 
     pub(super) fn create(&mut self, class: &str, fields: Workspace) -> Result<V> {
+        let id = self
+            .next
+            .checked_add(1)
+            .ok_or("Identités handle épuisées")?;
+        self.insert(id, class, fields)?;
+        self.next = id;
+        Ok(V::Reference(class.into(), id))
+    }
+
+    fn insert(&mut self, id: u64, class: &str, fields: Workspace) -> Result<()> {
         let weight = fields
             .values()
             .try_fold(8 * fields.len() + 1, |sum, v| v.weight(0).map(|w| sum + w))?;
         if self.entries.len() >= LIMIT || self.weight + weight > 2 * MAX {
             return Err("Budget des objets handle dépassé".into());
         }
-        self.next = self
-            .next
-            .checked_add(1)
-            .ok_or("Identités handle épuisées")?;
         self.entries.insert(
-            self.next,
+            id,
             Arc::new(Entry {
                 class: class.into(),
                 fields,
@@ -106,7 +112,42 @@ impl Store {
             }),
         );
         self.weight += weight;
-        Ok(V::Reference(class.into(), self.next))
+        Ok(())
+    }
+
+    pub(crate) fn cursor(&self) -> u64 {
+        self.next
+    }
+
+    pub(crate) fn entries(&self) -> impl ExactSizeIterator<Item = (u64, &str, &Workspace)> {
+        self.entries
+            .iter()
+            .map(|(&id, e)| (id, e.class.as_str(), &e.fields))
+    }
+
+    // Only the checkpoint reader may rebuild existing identities. Deleted
+    // references remain absent from the table, below the allocation cursor.
+    pub(crate) fn from_checkpoint(
+        next: u64,
+        entries: Vec<(u64, String, Workspace)>,
+    ) -> Option<Self> {
+        let mut store = Self {
+            next,
+            ..Self::default()
+        };
+        let mut previous = 0;
+        for (id, class, fields) in entries {
+            if id <= previous || id > next {
+                return None;
+            }
+            store.insert(id, &class, fields).ok()?;
+            previous = id;
+        }
+        Some(store)
+    }
+
+    pub(crate) fn live(&self, class: &str, id: u64) -> bool {
+        self.entries.get(&id).is_some_and(|e| e.class == class)
     }
 
     pub(super) fn fields(&self, class: &str, id: u64) -> Result<&Workspace> {

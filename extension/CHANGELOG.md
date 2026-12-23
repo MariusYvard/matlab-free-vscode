@@ -1,5 +1,12 @@
 # Historique
 
+## 0.64.0
+
+- Recover supported object graphs across restarts, including aliases, cycles and deleted handles. Check abstract class implementations.
+- Add betainc, gammainc, besseli, psi, complex and fractional Bessel cases, and disjoint or nested polygon boundaries.
+- Run a thermally coupled bridge and a triggered discrete filter. Press R to repeat Scope readouts.
+- Track writes to smaller matrix panels, reuse private FFT buffers and defer project lookup until needed.
+
 ## 0.63.0
 
 - Run selected handle subclasses, restricted methods, object lists and deal. Recover repeated committed changes after worker loss.

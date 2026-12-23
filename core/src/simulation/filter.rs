@@ -69,10 +69,22 @@ pub(super) fn coefficient_key(b: &Value, pin: usize) -> Option<&'static str> {
     if !is_filter(b) || pin == 0 {
         return None;
     }
-    ["Numerator", "Denominator"]
-        .into_iter()
-        .filter(|key| b["params"][format!("{key}Source")] == "Input port")
-        .nth(pin - 1)
+    let mut index = 1;
+    for key in ["Numerator", "Denominator"] {
+        if b["params"][format!("{key}Source")] == "Input port" {
+            if pin == index {
+                return Some(key);
+            }
+            index += 1;
+        }
+    }
+    if b["params"]["ExternalReset"]
+        .as_str()
+        .is_some_and(|s| !s.eq_ignore_ascii_case("none"))
+    {
+        index += 1;
+    }
+    (pin == index && b["params"]["InitialStatesSource"] == "Input port").then_some("InitialStates")
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -91,6 +103,7 @@ pub(super) struct Ports {
     reset: Reset,
     constants: [Option<usize>; 3],
     reset_port: usize,
+    x0: Option<Range<usize>>,
     taps: Option<Taps>,
 }
 
@@ -179,6 +192,7 @@ impl Ports {
         let reset_port = count;
         count += usize::from(reset != Reset::None);
         let direct_i = p["FilterStructure"] == "Direct form I";
+        let mut x0 = None;
         if p["InitialStatesSource"] == "Input port" {
             if direct_i {
                 return Err("États de forme directe I attendus dans le dialogue".into());
@@ -192,15 +206,25 @@ impl Ports {
             let (src, _) = endpoint(from, "out:")?;
             let driver = sys["blocks"]
                 .as_array()
-                .and_then(|raw| {
-                    raw.iter()
-                        .find(|b| b["id"] == src && b["type"] == "Constant")
-                })
-                .ok_or("Bloc Constant attendu sur le port des états initiaux")?;
-            p["InitialStates"] = json!(driver["params"]["Value"].as_str().unwrap_or("1"));
+                .and_then(|raw| raw.iter().find(|b| b["id"] == src))
+                .ok_or("Source du port des états initiaux absente")?;
+            if let Some(width) = b["filterWidths"]["InitialStates"].as_u64() {
+                if !(1..=16).contains(&width) {
+                    return Err("Largeur d’état initial invalide".into());
+                }
+                x0 = Some(count..count + width as usize);
+                count += width as usize;
+                p["InitialStates"] = json!("0");
+            } else if driver["type"] == "Constant" {
+                p["InitialStates"] = json!(driver["params"]["Value"].as_str().unwrap_or("1"));
+                constants[2] = Some(count);
+                count += 1;
+            } else {
+                x0 = Some(count..count + 1);
+                count += 1;
+                p["InitialStates"] = json!("0");
+            }
             p["InitialStatesSource"] = json!("Dialog");
-            constants[2] = Some(count);
-            count += 1;
         }
         let taps = if direct_i || p["FilterStructure"] == "Direct form II transposed" {
             let bind = &sys["bindings"];
@@ -223,12 +247,24 @@ impl Ports {
         };
         Ok(Self {
             count,
+            x0,
             reset_port,
             taps,
             reset,
             live,
             constants,
         })
+    }
+
+    pub fn check_width(&self, n: usize) -> Result<()> {
+        if self
+            .x0
+            .as_ref()
+            .is_some_and(|range| range.len() != 1 && range.len() != n)
+        {
+            return Err("Largeur du port x0 incompatible avec les retards".into());
+        }
+        Ok(())
     }
 
     fn coeff(&self, taps: &Taps, which: usize, i: usize, inputs: &[usize], v: &[f64]) -> f64 {
@@ -253,6 +289,7 @@ pub(super) struct Filter {
     sys: State,
     initial: Vec<f64>,
     last: f64,
+    first: bool,
     held: f64,
 }
 impl Filter {
@@ -264,11 +301,32 @@ impl Filter {
             sys,
             initial: initial.to_vec(),
             last: 0.,
+            first: true,
             held: 0.,
         }
     }
     pub fn vector_port(&self, pin: usize) -> bool {
         self.ports.constants.contains(&Some(pin))
+    }
+    pub fn restart(&mut self, x: &mut [f64]) {
+        x[self.start..self.start + self.initial.len()].copy_from_slice(&self.initial);
+        self.first = true;
+        self.last = 0.;
+        self.held = 0.;
+    }
+    fn load(&self, inputs: &[usize], v: &[f64], dst: &mut [f64]) {
+        if let Some(range) = &self.ports.x0 {
+            let signals = &inputs[range.clone()];
+            if signals.len() == 1 {
+                dst.fill(v[signals[0]]);
+            } else {
+                for (x, &source) in dst.iter_mut().zip(signals) {
+                    *x = v[source];
+                }
+            }
+        } else {
+            dst.copy_from_slice(&self.initial);
+        }
     }
     fn reset_value(&self, inputs: &[usize], v: &[f64]) -> f64 {
         if self.ports.reset == Reset::None {
@@ -307,12 +365,23 @@ impl Filter {
             acc + self.sys.a[(0, i)] * state[i]
         })
     }
-    pub fn output(&self, inputs: &[usize], v: &[f64], x: &[f64], tick: Option<usize>) -> f64 {
+    pub fn output(
+        &self,
+        inputs: &[usize],
+        v: &[f64],
+        x: &[f64],
+        tick: Option<usize>,
+        restart: bool,
+    ) -> f64 {
         if !tick.is_some_and(|k| k.is_multiple_of(self.stride)) {
             return self.held;
         }
-        let state = if self.reset(self.reset_value(inputs, v)) {
-            &self.initial[..]
+        // Trial evaluations must not consume a trigger or latch x0 early.
+        let mut local = [0.; 16];
+        let state = if restart || self.first || self.reset(self.reset_value(inputs, v)) {
+            let s = &mut local[..self.initial.len()];
+            self.load(inputs, v, s);
+            &s[..]
         } else {
             &x[self.start..self.start + self.initial.len()]
         };
@@ -349,9 +418,10 @@ impl Filter {
     pub fn update(&mut self, inputs: &[usize], v: &[f64], x: &mut [f64], output: f64) {
         let command = self.reset_value(inputs, v);
         let state = &mut x[self.start..self.start + self.initial.len()];
-        if self.reset(command) {
-            state.copy_from_slice(&self.initial)
+        if self.first || self.reset(command) {
+            self.load(inputs, v, state);
         }
+        self.first = false;
         self.last = command;
         self.held = output;
         if let Some(taps) = &self.ports.taps {

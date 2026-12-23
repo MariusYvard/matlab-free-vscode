@@ -110,15 +110,32 @@ fn detection(mut f: impl FnMut()) -> u128 {
 #[test]
 #[ignore = "isolated release timing, no interpreter or IPC"]
 fn profile_plans_062() {
-    println!("m,k,n,edits,pass,first,rows_scan_ns,rows_traced_ns,cols_scan_ns,cols_traced_ns,refresh_scan_ns,refresh_traced_ns,full_ns,left_scan_ns,left_traced_ns,left_full_ns");
-    for (m, k, n, edits) in [
+    profile([
         (64, 64, 64, 1),
         (128, 128, 128, 3),
         (384, 64, 32, 1),
         (384, 64, 32, 3),
         (512, 64, 32, 1),
         (1024, 64, 32, 1),
-    ] {
+    ]);
+}
+
+#[test]
+#[ignore = "forced scan, trace and full product for the 0.63 regressions"]
+fn profile_plans_064() {
+    profile([
+        (32, 32, 32, 1),
+        (32, 32, 32, 3),
+        (128, 128, 128, 1),
+        (128, 128, 128, 3),
+        (384, 64, 32, 1),
+        (384, 64, 32, 3),
+    ]);
+}
+
+fn profile(shapes: [(usize, usize, usize, usize); 6]) {
+    println!("m,k,n,edits,pass,first,rows_scan_ns,rows_traced_ns,cols_scan_ns,cols_traced_ns,refresh_scan_ns,refresh_traced_ns,full_ns,left_scan_ns,left_traced_ns,left_full_ns");
+    for (m, k, n, edits) in shapes {
         let old_a = Matrix::new(m, k, |i, j| ((i + j * m + 1) as f64).sin()).unwrap();
         let old_b = Matrix::new(k, n, |i, j| ((i + j * k + 1) as f64).cos()).unwrap();
         let old_out = product(&old_a, &old_b);
@@ -143,6 +160,10 @@ fn profile_plans_062() {
             // Same values, no trace. This forces the normal scan.
             black_box(plain_a.data.as_mut_slice());
             black_box(plain_b.data.as_mut_slice());
+            assert_eq!(a.data.edits_since(&old_a.data).unwrap().len(), edits);
+            assert_eq!(b.data.edits_since(&old_b.data).unwrap().len(), edits);
+            assert!(plain_a.data.edits_since(&old_a.data).is_none());
+            assert!(plain_b.data.edits_since(&old_b.data).is_none());
             let mut times = [0u128; 10];
             let mut outputs = [old_out.clone(), old_out.clone(), old_out.clone()];
             let mut rows_only = outputs.clone();

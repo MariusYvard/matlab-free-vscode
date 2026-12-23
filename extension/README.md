@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.64.0 · Resume an experiment
+
+Save supported object graphs in trusted local workspaces. The unencrypted snapshot is limited to 2 MiB. Try the thermal bridge, measure a time interval with M and press R for an accessible readout. [Numerical examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-064.md).
+
 ### 0.63.0 · Measure peaks and explore coupled heating
 
 Use N and P in the Scope to move between local maxima. Try simple polygons, real special functions, handle subclasses and the two new simulation models. [Examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-063.md).
@@ -141,6 +145,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.64.0 · Reprendre une expérience
+
+Dans un espace local de confiance, sauvegardez les graphes d’objets pris en charge. La sauvegarde en clair est limitée à 2 Mio. Essayez le pont électrothermique, mesurez un intervalle avec M et relisez les valeurs avec R. [Exemples et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-064.md).
 
 ### 0.63.0 · Pics et chauffages couplés
 

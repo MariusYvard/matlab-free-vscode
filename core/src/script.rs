@@ -1461,6 +1461,9 @@ impl<'a> Parser<'a> {
                         let Some(V::Num(m) | V::Tensor(_, m)) = self.vars.get_mut(id) else {
                             return Err("Cible d’affectation incompatible".into());
                         };
+                        if selection.single_cell() {
+                            self.cache.prepare_scalar_edit(m);
+                        }
                         selection.apply(m, rhs);
                     } else {
                         let mut value = if self.peek() == "=" {

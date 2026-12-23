@@ -7,6 +7,7 @@ use crate::{
 };
 mod cosine;
 mod kernel;
+mod lanes;
 use kernel::{packed, Plan};
 use std::cell::RefCell;
 
@@ -157,10 +158,7 @@ pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
             for page in data.chunks_exact_mut(stride * n) {
                 let end = if grouped { stride / 4 * 4 } else { 0 };
                 for j in (0..end).step_by(4) {
-                    for (k, row) in page[j..].chunks(stride).enumerate() {
-                        [lane[k], lane[n + k], lane[2 * n + k], lane[3 * n + k]] =
-                            [row[0], row[1], row[2], row[3]];
-                    }
+                    lanes::gather(&page[j..], stride, lane);
                     plan.fft.process_with_scratch(lane, &mut plan.scratch);
                     // Normalize while the compact lanes are hot, before
                     // scattering them into a potentially much larger page.
@@ -169,10 +167,7 @@ pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
                             *z /= n as f64;
                         }
                     }
-                    for (k, row) in page[j..].chunks_mut(stride).enumerate() {
-                        [row[0], row[1], row[2], row[3]] =
-                            [lane[k], lane[n + k], lane[2 * n + k], lane[3 * n + k]];
-                    }
+                    lanes::scatter(lane, &mut page[j..], stride);
                 }
                 for j in end..stride {
                     let single = &mut lane[..n];

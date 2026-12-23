@@ -20,6 +20,7 @@ struct Attributes {
     dependent: bool,
     static_method: bool,
     hidden: bool,
+    abstract_member: bool,
     sealed: bool,
 }
 
@@ -53,6 +54,7 @@ struct Method<'a> {
 pub(super) struct Class<'a> {
     parent: Option<String>,
     handle: bool,
+    abstract_class: bool,
     sealed: bool,
     fields: BTreeMap<&'a str, Property>,
     methods: BTreeMap<&'a str, Method<'a>>,
@@ -136,6 +138,7 @@ impl<'a> Parser<'a> {
                         attrs.write = access
                     }
                 }
+                "Abstract" => attrs.abstract_member = self.attribute_flag()?,
                 "Hidden" => attrs.hidden = self.attribute_flag()?,
                 "Sealed" if methods => attrs.sealed = self.attribute_flag()?,
                 "Static" if methods => attrs.static_method = self.attribute_flag()?,
@@ -147,6 +150,16 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.expect(",")?;
+        }
+        if attrs.abstract_member
+            && (attrs.sealed
+                || attrs.constant
+                || attrs.read == Access::Private
+                || attrs.write == Access::Private)
+        {
+            return Err(
+                "Membre abstrait incompatible avec Sealed, Constant ou un accès privé".into(),
+            );
         }
         if attrs.dependent && attrs.constant
             || seen.contains("Access") && (seen.contains("SetAccess") || seen.contains("GetAccess"))
@@ -214,9 +227,22 @@ impl<'a> Parser<'a> {
     pub(super) fn read_class(&mut self, expected: &'a str) -> Result<()> {
         let mut class = Class::default();
         if self.take("(") {
-            self.expect("Sealed")?;
-            class.sealed = self.attribute_flag()?;
-            self.expect(")")?;
+            let mut seen = BTreeSet::new();
+            loop {
+                let key = self.ident()?;
+                if !seen.insert(key) {
+                    return Err(format!("Attribut de classe dupliqué · {key}"));
+                }
+                match key {
+                    "Sealed" => class.sealed = self.attribute_flag()?,
+                    "Abstract" => class.abstract_class = self.attribute_flag()?,
+                    _ => return Err(format!("Attribut de classe non pris en charge · {key}")),
+                }
+                if self.take(")") {
+                    break;
+                }
+                self.expect(",")?;
+            }
         }
         let name = self.ident()?;
         if expected.rsplit('.').next() != Some(name) || self.functions.contains_key(expected) {
@@ -245,6 +271,7 @@ impl<'a> Parser<'a> {
             let attrs = self.attributes(section == "methods")?;
             self.separators();
             while !self.take("end") {
+                class.abstract_class |= attrs.abstract_member;
                 if section == "properties" {
                     let key = self.ident()?;
                     let scalar = self.take("(");
@@ -256,7 +283,7 @@ impl<'a> Parser<'a> {
                     }
                     let double = self.take("double");
                     let initial = if self.take("=") {
-                        if attrs.dependent {
+                        if attrs.dependent || attrs.abstract_member {
                             return Err(format!("Valeur initiale interdite · {key}"));
                         }
                         self.initial_value()?
@@ -273,7 +300,7 @@ impl<'a> Parser<'a> {
                         scalar,
                         double,
                     };
-                    if !attrs.dependent {
+                    if !attrs.dependent && !attrs.abstract_member {
                         field.validate(&field.initial, key)?
                     }
                     if !matches!(self.peek(), "\n" | ";" | ",")
@@ -289,6 +316,11 @@ impl<'a> Parser<'a> {
                         return Err("Limite de 256 méthodes par classe".into());
                     }
                     let external = !self.take("function");
+                    if attrs.abstract_member && !external {
+                        return Err(
+                            "Une méthode abstraite doit déclarer sa signature sans corps".into(),
+                        );
+                    }
                     let (key, f) = self.function_header(false, Some(expected), external)?;
                     if let Some((field, set)) = f.accessor {
                         if external
@@ -326,12 +358,17 @@ impl<'a> Parser<'a> {
             self.separators();
         }
         self.separators();
+        if class.abstract_class && class.sealed {
+            return Err("Une classe abstraite ne peut pas être Sealed".into());
+        }
         if self.peek() != ""
             || class.methods.keys().any(|k| class.fields.contains_key(k))
-            || class
-                .accessors
-                .keys()
-                .any(|(key, _)| class.fields.get(key).is_none_or(|f| f.attributes.constant))
+            || class.accessors.keys().any(|(key, _)| {
+                class
+                    .fields
+                    .get(key)
+                    .is_none_or(|f| f.attributes.constant || f.attributes.abstract_member)
+            })
         {
             return Err("Fin de classe ou nom de membre invalide".into());
         }
@@ -404,13 +441,41 @@ impl<'a> Parser<'a> {
     }
 
     fn validate_overrides(&self, chain: &[&str]) -> Result<()> {
+        if self.classes[chain[0]].abstract_class {
+            return Err(format!("Classe abstraite non instanciable · {}", chain[0]));
+        }
         let mut seen = BTreeMap::new();
+        let mut properties = BTreeMap::new();
         for (i, &owner) in chain.iter().enumerate() {
+            for (&key, field) in &self.classes[owner].fields {
+                let attr = field.attributes;
+                let access = (attr.read, attr.write);
+                if attr.abstract_member {
+                    match properties.get(key) {
+                        Some(implementation) if *implementation == access => {}
+                        Some(_) => {
+                            return Err(format!(
+                                "Accès incompatible avec la propriété abstraite · {owner}.{key}"
+                            ))
+                        }
+                        None => {
+                            return Err(format!(
+                                "Propriété abstraite non implémentée · {owner}.{key}"
+                            ))
+                        }
+                    }
+                } else {
+                    properties.insert(key, access);
+                }
+            }
             for (&key, method) in &self.classes[owner].methods {
                 if owner.rsplit('.').next() == Some(key) {
                     continue;
                 }
                 let attr = method.attributes;
+                if attr.abstract_member && !seen.contains_key(key) {
+                    return Err(format!("Méthode abstraite non implémentée · {owner}.{key}"));
+                }
                 if let Some(&(j, access, static_method)) = seen.get(key) {
                     let child = chain[j];
                     if attr.sealed {
@@ -453,6 +518,9 @@ impl<'a> Parser<'a> {
             controlled |= !def.accessors.is_empty();
             for (&key, p) in &def.fields {
                 let a = p.attributes;
+                if a.abstract_member {
+                    continue;
+                }
                 controlled |= a.hidden
                     || a.read != Access::Public
                     || a.write != Access::Public
@@ -633,8 +701,16 @@ impl<'a> Parser<'a> {
         // A private method belongs to its defining class even if a subclass
         // declares an unrelated public method with the same name.
         let mut chain = self.lineage(class)?;
+        // A public template method may call a protected step declared by
+        // its own class and implemented by a more specific receiver. Grant
+        // access to that step only, not to new members of the subclass.
+        let mut protected_step = false;
         if let Some(caller) = self.owner {
             if let Some(i) = chain.iter().position(|name| *name == caller) {
+                protected_step = chain[i..]
+                    .iter()
+                    .find_map(|owner| self.classes[owner].methods.get(key))
+                    .is_some_and(|m| m.attributes.read == Access::Protected);
                 if i > 0
                     && self.classes[caller]
                         .methods
@@ -652,7 +728,14 @@ impl<'a> Parser<'a> {
             let Some(method) = self.classes[owner].methods.get(key).cloned() else {
                 continue;
             };
-            self.authorize(owner, key, method.attributes.read)?;
+            if !protected_step || method.attributes.read != Access::Protected {
+                self.authorize(owner, key, method.attributes.read)?;
+            }
+            if method.attributes.abstract_member {
+                return Err(format!(
+                    "Appel direct à une méthode abstraite · {owner}.{key}"
+                ));
+            }
             if method.attributes.static_method != static_call {
                 return Err(format!(
                     "Appel statique ou d’instance incorrect · {owner}.{key}"

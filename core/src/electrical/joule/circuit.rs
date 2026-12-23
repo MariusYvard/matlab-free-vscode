@@ -53,6 +53,7 @@ pub(super) fn electrical(typ: &str) -> bool {
             | "Thermal Resistor"
             | "Resistor"
             | "Simulink-PS Converter"
+            | "Constant"
             | "Step"
             | "PulseGenerator"
             | "DiscretePulseGenerator"
@@ -66,7 +67,9 @@ fn pin(pins: &Pins, id: &str, port: &str) -> Result<usize> {
 fn command(generator: &Value, bind: &Value, time: &[f64], events: &mut Vec<f64>) -> Result<Drive> {
     let p = &generator["params"];
     let duration = time[time.len() - 1];
-    if kind(generator) == "Step" {
+    if kind(generator) == "Constant" {
+        Ok(Drive::Fixed(super::super::param(p, "Value", 1., bind)?))
+    } else if kind(generator) == "Step" {
         let at = super::super::param(p, "Time", 1., bind)?;
         if at > 0. && at < duration {
             events.push(at);
@@ -97,11 +100,13 @@ impl<'a> Circuit<'a> {
         let mut generators = BTreeMap::new();
         let mut converters = BTreeMap::new();
         let mut nodes = vec![ground];
-        let mut signals = Vec::new();
+        let mut signals = BTreeMap::new();
+        let mut used_generators = BTreeSet::new();
+        let mut controlled_count = 0;
         for &(id, b) in blocks {
             match kind(b).as_str() {
                 "Thermal Resistor" | "Resistor" => loads.push((id, b)),
-                "Step" | "PulseGenerator" | "DiscretePulseGenerator" => {
+                "Constant" | "Step" | "PulseGenerator" | "DiscretePulseGenerator" => {
                     generators.insert(endpoint(id, "out:1"), b);
                 }
                 "Simulink-PS Converter" => {
@@ -136,14 +141,21 @@ impl<'a> Circuit<'a> {
             }
             nodes.push(net);
             let (drive, scale) = if controlled {
+                controlled_count += 1;
                 let signal = pin(pins, id, "rconn:1")?;
                 let (converter, c) = converters
-                    .remove(&signal)
-                    .ok_or("Convertisseur de commande absent ou partagé")?;
+                    .get(&signal)
+                    .copied()
+                    .ok_or("Convertisseur de commande absent")?;
                 if c["params"]["FilteringAndDerivatives"] == "filter" {
                     return Err("Filtrage du convertisseur de commande non pris en charge".into());
                 }
-                signals.push(signal);
+                if signals
+                    .insert(signal, voltage)
+                    .is_some_and(|first| first != voltage)
+                {
+                    return Err("Commande partagée entre tension et courant".into());
+                }
                 let (_, scale) = super::super::converter_unit(&c["params"], !voltage)?;
                 let dst = endpoint(converter, "in:1");
                 let input = sys["links"]
@@ -156,8 +168,10 @@ impl<'a> Circuit<'a> {
                     .and_then(|l| l["from"].as_str())
                     .ok_or("Entrée de commande absente")?;
                 let generator = generators
-                    .remove(input)
-                    .ok_or("Un échelon ou une impulsion distincte par commande attendu")?;
+                    .get(input)
+                    .copied()
+                    .ok_or("Une constante, un échelon ou une impulsion de commande attendu")?;
+                used_generators.insert(input);
                 (command(generator, bind, time, events)?, scale)
             } else {
                 let (key, unit) = if voltage { ("v0", "V") } else { ("i0", "A") };
@@ -173,8 +187,8 @@ impl<'a> Circuit<'a> {
         }
         if sources.is_empty()
             || sources.len() > MAX_SOURCES
-            || !converters.is_empty()
-            || !generators.is_empty()
+            || converters.len() != signals.len()
+            || generators.len() != used_generators.len()
         {
             return Err("Une à huit sources attendues, sans commande orpheline".into());
         }
@@ -262,7 +276,7 @@ impl<'a> Circuit<'a> {
         if reachable[..nodes.len()].contains(&false) {
             return Err("Îlot électrique flottant".into());
         }
-        let terminals = 2 * sources.len() + 2 * commands + 3 * heaters.len();
+        let terminals = 2 * sources.len() + commands + controlled_count + 3 * heaters.len();
         events.sort_by(f64::total_cmp);
         events.dedup();
         Ok(Self {
@@ -271,7 +285,7 @@ impl<'a> Circuit<'a> {
             nodes,
             commands,
             terminals,
-            signals,
+            signals: signals.into_keys().collect(),
             first_free,
         })
     }

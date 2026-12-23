@@ -7,6 +7,7 @@ pub(super) struct Plan {
     pub(super) inverse: bool,
     pub(super) scratch: Vec<Z>,
     inplace_len: usize,
+    immutable_len: usize,
     twiddles: Vec<Z>,
     pub(super) lane: Vec<Z>,
 }
@@ -20,11 +21,13 @@ impl Plan {
             planner.plan_fft_forward(n)
         };
         let inplace_len = fft.get_inplace_scratch_len();
+        let immutable_len = fft.get_immutable_scratch_len();
         Self {
             fft,
             inverse,
             scratch: Vec::new(),
             inplace_len,
+            immutable_len,
             twiddles: Vec::new(),
             lane: Vec::new(),
         }
@@ -42,7 +45,7 @@ impl Plan {
     }
 
     pub(super) fn read_into(&mut self, src: &[Z], dst: &mut [Z]) {
-        let need = self.fft.get_immutable_scratch_len();
+        let need = self.immutable_len;
         if self.scratch.len() < need {
             self.scratch.resize(need, Z::default());
         }

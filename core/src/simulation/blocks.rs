@@ -891,6 +891,7 @@ pub(super) fn parse(
                 state.push(initial[if initial.len() == 1 { 0 } else { i }])
             }
             if let Some(ports) = ports.filter(|p| p.count > 1) {
+                ports.check_width(n)?;
                 let count = ports.count;
                 (
                     Op::Filter(Box::new(filter::Filter::new(

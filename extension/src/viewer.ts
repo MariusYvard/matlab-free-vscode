@@ -445,7 +445,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     const view=host.querySelector<SVGSVGElement>('svg[tabindex]')?.viewBox.baseVal
     const range=model?limits(model.z!):[0,0] as [number,number]
-    const xyz=model?[normalize(model.x),normalize(model.y),normalize(model.z!,range)]:[]
+    // A hidden tab may never be opened. Delay normalization until its first
+    // projection and retain the same arrays for navigation and precise probes.
+    let normalized:Series[]|undefined
+    const coordinates3D=()=>normalized??=[normalize(model!.x),normalize(model!.y),normalize(model!.z!,range)]
     const geometry:Geometry={faces:[],visible:[]}
     const probe=host.querySelector<HTMLElement>('.probe')
     const marker=host.querySelector<HTMLElement>('.marker')
@@ -509,7 +512,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             probeCount=0
             lastProbe=-1
             describeCamera?.()
-            points=render(ctx,model,xyz,camera,points,geometry,range)
+            points=render(ctx,model,coordinates3D(),camera,points,geometry,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
             drawnRatio=window.devicePixelRatio
@@ -607,7 +610,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             toggle.onclick=()=>{
                 if(geometry.gpu)close()
                 else{
-                    geometry.gpu=createGpuLayer(model,xyz,()=>{geometry.fallback!();request()})
+                    geometry.gpu=createGpuLayer(model,coordinates3D(),()=>{geometry.fallback!();request()})
                     if(!geometry.gpu){geometry.fallback!();return}
                 }
                 caption()

@@ -178,12 +178,13 @@ export class RustSession {
         return decodeTraces(frame,true)
     }
 
-    project(code: string, resolve: Resolver, graphics=false) {
+    project(code: string, reader: Resolver | {create:()=>Resolver}, graphics=false) {
         const task = this.queue.then(async () => {
             // Most sections are self-contained. Allocate project state only
             // on a dependency request, never on a closed-section replay.
             let report = await this.execute(graphics?'chartSource':'projectSource', code)
             if(!report.missing)return report
+            const resolve=typeof reader==='function'?reader:reader.create()
             const files: Record<string,string> = Object.create(null)
             const routes=new Set<string>()
             let inventory:string[]=[]
@@ -421,7 +422,7 @@ export class RustSession {
                     this.restoring=true
                     return this.dispatch('save','checkpoint-v2').then(bytes=>{
                         if(bytes instanceof Uint8Array && bytes.length>=12 && bytes.length<=2*1024*1024)
-                            this.remember(Buffer.from(bytes.buffer,bytes.byteOffset,8).toString('ascii')==='MFVS0002'?'restoreCheckpoint':'load',bytes)
+                            this.remember(/^MFVS000[23]$/.test(Buffer.from(bytes.buffer,bytes.byteOffset,8).toString('ascii'))?'restoreCheckpoint':'load',bytes)
                         return reply
                     },()=>reply).finally(()=>{this.restoring=false})
                 }
