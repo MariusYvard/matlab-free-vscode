@@ -63,6 +63,18 @@ pub(crate) fn same_block<const N: usize>(a: &[Z; N], b: &[Z; N]) -> bool {
 const WIDTH: usize = 8;
 const MAX_COLUMNS: usize = 2 * WIDTH;
 const TILE_ROWS: usize = 64;
+const STRIP: usize = 8;
+const LIMIT: usize = 4 * STRIP;
+
+struct Rows {
+    bands: [usize; LIMIT],
+    dirty: [u8; LIMIT],
+    used: usize,
+    changes: usize,
+}
+
+#[cfg(test)]
+mod profile062;
 
 struct Columns {
     indices: [usize; MAX_COLUMNS],
@@ -95,14 +107,10 @@ impl Columns {
     }
 
     fn scatter_tile(&self, out: &mut Matrix, offset: usize, updates: &nalgebra::DMatrix<f64>) {
-        let dst = out.data.as_mut_slice();
+        let mut dst = out.data.real_panel();
         for (&j, col) in self.indices[..self.count].iter().zip(updates.column_iter()) {
-            for (z, &v) in dst[j * out.rows + offset..(j + 1) * out.rows]
-                .iter_mut()
-                .zip(col.iter())
-            {
-                *z = Z::from(v);
-            }
+            let height = col.len().min(out.rows - offset);
+            dst.copy_at(j * out.rows + offset, &col.as_slice()[..height]);
         }
     }
 
@@ -146,6 +154,34 @@ impl Matrix {
         }
         let mut cols = [0; MAX_COLUMNS];
         let mut used = 0;
+        let limit = MAX_COLUMNS.min(b.cols / 4);
+        // The parent identity certifies that the list exhausts all writes.
+        // Compare final values, including repetitions, restored values and
+        // signed zeros. Callers still validate the old operand on cold paths.
+        if let Some(edits) = b.data.edits_since(&old.data) {
+            for &index in edits {
+                let i = usize::from(index);
+                let (x, y) = (b.data[i], old.data[i]);
+                if x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits() {
+                    continue;
+                }
+                if x.im != 0. || !x.re.is_finite() {
+                    return None;
+                }
+                let j = i / b.rows;
+                if !cols[..used].contains(&j) {
+                    if used == limit {
+                        return None;
+                    }
+                    cols[used] = j;
+                    used += 1;
+                }
+            }
+            return (used > 0).then_some(Columns {
+                indices: cols,
+                count: used,
+            });
+        }
         for (j, (x, y)) in b
             .data
             .chunks_exact(b.rows)
@@ -160,9 +196,7 @@ impl Matrix {
             {
                 continue;
             }
-            if used == MAX_COLUMNS.min(b.cols / 4)
-                || x.iter().any(|z| z.im != 0. || !z.re.is_finite())
-            {
+            if used == limit || x.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
                 return None;
             }
             cols[used] = j;
@@ -254,34 +288,15 @@ impl Matrix {
         self.refresh_rows(old, b, out, packed, None)
     }
 
-    fn refresh_rows(
-        &self,
-        old: &Self,
-        b: &Self,
-        out: &mut Self,
-        packed: &mut Option<nalgebra::DMatrix<f64>>,
-        prepared_left: Option<&mut nalgebra::DMatrix<f64>>,
-    ) -> bool {
-        const STRIP: usize = 8;
-        if self.rows < 64
-            || !self.rows.is_multiple_of(STRIP)
-            || self.cols < 32
-            || b.cols < 32
-            || (self.rows, self.cols, self.logical) != (old.rows, old.cols, old.logical)
-            || self.cols != b.rows
-            || (out.rows, out.cols) != (self.rows, b.cols)
-        {
-            return false;
-        }
+    #[inline]
+    fn changed_rows(&self, old: &Self, certified: bool) -> Option<Rows> {
         // Bound gathers to a quarter of the rows, up to four micro-panels.
-        const LIMIT: usize = 4 * STRIP;
         let mut bands = [0; LIMIT];
         let mut dirty = [0u8; LIMIT];
         let mut used = 0;
         let mut changes = 0;
         // A successful refresh certifies both inputs as finite and real.
         // On later passes only changed strips can invalidate that invariant.
-        let certified = packed.is_some();
         let stride = self.rows / STRIP;
         let current = self.data.as_chunks::<STRIP>().0;
         let previous = old.data.as_chunks::<STRIP>().0;
@@ -296,11 +311,11 @@ impl Matrix {
                 continue;
             }
             if x.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
-                return false;
+                return None;
             }
             if !certified {
                 if y.iter().any(|v| v.im != 0. || !v.re.is_finite()) {
-                    return false;
+                    return None;
                 }
                 if same_block(x, y) {
                     continue;
@@ -311,7 +326,7 @@ impl Matrix {
                 slot
             } else {
                 if used == bands.len() {
-                    return false;
+                    return None;
                 }
                 bands[used] = at;
                 used += 1;
@@ -327,9 +342,45 @@ impl Matrix {
             // Neither the four-band nor the sparse path can ever recover
             // after observing a 33rd distinct row. No panel is dirty yet.
             if changes > LIMIT {
-                return false;
+                return None;
             }
         }
+        Some(Rows {
+            bands,
+            dirty,
+            used,
+            changes,
+        })
+    }
+
+    fn refresh_rows(
+        &self,
+        old: &Self,
+        b: &Self,
+        out: &mut Self,
+        packed: &mut Option<nalgebra::DMatrix<f64>>,
+        prepared_left: Option<&mut nalgebra::DMatrix<f64>>,
+    ) -> bool {
+        if self.rows < 64
+            || !self.rows.is_multiple_of(STRIP)
+            || self.cols < 32
+            || b.cols < 32
+            || (self.rows, self.cols, self.logical) != (old.rows, old.cols, old.logical)
+            || self.cols != b.rows
+            || (out.rows, out.cols) != (self.rows, b.cols)
+        {
+            return false;
+        }
+        let certified = packed.is_some();
+        let Some(Rows {
+            bands,
+            dirty,
+            used,
+            changes,
+        }) = self.changed_rows(old, certified)
+        else {
+            return false;
+        };
         if used == 0 {
             // With a certified RHS, the caller skips the preliminary scan.
             // Every block of A just compared bit-identical.
@@ -340,7 +391,16 @@ impl Matrix {
         }
         // Only gather when it saves at least one full band. Keep the
         // inner dimension unchanged so every dot product runs in full.
-        let panel = changes.next_multiple_of(STRIP);
+        // With the portable 4x4 kernel all four outputs keep the same
+        // summation order as in the full product. Native GEMM keeps 8.
+        let panel = if cfg!(all(target_arch = "wasm32", target_feature = "simd128"))
+            && b.cols.is_multiple_of(4)
+            && changes <= 4
+        {
+            4
+        } else {
+            changes.next_multiple_of(STRIP)
+        };
         if panel <= LIMIT.min(self.rows / 4) && panel < used * STRIP {
             let mut rows = [0; LIMIT];
             let mut count = 0;
@@ -368,14 +428,10 @@ impl Matrix {
                 }
             }
             let updates = real_product(&a, packed.get_or_insert_with(|| b.packed()));
-            for (col, values) in out
-                .data
-                .as_mut_slice()
-                .chunks_exact_mut(self.rows)
-                .zip(updates.as_slice().chunks_exact(panel))
-            {
+            let mut dst = out.data.real_panel();
+            for (j, values) in updates.as_slice().chunks_exact(panel).enumerate() {
                 for (&row, &value) in rows[..count].iter().zip(values) {
-                    col[row] = Z::from(value);
+                    dst.set(j * self.rows + row, value);
                 }
             }
             return true;
@@ -384,9 +440,13 @@ impl Matrix {
         if used > 4 || height > self.rows / 2 {
             return false;
         }
-        let a = nalgebra::DMatrix::from_fn(height, self.cols, |i, j| {
-            self.data[bands[i / STRIP] + i % STRIP + j * self.rows].re
-        });
+        let mut values = Vec::with_capacity(height * self.cols);
+        for column in self.data.chunks_exact(self.rows) {
+            for &at in &bands[..used] {
+                values.extend(column[at..at + STRIP].iter().map(|z| z.re));
+            }
+        }
+        let a = nalgebra::DMatrix::from_vec(height, self.cols, values);
         if let Some(left) = prepared_left {
             for (col, values) in left
                 .as_mut_slice()
@@ -400,16 +460,10 @@ impl Matrix {
         }
         // Cache::binary proves the complete right operand is bit-identical.
         let rows = real_product(&a, packed.get_or_insert_with(|| b.packed()));
-        for (dst, src) in out
-            .data
-            .as_mut_slice()
-            .chunks_exact_mut(self.rows)
-            .zip(rows.as_slice().chunks_exact(height))
-        {
+        let mut dst = out.data.real_panel();
+        for (j, src) in rows.as_slice().chunks_exact(height).enumerate() {
             for (&at, band) in bands[..used].iter().zip(src.as_chunks::<STRIP>().0) {
-                for (z, &v) in dst[at..at + STRIP].iter_mut().zip(band) {
-                    *z = Z::from(v);
-                }
+                dst.copy_at(j * self.rows + at, band);
             }
         }
         true

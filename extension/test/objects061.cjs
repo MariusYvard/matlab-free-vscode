@@ -3,7 +3,7 @@
 const path=require('node:path')
 const fs=require('node:fs/promises')
 const assert=require('node:assert/strict')
-const [out,dest]=process.argv.slice(2)
+const [out,dest,version]=process.argv.slice(2)
 class Uri{
     constructor(p){
         this.fsPath=p
@@ -46,7 +46,7 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
-        for(const v of ['059','060','061']){
+        for(const v of version==='062'?['062']:['059','060','061']){
             root=new Uri(path.resolve(__dirname,'../../examples/project'+v))
             folders=v==='060'?JSON.parse(await fs.readFile(path.join(root.fsPath,'project060.code-workspace'),'utf8')).settings['matlabFree.sourceFolders']:[]
             const file=Uri.joinPath(root,'main'+v+'.m')
@@ -63,6 +63,24 @@ async function main(){
                 assert.equal(report.text,'12\t20\t60\t10\t10\t32\n-10\t36\t80\t42\t2\n')
                 assert.equal(resolve.locations.size,4)
                 await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
+            }
+            if(v==='062'){
+                assert.equal(report.text,'3\t7\t5\t11\n3\t13\t5\t3\n15\t15\t15\t22\t15\n')
+                assert.equal(resolve.locations.size,2)
+                await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
+                const run=source=>session.project(source,projectResolver(file))
+                await run('h=lab062.Counter062(5); alias=h; h.Peer=h;')
+                await run('alias.add(3);')
+                await assert.rejects(run('alias.add(5); h.Amount=-1;'))
+                await assert.rejects(run('delete(h); assert(false);'))
+                assert.equal((await run('disp(h.Amount);')).text,'8\n')
+                // Force a real worker restart. Replay must restore the aliases
+                // and the cycle, without failed or incomplete project calls.
+                await session.worker.terminate()
+                assert.equal((await run('alias.add(4); disp(h.Peer.Amount);')).text,'12\n')
+                assert.equal((await run('delete(alias);disp(isvalid(h));')).text,'0\n')
+                await session.worker.terminate()
+                assert.equal((await run('disp(isvalid(h));')).text,'0\n')
             }
             console.log('Executed project'+v,'using',resolve.locations.size,'sources')
         }

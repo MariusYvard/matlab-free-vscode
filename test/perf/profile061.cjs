@@ -1,4 +1,4 @@
-// node test/perf/profile061.cjs old-root new-root [line], duration columns in microseconds. A = 0.60 and B = 0.61, MFV2 for both.
+// node test/perf/profile061.cjs old-root new-root [line], duration columns in microseconds. A and B use the supplied manifests, MFV2 for both.
 'use strict'
 const {spawn}=require('node:child_process')
 const path=require('node:path')
@@ -55,7 +55,7 @@ function open(size){
     }
 }
 async function test(){
-    const result={protocol:2,line,A:line?'0.61.0':'0.60.0',B:'0.61.0',platform:process.platform+'-'+process.arch,node:process.version,n,
+    const result={protocol:2,line,A:require(require('node:path').resolve(process.argv[2],'extension/package.json')).version,B:require(require('node:path').resolve(process.argv[3],'extension/package.json')).version,platform:process.platform+'-'+process.arch,node:process.version,n,
         columns:['roundTrip','submit','firstRead','chunks','compute','complement','bytes'],series:{}}
     const engines=[open(2),open(3)]
     try{

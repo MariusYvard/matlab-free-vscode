@@ -1,4 +1,6 @@
-# Compatibilité de MATLAB Free 0.61.0
+# Compatibilité de MATLAB Free 0.62.0
+
+Voir [l’inventaire par fonction et bloc](couverture-062.md), les [tableaux d’objets et références handle](objets-062.md), le [calcul par pages et les signaux](calcul-062.md), le [graphe thermique et les filtres](simulation-062.md) et les [limitations par domaine](version-062.md).
 
 Les compléments 0.61 précisent les limites des versions précédentes dans le tableau historique. Voir les [objets valeur scalaires](objets-061.md), les [transformées et écritures nD](calcul-061.md), les [réseaux instrumentés et filtres](simulation-061.md) et les [figures et produits creux](version-061.md).
 

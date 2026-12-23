@@ -115,7 +115,7 @@ function interactive(p:Chart,refs?:unknown[]) {
         const [min,max]=limits(v).map(label)
         return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
     })
-    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser." data-plot="${bind(p,refs)}"></canvas>
+    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point." data-plot="${bind(p,refs)}"></canvas>
     <div class="probe" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
 function grid(p:Chart) {
@@ -431,7 +431,7 @@ export function diagrams(systems:System[],editing=false) {
     </div>
     <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
     <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
-    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. Touches H et B pour le maximum et le minimum de la première voie visible. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
     <div class="readings" role="status" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>

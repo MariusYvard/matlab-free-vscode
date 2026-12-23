@@ -1,4 +1,4 @@
-//! Value-class declarations and dispatch. Registration never executes user
+//! Value and handle class declarations and dispatch. Registration never executes user
 //! code. Method bodies share the normal function stack, budget and rollback.
 use super::*;
 use std::collections::BTreeSet;
@@ -49,6 +49,7 @@ struct Method<'a> {
 #[derive(Clone, Default)]
 pub(super) struct Class<'a> {
     parent: Option<String>,
+    handle: bool,
     fields: BTreeMap<&'a str, Property>,
     methods: BTreeMap<&'a str, Method<'a>>,
     accessors: BTreeMap<(&'a str, bool), Function<'a>>,
@@ -77,13 +78,20 @@ impl<'a> Parser<'a> {
             "|" => "or",
             key => key,
         };
-        let mut classes = args.iter().filter_map(|v| match v {
-            V::Object(class, ..) => Some(class.as_str()),
-            _ => None,
-        });
+        if matches!(name, "eq" | "ne")
+            && args.len() == 2
+            && args[0].reference()
+            && args[1].reference()
+        {
+            return self.references.compare(&args[0], &args[1], name);
+        }
+        let mut classes = args.iter().filter(|v| v.object()).map(V::kind);
         let class = classes.next().unwrap();
         if classes.any(|other| other != class) {
             return Err("Opérandes de deux classes distinctes non pris en charge".into());
+        }
+        for object in &args {
+            self.check_instance(object)?;
         }
         let f = self
             .lookup_method(class, name, false)?
@@ -174,10 +182,14 @@ impl<'a> Parser<'a> {
         if self.take("<") {
             let first = self.ident()?;
             let parent = self.qualified(first)?;
-            if parent == "handle" || self.peek() == "&" {
-                return Err("Seul l’héritage simple entre classes valeur est disponible".into());
+            if self.peek() == "&" {
+                return Err("Seul l’héritage simple est disponible".into());
             }
-            class.parent = Some(parent);
+            if parent == "handle" {
+                class.handle = true
+            } else {
+                class.parent = Some(parent)
+            }
         }
         self.separators();
         while !self.take("end") {
@@ -240,7 +252,8 @@ impl<'a> Parser<'a> {
                             || attrs.static_method
                             || attrs.read != Access::Public
                             || f.inputs.len() != 1 + usize::from(set)
-                            || f.outputs.len() != 1
+                            || (!set && f.outputs.len() != 1)
+                            || f.outputs.len() > 1
                             || class.accessors.insert((field, set), f).is_some()
                         {
                             return Err(format!("Accesseur invalide ou dupliqué · {key}.{field}"));
@@ -357,7 +370,37 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let mut obj = V::Object(name.into(), fields, controlled);
+        let handle = chain.iter().any(|owner| self.classes[owner].handle);
+        for &owner in &chain {
+            let def = &self.classes[owner];
+            if handle
+                && ["delete", "eq", "ne", "isvalid"]
+                    .iter()
+                    .any(|key| def.methods.contains_key(key))
+            {
+                return Err(
+                    "Les surcharges de delete, isvalid, eq et ne sur handle sont indisponibles"
+                        .into(),
+                );
+            }
+            if def
+                .accessors
+                .iter()
+                .any(|((_, setter), f)| *setter && f.outputs.len() != usize::from(!handle))
+            {
+                return Err("Un mutateur de classe valeur renvoie l’objet, celui d’un handle ne renvoie rien".into());
+            }
+        }
+        let mut obj = if handle {
+            self.references.create(name, fields)?
+        } else {
+            V::Object(name.into(), fields, controlled)
+        };
+        let identity = if let V::Reference(_, id) = &obj {
+            Some(*id)
+        } else {
+            None
+        };
         let mut supplied = Some(args);
         for owner in chain.into_iter().rev() {
             let key = owner.rsplit('.').next().unwrap();
@@ -376,7 +419,9 @@ impl<'a> Parser<'a> {
                 obj = self
                     .execute_function(owner, method.function, args, 1, Some(obj))?
                     .remove(0);
-                if !matches!(&obj,V::Object(actual,..) if actual==name) {
+                if !matches!(&obj,V::Object(actual,..) if actual==name && !handle)
+                    && !matches!(&obj,V::Reference(actual,id) if actual==name && identity==Some(*id) && self.references.fields(actual,*id).is_ok())
+                {
                     return Err("Objet constructeur invalide".into());
                 }
             } else if !args.is_empty() {
@@ -426,7 +471,26 @@ impl<'a> Parser<'a> {
         Ok(None)
     }
 
-    pub(super) fn call_member(&mut self, object: V, key: &str, nout: usize) -> Result<Vec<V>> {
+    pub(super) fn call_member(
+        &mut self,
+        object: V,
+        key: &str,
+        requested: Option<usize>,
+    ) -> Result<Vec<V>> {
+        if object.reference() && matches!(key, "isvalid" | "delete") {
+            if self.take("(") {
+                self.expect(")")?
+            }
+            if key == "delete" && requested.is_none() {
+                self.references.delete(&object)?;
+                return Ok(Vec::new());
+            }
+            if key == "isvalid" && requested.unwrap_or(1) == 1 {
+                return Ok(vec![self.references.isvalid(&object)?]);
+            }
+            return Err(format!("Nombre de sorties incorrect pour {key}"));
+        }
+        self.check_instance(&object)?;
         let class = object.kind();
         let f = self
             .lookup_method(class, key, false)?
@@ -435,31 +499,8 @@ impl<'a> Parser<'a> {
         if self.take("(") {
             args.extend(self.args()?)
         }
+        let nout = requested.unwrap_or_else(|| usize::from(!f.outputs.is_empty()));
         self.execute_function(key, f, args, nout, None)
-    }
-
-    pub(super) fn void_member(&mut self) -> Result<bool> {
-        let Some(V::Object(class, fields, _)) = self.vars.get(self.peek()) else {
-            return Ok(false);
-        };
-        let key = self.t[self.at + 2].s;
-        if !valid_name(key) || fields.contains_key(key) {
-            return Ok(false);
-        }
-        let class = class.clone();
-        let Some(f) = self.lookup_method(&class, key, false)? else {
-            return Ok(false);
-        };
-        if !f.outputs.is_empty() {
-            return Ok(false);
-        }
-        let mut args = vec![self.vars[self.peek()].clone()];
-        self.at += 3;
-        if self.take("(") {
-            args.extend(self.args()?)
-        }
-        self.execute_function(key, f, args, 0, None)?;
-        Ok(true)
     }
 
     pub(super) fn public_methods(&mut self, class: &str) -> Result<V> {
@@ -528,11 +569,29 @@ impl<'a> Parser<'a> {
         Ok(self.classes[owner].fields[key].initial.clone())
     }
 
+    pub(super) fn check_instance(&self, object: &V) -> Result<()> {
+        if object.reference() {
+            for item in object.objects() {
+                if let V::Reference(class, id) = item {
+                    self.references.fields(class, *id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_property(&self, object: &V, key: &str) -> Result<bool> {
+        Ok(match &object.objects()[0] {
+            V::Object(_, fields, _) => fields.contains_key(key),
+            V::Reference(class, id) => self.references.fields(class, *id)?.contains_key(key),
+            _ => false,
+        })
+    }
+
     pub(super) fn read_property(&mut self, object: V, key: &str) -> Result<V> {
-        let V::Object(ref class, ref fields, controlled) = object else {
-            unreachable!()
-        };
-        if controlled || self.classes.contains_key(class.as_str()) {
+        let class = object.kind();
+        self.check_instance(&object)?;
+        if !matches!(object, V::Object(_, _, false)) || self.classes.contains_key(class) {
             let (owner, attrs) = self.property(class, key, false)?;
             if self.owner != Some(owner) || self.accessor != Some((key, false)) {
                 if let Some(f) = self.classes[owner].accessors.get(&(key, false)).cloned() {
@@ -547,6 +606,11 @@ impl<'a> Parser<'a> {
                 return Err(format!("Accesseur de lecture manquant ou récursif · {key}"));
             }
         }
+        let fields = match &object {
+            V::Reference(class, id) => self.references.fields(class, *id)?,
+            V::Object(_, fields, _) => fields,
+            _ => return Err("Accès à une propriété scalaire attendu".into()),
+        };
         fields
             .get(key)
             .cloned()
@@ -554,16 +618,16 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn write_property(&mut self, slot: &mut V, key: &str, depth: usize) -> Result<()> {
-        let V::Object(class, fields, controlled) = slot else {
-            unreachable!()
-        };
-        if !*controlled && !self.classes.contains_key(class.as_str()) {
-            let field = fields
-                .get_mut(key)
-                .ok_or_else(|| format!("Propriété inconnue · {key}"))?;
-            return self.set(field, depth);
+        if let V::Object(class, fields, false) = slot {
+            if !self.classes.contains_key(class.as_str()) {
+                let field = fields
+                    .get_mut(key)
+                    .ok_or_else(|| format!("Propriété inconnue · {key}"))?;
+                return self.set(field, depth);
+            }
         }
-        let class = class.clone();
+        self.check_instance(slot)?;
+        let class = slot.kind().to_owned();
         let (owner, attrs) = self.property(&class, key, true)?;
         let mut value = if self.peek() == "=" {
             V::Empty
@@ -574,6 +638,10 @@ impl<'a> Parser<'a> {
         self.classes[owner].fields[key].validate(&value, key)?;
         if self.owner != Some(owner) || self.accessor != Some((key, true)) {
             if let Some(f) = self.classes[owner].accessors.get(&(key, true)).cloned() {
+                if slot.reference() {
+                    self.execute_function(key, f, vec![slot.clone(), value], 0, None)?;
+                    return Ok(());
+                }
                 let updated = self
                     .execute_function(key, f, vec![slot.clone(), value], 1, None)?
                     .remove(0);
@@ -587,10 +655,13 @@ impl<'a> Parser<'a> {
         if attrs.dependent {
             return Err(format!("Mutateur manquant ou récursif · {key}"));
         }
-        let V::Object(_, fields, _) = slot else {
-            unreachable!()
-        };
-        fields.insert(key.into(), value);
-        Ok(())
+        match slot {
+            V::Reference(class, id) => self.references.write(class, *id, key, value),
+            V::Object(_, fields, _) => {
+                fields.insert(key.into(), value);
+                Ok(())
+            }
+            _ => Err("Sélectionnez un seul objet pour écrire sa propriété".into()),
+        }
     }
 }

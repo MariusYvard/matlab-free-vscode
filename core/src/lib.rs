@@ -44,6 +44,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(Default)]
 pub struct Session {
     vars: Workspace,
+    references: script::references::Store,
     cache: cache::Cache,
     simulation_frame: simulation::FrameCache,
 }
@@ -92,12 +93,15 @@ impl Session {
         }
         // A failed selection never commits its partial assignments.
         let mut next = self.vars.clone();
-        match script::run(code, &mut next, files, &mut self.cache)? {
+        let mut references = self.references.clone();
+        match script::run(code, &mut next, files, &mut self.cache, &mut references)? {
             script::Output::Missing { missing, error } if resolve => {
                 Ok(Reply::Missing { missing, error })
             }
             script::Output::Missing { error, .. } => Err(error),
             script::Output::Complete { text, plots } => {
+                references.retain_reachable(&next)?;
+                self.references = references;
                 self.vars = next;
                 Ok(Reply::Complete {
                     text,
@@ -116,6 +120,7 @@ impl Session {
             }
             value::check(&file.vars)?;
             self.vars = file.vars;
+            self.references = Default::default();
             self.cache = Default::default();
         }
         Ok(json!({"entries":file.info,"vars":summary(&self.vars)}))
@@ -256,6 +261,7 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
         return Err("Séquence vide ou supérieure à 1 Mio".into());
     }
     let mut next = session.vars.clone();
+    let mut references = session.references.clone();
     // Reserve enough for the step headers in a short batch, without
     // retaining a second megabyte when the source contains long comments.
     let mut out = Vec::with_capacity(128 + frame.len().min(2048) * 2);
@@ -274,7 +280,9 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
         let src = std::str::from_utf8(code).map_err(|e| e.to_string())?;
         let fail = |e: String| format!("Script {count} — {e}");
         let (text, plots) =
-            match script::run(src, &mut next, &files, &mut session.cache).map_err(fail)? {
+            match script::run(src, &mut next, &files, &mut session.cache, &mut references)
+                .map_err(fail)?
+            {
                 script::Output::Complete { text, plots } => (text, plots),
                 script::Output::Missing { error, .. } => return Err(fail(error)),
             };
@@ -297,6 +305,8 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
     if out.len() > LIMIT {
         return Err("Résultats supérieurs à 8 Mio".into());
     }
+    references.retain_reachable(&next)?;
+    session.references = references;
     session.vars = next;
     Ok(out)
 }

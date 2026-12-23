@@ -1,5 +1,24 @@
 //! Direct-form II coefficient ports and sampled external reset.
 use super::*;
+use std::ops::Range;
+
+pub(super) fn is_filter(b: &Value) -> bool {
+    b["type"] == "DiscreteFilter"
+        || (b["type"] == "Reference"
+            && b["params"]["SourceBlock"].as_str().is_some_and(|s| {
+                s.split_whitespace().collect::<String>() == "simulink/Discrete/DiscreteFilter"
+            }))
+}
+
+pub(super) fn coefficient_key(b: &Value, pin: usize) -> Option<&'static str> {
+    if !is_filter(b) || pin == 0 {
+        return None;
+    }
+    ["Numerator", "Denominator"]
+        .into_iter()
+        .filter(|key| b["params"][format!("{key}Source")] == "Input port")
+        .nth(pin - 1)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Reset {
@@ -13,9 +32,9 @@ enum Reset {
 
 pub(super) struct Ports {
     pub count: usize,
-    gain: Option<usize>,
+    live: [Option<Range<usize>>; 2],
     reset: Reset,
-    coefficients: usize,
+    constants: [Option<usize>; 2],
 }
 
 impl Ports {
@@ -35,15 +54,30 @@ impl Ports {
             _ => return Err("Mode de réinitialisation de filtre inconnu".into()),
         };
         let mut count = 1;
-        let mut gain = None;
+        let mut live = [None, None];
+        let mut constants = [None, None];
         let id = b["id"].as_str().ok_or("Filtre sans identifiant")?;
-        for key in ["Numerator", "Denominator"] {
+        for (i, key) in ["Numerator", "Denominator"].into_iter().enumerate() {
             let source = format!("{key}Source");
             if p[&source] != "Input port" {
                 continue;
             }
             if key == "Denominator" && p["a0EqualsOne"] != "on" {
                 return Err("Le dénominateur sur port exige a0EqualsOne activé".into());
+            }
+            if let Some(width) = b["filterWidths"][key].as_u64() {
+                if !(1..=17).contains(&width) {
+                    return Err("Largeur de polynôme incorrecte".into());
+                }
+                // The identity polynomial fixes the order of the delay line.
+                // Its coefficients are replaced by scalar inputs at each hit.
+                let mut identity = vec![0.; width as usize];
+                identity[0] = 1.;
+                p[key] = json!(format!("{identity:?}"));
+                p[source] = json!("Dialog");
+                live[i] = Some(count..count + identity.len());
+                count += identity.len();
+                continue;
             }
             let target = format!("{id}#in:{}", count + 1);
             let input = sys["links"]
@@ -61,6 +95,7 @@ impl Ports {
             // Constant vectors can be resolved once, before allocating the
             // delay line. A scalar numerator can instead be sampled live.
             if driver["type"] == "Constant" {
+                constants[i] = Some(count);
                 let raw = driver["params"]["Value"].as_str().unwrap_or("1");
                 if key == "Denominator" {
                     let mut a = coefficients(raw, &sys["bindings"])?;
@@ -70,11 +105,9 @@ impl Ports {
                 } else {
                     p[key] = json!(raw);
                 }
-            } else if key == "Numerator" {
-                p[key] = json!("1");
-                gain = Some(count);
             } else {
-                return Err("Vecteur Constant attendu sur le port de dénominateur".into());
+                p[key] = json!("1");
+                live[i] = Some(count..count + 1);
             }
             p[source] = json!("Dialog");
             count += 1;
@@ -82,8 +115,8 @@ impl Ports {
         Ok(Self {
             count: count + usize::from(reset != Reset::None),
             reset,
-            gain,
-            coefficients: count - 1,
+            live,
+            constants,
         })
     }
 }
@@ -110,7 +143,7 @@ impl Filter {
         }
     }
     pub fn vector_port(&self, pin: usize) -> bool {
-        (1..=self.ports.coefficients).contains(&pin) && self.ports.gain != Some(pin)
+        self.ports.constants.contains(&Some(pin))
     }
     fn reset_value(&self, inputs: &[usize], v: &[f64]) -> f64 {
         if self.ports.reset == Reset::None {
@@ -131,6 +164,24 @@ impl Filter {
             Reset::Hold => value != 0.,
         }
     }
+    fn delay_input(&self, inputs: &[usize], v: &[f64], state: &[f64]) -> f64 {
+        let u = v[inputs[0]];
+        if let Some(a) = &self.ports.live[1] {
+            // The input port always assumes a0=1, including on reset.
+            return inputs[a.clone()]
+                .iter()
+                .skip(1)
+                .zip(state)
+                .fold(u, |acc, (&j, &x)| acc - v[j] * x);
+        }
+        if self.sys.order() == 0 {
+            // Only a live numerator with unity placeholder can reach this branch.
+            return self.sys.direct * u;
+        }
+        (0..self.sys.order()).fold(self.sys.b[0] * u, |acc, i| {
+            acc + self.sys.a[(0, i)] * state[i]
+        })
+    }
     pub fn output(&self, inputs: &[usize], v: &[f64], x: &[f64], tick: Option<usize>) -> f64 {
         if !tick.is_some_and(|k| k.is_multiple_of(self.stride)) {
             return self.held;
@@ -140,8 +191,20 @@ impl Filter {
         } else {
             &x[self.start..]
         };
-        let gain = self.ports.gain.map_or(1., |i| v[inputs[i]]);
-        gain * self.sys.output(state, v[inputs[0]])
+        if let Some(b) = &self.ports.live[0] {
+            let w = self.delay_input(inputs, v, state);
+            inputs[b.clone()]
+                .iter()
+                .zip(std::iter::once(w).chain(state.iter().copied()))
+                .map(|(&j, x)| v[j] * x)
+                .sum()
+        } else if self.ports.live[1].is_some() {
+            // The placeholder denominator is unity, so c holds b1..bn.
+            let w = self.delay_input(inputs, v, state);
+            self.sys.output(state, w)
+        } else {
+            self.sys.output(state, v[inputs[0]])
+        }
     }
     pub fn update(&mut self, inputs: &[usize], v: &[f64], x: &mut [f64], output: f64) {
         let command = self.reset_value(inputs, v);
@@ -151,6 +214,14 @@ impl Filter {
         }
         self.last = command;
         self.held = output;
+        if self.ports.live[1].is_some() {
+            if !state.is_empty() {
+                let w = self.delay_input(inputs, v, state);
+                state.rotate_right(1);
+                state[0] = w;
+            }
+            return;
+        }
         let mut next = [0.; 16];
         self.sys.derivative(state, v[inputs[0]], &mut next);
         state.copy_from_slice(&next[..self.sys.order()]);

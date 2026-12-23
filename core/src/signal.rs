@@ -2,6 +2,7 @@
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
 pub(crate) mod interpolation;
+pub(crate) mod library;
 mod windows;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},

@@ -35,3 +35,25 @@ export function chordEnd(points:readonly Vertex[],start:number,tolerance:number)
     }
     return end
 }
+
+// Same segment bound as chordEnd, in interleaved CSS coordinates. Check
+// the midpoint first so sharp turns need not scan the whole candidate.
+// For an interior projection compare squared area to avoid division.
+export function packedEnd(xy:Float64Array,start:number,tolerance:number) {
+    const ax=xy[2*start],ay=xy[2*start+1],limit=tolerance*tolerance
+    let end=Math.min(start+16,xy.length/2-1)
+    while(end>start+1){
+        const dx=xy[2*end]-ax,dy=xy[2*end+1]-ay,norm=dx*dx+dy*dy
+        const mid=(end+start)>>1
+        let i=start
+        for(;i<end;i++){
+            if(i===mid)continue
+            const k=i===start?mid:i,x=xy[2*k]-ax,y=xy[2*k+1]-ay
+            const dot=x*dx+y*dy
+            if(dot<=0?x*x+y*y>limit:dot>=norm?(x-dx)**2+(y-dy)**2>limit:(x*dy-y*dx)**2>limit*norm)break
+        }
+        if(i===end)return end
+        end=mid
+    }
+    return end
+}

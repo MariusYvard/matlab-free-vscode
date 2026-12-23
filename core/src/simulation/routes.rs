@@ -282,31 +282,53 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
         .filter(|b| !virtual_kind(b))
         .cloned()
         .collect::<Vec<_>>();
+    // inputs is ordered by destination and pin. Expanding one coefficient
+    // vector shifts the next vector and external reset by its extra lanes.
+    let mut offsets = BTreeMap::<&str, usize>::new();
     for (&(dst, pin), &(source, _)) in &inputs {
         if virtual_kind(ids[dst]) {
             continue;
         }
+        let start = pin
+            .checked_add(*offsets.get(dst).unwrap_or(&0))
+            .filter(|&p| p < 1024)
+            .ok_or("Port de destination invalide")?;
         let channels = if let Some(group) = groups.get(source.0) {
-            if source.1 != 0
-                || !matches!(
-                    ids[dst]["type"].as_str(),
-                    Some("Scope" | "ToWorkspace" | "Outport")
-                )
-                || pin != 0
-                || ids[dst]["params"]["NumInputPorts"]
-                    .as_str()
-                    .is_some_and(|n| n != "1")
-                || group.len() > 16
-            {
-                return Err(
-                    "Groupe attendu sur un oscilloscope à une entrée ou un séparateur".into(),
-                );
+            if let Some(key) = super::filter::coefficient_key(ids[dst], pin) {
+                if source.1 != 0
+                    || ids[source.0]["type"] == "BusCreator"
+                    || !(1..=17).contains(&group.len())
+                {
+                    return Err("Vecteur de 1 à 17 coefficients attendu".into());
+                }
+                let filter = scalar
+                    .iter_mut()
+                    .find(|b| b["id"] == dst)
+                    .ok_or("Filtre absent")?;
+                filter["filterWidths"][key] = json!(group.len());
+                *offsets.entry(dst).or_default() += group.len() - 1;
+            } else {
+                if source.1 != 0
+                    || !matches!(
+                        ids[dst]["type"].as_str(),
+                        Some("Scope" | "ToWorkspace" | "Outport")
+                    )
+                    || pin != 0
+                    || ids[dst]["params"]["NumInputPorts"]
+                        .as_str()
+                        .is_some_and(|n| n != "1")
+                    || group.len() > 16
+                {
+                    return Err(
+                        "Groupe attendu sur un oscilloscope à une entrée ou un séparateur".into(),
+                    );
+                }
+                let scope = scalar
+                    .iter_mut()
+                    .find(|b| b["id"] == dst)
+                    .ok_or("Oscilloscope absent")?;
+                scope["params"]["NumInputPorts"] = json!(group.len().to_string());
             }
-            let scope = scalar
-                .iter_mut()
-                .find(|b| b["id"] == dst)
-                .ok_or("Oscilloscope absent")?;
-            scope["params"]["NumInputPorts"] = json!(group.len().to_string());
             group.iter().map(|c| c.1).collect()
         } else {
             vec![source]
@@ -321,7 +343,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
                     .get(&port)
                     .ok_or("Port de groupe non pris en charge")?;
             }
-            flat.push(json!({"from":format!("{}#out:{}",port.0,port.1+1),"to":format!("{dst}#in:{}",pin+i+1)}));
+            flat.push(json!({"from":format!("{}#out:{}",port.0,port.1+1),"to":format!("{dst}#in:{}",start+i+1)}));
         }
     }
     Ok(Some(

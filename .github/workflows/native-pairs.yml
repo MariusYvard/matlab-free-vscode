@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       previous:
-        description: Successful 0.60.0 main build ID
-        required: true
-        default: '51113427950'
-      candidate:
         description: Successful 0.61.0 main build ID
+        required: true
+        default: '51320476380'
+      candidate:
+        description: Successful 0.62.0 main build ID
         required: true
 permissions:
   contents: read
@@ -42,9 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.60.0 0.61.0; do
+          for version in 0.61.0 0.62.0; do
             id="$OLD"
-            if [[ "$version" = 0.61.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.62.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
@@ -86,8 +86,8 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           npm ci --prefix extension
-          cp 0.61.0/*-darwin-arm64-*.vsix extension/
-          python test/check_vsix.py 0.61.0 darwin-arm64 --smoke
+          cp 0.62.0/*-darwin-arm64-*.vsix extension/
+          python test/check_vsix.py 0.62.0 darwin-arm64 --smoke
           cd extension
           unzip -o ./*-darwin-arm64-*.vsix 'extension/out/*' -d "$RUNNER_TEMP/apple"
           cp -R "$RUNNER_TEMP/apple/extension/out" .
@@ -95,7 +95,7 @@ jobs:
           MFV_EXPECT=native npm run test:engines
       - name: Alternate execution and compare every result
         shell: bash
-        run: MFV_COMPARE=061 python test/perf/pipes051.py 0.60.0 0.61.0 > results.json
+        run: MFV_COMPARE=062 python test/perf/pipes051.py 0.61.0 0.62.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}
@@ -107,15 +107,25 @@ jobs:
       - name: Measure warm worker tails and kernels on each target
         shell: bash
         run: |
-          node test/perf/profile061.cjs 0.60.0 0.61.0 > profile061.json
-          node test/perf/profile061.cjs 0.61.0 0.61.0 line > framing061.json
-          node test/perf/transport060.cjs 0.61.0 600 > transport060.json
-          node test/perf/tails056.cjs native 0.60.0 0.61.0 > tails.json
-          node test/perf/kernels056.cjs native 0.60.0 0.61.0 120 > kernels.json
+          node test/perf/profile061.cjs 0.61.0 0.62.0 > profile061.json
+          node test/perf/profile061.cjs 0.62.0 0.62.0 line > framing061.json
+          node test/perf/transport060.cjs 0.62.0 600 > transport060.json
+          node test/perf/tails056.cjs native 0.61.0 0.62.0 > tails.json
+          MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.61.0 0.62.0 120 > kernels.json
           if [[ "$RUNNER_OS" = Windows ]]; then
-            node test/perf/tails056.cjs wasm portable-0.60.0 portable-0.61.0 > portable.json
-            node test/perf/kernels056.cjs wasm portable-0.60.0 portable-0.61.0 120 > spectral.json
+            node test/perf/tails056.cjs wasm portable-0.61.0 portable-0.62.0 > portable.json
+            MFV_BALANCED=1 node test/perf/kernels056.cjs wasm portable-0.61.0 portable-0.62.0 120 > spectral.json
           fi
+      - name: Compare FFT timing phases with GC observation and trace matrix refresh
+        shell: bash
+        run: |
+          set -euo pipefail
+          for phase in AB BA rotate; do
+            node test/perf/kernels056.cjs native 0.61.0 0.62.0 1200 "$phase" > "gc-$phase.json"
+          done
+          cargo test --locked --release --manifest-path core/Cargo.toml --lib profile_plans_062 -- --ignored --nocapture > plans.log
+          grep -E '^(m,k,n,edits,|[0-9]+,)' plans.log > plans.csv
+          test "$(wc -l < plans.csv)" -eq 1441
       - name: Alternate FFT paths in process and check every coefficient
         shell: bash
         run: |
@@ -126,6 +136,8 @@ jobs:
         with:
           name: profile-${{ matrix.target }}
           path: |
+            plans.csv
+            gc-*.json
             fft058.csv
             scratch059.csv
             mirror060.csv
@@ -142,13 +154,13 @@ jobs:
         shell: bash
         run: |
           npm ci --prefix extension --ignore-scripts --no-audit --no-fund
-          MFV_COMPARE=061 node test/perf/direct054.cjs portable-0.60.0 portable-0.61.0 > direct061.json
-          MFV_COMPARE=061 node test/perf/compare046.cjs portable-0.60.0 portable-0.61.0 0.60.0 0.61.0 bench.html
+          MFV_COMPARE=062 node test/perf/direct054.cjs portable-0.61.0 portable-0.62.0 > direct062.json
+          MFV_COMPARE=062 node test/perf/compare046.cjs portable-0.61.0 portable-0.62.0 0.61.0 0.62.0 bench.html
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: workers-win
           path: |
-            benchmark-061.json
-            direct061.json
+            benchmark-062.json
+            direct062.json
           if-no-files-found: error

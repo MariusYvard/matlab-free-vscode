@@ -879,7 +879,7 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 }
             }
         }
-        Data::Object(..) => {
+        Data::Object(..) | Data::Reference(..) | Data::Objects(..) => {
             return Err(
                 "Export MAT des objets de classe indisponible. Retirez la variable avec clear nom."
                     .into(),

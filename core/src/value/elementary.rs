@@ -1,0 +1,242 @@
+//! Dense elementary operations. Domain checks precede conversion to a real result.
+//! Functions with complex branches outside the stated domain reject those inputs.
+use super::{Data, Matrix, Result, Z};
+
+pub(super) enum Op {
+    Unary(fn(Z) -> Result<Z>),
+    Real(fn(f64) -> f64),
+    Binary(fn(f64, f64) -> Result<f64>),
+    Operator(&'static str),
+}
+
+fn sine_pi(x: f64) -> f64 {
+    let r = x % 2.;
+    if r.abs() == 1. {
+        return 0.;
+    }
+    if r.abs() > 0.5 {
+        let residual = 1. - r.abs();
+        (residual * std::f64::consts::PI).sin() * r.signum()
+    } else {
+        (r * std::f64::consts::PI).sin()
+    }
+}
+
+fn remainder(x: f64, y: f64) -> f64 {
+    let r = x % y;
+    // Recover exact multiples such as 0.3/0.1, without rounding away an
+    // integer remainder or a small nonzero dividend.
+    if y.fract() != 0. && y.is_finite() {
+        let q = x / y;
+        if q.abs() >= 0.5
+            && q.abs() < 1. / f64::EPSILON
+            && (q - q.round()).abs() <= f64::EPSILON * q.abs()
+        {
+            return 0.;
+        }
+    }
+    r
+}
+
+pub(super) fn operation(name: &str) -> Option<Op> {
+    use Op::*;
+    Some(match name {
+        "plus" => Operator("+"),
+        "minus" => Operator("-"),
+        "times" => Operator(".*"),
+        "mtimes" => Operator("*"),
+        "power" => Operator(".^"),
+        "mpower" => Operator("^"),
+        "rdivide" => Operator("./"),
+        "ldivide" => Operator(".\\"),
+        "eq" => Operator("=="),
+        "ne" => Operator("~="),
+        "le" => Operator("<="),
+        "ge" => Operator(">="),
+        "gt" => Operator(">"),
+        "lt" => Operator("<"),
+        "uminus" => Unary(|v| Ok(-v)),
+        "uplus" => Unary(Ok),
+        "sign" => Unary(|v| {
+            Ok(if v.im == 0. {
+                Z::from(if v.re == 0. { 0. } else { v.re.signum() })
+            } else {
+                v / v.norm()
+            })
+        }),
+        "fix" => Unary(|v| Ok(Z::new(v.re.trunc(), v.im.trunc()))),
+        "factorial" => Unary(|v| {
+            if v.im != 0. || v.re < 0. || v.re.fract() != 0. {
+                return Err("Entier non négatif attendu".into());
+            }
+            Ok(Z::from(if v.re > 170. {
+                f64::INFINITY
+            } else {
+                (2..=v.re as usize).fold(1., |p, n| p * n as f64)
+            }))
+        }),
+        "log2" => Unary(|v| {
+            Ok(if v.im == 0. && v.re >= 0. {
+                Z::from(v.re.log2())
+            } else {
+                v.ln() / std::f64::consts::LN_2
+            })
+        }),
+        "expm1" => Real(f64::exp_m1),
+        "log1p" => Unary(|v| {
+            Ok(if v.im == 0. && v.re >= -1. {
+                Z::from(v.re.ln_1p())
+            } else {
+                (v + 1.).ln()
+            })
+        }),
+        "reallog" | "realsqrt" => Unary(if name == "reallog" {
+            |v| {
+                if v.im != 0. || v.re < 0. {
+                    Err("Réel positif ou nul attendu".into())
+                } else {
+                    Ok(v.re.ln().into())
+                }
+            }
+        } else {
+            |v| {
+                if v.im != 0. || v.re < 0. {
+                    Err("Réel positif ou nul attendu".into())
+                } else {
+                    Ok(v.re.sqrt().into())
+                }
+            }
+        }),
+        "sinpi" => Real(sine_pi),
+        "cospi" => Real(|x| sine_pi(0.5 - x.abs() % 2.)),
+        "sinh" => Real(f64::sinh),
+        "cosh" => Real(f64::cosh),
+        "tanh" => Real(f64::tanh),
+        "sech" => Real(|x| 1. / x.cosh()),
+        "csch" => Real(|x| 1. / x.sinh()),
+        "coth" => Real(|x| 1. / x.tanh()),
+        "asinh" => Real(f64::asinh),
+        "acsch" => Real(|x| (1. / x).asinh()),
+        "acosh" => Real(f64::acosh),
+        "asech" => Real(|x| (1. / x).acosh()),
+        "atanh" => Real(f64::atanh),
+        "acoth" => Real(|x| (1. / x).atanh()),
+        "sec" => Real(|x| 1. / x.cos()),
+        "csc" => Real(|x| 1. / x.sin()),
+        "cot" => Real(|x| 1. / x.tan()),
+        "secd" => Real(|x| 1. / sine_pi(0.5 - x.abs() % 360. / 180.)),
+        "cscd" => Real(|x| 1. / sine_pi(x % 360. / 180.)),
+        "cotd" => Real(|x| sine_pi(0.5 - x.abs() % 360. / 180.) / sine_pi(x % 360. / 180.)),
+        "asec" => Real(|x| (1. / x).acos()),
+        "acsc" => Real(|x| (1. / x).asin()),
+        "acot" => Real(|x| (1. / x).atan()),
+        "asecd" => Real(|x| (1. / x).acos().to_degrees()),
+        "acscd" => Real(|x| (1. / x).asin().to_degrees()),
+        "acotd" => Real(|x| (1. / x).atan().to_degrees()),
+        "mod" => Binary(|x, y| {
+            if y == 0. {
+                return Ok(x);
+            }
+            let r = remainder(x, y);
+            Ok(if r != 0. && r.is_sign_negative() != y.is_sign_negative() {
+                r + y
+            } else {
+                r
+            })
+        }),
+        "rem" => Binary(|x, y| Ok(remainder(x, y))),
+        "nthroot" => Binary(|x, y| {
+            if y == 0. || (x < 0. && y.abs() % 2. != 1.) {
+                return Err("Ordre non nul, entier impair si la base est négative".into());
+            }
+            let root = x.abs().powf(1. / y);
+            Ok(if x < 0. { -root } else { root })
+        }),
+        "realpow" => Binary(|x, y| {
+            if x < 0. && y.fract() != 0. {
+                Err("Résultat réel attendu".into())
+            } else {
+                Ok(x.powf(y))
+            }
+        }),
+        "pow2" => Real(f64::exp2),
+        _ => return None,
+    })
+}
+
+fn dense(v: Data) -> Result<Matrix> {
+    match v {
+        Data::Num(m) | Data::Tensor(_, m) if !m.logical => Ok(m),
+        _ => Err("Tableau dense de doubles attendu".into()),
+    }
+}
+
+impl Op {
+    pub(super) fn apply(self, name: &str, mut args: Vec<Data>) -> Result<Data> {
+        let arity = if matches!(self, Self::Operator(_) | Self::Binary(_)) {
+            2
+        } else {
+            1
+        };
+        if name == "pow2" && arity == 1 && args.len() == 2 {
+            return Self::Binary(|f, e| Ok(if f == 0. { f } else { f * e.trunc().exp2() }))
+                .apply("pow2", args);
+        }
+        if args.len() != arity {
+            return Err(format!("{name} attend {arity} argument(s)"));
+        }
+        let first = args.remove(0);
+        if let Self::Operator(op) = self {
+            return first.binary(op, args.remove(0));
+        }
+        let mut shape = first.dims();
+        let mut a = dense(first)?;
+        match self {
+            Self::Real(f) => {
+                if a.complex() {
+                    return Err(format!("{name} attend des valeurs réelles"));
+                }
+                for z in a.data.iter_mut() {
+                    let v = f(z.re);
+                    if v.is_nan() && z.re.is_finite() {
+                        return Err(format!("Hors domaine réel de {name}"));
+                    }
+                    *z = v.into();
+                }
+            }
+            Self::Unary(f) => {
+                for z in a.data.iter_mut() {
+                    *z = f(*z)?
+                }
+            }
+            Self::Binary(f) => {
+                let second = args.remove(0);
+                let shape_b = second.dims();
+                let b = dense(second)?;
+                if a.complex() || b.complex() {
+                    return Err(format!("{name} attend des valeurs réelles"));
+                }
+                if b.data.len() == 1 {
+                    for x in a.data.iter_mut() {
+                        *x = f(x.re, b.data[0].re)?.into()
+                    }
+                } else if a.data.len() == 1 {
+                    let x = a.data[0].re;
+                    shape = shape_b;
+                    a = b;
+                    for y in a.data.iter_mut() {
+                        *y = f(x, y.re)?.into()
+                    }
+                } else if shape == shape_b {
+                    for (x, y) in a.data.iter_mut().zip(b.data.iter()) {
+                        *x = f(x.re, y.re)?.into()
+                    }
+                } else {
+                    return Err("Même forme ou expansion scalaire attendue".into());
+                }
+            }
+            Self::Operator(_) => unreachable!(),
+        }
+        Data::shaped(shape, a)
+    }
+}

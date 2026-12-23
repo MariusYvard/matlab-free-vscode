@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.62.0 · Objets partagés et réseaux à plusieurs branches
+
+Modifiez un objet `handle` par deux références, comparez les températures de trois masses et utilisez **H** ou **B** dans le Scope pour retrouver les extrêmes visibles. Survolez une fonction pour consulter un exemple ciblé et la page correspondante chez MathWorks. Distribution en VSIX.
+
+[Guide 0.62](docs/version-062.md) · [Inventaire et méthode](docs/couverture-062.md) · [Objets](docs/objets-062.md) · [Calcul](docs/calcul-062.md) · [Simulation](docs/simulation-062.md) · [Architecture](docs/architecture-062.md)
+
 ## Version 0.61.0 · Des objets aux réseaux instrumentés
 
 Essayez les classes valeur dans les projets à packages imbriqués. Comparez deux tensions sur des axes liés. Exécutez les montages électrothermiques documentés à partir des fichiers SLX instrumentés. Cette version est distribuée en VSIX.

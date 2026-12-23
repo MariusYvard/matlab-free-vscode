@@ -87,6 +87,7 @@ impl Parser<'_> {
             return Err("Expression trop longue".into());
         }
         let mut child = Parser {
+            references: self.references,
             owner: None,
             accessor: None,
             sources: self.sources.clone(),

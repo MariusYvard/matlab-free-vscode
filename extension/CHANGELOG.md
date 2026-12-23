@@ -1,5 +1,13 @@
 # Historique
 
+## 0.62.0
+
+- Run supported handle objects and homogeneous object arrays. Preserve aliases and restore committed changes after a worker restart.
+- Apply elementary operations, concatenate dense arrays across dimensions, multiply pages and resample signals. Reuse verified edit traces in incremental products.
+- Simulate branched thermal networks and discrete filters with variable coefficients. Inspect voltage and heat flow on supported SLX models.
+- Jump to visible Scope extrema, navigate long signals and trajectories by keyboard, and defer plot3 probe geometry until needed.
+- Show focused examples and links to official documentation for 230 function names. A passing example covers only its tested inputs.
+
 ## 0.61.0
 
 - Run scalar value classes in nested packages, including simple inheritance and external methods. Compute sparse products with multiple right-hand sides.

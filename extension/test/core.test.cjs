@@ -1811,3 +1811,45 @@ test('0.56 • mixed history compacts with the typed opcode and restores on exit
     await s.worker.terminate()
     assert.equal((await s.call('run','disp(v(1)+strlength(name))')).text.trim(),'133')
 })
+
+test('plot3 packed projection preserves segment bounds and original extrema',()=>{
+    const {packedEnd,chordEnd}=bundle('Projection')
+    let seed=62
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
+    for(const scale of [0,.001,.1,1,20]){
+        const points=Array.from({length:1031},(_,i)=>({x:i/3+random()*scale,y:Math.sin(i/23)+random()*scale}))
+        points[57]={...points[54]}
+        points[884].y+=10
+        const xy=new Float64Array(points.flatMap(p=>[p.x,p.y]))
+        for(let i=0;i<points.length-1;i++)
+            assert.equal(packedEnd(xy,i,.18),chordEnd(points,i,.18))
+    }
+})
+test('scope keys follow visible samples, stable ties and explicit interval bounds',()=>{
+    const {sampleKey}=bundle('ScopeKeys')
+    const values=[0,5,3,5,1,99]
+    assert.equal(sampleKey('h',2,1,4,values),1)
+    assert.equal(sampleKey('b',2,1,4,values),4)
+    assert.equal(sampleKey('arrowleft',1,1,4,values),1)
+    assert.equal(sampleKey('end',1,1,4,values),4)
+    assert.equal(sampleKey('pagedown',2,2,2,values),2)
+    assert.equal(sampleKey('x',2,1,4,values),undefined)
+})
+
+test('0.62 • offline reference metadata stays tied to the reviewed parity scripts',()=>{
+    const {referenceFor,exampleNames}=bundle('ReferenceExamples')
+    const names=new Set()
+    for(const file of ['index062_cases.m','calcul062_cases.m']){
+        const code=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../test/parity',file),'utf8')
+        for(const m of code.matchAll(/^\w+\s*=\s*(\w+)\(/gm))names.add(m[1])
+    }
+    assert.equal(exampleNames.length,230)
+    for(const key of exampleNames){
+        assert.ok(names.has(key),key)
+        const {url,example}=referenceFor(key)
+        assert.match(url,/^https:\/\/www\.mathworks\.com\/help\/[a-z0-9_-]+\/[a-z0-9_./-]+\.html$/i)
+        assert.ok(!url.includes('..'))
+        assert.ok(example.startsWith(key+'('))
+    }
+    for(const key of ['constructor','__proto__','unresolved062','SIN'])assert.equal(referenceFor(key),undefined)
+})

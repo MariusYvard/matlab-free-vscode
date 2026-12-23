@@ -210,19 +210,41 @@ impl<'a> Parser<'a> {
         {
             return self.map_handle(name, args).map(|v| vec![v]);
         }
-        if let Some(V::Object(class, _, controlled)) = args.first() {
-            if nout == 1 && name == "properties" && *controlled && args.len() == 1 {
+        if let Some(obj) = args.first().filter(|v| v.object()) {
+            let class = obj.kind();
+            let controlled = !matches!(obj, V::Object(_, _, false));
+            if nout == 1 && name == "isvalid" && args.len() == 1 {
+                return Ok(vec![self.references.isvalid(obj)?]);
+            }
+            if nout == 1
+                && matches!(name, "eq" | "ne" | "isequal")
+                && args.len() == 2
+                && obj.reference()
+            {
+                return Ok(vec![self.references.compare(obj, &args[1], name)?]);
+            }
+            if nout == 1 && matches!(name, "reshape" | "repmat") && args.len() == 3 {
+                let mut args = args;
+                let r = matrix::count(args.pop().unwrap().number()?)?;
+                let h = matrix::count(args.pop().unwrap().number()?)?;
+                return Ok(vec![args.remove(0).object_shape(h, r, name == "repmat")?]);
+            }
+            if nout == 1 && name == "properties" && controlled && args.len() == 1 {
                 return Ok(vec![self.public_properties(class)?]);
             }
             if nout == 1 && name == "methods" && args.len() == 1 {
                 return Ok(vec![self.public_methods(class)?]);
             }
-            if nout == 1 && name == "isa" && args.len() == 2 && *controlled {
+            if nout == 1 && name == "isa" && args.len() == 2 && controlled {
+                let target = args[1].text()?;
+                if target == "handle" || class == target {
+                    return Ok(vec![V::boolean(class == target || obj.reference())]);
+                }
                 return Ok(vec![V::boolean(
                     self.lineage(class)?.contains(&args[1].text()?),
                 )]);
             }
-            if !self.classes.contains_key(class.as_str())
+            if !self.classes.contains_key(class)
                 && !matches!(
                     name,
                     "class"
@@ -235,16 +257,17 @@ impl<'a> Parser<'a> {
                         | "length"
                 )
             {
-                self.missing = Some(class.clone());
+                self.missing = Some(class.into());
                 return Err(format!("Classe introuvable · {class}"));
             }
         }
         if !self.classes.is_empty() {
-            if let Some(class) = args.iter().find_map(|v| match v {
-                V::Object(class, ..) if self.classes.contains_key(class.as_str()) => Some(class),
-                _ => None,
-            }) {
-                if let Some(method) = self.lookup_method(class, name, false)? {
+            if let Some(object) = args
+                .iter()
+                .find(|v| v.object() && self.classes.contains_key(v.kind()))
+            {
+                if let Some(method) = self.lookup_method(object.kind(), name, false)? {
+                    self.check_instance(object)?;
                     return self.execute_function(name, method, args, nout, None);
                 }
             }
@@ -589,11 +612,23 @@ impl<'a> Parser<'a> {
         let ids = self.names("]")?;
         self.expect("=")?;
         let name = self.ident()?;
-        let values = if self.peek() == "." && matches!(self.vars.get(name), Some(V::Object(..))) {
+        let values = if self.peek() == "." && self.vars.get(name).is_some_and(V::object) {
             let obj = self.vars[name].clone();
             self.next();
             let key = self.ident()?;
-            self.call_member(obj, key, ids.len())?
+            if self.has_property(&obj, key)? {
+                if ids.len() > obj.objects().len() {
+                    return Err("Trop de sorties pour la liste de propriétés".into());
+                }
+                obj.objects()
+                    .iter()
+                    .take(ids.len())
+                    .cloned()
+                    .map(|item| self.read_property(item, key))
+                    .collect::<Result<Vec<_>>>()?
+            } else {
+                self.call_member(obj, key, Some(ids.len()))?
+            }
         } else {
             let qualified;
             let name = if self.peek() == "." && !self.vars.contains_key(name) {

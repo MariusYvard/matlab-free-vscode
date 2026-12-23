@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.62.0 · Explore objects, pages and instrumented networks
+
+Run supported handle classes and object arrays. Use page matrix products and resampling. In Scope, press H or B to reach the highest or lowest visible sample on the first visible channel. Hover over a documented function for a targeted example and a MathWorks link. [Guide and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-062.md)
+
 ### 0.61.0 · Compare measurements and run value classes
 
 Link vertical axes by group and unit. Choose a reference channel in Scope. Try the [value classes, cosine transforms and supported instrumented models](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-061.md).
@@ -133,6 +137,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.62.0 · Objets partagés, pages et réseaux instrumentés
+
+Parcourez les tableaux d’objets, testez les classes handle prises en charge et multipliez des matrices par pages. Dans le Scope, H et B sélectionnent le maximum et le minimum de la première voie visible. Survolez une fonction documentée pour retrouver un cas ciblé et sa référence MathWorks. [Guide et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-062.md)
 
 ### 0.61.0 · Comparer des mesures et exécuter des classes
 

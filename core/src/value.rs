@@ -30,11 +30,27 @@ pub enum Data {
     // Controlled classes must reload their definition before member access.
     // This flag follows value copies across separate project executions.
     Object(String, Workspace, bool),
+    Reference(String, u64),
+    // Nonempty homogeneous arrays of scalar objects, in column order.
+    Objects(usize, usize, Vec<Data>),
     Cells(usize, usize, Vec<Data>),
     Empty,
 }
 
 impl Data {
+    pub fn object(&self) -> bool {
+        matches!(
+            self,
+            Self::Object(..) | Self::Reference(..) | Self::Objects(..)
+        )
+    }
+    pub fn reference(&self) -> bool {
+        match self {
+            Self::Reference(..) => true,
+            Self::Objects(_, _, items) => matches!(items.first(), Some(Self::Reference(..))),
+            _ => false,
+        }
+    }
     pub fn scalar(x: impl Into<Z>) -> Self {
         Self::Num(Matrix::scalar(x))
     }
@@ -77,9 +93,16 @@ impl Data {
         match self {
             Self::Sparse(s) => (s.rows, s.cols),
             Self::Tensor(_, m) | Self::Num(m) => (m.rows, m.cols),
-            Self::Strings(r, c, _) | Self::Records(r, c, _) | Self::Cells(r, c, _) => (*r, *c),
+            Self::Strings(r, c, _)
+            | Self::Records(r, c, _)
+            | Self::Cells(r, c, _)
+            | Self::Objects(r, c, _) => (*r, *c),
             Self::Text(t) => (1, t.chars().count()),
-            Self::Missing | Self::Handle(_) | Self::Record(_) | Self::Object(..) => (1, 1),
+            Self::Missing
+            | Self::Handle(_)
+            | Self::Record(_)
+            | Self::Object(..)
+            | Self::Reference(..) => (1, 1),
             Self::Empty => (0, 0),
         }
     }
@@ -92,7 +115,8 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
             Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
             Self::Handle(_) => "function_handle",
-            Self::Object(class, ..) => class,
+            Self::Object(class, ..) | Self::Reference(class, _) => class,
+            Self::Objects(_, _, items) => items[0].kind(),
             Self::Records(..) | Self::Record(_) => "struct",
             Self::Cells(..) => "cell",
             Self::Text(_) => "char",
@@ -109,7 +133,10 @@ impl Data {
             }
             Self::Tensor(_, m) | Self::Num(m) => m.data.len() * if m.complex() { 16 } else { 8 },
             Self::Object(_, v, _) | Self::Record(v) => v.values().map(Self::bytes).sum(),
-            Self::Strings(_, _, v) | Self::Cells(_, _, v) => v.iter().map(Self::bytes).sum(),
+            Self::Reference(..) => 8,
+            Self::Strings(_, _, v) | Self::Cells(_, _, v) | Self::Objects(_, _, v) => {
+                v.iter().map(Self::bytes).sum()
+            }
             Self::Text(t) => t.encode_utf16().count() * 2,
             Self::Missing | Self::Handle(_) | Self::Empty => 0,
         }
@@ -129,7 +156,8 @@ impl Data {
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
             Self::Object(_, v, _) | Self::Record(v) => v.values().try_fold(8 * v.len() + 1, add),
-            Self::Strings(_, _, v) | Self::Cells(_, _, v) => {
+            Self::Reference(..) => Ok(1),
+            Self::Strings(_, _, v) | Self::Cells(_, _, v) | Self::Objects(_, _, v) => {
                 v.iter().try_fold(8 * v.len() + 1, add)
             }
             Self::Text(t) => Ok(t.len() + 1),
@@ -178,7 +206,8 @@ impl Data {
                 text
             }
             Self::Num(m) => m.display(),
-            Self::Object(class, _, true) => format!("1×1 {class}\n"),
+            Self::Object(class, _, true) | Self::Reference(class, _) => format!("1×1 {class}\n"),
+            Self::Objects(r, c, _) => format!("{r}×{c} {}\n", self.kind()),
             Self::Object(_, map, false) | Self::Record(map) => map
                 .iter()
                 .take(32)
@@ -386,7 +415,12 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
     Ok(root)
 }
 
+mod elementary;
+
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
+    if let Some(op) = elementary::operation(name) {
+        return op.apply(name, args);
+    }
     use Data::*;
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
@@ -471,6 +505,9 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             Ok(Num(m))
         }
         ("conv2", 2..=4) => crate::signal::conv2(args),
+        (_, _) if crate::signal::library::supports(name) => {
+            crate::signal::library::call(name, args)
+        }
         ("hilbert", 1 | 2) => crate::fourier::hilbert(args),
         ("dct" | "idct", 1..=5)
         | ("dct2" | "idct2", 1..=3)
@@ -497,7 +534,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("diff", 1..=3)
         | ("movsum" | "movmean" | "movmin" | "movmax", 2..=6)
         | ("bartlett" | "rectwin", 1) => crate::signal::call(name, args),
-        ("isobject", 1) => bool_value(matches!(args[0], Object(..))),
+        ("isobject", 1) => bool_value(args[0].object()),
         ("class", 1) => Ok(Text(args[0].kind().trim_start_matches("complex ").into())),
         ("isa", 2) => bool_value(args[0].kind().trim_start_matches("complex ") == args[1].text()?),
         ("properties", 1) if matches!(args[0], Object(_, _, false)) => {
@@ -533,6 +570,23 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("reshape", n) if n >= 2 => crate::arrays::shape_call(name, args),
         ("zeros" | "ones" | "true" | "false", n) if n > 0 => crate::arrays::shape_call(name, args),
         ("cat", n) if n >= 2 => crate::arrays::stack(args),
+        ("horzcat" | "vertcat", n) if n >= 1 => {
+            args.insert(0, Data::scalar(if name == "horzcat" { 2. } else { 1. }));
+            crate::arrays::stack(args)
+        }
+        ("isscalar" | "isvector" | "ismatrix" | "isrow" | "iscolumn", 1) => {
+            let shape = args[0].dims();
+            bool_value(
+                shape.len() == 2
+                    && match name {
+                        "isscalar" => shape[0] == 1 && shape[1] == 1,
+                        "isvector" => shape[0] == 1 || shape[1] == 1,
+                        "isrow" => shape[0] == 1,
+                        "iscolumn" => shape[1] == 1,
+                        _ => true,
+                    },
+            )
+        }
         ("ndims", 1) => Ok(Data::scalar(args[0].dims().len() as f64)),
         ("squeeze", 1) => match args.remove(0) {
             Tensor(d, m) => {

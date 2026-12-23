@@ -91,11 +91,7 @@ pub(super) fn parse(
     let bindings = &system["bindings"];
     let mut resolved;
     let mut ports = None;
-    let p = if b["type"] == "DiscreteFilter"
-        || (b["type"] == "Reference"
-            && b["params"]["SourceBlock"].as_str().is_some_and(|s| {
-                s.split_whitespace().collect::<String>() == "simulink/Discrete/DiscreteFilter"
-            })) {
+    let p = if filter::is_filter(b) {
         resolved = b["params"].clone();
         ports = Some(filter::Ports::parse(b, system, &mut resolved)?);
         &resolved
@@ -233,7 +229,7 @@ pub(super) fn parse(
             kind,
             "UnitDelay" | "ZeroOrderHold" | "DigitalClock" | "Delay" | "UniformRandomNumber"
         )
-        || matches!(kind, "Step" | "FromWorkspace" | "ToWorkspace") && sample > 0.
+        || matches!(kind, "Constant" | "Step" | "FromWorkspace" | "ToWorkspace") && sample > 0.
         || prop("TimeDomain") == Some("Discrete-time");
     let boundary = matches!(kind, "Inport" | "Outport") && (sample / step - 1.).abs() < 1e-8;
     let period = if discrete {

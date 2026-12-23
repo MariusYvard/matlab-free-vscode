@@ -22,7 +22,7 @@ import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
-import { chordEnd, clipCodes } from './Projection'
+import { packedEnd, clipCodes } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
@@ -84,8 +84,8 @@ if(mat){
     filterMat()
 }
 
-function normalize(data:Series) {
-    const [lo,hi]=limits(data),out=new Float64Array(data.length)
+function normalize(data:Series,[lo,hi]=limits(data)) {
+    const out=new Float64Array(data.length)
     if(hi!==lo)for(let i=0;i<data.length;i++)out[i]=(data[i]-lo)/(hi-lo)-.5
     return out
 }
@@ -242,7 +242,7 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+type Geometry={track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     geometry.projectProbe=undefined
@@ -312,7 +312,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const projectAll=()=>{
         for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
     }
-    if(rendered)geometry.projectProbe=projectAll
+    if(rendered||model.kind==='plot3')geometry.projectProbe=projectAll
     else projectAll()
     const codes=!rendered&&model.kind!=='plot3'&&(zoom>1||tx||ty)
         ?clipCodes(points,w,h,4+2/ratio,geometry.codes??=new Uint8Array(points.length))
@@ -332,22 +332,32 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         else if(model.style?.includes(':'))c.setLineDash([2,4])
         // Bound rasterizer work on self-intersecting solid paths. Round caps
         // meet at the shared vertex. Keep the dash phase of patterned lines.
-        const split=points.length>512&&!c.getLineDash().length
-        if(points.length)c.moveTo(points[0].x,points[0].y)
+        // Keep only XY in a reusable flat array during rotation. A depth
+        // sort and one JS object per sample are unnecessary for a polyline.
+        // Materialize the exact probe vertices on demand, even if simplified.
+        const [xs,ys,zs]=xyz,n=xs.length
+        const xy=geometry.track??=new Float64Array(2*n)
+        for(let i=0;i<n;i++){
+            const x=xs[i],y=ys[i]
+            xy[i*2]=cx+(co*x-si*y)*unit
+            xy[i*2+1]=cy-(sp*(si*x+co*y)+cp*zs[i]*zScale)*unit
+        }
+        const split=n>512&&!c.getLineDash().length,tolerance=.18/Math.max(1,ratio)
+        if(n)c.moveTo(xy[0],xy[1])
         let segments=0
-        for(let i=0;i+1<points.length;){
-            i=split?chordEnd(points,i,.18/Math.max(1,ratio)):i+1
-            const p=points[i]
-            c.lineTo(p.x,p.y)
-            if(split&&++segments%128===0&&i+1<points.length){
+        for(let i=0;i+1<n;){
+            i=split?packedEnd(xy,i,tolerance):i+1
+            const x=xy[2*i],y=xy[2*i+1]
+            c.lineTo(x,y)
+            if(split&&++segments%128===0&&i+1<n){
                 c.stroke()
                 c.beginPath()
-                c.moveTo(p.x,p.y)
+                c.moveTo(x,y)
             }
         }
         c.stroke();c.setLineDash([])
-        if(points.length===1){
-            c.beginPath();c.arc(points[0].x,points[0].y,3,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill()
+        if(n===1){
+            c.beginPath();c.arc(xy[0],xy[1],3,0,Math.PI*2);c.fillStyle=c.strokeStyle;c.fill()
         }
     }else if(!rendered){
         const {faces,visible}=geometry
@@ -427,8 +437,9 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         diagram.addEventListener('focusin',describe)
     }
     const view=host.querySelector<SVGSVGElement>('svg[tabindex]')?.viewBox.baseVal
-    const xyz=model? [model.x,model.y,model.z!].map(normalize):[]
-    const geometry:Geometry={faces:[],visible:[]},range=model?limits(model.z!):[]
+    const range=model?limits(model.z!):[0,0] as [number,number]
+    const xyz=model?[normalize(model.x),normalize(model.y),normalize(model.z!,range)]:[]
+    const geometry:Geometry={faces:[],visible:[]}
     const probe=host.querySelector<HTMLElement>('.probe')
     const marker=host.querySelector<HTMLElement>('.marker')
     const counter=host.querySelector('output')!
@@ -671,10 +682,12 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     el.ondblclick=()=>action('reset')
     el.onkeydown=e=>{
         const d:Record<string,string>={'+':'in','=':'in','-':'out','0':'reset','Home':'reset'}
-        if(canvas&&model&&(e.key==='['||e.key===']')){
+        if(canvas&&model&&['[',']','PageUp','PageDown','End'].includes(e.key)){
             geometry.projectProbe?.()
             geometry.projectProbe=undefined
-            showPoint(Math.max(0,Math.min(model.x.length-1,keyboardPoint+(e.key===']'?1:-1))))
+            const distance=e.key==='PageUp'||e.key==='PageDown'?Math.max(1,Math.round(model.x.length/10)):1
+            const next=e.key==='End'?model.x.length-1:keyboardPoint+((e.key===']'||e.key==='PageDown')?distance:-distance)
+            showPoint(Math.max(0,Math.min(model.x.length-1,next)))
         }else if(canvas&&(e.key==='Enter'||(e.key==='Escape'&&anchorIndex>=0))){
             if(!e.repeat)pinPoint()
             e.stopPropagation()

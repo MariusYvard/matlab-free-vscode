@@ -249,7 +249,14 @@ mod tests {
         let mut vars = Workspace::new();
         let mut cache = Cache::default();
         let mut run = |vars: &mut Workspace, code: &str| {
-            script::run(code, vars, &Default::default(), &mut cache).unwrap();
+            script::run(
+                code,
+                vars,
+                &Default::default(),
+                &mut cache,
+                &mut Default::default(),
+            )
+            .unwrap();
         };
         run(&mut vars, "A=zeros(128,128); T=zeros(32,16,4,8);");
         let a = get(&vars, "A").data.as_ptr();

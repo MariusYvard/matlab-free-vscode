@@ -136,7 +136,7 @@ pub(crate) fn power_spectrum(x: &[f64], w: &[f64], stride: usize, n: usize) -> V
     power
 }
 
-fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
+pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
     if n == 1 {
         return;
     }

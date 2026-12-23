@@ -1,3 +1,4 @@
+import {exampleNames,extraSignatures,referenceFor} from './ReferenceExamples'
 import {classOutline,registerNavigation} from './Navigation'
 import {toolboxNames} from './Addons'
 import * as vscode from 'vscode'
@@ -5,6 +6,7 @@ import { RustSession } from './RustSession'
 import { formatMatlab } from './MatlabFormat'
 
 const signatures: Record<string,string> = {
+    ...extraSignatures,
     sort:'[B,I] = sort(A,dim,direction)',sortrows:'[B,I] = sortrows(A,columns)',
     contains:'contains(str,pattern)',startsWith:'startsWith(str,pattern)',endsWith:'endsWith(str,pattern)',
     strjoin:"result = strjoin(parts,delimiter)",join:"result = join(parts,delimiter)",
@@ -73,7 +75,7 @@ const signatures: Record<string,string> = {
     fft:'fft(A,n,dim)',ifft:'ifft(A,n,dim)',find:'[i,j,v] = find(A)',arrayfun:'arrayfun(fun,A)',
     cellfun:'cellfun(fun,C)',struct:"struct('field',value)",linspace:'linspace(a,b,n)'
 }
-export const functions = new Set([...Object.keys(signatures), ...(
+export const functions = new Set([...exampleNames,...Object.keys(signatures), ...(
     'plot3 scatter3 histogram bar stairs stem errorbar classdef properties methods class isa isobject area imagesc heatmap contour title xlabel ylabel zlabel size length numel ndims squeeze cat zeros ones eye diag inv norm abs angle real imag complex conj sin cos tan sqrt exp log log10 '+
     'std min max fft2 ifft2 fftn ifftn fftshift ifftshift nnz isfinite isnan isinf logical islogical isreal isnumeric '+
     'isempty iscell isfield isstruct fieldnames cell cell2mat feval disp transpose round ceil floor'
@@ -186,7 +188,18 @@ export function registerLanguageTools(context:vscode.ExtensionContext) {
                 const range=doc.getWordRangeAtPosition(pos)
                 if (!range) return
                 const name=doc.getText(range)
-                if (Object.prototype.hasOwnProperty.call(signatures,name)) return new vscode.Hover({language:'matlab',value:signatures[name]},range)
+                const ref=referenceFor(name)
+                const signature=Object.prototype.hasOwnProperty.call(signatures,name)?signatures[name]:undefined
+                if(ref){
+                    const fr=vscode.env.language.toLowerCase().startsWith('fr')
+                    const md=new vscode.MarkdownString()
+                    md.appendCodeblock(signature??ref.example,'matlab')
+                    if(signature&&signature!==ref.example)md.appendCodeblock(ref.example,'matlab')
+                    md.appendMarkdown(fr?'Forme couverte par un test ciblé. ':'Covered by a focused test. ')
+                    md.appendMarkdown('[MathWorks ↗]('+ref.url+')')
+                    return new vscode.Hover(md,range)
+                }
+                if(signature)return new vscode.Hover({language:'matlab',value:signature},range)
             }
         }))
     vscode.workspace.textDocuments.forEach(schedule)

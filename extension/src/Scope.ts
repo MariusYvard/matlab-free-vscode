@@ -1,3 +1,4 @@
+import { sampleKey } from './ScopeKeys'
 import {timeAxis,amplitudeAxis} from './ScopeGeometry'
 import {attachExport,measurements} from './Measurements'
 import { decodeTraces } from './Binary'
@@ -424,22 +425,27 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
     canvas.onpointercancel=()=>{drag=undefined;draw()}
     canvas.onkeydown=e=>{
         if(!result||e.ctrlKey||e.altKey||e.metaKey)return
-        if(e.key==='Home'||e.key==='0')fit()
-        else if(e.key.toLowerCase()==='m'||(e.key==='Escape'&&anchor!==undefined)){
+        const key=e.key.toLowerCase()
+        if(key==='home'||key==='0')fit()
+        else if(key==='m'||(key==='escape'&&anchor!==undefined)){
             if(!e.repeat)measure.click()
             e.preventDefault();return
-        }
-        else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-            const step=e.key==='ArrowLeft'?-1:1
-            fixed=true
-            if(e.shiftKey&&anchor!==undefined)anchor=Math.max(0,Math.min(result.time.length-1,anchor+step))
-            else cursor=clamp(cursor+step)
-        }else if(['+','=','-'].includes(e.key)){
+        }else if(['+','=','-'].includes(key)){
             if(result.time.length===1)return
             const end=result.time.length-1
-            const size=Math.max(1,Math.min(end,Math.round((hi-lo)*(e.key==='-'?2:.5))))
+            const size=Math.max(1,Math.min(end,Math.round((hi-lo)*(key==='-'?2:.5))))
             lo=Math.max(0,Math.min(end-size,cursor-Math.floor(size/2)));hi=lo+size
-        }else return
+        }else{
+            const traces=errors.getAttribute('aria-pressed')==='true'?residuals!:result.traces
+            const trace=traces.find((_,i)=>!hidden.has(i))
+            if(!trace)return
+            const moveA=e.shiftKey&&anchor!==undefined
+            const next=sampleKey(key,moveA?anchor!:cursor,moveA?0:lo,moveA?result.time.length-1:hi,trace.values)
+            if(next===undefined)return
+            fixed=true
+            if(moveA)anchor=next
+            else cursor=next
+        }
         e.preventDefault();draw()
     }
     new ResizeObserver(draw).observe(canvas)

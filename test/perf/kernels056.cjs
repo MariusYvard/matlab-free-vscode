@@ -13,6 +13,17 @@ assert(['native', 'wasm'].includes(mode) && before && after)
 assert(Number.isSafeInteger(samples) && samples > 0)
 const sha = () => createHash('sha256')
 const warmup = 5
+// Keep the full set in normal campaigns. The three extra diagnostic runs
+// use identical FFT inputs, including the first five unrecorded pairs.
+const phase=process.argv[6]
+if(phase)assert.ok(mode==='native' && ['AB','BA','rotate'].includes(phase))
+const rotate=phase==='rotate'||(!phase&&process.env.MFV_BALANCED==='1')
+const stamps=[[],[]],events=[]
+const {PerformanceObserver}=require('node:perf_hooks')
+const observer=new PerformanceObserver(entries=>{
+    for(const entry of entries.getEntries())events.push([entry.startTime,entry.startTime+entry.duration,entry.detail.kind])
+})
+if(phase)observer.observe({entryTypes:['gc']})
 
 async function open(root) {
     const dir = path.join(root, 'extension', 'out')
@@ -133,18 +144,23 @@ async function main() {
             cpu: os.cpus()[0].model, os: os.platform(), arch: os.arch(), release: os.release(),
             sha256: engines.map(e => e.hash), cases: {} }
         for (const [name, setup, code, force] of cases()) {
+            if(phase&&name!=='fft-4096-complex')continue
             const digest = sha(), times = [[], []]
             for (const e of engines) await e.call(0, Buffer.from(setup))
             for (let i = 0; i < warmup + samples; i++) {
                 const input = Buffer.from(`pass=${i+1};\n${code}`)
                 const frames = []
-                for (const j of i % 2 ? [1, 0] : [0, 1]) {
+                const invert=rotate ? Math.floor(i/12)%2 : Number(phase==='BA')
+                for (const j of (i%2)^invert ? [1, 0] : [0, 1]) {
                     // Evict the one-entry product cache outside the measurement.
                     if (force) await engines[j].call(0, Buffer.from('dummy=tiny*tiny;'))
                     const start = performance.now()
                     await engines[j].call(0, input)
                     const ms = performance.now() - start
-                    if (i >= warmup) times[j].push(ms)
+                    if (i >= warmup) {
+                        times[j].push(ms)
+                        if(phase)stamps[j].push([start,start+ms])
+                    }
                     frames[j] = await engines[j].call(30, Buffer.from('answer'))
                 }
                 assert(frames[0].length > 100 && frames[0].equals(frames[1]), `${name} #${i}`)
@@ -159,6 +175,14 @@ async function main() {
             results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
             if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
             if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
+        }
+        results.order=phase||(rotate?'rotate':'AB')
+        if(phase){
+            await new Promise(resolve=>setTimeout(resolve,60))
+            observer.disconnect()
+            assert.ok(stamps.every(span=>span.length===samples))
+            const hits=stamps.map(group=>group.map(([a,b])=>events.some(([lo,hi])=>lo<b&&hi>a)))
+            Object.assign(results,{hits,stamps,events})
         }
         console.log(JSON.stringify(results))
     } finally {

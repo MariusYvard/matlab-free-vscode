@@ -169,11 +169,6 @@ impl Table {
         })
     }
 
-    // Joule networks store the hot body first, regardless of component orientation.
-    pub(super) fn reverse(&mut self) {
-        self.outer_weight = 1. - self.outer_weight;
-    }
-
     pub(super) fn mean(&self, a: f64, b: f64) -> f64 {
         self.outer_weight * a + (1. - self.outer_weight) * b
     }

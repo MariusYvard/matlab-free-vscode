@@ -4,7 +4,9 @@ mod classes;
 mod commands;
 mod functions;
 mod handles;
+mod object_arrays;
 mod reductions;
+pub(crate) mod references;
 mod reorder;
 mod science;
 mod selection;
@@ -182,6 +184,7 @@ enum LoopFlow {
 }
 
 struct Parser<'a> {
+    references: &'a mut references::Store,
     owner: Option<&'a str>,
     accessor: Option<(&'a str, bool)>,
     // Loaded file token spans. Only the VS Code resolver opts into private scopes.
@@ -273,6 +276,13 @@ impl<'a> Parser<'a> {
         Ok(args)
     }
     fn indices(&mut self, n: usize) -> Result<(Vec<usize>, usize, usize)> {
+        self.indices_with_append(n, false)
+    }
+    fn indices_with_append(
+        &mut self,
+        n: usize,
+        append: bool,
+    ) -> Result<(Vec<usize>, usize, usize)> {
         if self.take(":") {
             if n > MAX {
                 return Err("Trop d’indices".into());
@@ -305,7 +315,7 @@ impl<'a> Parser<'a> {
                     return Err("Indice entier positif attendu".into());
                 }
                 let k = v.re as usize;
-                if k > n {
+                if k > n + usize::from(append) {
                     Err(format!("Indice {k} hors limites (1 à {n})"))
                 } else {
                     Ok(k - 1)
@@ -327,7 +337,10 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = a.shape();
-        let (rows, cols, ids) = self.offsets(r, c, brace)?;
+        let (rows, cols, ids) = self.offsets(r, c, brace, false)?;
+        if a.object() && !brace {
+            return a.select_objects(rows, cols, &ids);
+        }
         match a {
             V::Record(_) if !brace && ids.len() == 1 => Ok(a),
             V::Records(_, _, records) if !brace && !ids.is_empty() && ids.len() <= MAX_CELLS => {
@@ -386,6 +399,7 @@ impl<'a> Parser<'a> {
         rows: usize,
         cols: usize,
         brace: bool,
+        append: bool,
     ) -> Result<(usize, usize, Vec<usize>)> {
         let mut level = 0;
         if rows == 0 || cols == 0 {
@@ -405,7 +419,10 @@ impl<'a> Parser<'a> {
             }
         }
         let colon = self.peek() == ":";
-        let (r, mut nr, mut nc) = self.indices(if two { rows } else { rows * cols })?;
+        let (r, mut nr, mut nc) = self.indices_with_append(
+            if two { rows } else { rows * cols },
+            append && !two && (rows == 1 || cols == 1),
+        )?;
         let out = if two {
             self.expect(",")?;
             let (c, _, _) = self.indices(cols)?;
@@ -652,6 +669,13 @@ impl<'a> Parser<'a> {
     }
 
     fn expr(&mut self, min: u8, block: bool) -> Result<V> {
+        self.expression(min, block, false)?
+            .ok_or_else(|| "Valeur attendue".into())
+    }
+
+    // Only a standalone call may omit the result. Resolve the receiver once,
+    // including subscripts and getters with possible side effects.
+    fn expression(&mut self, min: u8, block: bool, statement: bool) -> Result<Option<V>> {
         self.depth += 1;
         if self.depth > 64 {
             return Err("Expression trop imbriquée".into());
@@ -669,7 +693,7 @@ impl<'a> Parser<'a> {
             "@" => self.handle()?,
             "~" => {
                 let arg = self.expr(10, block)?;
-                if matches!(arg, V::Object(..)) {
+                if arg.object() {
                     self.operator("not", vec![arg])?
                 } else {
                     value::call("not", vec![arg])?
@@ -677,7 +701,7 @@ impl<'a> Parser<'a> {
             }
             "-" => {
                 let arg = self.expr(10, block)?;
-                if matches!(arg, V::Object(..)) {
+                if arg.object() {
                     self.operator("uminus", vec![arg])?
                 } else if matches!(arg, V::Sparse(_)) {
                     arg.binary("*", V::scalar(-1.))?
@@ -691,7 +715,7 @@ impl<'a> Parser<'a> {
             }
             "+" => {
                 let arg = self.expr(10, block)?;
-                if matches!(arg, V::Object(..)) {
+                if arg.object() {
                     self.operator("uplus", vec![arg])?
                 } else {
                     arg
@@ -711,6 +735,22 @@ impl<'a> Parser<'a> {
             }
             _ if valid_name(s) && self.take("(") => {
                 let args = self.args()?;
+                if statement {
+                    if let Some(obj) = args
+                        .first()
+                        .filter(|v| v.object() && self.classes.contains_key(v.kind()))
+                    {
+                        if let Some(method) = self
+                            .lookup_method(obj.kind(), s, false)?
+                            .filter(|m| m.outputs.is_empty())
+                        {
+                            self.check_instance(obj)?;
+                            self.execute_function(s, method, args, 0, None)?;
+                            self.depth -= 1;
+                            return Ok(None);
+                        }
+                    }
+                }
                 self.invoke(s, args, 1)?.remove(0)
             }
             "missing" => V::Missing,
@@ -736,11 +776,24 @@ impl<'a> Parser<'a> {
             let op = self.peek();
             if self.take(".") {
                 let name = self.next();
-                if let V::Object(_, fields, _) = &a {
-                    a = if fields.contains_key(name) {
-                        self.read_property(a, name)?
+                if a.object() {
+                    a = if name != "isvalid" && self.has_property(&a, name)? {
+                        match a {
+                            V::Objects(_, _, items) if block => self.object_list(items, name)?,
+                            V::Objects(..) => {
+                                return Err(format!(
+                                "Encadrez la liste de propriétés par des crochets · [obj.{name}]"
+                            ))
+                            }
+                            _ => self.read_property(a, name)?,
+                        }
                     } else {
-                        self.call_member(a, name, 1)?.remove(0)
+                        let mut values = self.call_member(a, name, (!statement).then_some(1))?;
+                        if values.is_empty() {
+                            self.depth -= 1;
+                            return Ok(None);
+                        }
+                        values.remove(0)
                     };
                     continue;
                 }
@@ -782,7 +835,7 @@ impl<'a> Parser<'a> {
             self.next();
             if prec == 12 {
                 let key = if op == "'" { "ctranspose" } else { "transpose" };
-                a = if matches!(a, V::Object(..)) {
+                a = if a.object() {
                     self.operator(key, vec![a])?
                 } else {
                     value::call(key, vec![a])?
@@ -814,7 +867,7 @@ impl<'a> Parser<'a> {
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
                 a = V::Num(self.cache.grid(x, step, n)?);
             } else {
-                a = if matches!(a, V::Object(..)) || matches!(b, V::Object(..)) {
+                a = if a.object() || b.object() {
                     self.operator(op, vec![a, b])?
                 } else if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
                     text::binary(a, op, b)?
@@ -824,7 +877,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.depth -= 1;
-        Ok(a)
+        Ok(Some(a))
     }
 
     // A skipped short-circuit operand must not resolve variables or call functions.
@@ -898,6 +951,10 @@ impl<'a> Parser<'a> {
         };
         let mut item = V::Record(records.get(i).cloned().unwrap_or_default());
         self.set(&mut item, depth + 1)?;
+        if item.object() && records.is_empty() && i == 0 && !matches!(item, V::Objects(..)) {
+            *slot = item;
+            return Ok(());
+        }
         let V::Record(mut item) = item else {
             return Err("Structure attendue".into());
         };
@@ -939,7 +996,7 @@ impl<'a> Parser<'a> {
             if matches!(slot, V::Empty) {
                 *slot = V::Record(Workspace::new())
             }
-            if matches!(slot, V::Object(..)) {
+            if matches!(slot, V::Object(..) | V::Reference(..)) {
                 return self.write_property(slot, name, depth + 1);
             }
             let V::Record(map) = slot else {
@@ -952,6 +1009,9 @@ impl<'a> Parser<'a> {
             self.expect("(")?
         }
         if !brace {
+            if slot.object() {
+                return self.object_set(slot, depth);
+            }
             if let V::Num(m) = slot {
                 let (selection, rhs) = self.numeric_update(&[m.rows, m.cols], m.logical)?;
                 selection.apply(m, rhs);
@@ -967,7 +1027,7 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = slot.shape();
-        let (_, _, ix) = self.offsets(r, c, brace)?;
+        let (_, _, ix) = self.offsets(r, c, brace, false)?;
         match slot {
             V::Strings(_, _, items) if !brace && ix.len() == 1 => {
                 self.expect("=")?;
@@ -1262,8 +1322,14 @@ impl<'a> Parser<'a> {
                 self.next();
                 let args = self.args()?;
                 self.invoke(name, args, 0)?;
-            } else if self.t[self.at + 1].s == "." && self.void_member()? {
-                // A method with no return value must not update ans.
+            } else if self.peek() == "delete"
+                && self.t[self.at + 1].s == "("
+                && !self.vars.contains_key("delete")
+            {
+                self.at += 2;
+                let object = self.expr(0, false)?;
+                self.expect(")")?;
+                self.references.delete(&object)?;
             } else if self.assignment() {
                 if self.peek() == "[" {
                     self.multi()?;
@@ -1296,8 +1362,7 @@ impl<'a> Parser<'a> {
                     }
                     check(self.vars)?;
                 }
-            } else {
-                let value = self.expr(0, false)?;
+            } else if let Some(value) = self.expression(0, false, true)? {
                 if self.peek() != ";" {
                     self.text.push_str(&format!("ans =\n{}", value.display()))
                 }
@@ -1337,8 +1402,10 @@ pub(crate) fn run(
     vars: &mut Workspace,
     files: &BTreeMap<String, String>,
     cache: &mut crate::cache::Cache,
+    references: &mut references::Store,
 ) -> Result<Output> {
     let mut p = Parser {
+        references,
         owner: None,
         accessor: None,
         sources: Vec::new(),

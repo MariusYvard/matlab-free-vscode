@@ -43,6 +43,23 @@ pub enum Buffer {
     // write, detach before invalidating it so snapshots keep their answer.
     Dense(Arc<Dense>),
 }
+// Restrict panel writers to real values. They cannot invalidate a known
+// real classification, even when a transaction must first clone the buffer.
+pub(super) struct RealPanel<'a>(&'a mut [Z]);
+
+impl RealPanel<'_> {
+    #[inline]
+    pub(super) fn set(&mut self, offset: usize, value: f64) {
+        self.0[offset] = Z::from(value);
+    }
+
+    #[inline]
+    pub(super) fn copy_at(&mut self, offset: usize, values: &[f64]) {
+        for (z, &x) in self.0[offset..offset + values.len()].iter_mut().zip(values) {
+            *z = Z::from(x);
+        }
+    }
+}
 impl Default for Buffer {
     fn default() -> Self {
         Vec::new().into()
@@ -71,6 +88,19 @@ impl Buffer {
     }
     pub fn as_mut_slice(&mut self) -> &mut [Z] {
         self
+    }
+    pub(super) fn real_panel(&mut self) -> RealPanel<'_> {
+        match self {
+            Self::Scalar(z) => RealPanel(std::slice::from_mut(z)),
+            Self::Dense(shared) => {
+                let data = Arc::make_mut(shared);
+                data.edits = None;
+                if data.complex.get() == Some(&true) {
+                    data.complex.take();
+                }
+                RealPanel(&mut data.values)
+            }
+        }
     }
     pub fn capacity(&self) -> usize {
         match self {
@@ -235,6 +265,23 @@ impl<'a> IntoIterator for &'a mut Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn real_panel_preserves_known_real_and_rechecks_complex_aliases() {
+        let a = Buffer::from(vec![Z::from(2.); 4096]);
+        assert!(!a.complex());
+        let mut b = a.clone();
+        b.assign(&[4095], &[Z::from(1.)], false);
+        b.real_panel().copy_at(17, &[1., 2., 3.]);
+        assert!(b.edits_since(&a).is_none());
+        assert!(matches!(&b, Buffer::Dense(v) if v.complex.get()==Some(&false)));
+        b[0].im = -1.;
+        assert!(b.complex());
+        let alias = b.clone();
+        b.real_panel().set(0, -0.);
+        assert_eq!(b[0].re.to_bits(), (-0.0f64).to_bits());
+        assert!(!b.complex() && alias.complex());
+        assert_eq!(a[17].re, 2.);
+    }
     #[test]
     fn indexed_history_tracks_only_an_exact_live_parent() {
         let parent = Buffer::from(vec![Z::from(2.); 65536]);

@@ -87,27 +87,52 @@ pub fn shape_call(name: &str, mut args: Vec<V>) -> Result<V> {
     V::shaped(dims, m)
 }
 
+// Concatenate entire contiguous slabs in MATLAB column order. Pad missing
+// dimensions with ones, never flatten nested pages into the second axis.
 pub fn stack(mut args: Vec<V>) -> Result<V> {
-    if args.remove(0).number()? != 3. {
-        return Err("cat attend la dimension 3".into());
+    let dim = count(args.remove(0).number()?)?;
+    if dim > 16 || args.is_empty() {
+        return Err("cat attend une dimension entre 1 et 16 et un tableau".into());
     }
-    let (r, c) = args[0].shape();
-    let dims = vec![r, c, args.len()];
-    let mut data = Vec::with_capacity(volume(&dims)?);
+    let axis = dim - 1;
+    let rank = args.iter().map(|x| x.dims().len()).max().unwrap().max(dim);
+    let mut dst = args[0].dims();
+    dst.resize(rank, 1);
+    dst[axis] = 0;
+    let mut parts = Vec::new();
     let mut logical = true;
     for arg in args {
-        let m = arg.matrix()?;
-        if (m.rows, m.cols) != (r, c) {
-            return Err("Pages incompatibles".into());
+        let mut shape = arg.dims();
+        shape.resize(rank, 1);
+        let m = match arg {
+            V::Num(m) | V::Tensor(_, m) => m,
+            _ => return Err("cat attend des tableaux numériques denses".into()),
+        };
+        if shape
+            .iter()
+            .enumerate()
+            .any(|(i, &n)| i != axis && n != dst[i])
+        {
+            return Err("Dimensions incompatibles pour cat".into());
         }
+        dst[axis] = dst[axis]
+            .checked_add(shape[axis])
+            .ok_or("Tableau trop grand")?;
         logical &= m.logical;
-        data.extend(m.data)
+        let width = shape[..=axis].iter().product::<usize>();
+        parts.push((m, width));
+    }
+    let mut data = Vec::with_capacity(volume(&dst)?);
+    for slab in 0..dst[dim..].iter().product::<usize>() {
+        for (m, width) in &parts {
+            data.extend_from_slice(&m.data[slab * width..(slab + 1) * width]);
+        }
     }
     V::shaped(
-        dims,
+        dst,
         M {
-            rows: r,
-            cols: c,
+            rows: data.len(),
+            cols: 1,
             data: data.into(),
             logical,
         },

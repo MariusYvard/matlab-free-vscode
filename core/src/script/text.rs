@@ -3,6 +3,9 @@
 use super::{Result, M, MAX, V};
 
 pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
+    if a.object() || b.object() {
+        return a.join_objects(b, vertical);
+    }
     match (a, b) {
         (a @ V::Strings(..), V::Missing) => {
             join_literal(a, V::Strings(1, 1, vec![V::Missing]), vertical)

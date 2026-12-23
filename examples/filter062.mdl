@@ -1,0 +1,152 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Input"
+      Position [40,30,180,90]
+      Time ".25"
+      Before "-0.5"
+      After "1.75"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "B0"
+      Position [40 120 160 165]
+      Time "0.32"
+      Before "0.5"
+      After "0.75"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Constant
+      Name "B1"
+      Position [40 200 160 245]
+      Value "0.25"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Constant
+      Name "A0"
+      Position [40 280 160 325]
+      Value "1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Step
+      Name "A1"
+      Position [40 360 160 405]
+      Time "0.75"
+      Before "-0.5"
+      After "0.25"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Constant
+      Name "A2"
+      Position [40 440 160 485]
+      Value "0.125"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Mux
+      Name "Num"
+      Position [235 125 250 235]
+      Inputs "2"
+    }
+    Block {
+      BlockType Mux
+      Name "Den"
+      Position [235 320 250 430]
+      Inputs "3"
+    }
+    Block {
+      BlockType Step
+      Name "Reset"
+      Position [40,540,180,600]
+      Time "0.42"
+      Before "0"
+      After "1"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType DiscreteFilter
+      Name "Recursive"
+      Position [350,110,530,360]
+      FilterStructure "Direct form II"
+      a0EqualsOne "on"
+      NumeratorSource "Input port"
+      DenominatorSource "Input port"
+      ExternalReset "Rising"
+      InitialStates "[1 -2]"
+      SampleTime "0.01"
+    }
+    Block {
+      BlockType Outport
+      Name "Filtered"
+      Position [690,210,790,260]
+      Port "1"
+    }
+    Line {
+      SrcBlock "B0"
+      SrcPort 1
+      DstBlock "Num"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "B1"
+      SrcPort 1
+      DstBlock "Num"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "A0"
+      SrcPort 1
+      DstBlock "Den"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "A1"
+      SrcPort 1
+      DstBlock "Den"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "A2"
+      SrcPort 1
+      DstBlock "Den"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Input"
+      SrcPort 1
+      DstBlock "Recursive"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Num"
+      SrcPort 1
+      DstBlock "Recursive"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Den"
+      SrcPort 1
+      DstBlock "Recursive"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Reset"
+      SrcPort 1
+      DstBlock "Recursive"
+      DstPort 4
+    }
+    Line {
+      SrcBlock "Recursive"
+      SrcPort 1
+      DstBlock "Filtered"
+      DstPort 1
+    }
+  }
+}

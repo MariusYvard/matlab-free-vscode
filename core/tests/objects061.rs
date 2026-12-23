@@ -191,7 +191,7 @@ fn direct_methods_with_no_outputs_and_deferred_dispatch() {
 fn unsupported_definitions_and_recursion_fail_explicitly() {
     let mut s = Session::default();
     for body in [
-        "classdef A < handle\nend",
+        "classdef A < handle & B\nend",
         "classdef A < A\nend",
         "classdef A < A & B\nend",
         "classdef A\nproperties (Constant)\nX\nend\nend",

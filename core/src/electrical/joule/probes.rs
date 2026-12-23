@@ -7,6 +7,7 @@ pub(super) fn instrument(kind: &str) -> bool {
     matches!(
         kind,
         "Temperature Sensor"
+            | "Voltage Sensor"
             | "Current Sensor"
             | "Heat Flow Rate Sensor"
             | "PS-Simulink Converter"
@@ -14,6 +15,14 @@ pub(super) fn instrument(kind: &str) -> bool {
             | "Outport"
             | "Solver Configuration"
     )
+}
+
+fn absolute_sensor(b: &Value) -> Result<bool> {
+    match b["params"]["temperature_measure"].as_str() {
+        None | Some("Difference" | "foundation.enum.MeasurementReference.difference") => Ok(false),
+        Some("Absolute" | "foundation.enum.MeasurementReference.absolute") => Ok(true),
+        _ => Err("Référence de température inconnue".into()),
+    }
 }
 
 fn pin(pins: &Pins, id: &str, port: &str) -> Result<usize> {
@@ -36,6 +45,7 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
             "Thermal Resistor"
                 | "Thermal Mass"
                 | "Temperature Sensor"
+                | "Voltage Sensor"
                 | "Current Sensor"
                 | "Heat Flow Rate Sensor"
                 | "Controlled Voltage Source"
@@ -65,6 +75,7 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                     (_, "p" | "A") => "lconn:1",
                     (_, "n" | "B") => "rconn:2",
                     ("Temperature Sensor", "T")
+                    | ("Voltage Sensor", "V")
                     | ("Current Sensor", "I")
                     | ("Heat Flow Rate Sensor", "H") => "rconn:1",
                     ("Controlled Voltage Source" | "Controlled Current Source", _)
@@ -83,7 +94,11 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                 }
             }
         }
-        let expected = if typ == "Thermal Mass" { 1 } else { 3 };
+        let expected = match typ.as_str() {
+            "Thermal Mass" => 1,
+            "Temperature Sensor" if absolute_sensor(b)? => 2,
+            _ => 3,
+        };
         if mapping.len() != expected || mapping.keys().any(|key| result.contains_key(key)) {
             return Err(format!("{expected} bornes Simscape distinctes attendues"));
         }
@@ -94,16 +109,14 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Node {
-    Body,
-    Case,
+    Mass(usize),
     Ambient,
     Zero,
 }
 impl Node {
     fn value(self, state: &[f64], ambient: f64) -> f64 {
         match self {
-            Self::Body => state[0],
-            Self::Case => state[1],
+            Self::Mass(i) => state[i],
             Self::Ambient => ambient,
             Self::Zero => 0.,
         }
@@ -112,7 +125,8 @@ impl Node {
 enum Quantity {
     Temperature(Node, Node),
     Current(f64),
-    Heat(Node, Node, f64),
+    Voltage(f64),
+    Heat(usize, f64),
 }
 struct Probe {
     name: String,
@@ -157,7 +171,10 @@ pub(super) fn collapse(
                 let typ = kind(block);
                 let other = block["id"].as_str().ok_or("Composant sans identifiant")?;
                 if other == id
-                    || matches!(typ.as_str(), "Temperature Sensor" | "Solver Configuration")
+                    || matches!(
+                        typ.as_str(),
+                        "Temperature Sensor" | "Voltage Sensor" | "Solver Configuration"
+                    )
                 {
                     continue;
                 }
@@ -171,7 +188,7 @@ pub(super) fn collapse(
                 let valid = if current {
                     matches!(typ.as_str(), "Thermal Resistor" | "Resistor")
                 } else {
-                    typ == "Thermal Resistance"
+                    graph::path_kind(typ)
                 };
                 if valid && *port != "rconn:2" {
                     isolated = Some(((*other).to_owned(), (*port).to_owned(), sign));
@@ -192,9 +209,10 @@ pub(super) fn collapse(
     Ok(series)
 }
 
-pub(super) struct Nodes {
-    pub body: usize,
-    pub case: Option<usize>,
+pub(super) struct Nodes<'a> {
+    pub masses: &'a [usize],
+    pub positive: usize,
+    pub ground: usize,
     pub air: usize,
     pub zero: usize,
 }
@@ -203,17 +221,21 @@ impl Probes {
     pub(super) fn compile(
         sys: &Value,
         pins: &Pins,
-        nodes: Nodes,
+        nodes: Nodes<'_>,
         mut series: BTreeMap<String, (String, String, f64)>,
+        graph: &Graph<'_>,
     ) -> Result<Self> {
         let raw = sys["blocks"].as_array().ok_or("Blocs absents")?;
         let links = sys["links"].as_array().ok_or("Liaisons absentes")?;
         let node = |net| match net {
-            n if n == nodes.body => Ok(Node::Body),
-            n if Some(n) == nodes.case => Ok(Node::Case),
             n if n == nodes.air => Ok(Node::Ambient),
             n if n == nodes.zero => Ok(Node::Zero),
-            _ => Err("Sonde hors du réseau thermique"),
+            n => nodes
+                .masses
+                .iter()
+                .position(|&id| id == n)
+                .map(Node::Mass)
+                .ok_or("Sonde hors du réseau thermique"),
         };
         let mut channels = Vec::new();
         let mut terminals = 0;
@@ -275,7 +297,10 @@ impl Probes {
             let typ = kind(b);
             if !matches!(
                 typ.as_str(),
-                "Temperature Sensor" | "Current Sensor" | "Heat Flow Rate Sensor"
+                "Temperature Sensor"
+                    | "Current Sensor"
+                    | "Voltage Sensor"
+                    | "Heat Flow Rate Sensor"
             ) {
                 continue;
             }
@@ -300,9 +325,17 @@ impl Probes {
                 .ok_or("Sortie de mesure absente ou déjà utilisée")?;
             let p = &c["params"];
             let unit = p["Unit"].as_str().unwrap_or("inherit");
+            let absolute = typ == "Temperature Sensor" && absolute_sensor(b)?;
+            if typ != "Temperature Sensor" && p["AffineConversion"] == "on" {
+                return Err("Conversion affine réservée aux températures".into());
+            }
             let (quantity, unit, divisor, offset) = if typ == "Temperature Sensor" {
                 let a = node(pin(pins, id, "lconn:1")?)?;
-                let b = node(pin(pins, id, "rconn:2")?)?;
+                let b = if absolute {
+                    Node::Zero
+                } else {
+                    node(pin(pins, id, "rconn:2")?)?
+                };
                 let (u, d, o) = match unit {
                     "inherit" | "K" => ("K", 1., 0.),
                     "degC" | "degF" if b != Node::Zero || p["AffineConversion"] == "on" => {
@@ -311,11 +344,17 @@ impl Probes {
                     _ => return Err("Conversion de température incompatible".into()),
                 };
                 (Quantity::Temperature(a, b), u, d, o)
+            } else if typ == "Voltage Sensor" {
+                let terminal = |port| match pin(pins, id, port)? {
+                    n if n == nodes.positive => Ok(1.),
+                    n if n == nodes.ground => Ok(0.),
+                    _ => Err("Voltmètre hors du circuit électrique".to_string()),
+                };
+                let sign = terminal("lconn:1")? - terminal("rconn:2")?;
+                let (u, d) = super::super::converter_unit(p, false)?;
+                (Quantity::Voltage(sign), u, d, 0.)
             } else {
                 let (element, side, sign) = series.remove(id).ok_or("Sonde série absente")?;
-                if p["AffineConversion"] == "on" {
-                    return Err("Conversion affine réservée aux températures".into());
-                }
                 if typ == "Current Sensor" {
                     let (u, d) = super::super::converter_unit(p, true)?;
                     (
@@ -325,28 +364,18 @@ impl Probes {
                         0.,
                     )
                 } else {
-                    let resistance = raw
-                        .iter()
-                        .find(|r| r["id"] == element)
-                        .ok_or("Résistance thermique absente")?;
-                    let r = thermal::resistance(&resistance["params"], &sys["bindings"])?;
-                    let other = if side == "lconn:1" {
-                        "rconn:1"
-                    } else {
-                        "lconn:1"
-                    };
-                    let a = node(pin(pins, &element, &side)?)?;
-                    let b = node(pin(pins, &element, other)?)?;
+                    let branch = graph.branch(&element)?;
+                    let sign = if side == "lconn:1" { sign } else { -sign };
                     let (u, d) = match unit {
                         "inherit" | "W" => ("W", 1.),
                         "mW" => ("mW", 1e-3),
                         "kW" => ("kW", 1e3),
                         _ => return Err("Flux thermique attendu en W, mW ou kW".into()),
                     };
-                    (Quantity::Heat(a, b, sign / r), u, d, 0.)
+                    (Quantity::Heat(branch, sign), u, d, 0.)
                 }
             };
-            terminals += 3;
+            terminals += if absolute { 2 } else { 3 };
             channels.push(Probe {
                 name: b["name"].as_str().unwrap_or(id).to_owned(),
                 scope: scope.to_owned(),
@@ -372,12 +401,20 @@ impl Probes {
     pub(super) fn count(&self) -> usize {
         self.channels.len()
     }
-    pub(super) fn record(&mut self, state: &[f64], ambient: f64, current: f64) -> Result<()> {
+    pub(super) fn record(
+        &mut self,
+        state: &[f64],
+        ambient: f64,
+        current: f64,
+        voltage: f64,
+        flux: &[f64],
+    ) -> Result<()> {
         for channel in &mut self.channels {
             let value = match channel.quantity {
                 Quantity::Temperature(a, b) => a.value(state, ambient) - b.value(state, ambient),
                 Quantity::Current(sign) => sign * current,
-                Quantity::Heat(a, b, g) => g * (a.value(state, ambient) - b.value(state, ambient)),
+                Quantity::Voltage(sign) => sign * voltage,
+                Quantity::Heat(branch, sign) => sign * flux[branch],
             } / channel.divisor
                 + channel.offset;
             if !value.is_finite() {
@@ -391,7 +428,9 @@ impl Probes {
         let mut traces = Vec::new();
         let mut legacy = None;
         if let [c] = self.channels.as_slice() {
-            if c.order == 0 && matches!(c.quantity, Quantity::Temperature(Node::Body, Node::Zero)) {
+            if c.order == 0
+                && matches!(c.quantity, Quantity::Temperature(Node::Mass(0), Node::Zero))
+            {
                 legacy = Some((c.divisor, c.offset, c.unit.clone()));
             }
         }
