@@ -589,7 +589,7 @@ export function projectResolver(uri?: vscode.Uri):SourceReader|ScopedReader{
             locations.set(key,found.target)
             return {key,body:found.text}
         }
-        const cls=await classSource(uri,name,locations)
+        const cls=name.includes('.')&&await classSource(uri,name,locations)
         if(cls){
             locations.set(cls.key,cls.target)
             return {key:cls.key,body:cls.text}

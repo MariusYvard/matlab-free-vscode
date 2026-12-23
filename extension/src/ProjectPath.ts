@@ -46,10 +46,16 @@ export async function readSource(uri:Uri){
 
 export async function additionalSource(uri:Uri,name:string){
     if(!/^[a-zA-Z]\w{0,255}$/.test(name))return
+    // The sibling .m was already probed. Keep each search root ahead
+    // of later roots, regardless of the declaration's storage format.
+    const local=await classFolder(Uri.joinPath(uri,'..'),name)
+    if(local)return local
     for(const dir of await searchDirs(uri)){
         const target=Uri.joinPath(dir,name+'.m')
         const text=await readSource(target)
         if(text!==undefined)return {target,text}
+        const cls=await classFolder(dir,name)
+        if(cls)return cls
     }
 }
 
@@ -99,7 +105,7 @@ export async function specialSource(file:Uri,name:string){
 // insufficient, including when building a wildcard import inventory.
 export async function classFolder(dir:Uri,name:string){
     if(!workspace.isTrusted||dir.scheme!=='file'||dir.authority||
-        !workspace.getWorkspaceFolder(dir)||!/^[A-Za-z]\w{0,62}$/.test(name))return
+        !workspace.getWorkspaceFolder?.(dir)||!/^[A-Za-z]\w{0,62}$/.test(name))return
     const folder=await descend(dir,['@'+name])
     if(!folder)return
     const target=Uri.joinPath(folder,name+'.m')

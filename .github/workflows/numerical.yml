@@ -53,6 +53,7 @@ jobs:
           MFV_CLI=core/target/debug/mfv-core python test/parity/joule061.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/filter061.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/calcul061.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/blocks061.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/objects061.py
       - uses: actions/setup-node@v4
         with:
@@ -75,6 +76,7 @@ jobs:
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/joule061.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/filter061.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/calcul061.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/blocks061.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/objects061.py
       - name: Verify the native VSIX against the same MATLAB outputs
         run: |
@@ -89,6 +91,7 @@ jobs:
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule061.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/filter061.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/calcul061.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/blocks061.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/objects061.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" MFV_REPORT=auto-worker.json python test/parity/compare.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/multirate057.py
@@ -99,6 +102,7 @@ jobs:
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule061.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/filter061.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/calcul061.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/blocks061.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/objects061.py
       - name: Time the native release build and the packaged VSIX on this runner
         run: |
