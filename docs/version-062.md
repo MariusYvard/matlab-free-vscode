@@ -22,4 +22,4 @@ Le [script de référence](../test/parity/index062_cases.m) donne les arguments 
 
 Ces opérations ne promettent pas toutes les conversions de types, la diffusion implicite nD générale ni toutes les branches complexes. Pour mod, rem, realpow, nthroot et pow2 à deux entrées, utiliser des formes identiques ou un scalaire. Les fonctions élémentaires supposent des doubles denses. Les contrôles de domaine provoquent une erreur avant validation de la transaction.
 
-[Contrôle de couverture](couverture-062.md) · [Architecture](architecture-062.md) · [Historique](version-061.md)
+[Comparaison des six éditions](performances-062.md) · [Résultats par signature](signatures-062.md) · [Contrôle de couverture](couverture-062.md) · [Architecture](architecture-062.md) · [Historique](version-061.md)

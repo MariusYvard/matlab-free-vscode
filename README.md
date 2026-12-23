@@ -16,7 +16,7 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 Modifiez un objet `handle` par deux références, comparez les températures de trois masses et utilisez **H** ou **B** dans le Scope pour retrouver les extrêmes visibles. Survolez une fonction pour consulter un exemple ciblé et la page correspondante chez MathWorks. Distribution en VSIX.
 
-[Guide 0.62](docs/version-062.md) · [Inventaire et méthode](docs/couverture-062.md) · [Objets](docs/objets-062.md) · [Calcul](docs/calcul-062.md) · [Simulation](docs/simulation-062.md) · [Architecture](docs/architecture-062.md)
+[Guide 0.62](docs/version-062.md) · [Résultats](docs/performances-062.md) · [Rapport interactif](docs/performances-062.html) · [264 expressions vérifiées](docs/signatures-062.md) · [Comparatif](docs/comparatif-062.md) · [Inventaire et méthode](docs/couverture-062.md) · [Objets](docs/objets-062.md) · [Calcul](docs/calcul-062.md) · [Simulation](docs/simulation-062.md) · [Architecture](docs/architecture-062.md)
 
 ## Version 0.61.0 · Des objets aux réseaux instrumentés
 
@@ -183,6 +183,12 @@ Le fichier, les sections et les sélections partagent les mêmes variables. Pour
 [Ouvrir un fichier avec le bon éditeur](docs/ouverture.md) · [Configurer le formatage à l’enregistrement](docs/formatage.md)
 
 ## Benchmarks
+
+**Version 0.62.0 · MATLAB R2025b · Linux x64**
+
+Sur les 16 scénarios du banc de référence, le moteur Rust seul réalise 16 médianes et 16 P95 inférieurs à MATLAB. Le mode automatique en obtient 14 et 13, le worker natif 13 et 13 et le worker WASM 14 et 7. Les mesures de bout en bout dans VS Code, les changements de moteur en session longue et les régressions sont détaillés séparément.
+
+[Comparaison des six éditions](docs/performances-062.md) · [Rapport interactif à télécharger](docs/performances-062.html) · [Données brutes](docs/benchmark-062.json) · [Bilan 0.61](docs/performances-061.md)
 
 **Version 0.55.0 · MATLAB R2025b · Linux x64**
 
