@@ -16,6 +16,8 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 Découvrez les [nouveautés et limites](docs/version-064.md), le [pont électrothermique et le filtre sur front](docs/simulation-064.md), les [graphes d’objets](docs/objets-064.md) et les [contrôles matriciels et FFT](docs/calcul-064.md).
 
+[Résultats par édition](docs/performances-064.md) · [Rapport interactif à télécharger](docs/performances-064.html) · [Données brutes](docs/benchmark-064.json) · [Couverture](docs/couverture-064.md) · [Appels testés](docs/signatures-064.md) · [Architecture](docs/architecture-064.md) · [Comparatif](docs/comparatif-064.md)
+
 ## Version 0.63.0 · Mesures, polygones et simulation
 
 Exécutez un projet avec héritage de classes handle, analysez un polygone simple et comparez deux circuits de chauffage couplés. Dans le Scope, utilisez **N** et **P** pour parcourir les pics. Les longues sessions numériques disposent de points de reprise natifs.
