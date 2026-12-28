@@ -4,7 +4,7 @@ on:
     inputs:
       reverse:
         type: boolean
-        description: Reverse the additional long diagnostic sequence only
+        description: Reverse the additional diagnostic sequences only
         default: false
       previous:
         description: Successful 0.64.0 main build ID
@@ -180,6 +180,7 @@ jobs:
           MFV_CRITICAL=0 node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 rotate fft-1025-real > gc-1025.json
           if [[ "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = X64 ]]; then
             node test/perf/kernels056.cjs native 0.63.0 0.64.0 2000 > critical-history.json
+            MFV_CRITICAL=0 node test/perf/kernels056.cjs native 0.63.0 0.64.0 120 > tier-history-linux.json
           fi
       - name: Windows V8 tier and Node controls
         if: runner.os == 'Windows'
@@ -194,6 +195,8 @@ jobs:
           export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
           node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 2000 > critical-wasm-22.json
           node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > critical-history-22.json
+          MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > tier-history-22.json
+          MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > tier-current-22.json
       - uses: actions/setup-node@v4
         if: runner.os == 'Windows'
         with:
@@ -206,6 +209,8 @@ jobs:
           export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
           node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 2000 > critical-wasm-24.json
           node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > critical-history-24.json
+          MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > tier-history-24.json
+          MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > tier-current-24.json
           for flag in --liftoff-only --no-liftoff; do
             node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > "critical-history$flag.json"
             MFV_CRITICAL=0 node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > "tier$flag.json"

@@ -171,7 +171,8 @@ async function main() {
         const schedule = Array.from(cases())
         const reverse = process.env.MFV_REVERSE==='1'
         if(reverse)schedule.reverse()
-        if(critical)Object.assign(results,{reverse, freeBefore:os.freemem(), flags:process.execArgv})
+        Object.assign(results,{reverse, flags:process.execArgv})
+        if(critical)results.freeBefore=os.freemem()
         for (const [name, setup, code, force] of schedule) {
             if(critical&&!['shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(phase&&name!==target)continue
@@ -218,9 +219,11 @@ async function main() {
             }
             results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
             if(critical)results.cases[name].resources=[beforeLoad,resources()]
-            if (name.endsWith('-scan')) assert.equal(results.cases[name].digest,results.cases[name.replace('-scan','-auto')].digest)
-            if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
-            if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
+        }
+        // In reversed schedules the control may be recorded last.
+        for (const [name, entry] of Object.entries(results.cases)) {
+            const control=name.replace(/-(scan|full)$/, '-auto').replace(/-held$/, '-free')
+            if(control!==name)assert.equal(entry.digest,results.cases[control].digest,name)
         }
         if(critical)results.freeAfter=os.freemem()
         if(cross)results.cross={mismatch,maxAbsolute,maxScaled}
