@@ -60,3 +60,17 @@ fn single_constructors_and_cell_extraction() {
 fn branch_cut_and_student_centre() {
     assert_eq!(run("disp(abs(besselj(-1.5,-2)-1i*besselj(-1.5,2))<1e-12);disp(abs(tinv(tcdf(1e-9,7),7)-1e-9)<1e-14);"),"1\n1");
 }
+
+#[test]
+fn negative_gamma_keeps_zero_imaginary_plane() {
+    for mode in ["lower", "upper", "scaledlower", "scaledupper"] {
+        let code = format!("x=gammainc([-1 -0.5],3,'{mode}');disp(isreal(x));disp(max(abs(imag(x)))==0);disp(isreal(gammainc(1,3,'{mode}')));");
+        assert_eq!(run(&code), "0\n1\n1");
+    }
+    assert_eq!(run("disp(isreal(gammainc(single(-1),3)));"), "0");
+}
+
+#[test]
+fn pascal_empty_row_has_distinct_shape() {
+    assert_eq!(run("p=pascal(0,2);disp(size(p));disp(isempty(p));disp(numel(p));disp(class(p));disp(size(pascal(0)));"),"1\t0\n1\n0\ndouble\n0\t0");
+}

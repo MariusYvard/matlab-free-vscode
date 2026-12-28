@@ -35,6 +35,9 @@ pub enum Data {
     Objects(usize, usize, Vec<Data>),
     Cells(usize, usize, Vec<Data>),
     Empty,
+    // Preserve the shape of an empty row without introducing zero-width
+    // dense buffers into the numerical kernels.
+    EmptyRow,
 }
 
 impl Data {
@@ -104,6 +107,7 @@ impl Data {
             | Self::Object(..)
             | Self::Reference(..) => (1, 1),
             Self::Empty => (0, 0),
+            Self::EmptyRow => (1, 0),
         }
     }
     pub fn kind(&self) -> &str {
@@ -120,7 +124,7 @@ impl Data {
                 }
             }
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
-            Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
+            Self::Tensor(..) | Self::Num(_) | Self::Empty | Self::EmptyRow => "double",
             Self::Handle(_) => "function_handle",
             Self::Object(class, ..) | Self::Reference(class, _) => class,
             Self::Objects(_, _, items) => items[0].kind(),
@@ -145,7 +149,7 @@ impl Data {
                 v.iter().map(Self::bytes).sum()
             }
             Self::Text(t) => t.encode_utf16().count() * 2,
-            Self::Missing | Self::Handle(_) | Self::Empty => 0,
+            Self::Missing | Self::Handle(_) | Self::Empty | Self::EmptyRow => 0,
         }
     }
     pub fn weight(&self, depth: usize) -> Result<usize> {
@@ -174,7 +178,7 @@ impl Data {
                     captured.values().try_fold(body.len() + 1, add)
                 }
             },
-            Self::Missing | Self::Empty => Ok(1),
+            Self::Missing | Self::Empty | Self::EmptyRow => Ok(1),
         }
     }
     fn brief(&self) -> String {
@@ -255,7 +259,7 @@ impl Data {
                 out
             }
             Self::Missing => "<missing>\n".into(),
-            Self::Empty => "[]\n".into(),
+            Self::Empty | Self::EmptyRow => "[]\n".into(),
         }
     }
     pub fn field(&self, name: &str) -> Result<&Self> {
@@ -457,7 +461,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         let dim = v.dims();
         return match v {
             Num(m) | Tensor(_, m) => Data::shaped(dim, m.typed(false).precision(name == "single")),
-            Empty if name == "double" => Ok(Empty),
+            v @ (Empty | EmptyRow) if name == "double" => Ok(v),
             _ => Err("Conversion attendue sur un tableau dense non vide".into()),
         };
     }
@@ -475,6 +479,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 | "ones"
                 | "eye"
                 | "pascal"
+                | "gammainc"
                 | "hilb"
                 | "true"
                 | "false"
@@ -518,7 +523,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("issparse", 1) => bool_value(matches!(args[0], Sparse(_))),
         ("full", 1) => match args.remove(0) {
             Sparse(s) => s.dense(),
-            v @ (Num(_) | Tensor(..) | Empty) => Ok(v),
+            v @ (Num(_) | Tensor(..) | Empty | EmptyRow) => Ok(v),
             _ => Err("Tableau numérique attendu".into()),
         },
         ("nnz" | "isreal" | "islogical" | "isnumeric" | "transpose" | "ctranspose", 1)
@@ -851,12 +856,16 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("ischar", 1) => bool_value(matches!(args[0], Text(_))),
         ("islogical", 1) => bool_value(matches!(&args[0],Num(m)|Tensor(_,m) if m.logical)),
         ("isnumeric", 1) => bool_value(
-            matches!(&args[0], Empty) || matches!(&args[0],Num(m)|Tensor(_,m) if !m.logical),
+            matches!(&args[0], Empty | EmptyRow)
+                || matches!(&args[0],Num(m)|Tensor(_,m) if !m.logical),
         ),
-        ("any" | "all", 1) if matches!(args[0], Empty) => bool_value(name == "all"),
-        ("nnz" | "sum", 1) if matches!(args[0], Empty) => Ok(Data::scalar(0.)),
+        ("isreal", 1) if matches!(args[0], Empty | EmptyRow) => bool_value(true),
+        ("any" | "all", 1) if matches!(args[0], Empty | EmptyRow) => bool_value(name == "all"),
+        ("nnz" | "sum" | "length", 1) if matches!(args[0], Empty | EmptyRow) => {
+            Ok(Data::scalar(0.))
+        }
         ("any" | "all", 2) if matches!(&args[1],Text(t) if t=="all") => {
-            if matches!(args[0], Empty) {
+            if matches!(args[0], Empty | EmptyRow) {
                 return bool_value(name == "all");
             }
             let m = args.remove(0).matrix()?;

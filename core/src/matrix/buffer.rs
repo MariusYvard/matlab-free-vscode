@@ -191,6 +191,24 @@ impl Buffer {
             }
         }
     }
+    // MATLAB may keep an imaginary plane even if every coefficient is
+    // real. Preserve that storage class until the next mutation.
+    pub(crate) fn mark_complex(&mut self) {
+        if let Self::Scalar(z) = self {
+            *self = Self::Dense(Arc::new(Dense {
+                values: vec![*z],
+                complex: OnceLock::new(),
+                edits: None,
+            }));
+        }
+        let Self::Dense(data) = self else {
+            unreachable!()
+        };
+        Arc::make_mut(data).complex = OnceLock::from(true);
+    }
+    pub(crate) fn explicit_plane(&self) -> bool {
+        matches!(self, Self::Dense(d) if d.complex.get()==Some(&true) && d.values.iter().all(|z| z.im==0.))
+    }
     pub fn complex(&self) -> bool {
         match self {
             Self::Scalar(z) => z.im != 0.,

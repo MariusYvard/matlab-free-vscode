@@ -91,7 +91,12 @@ pub(super) fn pascal(mut args: Vec<Data>) -> Result<Data> {
         return Err("Tableau single vide non pris en charge".into());
     }
     if order == 0.0 {
-        return Ok(Data::Empty);
+        // MATLAB R2025b stores pascal(0,2) as a 1-by-0 row.
+        return Ok(if form == 2. {
+            Data::EmptyRow
+        } else {
+            Data::Empty
+        });
     }
     let n = crate::matrix::count(order)?;
     let mut m = Matrix::new(n, n, |_, _| 0.0)?;

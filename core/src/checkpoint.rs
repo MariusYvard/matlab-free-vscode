@@ -46,6 +46,7 @@ impl Session {
                 return None;
             };
             if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical)
+                || a.complex() != b.complex()
                 || a.data.len() != b.data.len()
                 || !a.data.iter().zip(&b.data).all(|(x, y)| {
                     x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
@@ -62,7 +63,8 @@ impl Session {
             return None;
         }
         if self.vars.values().any(|v| {
-            matches!(v, Data::Sparse(_) | Data::Tensor(..)) || matches!(v,Data::Num(m) if m.single)
+            matches!(v, Data::Sparse(_) | Data::Tensor(..) | Data::EmptyRow)
+                || matches!(v,Data::Num(m) if m.single)
         }) {
             return objects::encode(self);
         }

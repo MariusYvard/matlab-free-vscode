@@ -25,7 +25,8 @@ def local():
     z = np.array([-2., 0., 3.])
     y = np.array([.1, .5, .9])
     p = np.array([.001, .5, .999])
-    q = np.exp(-x)*(1+x+x*x/2)
+    # MATLAB keeps a zero imaginary plane on the negative axis.
+    q = (np.exp(-x)*(1+x+x*x/2)).astype(complex)
     scale = 6*np.exp(x)/x**3
     ln = stats.lognorm(2, scale=np.e)
     empty = np.empty((0, 0))
@@ -49,7 +50,7 @@ def local():
         stats.beta.pdf(y, 2, 3), stats.beta.sf(y, 2, 3), stats.beta.ppf(p, 2, 3),
         empty, empty, stats.norm.cdf(grid), [np.inf, -np.inf, np.nan], [-np.inf, np.inf, np.nan],
         s.jv(.5, x+0j), s.iv(1.5, x+0j), (x+0j)**1.5*s.hyp1f1(1.5, 2.5, -x)/s.gamma(2.5),
-        stats.norm.pdf(1, [[0], [1], [2]], 2), np.arange(1, 4, dtype='f')/3, empty]
+        stats.norm.pdf(1, [[0], [1], [2]], 2), np.arange(1, 4, dtype='f')/3, np.empty((1, 0))]
     return {f'r{i:02d}': np.atleast_2d(v) for i, v in enumerate(values, 1)}
 
 

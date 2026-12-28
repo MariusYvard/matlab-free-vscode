@@ -81,6 +81,7 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
     if shape == (0, 0) {
         return Ok(Data::Empty);
     }
+    let mut negative_axis = false;
     let mut out = Matrix::new(shape.0, shape.1, |_, _| 0.0)?;
     for (i, y) in out.data.iter_mut().enumerate() {
         let get = |j: usize| {
@@ -90,7 +91,10 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
         let x = get(0).re;
         *y = match name {
             "betainc" => beta(x, get(1).re, get(2).re, upper)?.into(),
-            "gammainc" if x < 0. => negative_gamma(x, get(1).re, upper, scaled)?,
+            "gammainc" if x < 0. => {
+                negative_axis = true;
+                negative_gamma(x, get(1).re, upper, scaled)?
+            }
             "gammainc" => gamma(x, get(1).re, upper, scaled)?.into(),
             "psi" => psi(x, k)?.into(),
             _ if is_bessel => cylindrical::evaluate(name, x, get(1), kind, scaled)?,
@@ -102,6 +106,14 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 upper,
             )?
             .into(),
+        }
+    }
+    if name == "gammainc" {
+        // MATLAB keeps the imaginary plane on the negative axis even
+        // when all its components are zero. Mark after the last write.
+        out = out.precision(inputs.iter().any(|m| m.single));
+        if negative_axis {
+            out.data.mark_complex();
         }
     }
     Data::shaped(dims, out)

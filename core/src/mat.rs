@@ -369,6 +369,8 @@ fn decode(
             if n == 0 {
                 return if rows == 0 && cols == 0 {
                     Ok(Data::Empty)
+                } else if rows == 1 && cols == 0 && class == 6 && !complex {
+                    Ok(Data::EmptyRow)
                 } else {
                     Err("Matrice vide non carrée".into())
                 };
@@ -381,6 +383,10 @@ fn decode(
             } else {
                 None
             };
+            let mut data = crate::matrix::Buffer::from(combine(re, im));
+            if complex {
+                data.mark_complex();
+            }
             Data::shaped(
                 shape.to_vec(),
                 Matrix {
@@ -388,7 +394,7 @@ fn decode(
                     logical: bits & 0x200 != 0,
                     rows,
                     cols,
-                    data: combine(re, im).into(),
+                    data,
                 },
             )
         }
@@ -918,7 +924,7 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                     .into(),
             )
         }
-        Data::Empty => emit(&mut body, 9, &[]),
+        Data::Empty | Data::EmptyRow => emit(&mut body, 9, &[]),
     }
     emit(out, 14, &body);
     Ok(())

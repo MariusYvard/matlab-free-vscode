@@ -114,6 +114,10 @@ impl Writer<'_> {
         self.nodes = self.nodes.checked_sub(1)?;
         match v {
             Data::Empty => self.bytes(b"E"),
+            Data::EmptyRow => {
+                self.extended();
+                self.bytes(b"W")
+            }
             Data::Missing => self.bytes(b"M"),
             Data::Text(s) => {
                 self.bytes(b"T")?;
@@ -129,11 +133,18 @@ impl Writer<'_> {
                 if m.single && m.logical {
                     return None;
                 }
-                if m.single {
+                let plane = m.data.explicit_plane();
+                if m.single || plane {
                     self.extended();
                 }
                 self.bytes(if m.logical {
                     b"L"
+                } else if plane {
+                    if m.single {
+                        b"Y"
+                    } else {
+                        b"X"
+                    }
                 } else if m.single {
                     b"U"
                 } else {
@@ -392,8 +403,16 @@ impl<'a> Reader<'a> {
         let tag = self.byte()?;
         match tag {
             b'E' => Some(Data::Empty),
+            b'W' => Some(Data::EmptyRow),
             b'M' => Some(Data::Missing),
             b'T' => Some(Data::Text(self.text(TEXT)?)),
+            b'X' | b'Y' => {
+                let mut v = self.numeric(false, tag == b'Y')?;
+                if let Data::Num(m) | Data::Tensor(_, m) = &mut v {
+                    m.data.mark_complex();
+                }
+                Some(v)
+            }
             b'N' | b'L' | b'U' => self.numeric(tag == b'L', tag == b'U'),
             b'P' | b'Q' => self.sparse(tag == b'Q'),
             b'H' | b'D' => {
