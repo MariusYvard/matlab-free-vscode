@@ -140,7 +140,7 @@ fn run(n: usize, real: bool, count: usize) {
         }
         // Keep the 0.63 architecture-specific odd-length choice. The
         // alternative plan is diagnostic and may round differently.
-        let expected = if cfg!(target_arch = "aarch64") {
+        let expected = if cfg!(target_arch = "aarch64") && !n.is_power_of_two() {
             &a
         } else {
             &b
@@ -212,5 +212,8 @@ fn main() {
         for real in [true, false] {
             run(n, real, count);
         }
+    }
+    if std::env::args().nth(2).as_deref() == Some("extended") {
+        run(4096, false, count);
     }
 }

@@ -48,19 +48,22 @@ async function checkpoint064(session,projectResolver,mode){
     const source=await projectResolver(file).scoped('lab062.Counter062')
     assert.equal(source.key,'lab062.Counter062')
     const files={[source.key]:source.body}
+    const extended=version==='065'
+    const magic=extended?'MFVS0004':'MFVS0003'
+    if(extended)await run('sp=sparse([1 8],[1 2],[3+4i -2],8,3); mask=sparse(logical([0 1;1 0])); mix={h sp mask single(1.25)};')
     const writes=1100
     for(let i=1;i<=writes;i++){
         const report=await session.call('project',JSON.stringify(['alias.add('+i+');',files]))
         assert.equal(report.missing,undefined)
     }
     const expected=5+writes*(writes+1)/2
-    assert.equal(session.history[0].operation,'restoreCheckpoint')
-    assert.equal(Buffer.from(session.history[0].data).subarray(0,8).toString(),'MFVS0003')
-    assert.ok(session.history.length<128)
+    assert.equal(session.journal.entries[0].operation,'restoreCheckpoint')
+    assert.equal(Buffer.from(session.journal.entries[0].data).subarray(0,8).toString(),magic)
+    assert.ok(session.journal.entries.length<128)
     if(mode!=='auto')assert.equal((await session.runtime()).engine,mode)
     const snapshot=async()=>Buffer.from(await session.call('save','checkpoint-v2'))
     const before=await snapshot()
-    assert.equal(before.subarray(0,8).toString(),'MFVS0003')
+    assert.equal(before.subarray(0,8).toString(),magic)
     await assert.rejects(run('alias.add(1);peer.Amount=-1;'))
     await assert.rejects(run('delete(h);assert(false);'))
     assert.deepEqual(await snapshot(),before)
@@ -79,6 +82,10 @@ async function checkpoint064(session,projectResolver,mode){
     await assert.rejects(run('disp(alias.Raw);'),/Accès interdit/)
     assert.equal((await run('result064=[h.Amount isvalid(dead) samples.Value];disp(result064);')).text,
         [expected,0,3,4].join('\t')+'\n')
+    if(extended){
+        await run("assert(issparse(sp)); assert(issparse(mask)); assert(isequal(full(sp),full(mix{2}))); assert(isa(mix{4},'single'));")
+        await run('clear sp mask mix')
+    }
     await run('clear h peer dead alias allRefs v samples')
     if(dest&&dest!=='-')await fs.writeFile(dest,await session.call('save'),{flag:'wx'})
     console.log('Restored project062 through',writes,'distinct handle writes and two worker restarts')
@@ -91,8 +98,8 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
-        if(version==='064')await checkpoint064(session,projectResolver,mode)
-        for(const v of version==='064'?[]:['062','063'].includes(version)?[version]:['059','060','061']){
+        if(['064','065'].includes(version))await checkpoint064(session,projectResolver,mode)
+        for(const v of ['064','065'].includes(version)?[]:['062','063'].includes(version)?[version]:['059','060','061']){
             root=new Uri(path.resolve(__dirname,'../../examples/project'+v))
             folders=v==='060'?JSON.parse(await fs.readFile(path.join(root.fsPath,'project060.code-workspace'),'utf8')).settings['matlabFree.sourceFolders']:[]
             const file=Uri.joinPath(root,'main'+v+'.m')

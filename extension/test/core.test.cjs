@@ -5,6 +5,7 @@ const { readFileSync } = require('node:fs')
 const path = require('node:path')
 
 require('./format.cjs')(bundle)
+require('./networks065.cjs')(bundle)
 
 test('0.61 • stable scope geometry at subnormal, small and extreme amplitudes',()=>{
     const {amplitudeAxis,timeAxis}=bundle('ScopeGeometry')
@@ -265,8 +266,8 @@ test('0.52 • bounded numeric snapshots survive interruption past 512 writes',a
     t.after(()=>s.dispose())
     await s.call('run','A=[1+2i 3;4 5]; keep=A;')
     for(let i=1;i<=515;i++)await s.call('run','n='+i+';')
-    assert.equal(s.history[0].operation,'load')
-    assert.ok(s.history.length<128)
+    assert.equal(s.journal.entries[0].operation,'load')
+    assert.ok(s.journal.entries.length<128)
     const p=s.call('run','n=0;')
     await Promise.resolve()
     assert.equal(s.interrupt(),true)
@@ -1746,7 +1747,7 @@ test('0.56 • unexpected worker exit restores committed mixed values, never an 
     await s.call('run','z=[1+4i 2]; name="Hz";')
     await s.worker.terminate()
     assert.equal((await s.call('run','disp(imag(z(1))+strlength(name))')).text.trim(),'6')
-    s.replayable=false
+    s.journal.replayable=false
     await s.worker.terminate()
     await assert.rejects(s.call('run','x=4;'),/journal incomplet/)
 })
@@ -1815,7 +1816,7 @@ test('0.56 • mixed history compacts with the typed opcode and restores on exit
     t.after(()=>s.dispose())
     await s.call('run','v=[1 2]; name="HZ";')
     for(let i=0;i<130;i++)await s.call('run','v=v+1;')
-    assert.equal(s.history[0].operation,'restoreCheckpoint')
+    assert.equal(s.journal.entries[0].operation,'restoreCheckpoint')
     await s.worker.terminate()
     assert.equal((await s.call('run','disp(v(1)+strlength(name))')).text.trim(),'133')
 })
@@ -1853,11 +1854,11 @@ test('scope keys follow visible samples, stable ties and explicit interval bound
 test('0.63 • offline reference metadata stays tied to the reviewed parity scripts',()=>{
     const {referenceFor,exampleNames}=bundle('ReferenceExamples')
     const names=new Set()
-    for(const file of ['index062_cases.m','calcul062_cases.m','library063_cases.m','library064_cases.m']){
+    for(const file of ['index062_cases.m','calcul062_cases.m','library063_cases.m','library064_cases.m','library065_cases.m','diagonals065_cases.m']){
         const code=require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../../test/parity',file),'utf8')
         for(const m of code.matchAll(/^(?:\w+|\[[\w,]+\])\s*=\s*(\w+)\(/gm))names.add(m[1])
     }
-    assert.equal(exampleNames.length,258)
+    assert.equal(exampleNames.length,288)
     for(const key of exampleNames){
         assert.ok(names.has(key),key)
         const {url,example}=referenceFor(key)
@@ -1866,4 +1867,29 @@ test('0.63 • offline reference metadata stays tied to the reviewed parity scri
         assert.ok(example.startsWith(key+'('))
     }
     for(const key of ['constructor','__proto__','unresolved062','SIN'])assert.equal(referenceFor(key),undefined)
+})
+
+test('0.65 • recovery policy isolates transfers, refuses unknown frames and bounds replay',async()=>{
+    const {RecoveryJournal}=bundle('SessionPolicy')
+    const j=new RecoveryJournal()
+    const input=Uint8Array.of(1,2,3)
+    const saved=j.capture(input)
+    input.fill(0)
+    j.commit('putMatrix',saved)
+    assert.deepEqual([...j.entries[0].data],[1,2,3])
+    for(let i=1;i<128;i++)j.commit('run','x='+i+';')
+    assert.ok(j.due())
+    await j.compact(async()=>{throw Error('offline')})
+    await j.compact(async()=>Buffer.from('MFVS0009????'))
+    assert.equal(j.entries.length,128)
+    for(const v of ['2','3','4']){
+        await j.compact(async()=>Buffer.from('MFVS000'+v+'data'))
+        assert.equal(j.entries.length,1)
+        assert.equal(j.entries[0].operation,'restoreCheckpoint')
+    }
+    for(let i=0;i<512;i++)j.commit('run','v='+i+';')
+    assert.equal(j.replayable,false)
+    j.commit('run','clear;')
+    assert.equal(j.replayable,true)
+    assert.equal(j.entries.length,0)
 })

@@ -46,6 +46,7 @@ fn page(m: &M, dims: &[usize], out: &[usize], mut index: usize) -> M {
         rows: dims[0],
         cols: dims[1],
         data: m.data[base..base + len].to_vec().into(),
+        single: m.single,
         logical: m.logical,
     }
 }
@@ -95,6 +96,7 @@ pub(super) fn multiply(args: &[V]) -> Result<V> {
         M {
             rows: r,
             cols: len / r,
+            single: false,
             logical: false,
             data: values.into(),
         },

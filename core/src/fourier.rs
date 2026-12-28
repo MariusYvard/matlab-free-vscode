@@ -337,6 +337,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
             Matrix {
                 rows: input.rows,
                 cols: input.cols,
+                single: false,
                 logical: false,
                 data: input.data.to_vec().into(),
             }
@@ -344,6 +345,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         _ => Matrix {
             rows: input.rows,
             cols: input.cols,
+            single: false,
             logical: false,
             data: vec![Z::default(); n].into(),
         },

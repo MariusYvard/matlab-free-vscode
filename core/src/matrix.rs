@@ -34,6 +34,7 @@ pub const MAX: usize = 1_000_000;
 #[derive(Clone, Debug)]
 pub struct Matrix {
     pub logical: bool,
+    pub single: bool,
     pub rows: usize,
     pub cols: usize,
     pub data: Buffer, // MATLAB column order
@@ -69,11 +70,13 @@ impl Matrix {
             rows,
             cols,
             data,
+            single: false,
             logical: false,
         })
     }
     pub fn scalar(x: impl Into<Z>) -> Self {
         Self {
+            single: false,
             logical: false,
             rows: 1,
             cols: 1,
@@ -82,6 +85,18 @@ impl Matrix {
     }
     pub fn typed(mut self, logical: bool) -> Self {
         self.logical = logical;
+        self.single &= !logical;
+        self
+    }
+    // Values use widened storage so the worker and SIMD layouts stay intact.
+    // Quantise both components at the boundary of each supported operation.
+    pub(crate) fn precision(mut self, single: bool) -> Self {
+        self.single = single && !self.logical;
+        if self.single {
+            for z in self.data.iter_mut() {
+                *z = Z::new(z.re as f32 as f64, z.im as f32 as f64);
+            }
+        }
         self
     }
     pub fn number(&self) -> Result<f64> {
@@ -103,7 +118,8 @@ impl Matrix {
         self.data[c * self.rows + r]
     }
     pub fn transpose(&self) -> Result<Self> {
-        Self::new(self.cols, self.rows, |i, j| self.get(j, i)).map(|m| m.typed(self.logical))
+        Self::new(self.cols, self.rows, |i, j| self.get(j, i))
+            .map(|m| m.typed(self.logical).precision(self.single))
     }
     pub fn display(&self) -> String {
         let mut s = String::new();
@@ -150,7 +166,7 @@ impl Matrix {
         } else {
             Err("Dimensions incompatibles dans le bloc".into())
         }
-        .map(|m| m.typed(logical))
+        .map(|m| m.typed(logical).precision(a.single || b.single))
     }
 
     fn packed(&self) -> nalgebra::DMatrix<f64> {
@@ -161,6 +177,7 @@ impl Matrix {
             rows: m.nrows(),
             cols: m.ncols(),
             data: m.iter().copied().map(Z::from).collect(),
+            single: false,
             logical: false,
         }
     }
@@ -191,6 +208,13 @@ impl Matrix {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if self.single || b.single {
+            let mut a = self;
+            let mut b = b;
+            a.single = false;
+            b.single = false;
+            return a.binary(op, b).map(|m| m.precision(true));
+        }
         if let (Buffer::Scalar(x), Buffer::Scalar(y)) = (&self.data, &b.data) {
             match op {
                 "+" => return Ok(Self::scalar(*x + *y)),
@@ -261,6 +285,7 @@ impl Matrix {
                         rows: a.rows,
                         cols: b.cols,
                         data: data.into(),
+                        single: false,
                         logical: false,
                     });
                 }

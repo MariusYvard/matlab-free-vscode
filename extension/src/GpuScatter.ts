@@ -1,8 +1,8 @@
-import { swatchRGB, webglEligible, type Chart, type Series } from './Charts'
+import { surfaceTone, webglEligible, type Chart, type Series } from './Charts'
 
 // One byte indexes the same palette as Canvas. Group entries by four to
 // stay below WebGL 2's minimum vertex uniform limit even on small devices.
-const palette=Uint32Array.from(swatchRGB,([r,g,b])=>r<<16|g<<8|b)
+
 const lookup=`
 uniform highp uvec4 swatches[64];
 vec3 rgb(uint index){
@@ -188,7 +188,8 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         const n=xyz[0].length
         const components=regular?1:3
         const {bytes,stride}=packVertices(xyz,rows,components)
-        gl.uniform4uiv(gl.getUniformLocation(program,'swatches[0]'),palette)
+        const colors=gl.getUniformLocation(program,'swatches[0]')
+        let current:ReturnType<typeof surfaceTone>|undefined
         buffer=gl.createBuffer()
         if(!buffer)throw Error('buffer')
         gl.bindBuffer(gl.ARRAY_BUFFER,buffer)
@@ -213,6 +214,11 @@ export function createGpuLayer(model:Chart,xyz:Series[],lost:()=>void):GpuLayer|
         let validated=false
         const draw=(ctx:CanvasRenderingContext2D,{w,h,cx,cy,unit,radius,co,si,cp,sp,zScale,paper}:CameraUniforms)=>{
             const {width,height}=ctx.canvas
+            const palette=surfaceTone(ctx.canvas.dataset?.tone)
+            if(current!==palette){
+                gl.uniform4uiv(colors,Uint32Array.from(palette.rgb,([r,g,b])=>r<<16|g<<8|b))
+                current=palette
+            }
             const size=2*radius*width/w
             if(gl.isContextLost()||(!grid&&(size>maxSize||size<1)))return false
             // Point sprites are clipped by their centre. Pad the viewport to

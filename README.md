@@ -12,6 +12,12 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
+## Version 0.65.0 · Paquets VSIX en qualification
+
+[Guide de la version](docs/version-065.md) · [Mesures](docs/performances-065.md) · [Rapport interactif](docs/performances-065.html) · [Compatibilité](docs/couverture-065.md)
+
+Comparez des [coupes de surfaces](examples/coupes065.m), simulez [deux réseaux électrothermiques](examples/joule065.mdl) et restaurez les graphes contenant des matrices creuses. Les exemples [numériques](test/parity/library065_cases.m) et [de diagonales](test/parity/diagonals065_cases.m) détaillent les signatures à essayer. Les paquets 0.65.0 se chargent avec **Extensions → Install from VSIX**. Le Marketplace distribue encore la 0.64.0.
+
 ## Version 0.64.0 · Reprise, fonctions spéciales et mesures
 
 Découvrez les [nouveautés et limites](docs/version-064.md), le [pont électrothermique et le filtre sur front](docs/simulation-064.md), les [graphes d’objets](docs/objets-064.md) et les [contrôles matriciels et FFT](docs/calcul-064.md).

@@ -10,6 +10,10 @@
 
 ## English
 
+### 0.65.0 · Compare surfaces and physical networks
+
+Try [linked surfaces](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/coupes065.m), inspect a cross-section and export its samples. Open [two connected experiments](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/joule065.mdl) to compare currents and temperatures. Run `A=spdiags(1,[-1 0 1],1000,1000); disp(nnz(A))` to build a sparse band matrix with 2,998 nonzeros. Local snapshots can now include sparse and single-precision data. Keep the matching class files and protect these unencrypted snapshots. [Scope and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-065.md).
+
 ### 0.64.0 · Resume an experiment
 
 Save supported object graphs in trusted local workspaces. The unencrypted snapshot is limited to 2 MiB. Try the thermal bridge, measure a time interval with M and press R for an accessible readout. [Numerical examples and limits](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-064.md).
@@ -145,6 +149,10 @@ Requires VS Code desktop 1.85 or later. Open trusted projects only. MATLAB Free 
 ---
 
 ## Guide FR
+
+### 0.65.0 · Comparer des surfaces et des réseaux physiques
+
+Exécutez les [surfaces synchronisées](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/coupes065.m), inspectez une coupe et exportez les mesures. Ouvrez [deux réseaux indépendants](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/joule065.mdl) pour comparer les courants et les températures. La commande `A=spdiags(1,[-1 0 1],1000,1000); disp(nnz(A))` construit une matrice creuse à 2 998 coefficients non nuls. Les instantanés acceptent aussi des matrices creuses et des données en simple précision. Protégez ces fichiers en clair et gardez les classes associées. [Détails et limites](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-065.md).
 
 ### 0.64.0 · Reprendre une expérience
 

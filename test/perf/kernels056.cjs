@@ -12,14 +12,15 @@ const samples = Number(count)
 assert(['native', 'wasm'].includes(mode) && before && after)
 assert(Number.isSafeInteger(samples) && samples > 0)
 const sha = () => createHash('sha256')
-const warmup = 5
+const critical=process.env.MFV_CRITICAL==='1'
+const warmup = critical?500:5
 // Keep the full set in normal campaigns. The three extra diagnostic runs
 // use identical FFT inputs, including the first five unrecorded pairs.
 const phase=process.argv[6]
 const target=process.argv[7]||'fft-4096-complex'
 const cross=phase&&process.env.MFV_COMPARE_CROSS==='1'
 let mismatch=0,maxAbsolute=0,maxScaled=0
-if(phase)assert.ok(['fft-4096-complex','fft-997-complex'].includes(target))
+if(phase)assert.ok(['fft-4096-complex','fft-997-complex','fft-1025-real'].includes(target))
 if(phase)assert.ok(mode==='native' && ['AB','BA','rotate'].includes(phase))
 const rotate=phase==='rotate'||(!phase&&process.env.MFV_BALANCED==='1')
 const stamps=[[],[]],events=[]
@@ -155,6 +156,11 @@ function summarize(raw) {
     return { p50: pct(.5), p90: pct(.9), p95: pct(.95), p99: pct(.99), max: sorted.at(-1), raw }
 }
 
+function resources(){
+    const total=os.cpus().reduce((s,c)=>s+Object.values(c.times).reduce((a,b)=>a+b,0),0)
+    const idle=os.cpus().reduce((s,c)=>s+c.times.idle,0)
+    return {total,idle,freeBytes:os.freemem(),node:process.memoryUsage()}
+}
 async function main() {
     const engines = []
     try {
@@ -162,9 +168,15 @@ async function main() {
         const results = { mode, samples, warmup, node: process.version,
             cpu: os.cpus()[0].model, os: os.platform(), arch: os.arch(), release: os.release(),
             sha256: engines.map(e => e.hash), cases: {} }
-        for (const [name, setup, code, force] of cases()) {
+        const schedule = Array.from(cases())
+        const reverse = process.env.MFV_REVERSE==='1'
+        if(reverse)schedule.reverse()
+        if(critical)Object.assign(results,{reverse, freeBefore:os.freemem(), flags:process.execArgv})
+        for (const [name, setup, code, force] of schedule) {
+            if(critical&&!['shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(phase&&name!==target)continue
             const digest = sha(), times = [[], []]
+            const beforeLoad=critical&&resources()
             for (const e of engines) await e.call(0, Buffer.from(setup))
             for (let i = 0; i < warmup + samples; i++) {
                 const input = Buffer.from(`pass=${i+1};\n${code}`)
@@ -205,10 +217,12 @@ async function main() {
                 digest.update(frames[0])
             }
             results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
+            if(critical)results.cases[name].resources=[beforeLoad,resources()]
             if (name.endsWith('-scan')) assert.equal(results.cases[name].digest,results.cases[name.replace('-scan','-auto')].digest)
             if (force) assert.equal(results.cases[name].digest, results.cases[name.replace('-full','-auto')].digest)
             if (name.endsWith('-held')) assert.equal(results.cases[name].digest, results.cases[name.replace('-held','-free')].digest)
         }
+        if(critical)results.freeAfter=os.freemem()
         if(cross)results.cross={mismatch,maxAbsolute,maxScaled}
         results.order=phase||(rotate?'rotate':'AB')
         if(phase){

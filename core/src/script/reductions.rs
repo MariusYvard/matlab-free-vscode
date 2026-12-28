@@ -163,5 +163,5 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
             }
         }
     }
-    V::shaped(out, result)
+    V::shaped(out, result.precision(m.single))
 }

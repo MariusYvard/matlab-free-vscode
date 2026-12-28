@@ -170,6 +170,7 @@ impl Parser<'_> {
                 rows,
                 cols,
                 data: data.into(),
+                single: false,
                 logical,
             }),
         })

@@ -9,6 +9,7 @@ mod bldc;
 mod energy;
 mod foundation;
 mod joule;
+mod networks;
 mod radiation;
 mod thermal;
 type Pin = Option<usize>;
@@ -334,7 +335,7 @@ enum Observation {
 }
 
 pub fn simulate(sys: &Value, time: &[f64], h: f64, input: f64) -> Result<Value> {
-    simulate_inner(sys, time, h, input, Observation::Plain)
+    networks::simulate(sys, time, h, input)
 }
 
 fn simulate_inner(

@@ -101,6 +101,11 @@ impl Selection {
         if self.count == 0 {
             return;
         }
+        let rhs = if m.single && !rhs.single {
+            rhs.precision(true)
+        } else {
+            rhs
+        };
         if self.covers(m) && rhs.data.len() == self.count && m.logical == rhs.logical {
             m.data = rhs.data;
             return;

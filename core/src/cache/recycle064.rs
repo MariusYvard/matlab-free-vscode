@@ -131,3 +131,35 @@ fn odd_fft_inputs_recycle_without_changing_published_or_aliased_values() {
         assert_eq!(matrix(&s, "x").data[n - 1], Z::new(0., 4.));
     }
 }
+
+#[test]
+fn rotating_rows_and_unrelated_generations_never_share_stale_values() {
+    for m in [128, 384, 512] {
+        let mut s = Session::default();
+        s.run(&format!(
+            "A=reshape(sin(1:{}),{m},64); B=reshape(cos(1:2048),64,32); C=A*B;",
+            m * 64
+        ))
+        .unwrap();
+        for n in 1..=16 {
+            let at = 1 + (n * 61) % m;
+            let edit = match n {
+                5 => "A(1:65)=A(1:65);",
+                7 => "B(11)=-0.0;",
+                9 => "A=reshape(cos(1:numel(A)),size(A,1),64);",
+                11 => "prior=C;",
+                _ => "",
+            };
+            s.run(&format!(
+                "{edit} A({at},64)={n}; A(1)=-{n}; A(end)={n}; C=A*B;"
+            ))
+            .unwrap();
+            check_product(&s);
+            if n == 12 {
+                let published = matrix(&s, "C");
+                assert!(s.run("A(2)=7; C=A*B; assert(false);").is_err());
+                assert!(same(&matrix(&s, "C"), &published));
+            }
+        }
+    }
+}

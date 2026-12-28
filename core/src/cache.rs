@@ -45,7 +45,7 @@ struct Trig {
 }
 
 fn same(a: &Matrix, b: &Matrix) -> bool {
-    if (a.rows, a.cols, a.logical) != (b.rows, b.cols, b.logical) {
+    if (a.rows, a.cols, a.logical, a.single) != (b.rows, b.cols, b.logical, b.single) {
         return false;
     }
     if std::ptr::eq(a.data.as_slice(), b.data.as_slice()) {
@@ -135,7 +135,7 @@ impl Cache {
     pub fn trig(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
         if let [Data::Num(x)] = args.as_slice() {
             let n = x.data.len();
-            if (256..=65536).contains(&n) && x.data.capacity() <= 65536 {
+            if !x.single && (256..=65536).contains(&n) && x.data.capacity() <= 65536 {
                 let slot = &mut self.trig[usize::from(name == "cos")];
                 // This hint controls admission only. Avoid a COW copy for
                 // changing grids. Every hit requires exact equality.
@@ -157,6 +157,9 @@ impl Cache {
     }
 
     pub fn binary(&mut self, a: Data, op: &str, b: Data) -> Result<Data> {
+        if matches!(&a,Data::Num(m) if m.single) || matches!(&b,Data::Num(m) if m.single) {
+            return a.binary(op, b);
+        }
         // A parametric plot often scales the same time base for both axes.
         // Keep the actual result of division, never a reciprocal approximation.
         if matches!(op, "/" | "./") {
@@ -336,7 +339,8 @@ impl Cache {
     pub fn transform(&mut self, name: &str, args: Vec<Data>) -> Result<Data> {
         if let [Data::Num(x)] = args.as_slice() {
             // Temporary operands can be transformed in place. Keep that path.
-            if (256..=65536).contains(&x.data.len())
+            if !x.single
+                && (256..=65536).contains(&x.data.len())
                 && x.data.capacity() <= 65536
                 && x.data.shared()
             {

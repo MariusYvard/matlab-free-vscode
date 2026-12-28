@@ -217,6 +217,7 @@ pub(crate) fn coordinates(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V
                 Matrix {
                     rows: dims[0],
                     cols: size / dims[0],
+                    single: false,
                     logical: false,
                     data: data.into(),
                 },

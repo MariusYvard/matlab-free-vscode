@@ -1,5 +1,13 @@
 # Historique
 
+## 0.65.0
+
+- Synchronize surface probes, inspect sections and export their samples. Explore matrix cells from the keyboard.
+- Import independent electrothermal networks with shared controls. Stream up to 64 measurement channels in supported binary views.
+- Add signed Pascal matrices, single-precision conversions, new Bessel and probability functions, and sparse diagonal construction and extraction.
+- Restore sparse matrices and single-precision values in local object snapshots. Keep the existing readers and data limits.
+- Repair retired buffers from verified edits, including product rows, and separate replay policy from worker transport.
+
 ## 0.64.0
 
 - Recover supported object graphs across restarts, including aliases, cycles and deleted handles. Check abstract class implementations.

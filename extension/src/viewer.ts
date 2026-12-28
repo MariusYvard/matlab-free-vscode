@@ -1,3 +1,4 @@
+import {bindMatrix,extreme,gridLinks,surfaceSection} from './ScientificInspection'
 import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
@@ -21,7 +22,7 @@ if(form){
 import { studio } from './Studio'
 import { setupScope } from './Scope'
 import { unpackPlots } from './PlotFrame'
-import { charts, type Series, type Chart, ramp, swatches, lineColor, limits } from './Charts'
+import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
 import { packedEnd, clipCodes } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
@@ -92,7 +93,8 @@ function normalize(data:Series,[lo,hi]=limits(data)) {
 
 type Camera={yaw:number;pitch:number;zoom:number;tx:number;ty:number}
 const home=():Camera=>({yaw:-.72,pitch:.48,zoom:1,tx:0,ty:0})
-function bindViews(signal:AbortSignal,refs?:unknown[]){
+type Refresh=(chart:Chart)=>void
+function bindViews(signal:AbortSignal,refs?:unknown[],refresh?:Refresh[]){
 const resolve=(id:string)=>refs?refs[Number(id)] as any:JSON.parse(id)
 const observe=(observer:ResizeObserver|MutationObserver,target:Element,options?:MutationObserverInit)=>{
     signal.addEventListener('abort',()=>observer.disconnect(),{once:true})
@@ -101,6 +103,7 @@ const observe=(observer:ResizeObserver|MutationObserver,target:Element,options?:
 }
 const figures=document.querySelector<HTMLElement>('.figures')
 const cameras=new Map<HTMLElement,(camera:Camera)=>void>()
+const probes=gridLinks(figures?.querySelector<HTMLButtonElement>('[data-action=inspect]')??null)
 let linked=false
 let lastCamera=home()
 if(figures){
@@ -140,8 +143,10 @@ if(figures){
     const gallery=figures.querySelector<HTMLElement>('.gallery')!
     const cols=Number(gallery.style.getPropertyValue('--cols'))
     const responsive=()=>figures.classList.toggle('stack',cols>1&&figures.clientWidth<cols*370)
-    observe(new ResizeObserver(responsive),figures)
-    responsive()
+    if(cols>1){
+        observe(new ResizeObserver(responsive),figures)
+        responsive()
+    }
     for(const button of [grid,column])if(button)button.onclick=()=>{
         figures.classList.toggle('column',button===column)
         grid!.setAttribute('aria-pressed',String(button===grid))
@@ -256,6 +261,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const css=(key:string)=>style.getPropertyValue('--'+key).trim()
     const {yaw,pitch,tx,ty,zoom}=camera
     const co=Math.cos(yaw),si=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch)
+    const tone=surfaceTone(canvas.dataset.tone)
     const colored=model.kind!=='plot3'
     const legend=colored&&w>=315&&range[0]!==range[1]
     const room=w-(legend?66:0)
@@ -366,7 +372,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         if(!faces.length){
             for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
                 const k=i+j*r,z=xyz[2]
-                const color=shade((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4)
+                const color=tone.colors[Math.round(((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4+.5)*255)]
                 faces.push({k,color,depth:0})
             }
         }
@@ -420,7 +426,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         const [lo,hi]=range
         const x=w-68,len=Math.min(160,h*.46),top=(h-len)/2
         const gradient=c.createLinearGradient(0,top+len,0,top)
-        ramp.forEach((color,i)=>gradient.addColorStop(i/(ramp.length-1),color))
+        tone.steps.forEach((color,i)=>gradient.addColorStop(i/(tone.steps.length-1),color))
         c.fillStyle=gradient;c.beginPath();c.roundRect(x,top,8,len,4);c.fill()
         c.fillStyle=style.color;c.textAlign='left';c.font='11px system-ui'
         for(let i=0;i<=4;i++)c.fillText(fmt(hi-(hi-lo)*i/4,3),x+14,top+len*i/4,50)
@@ -438,7 +444,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     if(diagram && info){
         const describe=(event:Event)=>{
             const block=(event.target as Element).closest<SVGGElement>('[data-component]')
-            if(block)info.textContent=block.dataset.component!
+            if(block)info.textContent=block.querySelector('title')?.textContent||block.dataset.component!
         }
         diagram.addEventListener('pointerover',describe)
         diagram.addEventListener('focusin',describe)
@@ -455,6 +461,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const counter=host.querySelector('output')!
     let camera=home(),frame=0,points:Point[]=[]
     let anchorIndex=-1,keyboardPoint=0
+    const surface=model?.kind==='surf'||model?.kind==='mesh'
+    let section:ReturnType<typeof surfaceSection>|undefined
     const anchor=document.createElement('i')
     anchor.className='datum'
     anchor.hidden=true
@@ -544,6 +552,53 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             }
         }
         canvas.dataset.mesh=String(model?.kind==='mesh')
+        if(surface&&model){
+            const tones=host.querySelector<HTMLSelectElement>('.tone')!
+            tones.onchange=()=>{
+                canvas.dataset.tone=tones.value
+                geometry.faces.length=0
+                geometry.visible.length=0
+                geometry.orientation=undefined
+                request()
+            }
+            const cut=host.querySelector<HTMLButtonElement>('[data-action=section]')!
+            const panel=host.querySelector<HTMLElement>('.slice')!
+            cut.onclick=()=>{
+                panel.hidden=!panel.hidden
+                cut.setAttribute('aria-expanded',String(!panel.hidden))
+                if(panel.hidden)return
+                section??=surfaceSection(host,model,selectPoint)
+                section(keyboardPoint)
+            }
+            probes.peers.set(model,showPoint)
+            // A new revision may have the same axes and a changed
+            // field. Reuse the canvas and projected points, never a stale Z.
+            refresh?.push(next=>{
+                // Navigation is transient. A fresh command always returns to
+                // the default view, even between a key press and its RAF.
+                if(drag&&canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id)
+                drag=undefined
+                if(probe)probe.hidden=true
+                keyboardPoint=0;lastProbe=-1
+                const reset=home()
+                const moved=frame!==0||camera.yaw!==reset.yaw||camera.pitch!==reset.pitch||
+                    camera.tx!==0||camera.ty!==0||camera.zoom!==1
+                if(frame){cancelAnimationFrame(frame);frame=0}
+                camera=reset;lastCamera={...reset}
+                const z=next.z!
+                let changed=false
+                for(let i=0;i<z.length;i++)if(!Object.is(z[i],model.z![i])){changed=true;break}
+                if(!changed){if(moved)draw();return}
+                ;(model.z as Float64Array).set(z)
+                const [lo,hi]=limits(z)
+                range[0]=lo;range[1]=hi
+                if(normalized)normalized[2]=normalize(z,range)
+                geometry.faces.length=0
+                geometry.visible.length=0
+                geometry.orientation=undefined
+                draw()
+            })
+        }
         for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('.axis-tools [data-action]'))){
             if(btn.dataset.action!=='axes'&&btn.dataset.action!=='mesh')continue
             btn.onclick=()=>{
@@ -640,22 +695,28 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         // A single hover never needs to pay for a spatial index.
         if(++probeCount===2)probeGrid=indexPoints(points,drawnWidth,drawnHeight,probeGrid)
         const index=nearestPoint(points,x,y,probeCount>1?probeGrid:undefined)
+        selectPoint(index)
+    }
+    function selectPoint(index:number){
+        if(surface&&model)probes.publish(model,index)
         showPoint(index)
     }
-    function showPoint(index:number){
+    function showPoint(index:number,dz?:number){
         if(!probe||!model)return
-        if(index===lastProbe&&!probe.hidden)return
+        if(index===lastProbe&&!probe.hidden&&dz===undefined)return
         lastProbe=index
         probe.hidden=index<0
         if(index<0)return
         const p=points[index]
         if(!p){probe.hidden=true;return}
         keyboardPoint=index
+        section?.(index)
         const values=coordinates(index),a=anchorIndex>=0?coordinates(anchorIndex):undefined
-        probe.textContent=values.map((v,i)=>'XYZ'[i]+'   '+fmt(v,6)+(a?'    Δ'+ 'XYZ'[i]+' '+fmt(v-a[i],6):'')).join('\n')
+        const cell=surface?'L '+(index%model.rows!+1)+' · C '+(Math.floor(index/model.rows!)+1)+(dz===undefined?'':' · ΔZ source '+fmt(dz,6))+'\n':''
+        probe.textContent=cell+values.map((v,i)=>'XYZ'[i]+'   '+fmt(v,6)+(a?'    Δ'+ 'XYZ'[i]+' '+fmt(v-a[i],6):'')).join('\n')
         // Read both dimensions together before moving the tooltip and dot.
         const width=probe.offsetWidth,height=probe.offsetHeight
-        const left=p.x+16+width>drawnWidth?p.x-16-width:p.x+16
+        const left=Math.min(drawnWidth-width-2,p.x+16+width>drawnWidth?p.x-16-width:p.x+16)
         probe.style.left=Math.max(2,left)+'px'
         probe.style.top=Math.max(2,Math.min(drawnHeight-height-2,p.y-25))+'px'
         if(marker){marker.style.left=p.x+'px';marker.style.top=p.y+'px'}
@@ -672,7 +733,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(probe)probe.hidden=true
         el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY}
     }
-    el.onpointerleave=()=>{if(probe)probe.hidden=true}
+    el.onpointerleave=()=>{if(probe)selectPoint(-1)}
     el.onpointermove=e=>{
         if(!drag){inspect(e.offsetX,e.offsetY);return}
         if(drag.id!==e.pointerId)return
@@ -692,12 +753,14 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     el.ondblclick=()=>action('reset')
     el.onkeydown=e=>{
         const d:Record<string,string>={'+':'in','=':'in','-':'out','0':'reset','Home':'reset'}
-        if(canvas&&model&&['[',']','PageUp','PageDown','End'].includes(e.key)){
+        if(canvas&&model&&['[',']','{','}','PageUp','PageDown','End','h','b','H','B'].includes(e.key)){
             geometry.projectProbe?.()
             geometry.projectProbe=undefined
-            const distance=e.key==='PageUp'||e.key==='PageDown'?Math.max(1,Math.round(model.x.length/10)):1
-            const next=e.key==='End'?model.x.length-1:keyboardPoint+((e.key===']'||e.key==='PageDown')?distance:-distance)
-            showPoint(Math.max(0,Math.min(model.x.length-1,next)))
+            const column=surface&&(['{','}'].includes(e.key)||e.shiftKey&&['[',']'].includes(e.key))
+            const step=column?model.rows!:e.key==='PageUp'||e.key==='PageDown'?Math.max(1,Math.round(model.x.length/10)):1
+            const next=e.key==='End'?model.x.length-1:/^[hb]$/i.test(e.key)?extreme(model.z!,e.key.toLowerCase()==='h'):
+                keyboardPoint+(([']','}','PageDown'].includes(e.key))?step:-step)
+            selectPoint(column&&(next<0||next>=model.x.length)?keyboardPoint:Math.max(0,Math.min(model.x.length-1,next)))
         }else if(canvas&&(e.key==='Enter'||(e.key==='Escape'&&anchorIndex>=0))){
             if(!e.repeat)pinPoint()
             e.stopPropagation()
@@ -713,6 +776,9 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     draw()
 }
+for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-matrix]'))){
+    bindMatrix(svg,resolve(svg.dataset.matrix!))
+}
 
 // The view rectangle stays in plot coordinates, including logarithmic axes.
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-spectrum]'))){
@@ -721,25 +787,60 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
 }
 }
 
+// Preserve only a scene with unchanged controls. Exact markup equality includes
+// titles, rounded limits, labels, layout and dimensions in the controls.
+// Compare all XY samples too. No image cache. Bounded copies isolate mutable preview buffers.
+function sameGrid(a:Chart,b:Chart){
+    if(a.rows!==b.rows||a.cols!==b.cols||a.x.length!==b.x.length)return false
+    for(let i=0;i<a.x.length;i++)if(!Object.is(a.x[i],b.x[i])||!Object.is(a.y[i],b.y[i]))return false
+    return true
+}
 let views=new AbortController()
 const region=document.getElementById('plot-region')
 if(region){
     const api=acquireVsCodeApi()
     attachExport(api)
     let revision=-1
+    let current:{plots:Chart[];markup:string;refresh:Refresh[]}|undefined
+    const invalidate=()=>{current=undefined}
+    // Pins and control changes alter more than the camera. Rebuild those
+    // scenes. Ordinary hover, rotation, pan and zoom can be reset in place.
+    function interaction(event:Event){
+        if(event.target instanceof HTMLCanvasElement&&
+            !(event instanceof KeyboardEvent&&event.key==='Enter'))return
+        invalidate()
+    }
+    for(const action of ['keydown','input','change','click'])
+        region.addEventListener(action,interaction,{capture:true,passive:true})
     window.addEventListener('message',({data})=>{
         if(data?.type!=='figures'||!Number.isSafeInteger(data.revision)||data.revision<=revision)return
         try{
             const plots=unpackPlots(data)
             const refs:unknown[]=[]
             const markup=charts(plots,data.file,data.reconstructed,refs)
-            views.abort()
-            views=new AbortController()
-            region.innerHTML=markup
-            bindViews(views.signal,refs)
+            const reusable=data.values.byteLength<=2*1024*1024&&plots.length>0&&plots.every(p=>(p.kind==='surf'||p.kind==='mesh')&&
+                p.x.length===p.y.length&&p.y.length===p.z?.length)
+            const prior=current
+            if(reusable&&prior&&prior.markup===markup&&prior.refresh.length===plots.length&&
+                plots.every((p,i)=>prior.plots[i].kind===p.kind&&sameGrid(prior.plots[i],p))){
+                prior.refresh.forEach((apply,i)=>apply(plots[i]))
+            }else{
+                invalidate()
+                views.abort()
+                views=new AbortController()
+                region.innerHTML=markup
+                const refresh:Refresh[]=[]
+                if(reusable)for(const p of plots){
+                    p.x=p.x.slice();p.y=p.y.slice();p.z=p.z!.slice()
+                }
+                bindViews(views.signal,refs,reusable?refresh:undefined)
+                if(reusable)current={plots,markup,refresh}
+            }
             revision=data.revision
             region.removeAttribute('aria-busy')
         }catch{
+            invalidate()
+            views.abort()
             region.textContent='Impossible de lire les données des figures.'
             region.removeAttribute('aria-busy')
         }

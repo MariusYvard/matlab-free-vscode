@@ -464,12 +464,8 @@ impl Matrix {
                 }
             }
             let updates = real_product(&a, packed.get_or_insert_with(|| b.packed()));
-            let mut dst = out.data.real_panel();
-            for (j, values) in updates.as_slice().chunks_exact(panel).enumerate() {
-                for (&row, &value) in rows[..count].iter().zip(values) {
-                    dst.set(j * self.rows + row, value);
-                }
-            }
+            out.data
+                .scatter_rows(self.rows, &rows[..count], panel, updates.as_slice());
             return true;
         }
         let height = used * STRIP;

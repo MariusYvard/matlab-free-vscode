@@ -101,6 +101,7 @@ pub fn stack(mut args: Vec<V>) -> Result<V> {
     dst[axis] = 0;
     let mut parts = Vec::new();
     let mut logical = true;
+    let mut single = false;
     for arg in args {
         let mut shape = arg.dims();
         shape.resize(rank, 1);
@@ -119,6 +120,7 @@ pub fn stack(mut args: Vec<V>) -> Result<V> {
             .checked_add(shape[axis])
             .ok_or("Tableau trop grand")?;
         logical &= m.logical;
+        single |= m.single;
         let width = shape[..=axis].iter().product::<usize>();
         parts.push((m, width));
     }
@@ -135,7 +137,9 @@ pub fn stack(mut args: Vec<V>) -> Result<V> {
             cols: 1,
             data: data.into(),
             logical,
-        },
+            single: false,
+        }
+        .precision(single),
     )
 }
 
@@ -189,7 +193,13 @@ pub fn records(args: Vec<V>) -> Result<V> {
 
 pub fn assign(m: &mut M, ids: Vec<usize>, rhs: V) -> Result<()> {
     let values = match rhs {
-        V::Num(m) | V::Tensor(_, m) => m.data,
+        V::Num(a) | V::Tensor(_, a) => {
+            if m.single && !a.single {
+                a.precision(true).data
+            } else {
+                a.data
+            }
+        }
         _ => return Err("Valeurs numériques attendues".into()),
     };
     if values.len() != 1 && values.len() != ids.len() {

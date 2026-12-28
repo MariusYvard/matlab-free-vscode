@@ -31,6 +31,9 @@ impl Session {
             let Data::Num(m) = item else {
                 return None;
             };
+            if m.single {
+                return None;
+            }
             budget = budget.checked_sub(m.data.len())?;
         }
         let bytes = self.save().ok()?;
@@ -57,6 +60,11 @@ impl Session {
     pub(super) fn snapshot(&self) -> Option<Vec<u8>> {
         if self.vars.len() > 128 {
             return None;
+        }
+        if self.vars.values().any(|v| {
+            matches!(v, Data::Sparse(_) | Data::Tensor(..)) || matches!(v,Data::Num(m) if m.single)
+        }) {
+            return objects::encode(self);
         }
         if self.vars.values().all(|v| matches!(v, Data::Num(_))) {
             return self.checkpoint();
@@ -133,7 +141,10 @@ impl Session {
         }
         let mut candidate = Self::default();
         let mut response = serde_json::json!({"entries":[]});
-        if let Some(raw) = bytes.strip_prefix(objects::PREFIX) {
+        if let Some(raw) = bytes
+            .strip_prefix(objects::PREFIX)
+            .or_else(|| bytes.strip_prefix(objects::EXTENDED))
+        {
             candidate = objects::decode(raw)?;
         } else if let Some(raw) = bytes.strip_prefix(PREFIX) {
             let n = u32::from_le_bytes(raw.get(..4)?.try_into().ok()?) as usize;

@@ -12,6 +12,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 pub(super) const PREFIX: &[u8] = b"MFVS0003";
+pub(super) const EXTENDED: &[u8] = b"MFVS0004";
 const NUMBERS: usize = 65_536;
 const NODES: usize = 65_536;
 const TEXT: usize = 256 * 1024;
@@ -76,6 +77,36 @@ impl Writer<'_> {
         self.count(r)?;
         self.count(c)
     }
+    fn extended(&mut self) {
+        self.object = true;
+        self.out[..8].copy_from_slice(EXTENDED);
+    }
+
+    fn sparse(&mut self, s: &crate::sparse::Sparse) -> Option<()> {
+        self.extended();
+        self.numbers = self.numbers.checked_sub(s.ptr.len() + s.val.len())?;
+        self.bytes(if s.logical { b"Q" } else { b"P" })?;
+        self.count(s.rows)?;
+        self.count(s.cols)?;
+        self.count(s.val.len())?;
+        // Column endpoints and sorted rows, never a dense allocation.
+        for &end in &s.ptr[1..] {
+            self.count(end)?;
+        }
+        for (&row, z) in s.row.iter().zip(&s.val) {
+            self.count(row)?;
+            if s.logical {
+                if z.re != 1. || z.im.to_bits() != 0 {
+                    return None;
+                }
+            } else {
+                self.bytes(&z.re.to_le_bytes())?;
+                self.bytes(&z.im.to_le_bytes())?;
+            }
+        }
+        Some(())
+    }
+
     fn value(&mut self, v: &Data, depth: usize) -> Option<()> {
         if depth > MAX_DEPTH {
             return None;
@@ -95,13 +126,33 @@ impl Writer<'_> {
                     return None;
                 }
                 self.numbers = self.numbers.checked_sub(n)?;
-                self.bytes(if m.logical { b"L" } else { b"N" })?;
+                if m.single && m.logical {
+                    return None;
+                }
+                if m.single {
+                    self.extended();
+                }
+                self.bytes(if m.logical {
+                    b"L"
+                } else if m.single {
+                    b"U"
+                } else {
+                    b"N"
+                })?;
                 self.count(dims.len())?;
                 for d in dims {
                     self.count(d)?
                 }
                 for z in m.data.iter() {
-                    if m.logical {
+                    if m.single {
+                        for value in [z.re, z.im] {
+                            let f = value as f32;
+                            if f64::from(f).to_bits() != value.to_bits() {
+                                return None;
+                            }
+                            self.bytes(&f.to_le_bytes())?;
+                        }
+                    } else if m.logical {
                         if z.im.to_bits() != 0 || ![0u64, 1f64.to_bits()].contains(&z.re.to_bits())
                         {
                             return None;
@@ -154,7 +205,8 @@ impl Writer<'_> {
                 Some(())
             }
             // Never encode source, function names or captured closures.
-            Data::Handle(_) | Data::Sparse(_) => None,
+            Data::Handle(_) => None,
+            Data::Sparse(s) => self.sparse(s),
         }
     }
 }
@@ -233,19 +285,85 @@ impl<'a> Reader<'a> {
         }
         Some(fields)
     }
-    fn numeric(&mut self, logical: bool) -> Option<Data> {
+    fn sparse(&mut self, logical: bool) -> Option<Data> {
+        use crate::{matrix::MAX, sparse::Sparse};
+        let rows = self.count(MAX)?;
+        let cols = self.count(NUMBERS)?;
+        rows.checked_mul(cols)?;
+        let n = self.count(NUMBERS)?;
+        self.numbers = self.numbers.checked_sub(cols + 1 + n)?;
+        let mut ptr = Vec::with_capacity(cols + 1);
+        ptr.push(0);
+        for _ in 0..cols {
+            let end = self.count(n)?;
+            if end < *ptr.last()? {
+                return None;
+            }
+            ptr.push(end);
+        }
+        if *ptr.last()? != n {
+            return None;
+        }
+        let mut row = Vec::with_capacity(n);
+        let mut val = Vec::with_capacity(n);
+        for j in 0..cols {
+            for k in ptr[j]..ptr[j + 1] {
+                let i = self.count(rows.checked_sub(1)?)?;
+                if k > ptr[j] && i <= row[k - 1] {
+                    return None;
+                }
+                let z = if logical {
+                    Z::from(1.)
+                } else {
+                    Z::new(f64::from_bits(self.word()?), f64::from_bits(self.word()?))
+                };
+                if z == Z::default() {
+                    return None;
+                }
+                row.push(i);
+                val.push(z);
+            }
+        }
+        Some(Data::Sparse(
+            Sparse {
+                rows,
+                cols,
+                ptr,
+                row,
+                val,
+                logical,
+            }
+            .into(),
+        ))
+    }
+    fn numeric(&mut self, logical: bool, single: bool) -> Option<Data> {
         let ndim = self.count(16)?;
         let dims = (0..ndim)
             .map(|_| self.count(NUMBERS))
             .collect::<Option<Vec<_>>>()?;
         let n = volume(&dims).ok()?;
         self.numbers = self.numbers.checked_sub(n)?;
-        let bytes = self.bytes(n * if logical { 1 } else { 16 })?;
+        let bytes = self.bytes(
+            n * if logical {
+                1
+            } else if single {
+                8
+            } else {
+                16
+            },
+        )?;
         if logical && bytes.iter().any(|&b| b > 1) {
             return None;
         }
         let mut data = Vec::with_capacity(n);
-        if logical {
+        if single {
+            for z in bytes.as_chunks::<8>().0 {
+                data.push(Z::new(
+                    f32::from_le_bytes(z[..4].try_into().ok()?).into(),
+                    f32::from_le_bytes(z[4..].try_into().ok()?).into(),
+                ));
+            }
+        } else if logical {
             data.extend(bytes.iter().map(|&b| Z::from(f64::from(b))));
         } else {
             for z in bytes.as_chunks::<16>().0 {
@@ -260,6 +378,7 @@ impl<'a> Reader<'a> {
                 rows: 1,
                 cols: n,
                 logical,
+                single,
                 data: data.into(),
             },
         )
@@ -275,7 +394,8 @@ impl<'a> Reader<'a> {
             b'E' => Some(Data::Empty),
             b'M' => Some(Data::Missing),
             b'T' => Some(Data::Text(self.text(TEXT)?)),
-            b'N' | b'L' => self.numeric(tag == b'L'),
+            b'N' | b'L' | b'U' => self.numeric(tag == b'L', tag == b'U'),
+            b'P' | b'Q' => self.sparse(tag == b'Q'),
             b'H' | b'D' => {
                 let class = self.class()?;
                 let id = self.word()?;
@@ -405,6 +525,38 @@ mod tests {
         s.vars
             .insert("b".into(), Data::Reference("Test".into(), 13));
         s
+    }
+    #[test]
+    fn extended_graph_is_canonical_and_rejects_malformed_sparse_columns() {
+        let mut session = specimen();
+        session.run("x=sparse([1 8],[1 1],[3+4i -2],8,3); y=sparse(logical([0 1;1 0])); f=single(1.25); bag={x y f};").unwrap();
+        let frame = session.snapshot().unwrap();
+        assert_eq!(&frame[..8], EXTENDED);
+        let mut restored = Session::default();
+        for n in 0..frame.len() {
+            assert!(restored.restore_checkpoint(&frame[..n]).is_err());
+            assert!(restored.vars.is_empty());
+        }
+        let start = frame
+            .windows(9)
+            .position(|w| w == b"P\x08\0\0\0\x03\0\0\0")
+            .unwrap();
+        for (index, word) in [(0, 0u32), (13, 3), (17, 0), (21, 1), (25, 8), (45, 0)] {
+            let mut bad = frame.clone();
+            if index == 0 {
+                bad[..8].copy_from_slice(PREFIX);
+            } else {
+                bad[start + index..start + index + 4].copy_from_slice(&word.to_le_bytes());
+            }
+            assert!(restored.restore_checkpoint(&bad).is_err());
+        }
+        restored.restore_checkpoint(&frame).unwrap();
+        assert_eq!(restored.snapshot().unwrap(), frame);
+        assert!(
+            matches!(&restored.vars["x"],Data::Sparse(m) if m.val==[Z::new(3.,4.),Z::from(-2.)])
+        );
+        assert!(matches!(&restored.vars["y"],Data::Sparse(m) if m.logical));
+        assert!(matches!(&restored.vars["f"],Data::Num(m) if m.single));
     }
     #[test]
     fn exact_float_bits_and_all_truncated_frames() {

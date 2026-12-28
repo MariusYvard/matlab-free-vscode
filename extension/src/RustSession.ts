@@ -1,4 +1,4 @@
-import {changes,journalAction,repeated,type JournalItem} from './SessionPolicy'
+import {changes,RecoveryJournal} from './SessionPolicy'
 import { Worker } from 'worker_threads'
 import {editableMatrix,cellIndex,type MatrixData} from './MatrixWindow'
 import { join } from 'path'
@@ -26,30 +26,10 @@ export class RustSession {
         return task
     }
 
-    // Only the interactive workspace retains committed operations. All inputs
-    // are self-contained, including resolved project sources and binary imports.
-    private history:JournalItem[]=[]
-    private historyWrites=0
-    private historyBytes=0
-    private replayable=true
+    private readonly journal = new RecoveryJournal()
     private lost=false
     private restore=false
     private restoring=false
-    private remember(operation:Operation,data:string|Uint8Array){
-        const action=journalAction(operation,data)
-        if(action!=='append'){
-            this.history=[]
-            this.historyBytes=this.historyWrites=0
-            this.replayable=true
-            if(action==='clear')return
-        }
-        if(!this.replayable)return
-        this.historyBytes+=typeof data==='string'?2*data.length:data.length
-        if(this.historyBytes>16*1024*1024||this.history.length>=512||++this.historyWrites>8192){
-            this.history=[]
-            this.replayable=false
-        }else if(!repeated(this.history,operation,data))this.history.push({operation,data})
-    }
 
     // A project may be waiting for VS Code to locate a file. Reject the
     // pending read without killing a healthy worker or replaying variables.
@@ -70,13 +50,13 @@ export class RustSession {
             return true
         }
         if(!this.pending||!this.worker||this.disposed||this.restoring)return false
-        if(!this.splitFigures||!this.replayable)throw Error('Session too large for safe interruption')
+        if(!this.splitFigures||!this.journal.replayable)throw Error('Session too large for safe interruption')
         const worker=this.worker,task=this.pending
         this.pending=undefined
         this.worker=undefined
         this.literals=undefined
         clearTimeout(task.timer)
-        this.restore=this.history.length>0 && !this.local
+        this.restore=this.journal.entries.length>0 && !this.local
         void worker.terminate()
         task.reject(Error('MATLAB · Interrupted / Calcul interrompu'))
         return true
@@ -85,7 +65,7 @@ export class RustSession {
     private async recoverWorkspace(){
         this.restoring=true
         try{
-            for(const item of this.history)for(let i=0;i<(item.copies??1);i++){
+            for(const item of this.journal.entries)for(let i=0;i<(item.copies??1);i++){
                 const result=await this.dispatch(item.operation,item.data)
                 if(result?.missing)throw Error('Incomplete workspace replay')
             }
@@ -273,8 +253,8 @@ export class RustSession {
         this.literals=undefined
         this.worker=undefined
         if(!this.restoring && this.splitFigures && !this.local && !this.disposed){
-            this.lost=!this.replayable
-            this.restore=this.replayable && this.history.length>0
+            this.lost=!this.journal.replayable
+            this.restore=this.journal.replayable && this.journal.entries.length>0
         }
         void worker.terminate()
         const request=this.pending
@@ -306,7 +286,7 @@ export class RustSession {
             // A script can fail after a successful import. The worker then
             // owns the last committed workspace, including the scalar values.
             if(request.handoff && !message?.importFailed){
-                if(request.checkpoint)this.remember('load',request.checkpoint)
+                if(request.checkpoint)this.journal.commit('load',request.checkpoint)
                 this.retireScalars()
             }
             if(error)return request.reject(Error(error))
@@ -411,21 +391,14 @@ export class RustSession {
         if(this.disposed)throw Error('Session fermée')
         const write=this.splitFigures && operation!=='runtime' && changes.has(operation)
         if(!write)return this.dispatch(operation,data,transfer,snapshot)
-        const copy=typeof data==='string'?data:data.length<=16*1024*1024?Uint8Array.from(data):undefined
-        return this.dispatch(operation,data,transfer,snapshot).then(reply=>{
-            if(!reply?.missing){
-                if(copy===undefined){this.history=[];this.replayable=false}
-                else this.remember(operation as Operation,copy)
-                // Never replay long numeric histories if the engine proves it
-                // can reconstruct every coefficient from a bounded snapshot.
-                if(this.replayable && this.history.length>=128 && this.history.length%128===0&&!this.history[this.history.length-1].copies){
-                    this.restoring=true
-                    return this.dispatch('save','checkpoint-v2').then(bytes=>{
-                        if(bytes instanceof Uint8Array && bytes.length>=12 && bytes.length<=2*1024*1024)
-                            this.remember(/^MFVS000[23]$/.test(Buffer.from(bytes.buffer,bytes.byteOffset,8).toString('ascii'))?'restoreCheckpoint':'load',bytes)
-                        return reply
-                    },()=>reply).finally(()=>{this.restoring=false})
-                }
+        const copy=this.journal.capture(data)
+        return this.dispatch(operation,data,transfer,snapshot).then(async reply=>{
+            if(reply?.missing)return reply
+            this.journal.commit(operation as Operation,copy)
+            if(this.journal.due()){
+                this.restoring=true
+                try { await this.journal.compact(()=>this.dispatch('save','checkpoint-v2')) }
+                finally { this.restoring=false }
             }
             return reply
         })
@@ -464,7 +437,7 @@ export class RustSession {
 
     dispose() {
         this.disposed = true
-        this.history=[]
+        this.journal.clear()
         this.local=undefined
         this.spare=undefined
         this.literals=undefined

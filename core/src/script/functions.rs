@@ -232,6 +232,9 @@ impl<'a> Parser<'a> {
         {
             return value::geometry(name, args, nout);
         }
+        if name == "spdiags" && !self.functions.contains_key(name) {
+            return crate::sparse::diagonals(args, nout);
+        }
         if name == "deal" && !self.functions.contains_key(name) {
             if nout == 0 || nout > 64 || args.is_empty() || (args.len() != 1 && args.len() != nout)
             {

@@ -1,0 +1,37 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+
+module.exports = bundle => {
+    test('0.65 • MFT1 decodes 31 physical outputs and keeps network identity',async t=>{
+        const s=new (bundle('RustSession').RustSession)()
+        t.after(()=>s.dispose())
+        const {systems}=await s.call('diagram',readFileSync('../examples/joule065.mdl'))
+        const frame=await s.traceFrame(JSON.stringify([systems[0],.05,.001,1]))
+        const {decodeTraces}=bundle('Binary')
+        const report=decodeTraces(frame,true)
+        assert.equal(report.traces.length,31)
+        assert.deepEqual(report.networks.map(n=>n.states),[7,3])
+        const at=i=>report.traces[i].values
+        assert.equal(at(24).buffer,frame.buffer)
+        assert.equal(report.traces[30].network,2)
+        assert.equal(report.time.length,51)
+        for(let i=0;i<51;i++)
+            assert.ok(Math.abs(at(28)[i]+at(29)[i]/1000-at(8)[i]-at(15)[i]/1000)<1e-10)
+        const malformed=frame.slice()
+        new DataView(malformed.buffer).setUint32(12,66,true)
+        assert.throws(()=>decodeTraces(malformed))
+    })
+    test('0.65 • old double previews cannot overwrite single precision data',async t=>{
+        const s=new (bundle('RustSession').RustSession)()
+        t.after(()=>s.dispose())
+        await s.call('run','A=[1 2];')
+        const preview=await s.getMatrix('A')
+        await s.call('run','A=single(A);')
+        await assert.rejects(s.editCell('A',preview,0,0,9,()=>true),/single/)
+        await assert.rejects(s.setMatrix('A',1,2,new Float64Array([9,2])),/single/)
+        await assert.rejects(s.getMatrix('A'),/single/)
+        await s.call('run','A=double(A);')
+        assert.deepEqual((await s.getMatrix('A')).real,new Float64Array([1,2]))
+    })
+}

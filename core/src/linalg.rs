@@ -259,6 +259,7 @@ fn condition_via_inverse(m: &M, order: Option<f64>) -> Result<f64> {
     let inverse = M {
         rows: a.rows,
         cols: a.cols,
+        single: false,
         logical: false,
         data: entries.into(),
     };
@@ -427,6 +428,7 @@ pub(crate) fn normalize(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         let data = M {
             rows: count,
             cols: 1,
+            single: false,
             logical: false,
             data: values.into(),
         };
@@ -631,6 +633,7 @@ fn value(a: Dense) -> V {
         rows: a.nrows(),
         cols: a.ncols(),
         data: a.as_slice().to_vec().into(),
+        single: false,
         logical: false,
     })
 }

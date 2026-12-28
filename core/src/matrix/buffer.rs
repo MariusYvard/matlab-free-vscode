@@ -16,6 +16,8 @@ struct Edits {
     source: Weak<Dense>,
     indices: [u16; MAX_EDITS],
     count: usize,
+    // Zero for individual indices, otherwise row indices repeated in every column.
+    stride: usize,
 }
 
 #[derive(Debug)]
@@ -49,6 +51,7 @@ pub(super) struct RealPanel<'a>(&'a mut [Z]);
 
 impl RealPanel<'_> {
     #[inline]
+    #[cfg(test)]
     pub(super) fn set(&mut self, offset: usize, value: f64) {
         self.0[offset] = Z::from(value);
     }
@@ -72,10 +75,9 @@ impl Buffer {
         (2048..=65536).contains(&len) || (1024..2048).contains(&len) && len.is_multiple_of(8)
     }
 
-    // Only the allocation is reused. Even a perfectly matching size is not
-    // evidence about the values. Copy every coefficient from the live input
-    // before the validated edit. Arc::make_mut dissociates any stale Weak
-    // pointers to the destination and leaves the source snapshot unchanged.
+    // A trace proves the source is exactly the retired allocation plus
+    // these edits. Check identity BEFORE make_mut dissociates Weak pointers.
+    // Different lineage, untracked writes and overflow require a full copy.
     pub(crate) fn detach_cached(&mut self, slot: &mut Option<Self>, limit: usize, trace: bool) {
         let Self::Dense(src) = self else {
             return;
@@ -91,19 +93,48 @@ impl Buffer {
         if dst.values.len() != n || Arc::strong_count(&dst) != 1 {
             return;
         }
+        let delta = src
+            .edits
+            .as_ref()
+            .filter(|e| e.source.as_ptr() == Arc::as_ptr(&dst));
         let data = Arc::make_mut(&mut dst);
-        data.values.copy_from_slice(&src.values);
+        if let Some(edits) = delta {
+            let indices = &edits.indices[..edits.count];
+            if edits.stride == 0 {
+                for &index in indices {
+                    let i = usize::from(index);
+                    data.values[i] = src.values[i];
+                }
+            } else {
+                for (to, from) in data
+                    .values
+                    .chunks_exact_mut(edits.stride)
+                    .zip(src.values.chunks_exact(edits.stride))
+                {
+                    for &index in indices {
+                        let i = usize::from(index);
+                        to[i] = from[i];
+                    }
+                }
+            }
+        } else {
+            data.values.copy_from_slice(&src.values);
+        }
         data.complex = src.complex.clone();
-        if trace && Self::traceable(n) {
+        // Even an odd FFT vector can reuse an existing allocation's trace.
+        // Admission remains limited to the session's two retired slots.
+        if trace || Self::traceable(n) {
             let edits = data.edits.get_or_insert_with(|| {
                 Box::new(Edits {
                     source: Weak::new(),
                     indices: [0; MAX_EDITS],
                     count: 0,
+                    stride: 0,
                 })
             });
             edits.source = Arc::downgrade(src);
             edits.count = 0;
+            edits.stride = 0;
         } else {
             data.edits = None;
         }
@@ -180,6 +211,45 @@ impl Buffer {
     pub fn as_mut_slice(&mut self) -> &mut [Z] {
         self
     }
+    // Confine the strided evidence to this complete scatter. Any subsequent
+    // unrestricted writer, including a column refresh, discards it.
+    pub(super) fn scatter_rows(
+        &mut self,
+        height: usize,
+        rows: &[usize],
+        panel: usize,
+        updates: &[f64],
+    ) {
+        let Self::Dense(shared) = self else {
+            unreachable!()
+        };
+        let data = Arc::make_mut(shared);
+        debug_assert_eq!(updates.len() * height, data.values.len() * panel);
+        if let Some(trace) = &mut data.edits {
+            if trace.count == 0 && rows.len() <= MAX_EDITS && height <= u16::MAX as usize {
+                trace.stride = height;
+                trace.count = rows.len();
+                for (idx, &row) in trace.indices.iter_mut().zip(rows) {
+                    *idx = row as u16;
+                }
+            } else {
+                data.edits = None;
+            }
+        }
+        if data.complex.get() == Some(&true) {
+            data.complex.take();
+        }
+        for (dst, values) in data
+            .values
+            .chunks_exact_mut(height)
+            .zip(updates.chunks_exact(panel))
+        {
+            for (&row, &value) in rows.iter().zip(values) {
+                dst[row] = Z::from(value);
+            }
+        }
+    }
+
     pub(super) fn real_panel(&mut self) -> RealPanel<'_> {
         match self {
             Self::Scalar(z) => RealPanel(std::slice::from_mut(z)),
@@ -206,7 +276,8 @@ impl Buffer {
         let edits = new.edits.as_ref()?;
         // Both allocations are live. Even an expired Weak owns its header
         // until it is dropped, so no unrelated Arc can match this address.
-        (edits.source.as_ptr() == Arc::as_ptr(old)).then_some(&edits.indices[..edits.count])
+        (edits.stride == 0 && edits.source.as_ptr() == Arc::as_ptr(old))
+            .then_some(&edits.indices[..edits.count])
     }
 
     pub(crate) fn assign(&mut self, positions: &[usize], src: &[Z], logical: bool) {
@@ -235,10 +306,11 @@ impl Buffer {
                         source,
                         indices: [0; MAX_EDITS],
                         count: 0,
+                        stride: 0,
                     }));
                 }
                 if let Some(edits) = &mut data.edits {
-                    if edits.count + positions.len() <= MAX_EDITS {
+                    if edits.stride == 0 && edits.count + positions.len() <= MAX_EDITS {
                         for &pos in positions {
                             edits.indices[edits.count] = pos as u16;
                             edits.count += 1;

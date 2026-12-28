@@ -1,5 +1,18 @@
 # Compatibilité de MATLAB Free 0.62.0
 
+## Extension du périmètre en 0.65.0
+
+| Domaine | Cas à essayer | Limite |
+|---|---|---|
+| [Calcul](numerique-065.md) | `pascal(6,2,'single')`, probabilités, fonctions inverses et cylindriques | Précision et domaines par signature. Les calculs internes utilisent aussi des doubles |
+| [Diagonales](calcul-065.md) | Construction, remplacement, extraction avec indices explicites ou deux sorties | Matrices doubles, offsets entiers, limites de stockage |
+| [Sessions](objets-065.md) | Instantanés avec matrices creuses et single | Format privé de 2 Mio. Pas de sérialisation des méthodes |
+| [Simulation](simulation-065.md) | Plusieurs réseaux physiques indépendants | Topologies et composants contrôlés. Pas de solveur universel Simscape |
+| [Visualisation](figures-065.md) | Coupes de surfaces et curseurs synchronisés | Les sondes dépendent de la grille |
+
+[Contrôles par expression](signatures-065.md) · [Sondes par nom](couverture-065.md)
+
+
 Voir [l’inventaire par fonction et bloc](couverture-062.md), les [tableaux d’objets et références handle](objets-062.md), le [calcul par pages et les signaux](calcul-062.md), le [graphe thermique et les filtres](simulation-062.md) et les [limitations par domaine](version-062.md).
 
 Les compléments 0.61 précisent les limites des versions précédentes dans le tableau historique. Voir les [objets valeur scalaires](objets-061.md), les [transformées et écritures nD](calcul-061.md), les [réseaux instrumentés et filtres](simulation-061.md) et les [figures et produits creux](version-061.md).

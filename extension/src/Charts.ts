@@ -41,7 +41,7 @@ export const limits=(axis:Series)=>{
 }
 const scale=(v:number,a:number,b:number)=>a===b ? .5 : (v-a)/(b-a)
 export const ramp=['#5439b7','#3759dc','#168ee4','#08b7c8','#22c6a0','#86d768','#ffe15a']
-export const swatchRGB=Array.from({length:256},(_,i)=>{
+const interpolate=(ramp:string[])=>Array.from({length:256},(_,i)=>{
     const t=i/255*(ramp.length-1),k=Math.min(Math.floor(t),ramp.length-2)
     const channel=(j:number)=>parseInt(ramp[j].slice(1),16)
     return [16,8,0].map(shift=>{
@@ -49,7 +49,24 @@ export const swatchRGB=Array.from({length:256},(_,i)=>{
         return Math.round(a+(b-a)*(t-k))
     })
 })
-export const swatches=swatchRGB.map(rgb=>`rgb(${rgb.join(',')})`)
+const tone=(steps:string[])=>{
+    const rgb=interpolate(steps)
+    return {steps,rgb,colors:rgb.map(value=>`rgb(${value.join(',')})`)}
+}
+const original=tone(ramp)
+export const swatches=original.colors
+export const swatchRGB=original.rgb
+const tones=new Map([['base',original]])
+export function surfaceTone(name='base'){
+    const found=tones.get(name)
+    if(found)return found
+    const steps=name==='heat'?['#150e36','#511781','#a42f81','#e3534a','#fa9c24','#fff5a9']:
+        name==='slate'?['#12263a','#346285','#7eaac1','#d2f2ef','#f9ffff']:undefined
+    if(!steps)return original
+    const mapped=tone(steps)
+    tones.set(name,mapped)
+    return mapped
+}
 const color=(h:number)=>swatches[Math.round(h*255)]
 const palette:Record<string,string>={r:'#e34b56',b:'#318aec',g:'#26ad70',c:'#15b7c8',m:'#c855cd',y:'#d6af2d',k:'black',w:'white'}
 export const lineColor=(style:string,rgb?:string)=>rgb&&/^#[a-f0-9]{6}$/i.test(rgb)?rgb:palette[style.match(/[rbgcmykw]/)?.[0]??'']
@@ -61,6 +78,8 @@ export function axisUnit(label=''){
     return m||/^(?:°[CF]|rad|deg|rpm|[kMGmunµ]?(?:s|Hz|V|A|K|N|W|J|Pa|m|Ω))$/.test(value)?value:''
 }
 const icons = {
+    inspect:'M9 4H4v5 M15 4h5v5 M4 15v5h5 M15 20h5v-5 M12 7v10 M7 12h10',
+    section:'M3 19h18 M4 15l4-7 6 6 6-10 M12 4v15',
     linkY:'M12 3v18 M8 7l4-4 4 4 M8 17l4 4 4-4 M4 3h2 M18 3h2 M4 21h2 M18 21h2',
     exportData:'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5',
     orientation:'M4 7h16M4 17h16M9 4v6M15 14v6',
@@ -115,10 +134,10 @@ function interactive(p:Chart,refs?:unknown[]) {
         const [min,max]=limits(v).map(label)
         return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
     })
-    return `<div class="stage"><canvas tabindex="0" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point." data-plot="${bind(p,refs)}"></canvas>
+    return `<div class="stage"><canvas tabindex="0" aria-keyshortcuts="H B Enter Escape" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z." data-plot="${bind(p,refs)}"></canvas>
     <div class="probe" role="status" aria-atomic="true" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
-function grid(p:Chart) {
+function grid(p:Chart,refs?:unknown[]) {
     const rows=p.rows!,cols=p.cols!,z=p.z!
     const [a,b]=limits(z)
     const w=660/cols,h=320/rows
@@ -144,7 +163,7 @@ function grid(p:Chart) {
             }
         }
     }
-    return `<svg role="img" aria-label="${p.kind}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
+    return `<svg role="img" ${p.kind==='contour'?'':`tabindex="0" data-matrix="${bind({rows,cols,z},refs)}"`} aria-label="${p.kind} · ${rows} × ${cols}${p.kind==='contour'?'':'. Flèches pour parcourir, H et B pour les extrema.'}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
 function plane(p:Chart,refs?:unknown[]) {
@@ -243,6 +262,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
     const frequency=plots.length===3&&plots[0].logX&&plots[1].logX&&plots[2].nyquist&&!plots.some(p=>p.layout)
     const cols=frequency?2:plots.length>1?(plots.find(p=>p.layout)?.layout?.[1]??1):1
     const cameras=plots.filter(is3D).length
+    const surfaces=plots.filter(p=>p.kind==='surf'||p.kind==='mesh').length
     const linkable=plots.filter(p=>!is3D(p)&&!p.nyquist&&!p.polar&&
         !['heatmap','imagesc','contour','scatter','quiver','histogram'].includes(p.kind)&&
         (p.omega||p.logX||p.x.length<=20000)).length
@@ -250,6 +270,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         const slot=plots.length>1?p.layout?.[2]:undefined
         const pos=frequency?(i===2?'grid-row:1/3;grid-column:2':`grid-row:${i+1};grid-column:1`):slot ? `grid-row:${Math.ceil(slot/cols)};grid-column:${1+(slot-1)%cols}` : 'grid-column:1/-1'
         const raster=['heatmap','imagesc','contour'].includes(p.kind)
+        const field=p.kind==='surf'||p.kind==='mesh'
         const caption=p.nyquist?'<span class="positive">ω &gt; 0</span><span class="negative">ω &lt; 0</span><span class="critical">× &nbsp;−1 + 0i</span>':html([p.xlabel,p.ylabel].filter(Boolean).join(' · '))
         const mark=p.kind==='scatter3'||p.kind==='scatter'?'scatter':p.kind==='bar'||p.kind==='histogram'?'bar':raster?'grid':is3D(p)?p.kind as Icon:'line'
         const count=(raster?p.z!:p.x).length
@@ -267,6 +288,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         <button data-view="yz" aria-pressed="false" title="Côté">YZ</button>
         ${button('axes','Afficher le quadrillage','Grille','aria-pressed="true"')}
         ${p.kind==='surf'||p.kind==='mesh'?button('mesh','Mode filaire','Maillage','aria-pressed="'+(p.kind==='mesh')+'"'):''}
+        ${field?`<select class="tone" aria-label="Palette de la surface" title="Palette de la surface"><option value="base">Océan</option><option value="heat">Chaleur</option><option value="slate">Glacier</option></select>${button('section','Inspecter une coupe de la surface','Coupe','aria-expanded="false"')}`:''}
         ${button('pin','Fixer un point 3D (Entrée)','Repère','aria-pressed="false"')}
         ${button('remember','Mémoriser le cadrage de cette figure','')}
         ${button('restore','Rappeler le cadrage mémorisé','','disabled')}
@@ -281,18 +303,20 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}${button('units','Unités de lecture (sans conversion)','','aria-expanded="false"')}
         ${button('exportData','Exporter les échantillons visibles en CSV')}
         <span class="factor">100 %</span></div>
-        <div class="units" hidden><label>X <input maxlength="12" value="${html(axisUnit(p.xlabel))}" placeholder="s"></label><label>Y <input maxlength="12" value="${html(axisUnit(p.ylabel))}" placeholder="V"></label>${linkable>1?'<label>Groupe Y <select class="y-group" title="Partager les limites Y du groupe si les unités et les échelles correspondent"><option>A</option><option>B</option><option>C</option><option value="">Aucun</option></select></label>':''}<small>Libellés seuls</small></div>`:''}
-        ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
+        <div class="units" hidden><label>X <input maxlength="12" value="${html(axisUnit(p.xlabel))}" placeholder="s"></label><label>Y <input maxlength="12" value="${html(axisUnit(p.ylabel))}" placeholder="V"></label>${linkable>1?'<label>Groupe Y <select class="y-group" title="Partager les limites Y du groupe si les unités et les échelles correspondent"><option>A</option><option>B</option><option>C</option><option value="">Aucun</option></select></label>':''}<small>Libellés seuls</small></div>`:raster&&p.kind!=='contour'?`<div class="axis-tools">${button('exportData','Exporter les cellules en CSV','CSV')}<span role="status" class="cell-readout">Flèches pour parcourir · H max · B min</span></div>`:''}
+        ${field?'<div class="slice" hidden></div>':''}
+        ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p,refs):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
     })
     const controls=cols>1?`<div class="layout" role="group" aria-label="Disposition">${button('grid','Grille','','aria-pressed="true"')}${button('column','Colonne','','aria-pressed="false"')}</div>`:''
     return `<main class="figures">
     <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
     <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"')+button('linkAxes','Lier le zoom horizontal des axes compatibles','Axes X','aria-pressed="false"')+button('linkY','Lier les ordonnées par groupe et unité (réglages dans Unités)','Axes Y','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
+    ${surfaces>1?button('inspect','Lier les sondes des surfaces de même grille XY','Sondes','aria-pressed="false"'):''}
     ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
     <aside id="help" hidden><strong>Commandes 3D</strong>
     <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
-    <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survol ou [ et ] pour parcourir, Entrée pour fixer A, Échap pour effacer</dd><dt>Cadrage</dt><dd>Mémoriser puis rappeler une vue depuis la barre des axes</dd>
+    <dt>Zoom</dt><dd>Molette ou + / −</dd><dt>Coordonnées</dt><dd>Survol ou [ et ] pour parcourir, Entrée pour fixer A, Échap pour effacer</dd><dt>Hauteur Z</dt><dd>H pour le maximum, B pour le minimum</dd><dt>Coupe</dt><dd>Sur une surface, Maj + [ ou ] change de colonne</dd><dt>Cadrage</dt><dd>Mémoriser puis rappeler une vue depuis la barre des axes</dd>
     <dt>Réinitialiser</dt><dd>Double-clic ou 0</dd>${cameras>1?'<dt>Synchroniser</dt><dd>Lier les caméras 3D</dd>':''}</dl></aside></div>
     ${reconstructed?'<p class="notice">Aperçu des séries numériques · Styles et axes reconstitués</p>':''}
     <div class="gallery" style="--cols:${cols};--rows:${frequency?2:Math.max(...plots.map(p=>p.layout?.[0]??plots.length),1)}">${panels.join('')}</div></main>`
@@ -392,7 +416,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg>
-    ${compact?'<div class="component-info" role="status">Survolez un bloc ou utilisez Tab pour lire son nom.</div>':''}</section>`
+    <div class="component-info" role="status">Survolez un bloc ou utilisez Tab pour lire ses paramètres.</div></section>`
 }
 export function diagrams(systems:System[],editing=false) {
     const builder=`<section class="builder" id="builder">
@@ -431,7 +455,7 @@ export function diagrams(systems:System[],editing=false) {
     </div>
     <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
     <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
-    <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
     <div class="readings" role="status" aria-live="polite" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>

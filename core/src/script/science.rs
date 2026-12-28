@@ -210,6 +210,7 @@ impl Parser<'_> {
                         rows: n,
                         cols: 1,
                         data: candidate.clone(),
+                        single: false,
                         logical: false,
                     };
                     let d = self

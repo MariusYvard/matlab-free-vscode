@@ -6,6 +6,9 @@ use crate::{
 };
 use serde_json::Value;
 
+/// MFT1 carries time plus one column per observed or derived quantity.
+pub(crate) const MAX_TRACES: usize = 64;
+
 pub fn traces(mut report: Value, mut columns: Vec<Vec<f64>>) -> Result<Vec<u8>> {
     // Physical solvers and projects with workspace exports still need the
     // structured result locally. Only the metadata crosses the wire as JSON.
@@ -23,7 +26,7 @@ pub fn traces(mut report: Value, mut columns: Vec<Vec<f64>>) -> Result<Vec<u8>> 
     }
     let n = columns[0].len();
     if !(1..=20001).contains(&n)
-        || !(2..=17).contains(&columns.len())
+        || !(2..=MAX_TRACES + 1).contains(&columns.len())
         || columns.iter().any(|c| c.len() != n)
     {
         return Err("Dimensions des traces incohérentes".into());
@@ -74,6 +77,11 @@ pub fn put(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
     if insert && session.vars.contains_key(name) {
         return Err("MFV_NAME_EXISTS".into());
     }
+    // MFM1 carries doubles only. A stale editor must not overwrite a newer
+    // single array, even if its rounded coefficients still match the preview.
+    if matches!(session.vars.get(name), Some(Data::Num(m) | Data::Tensor(_,m)) if m.single) {
+        return Err("Édition double impossible sur une variable single".into());
+    }
     let read = |k| {
         let p = 80 + k * 8;
         f64::from_le_bytes(bytes[p..p + 8].try_into().unwrap())
@@ -100,6 +108,9 @@ pub fn get(session: &Session, name: &str) -> Result<Vec<u8>> {
     let Some(Data::Num(m)) = session.vars.get(name) else {
         return Err("Matrice dense double attendue".into());
     };
+    if m.single {
+        return Err("Matrice single non éditable en double".into());
+    }
     if m.logical || m.data.is_empty() {
         return Err("Matrice double non vide attendue".into());
     }
@@ -145,6 +156,23 @@ mod tests {
         let mut other = Session::default();
         put(&mut other, &original).unwrap();
         assert_eq!(other.save().unwrap(), s.save().unwrap());
+    }
+    #[test]
+    fn double_editor_rejects_stale_frames_after_precision_change() {
+        let mut s = Session::default();
+        s.run("A=[1 2];").unwrap();
+        let old = get(&s, "A").unwrap();
+        s.run("A=single(A);").unwrap();
+        assert!(get(&s, "A").unwrap_err().contains("single"));
+        assert!(put(&mut s, &old).unwrap_err().contains("single"));
+        assert!(matches!(&s.vars["A"],Data::Num(m) if m.single && m.data[1].re==2.));
+        s.run("A=double(A);").unwrap();
+        assert_eq!(get(&s, "A").unwrap(), old);
+    }
+    #[test]
+    fn trace_limit_includes_a_separate_time_column() {
+        assert!(traces(Value::Null, vec![vec![0.]; MAX_TRACES + 1]).is_ok());
+        assert!(traces(Value::Null, vec![vec![0.]; MAX_TRACES + 2]).is_err());
     }
     #[test]
     fn rejects_misaligned_trace_lengths() {

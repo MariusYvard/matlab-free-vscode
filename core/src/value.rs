@@ -112,6 +112,13 @@ impl Data {
             Self::Sparse(s) if s.val.iter().any(|v| v.im != 0.) => "complex double",
             Self::Sparse(_) => "double",
             Self::Tensor(_, m) | Self::Num(m) if m.logical => "logical",
+            Self::Tensor(_, m) | Self::Num(m) if m.single => {
+                if m.complex() {
+                    "complex single"
+                } else {
+                    "single"
+                }
+            }
             Self::Tensor(_, m) | Self::Num(m) if m.complex() => "complex double",
             Self::Tensor(..) | Self::Num(_) | Self::Empty => "double",
             Self::Handle(_) => "function_handle",
@@ -308,6 +315,7 @@ fn cross(mut args: Vec<Data>) -> Result<Data> {
             rows: a.len(),
             cols: 1,
             data: a,
+            single: false,
             logical: false,
         },
     )
@@ -397,7 +405,11 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
             let (r, c) = current.shape();
             let k = field_index(cell, r, c)?;
             match (current, value) {
-                (Num(m), None) => return Ok(Num(Matrix::scalar(m.data[k]).typed(m.logical))),
+                (Num(m), None) => {
+                    return Ok(Num(Matrix::scalar(m.data[k])
+                        .typed(m.logical)
+                        .precision(m.single)))
+                }
                 (Num(m), Some(v)) => crate::arrays::assign(m, vec![k], v)?,
                 (Cells(_, _, items), None) => return Ok(Cells(1, 1, vec![items.swap_remove(k)])),
                 (Cells(_, _, items), Some(Cells(1, 1, mut v))) => items[k] = v.remove(0),
@@ -415,13 +427,68 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
     Ok(root)
 }
 
+mod cylindrical;
 mod elementary;
 mod geometry;
 mod integrals;
+mod probability;
+mod scientific;
 mod special;
 pub(crate) use geometry::geometry;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
+    use Data::*;
+    if matches!(name, "zeros" | "ones" | "eye")
+        && args.len() >= 2
+        && args.last().unwrap().text().is_ok()
+    {
+        let precision = args.pop().unwrap();
+        let kind = precision.text()?;
+        if !matches!(kind, "single" | "double") {
+            return Err("Type single ou double attendu".into());
+        }
+        return call(kind, vec![dispatch(name, args)?]);
+    }
+    let single = args
+        .iter()
+        .any(|a| matches!(a,Num(m)|Tensor(_,m) if m.single));
+    if matches!(name, "single" | "double") && args.len() == 1 {
+        let v = args.into_iter().next().unwrap();
+        let dim = v.dims();
+        return match v {
+            Num(m) | Tensor(_, m) => Data::shaped(dim, m.typed(false).precision(name == "single")),
+            Empty if name == "double" => Ok(Empty),
+            _ => Err("Conversion attendue sur un tableau dense non vide".into()),
+        };
+    }
+    let value = dispatch(name, args)?;
+    if single
+        && !matches!(
+            name,
+            "numel"
+                | "size"
+                | "length"
+                | "nnz"
+                | "ndims"
+                | "find"
+                | "zeros"
+                | "ones"
+                | "eye"
+                | "pascal"
+                | "hilb"
+                | "true"
+                | "false"
+        )
+    {
+        return Ok(match value {
+            Num(m) => Num(m.precision(true)),
+            Tensor(d, m) => Tensor(d, m.precision(true)),
+            other => other,
+        });
+    }
+    Ok(value)
+}
+fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
     if let Some(op) = elementary::operation(name).or_else(|| special::operation(name)) {
         return op.apply(name, args);
     }
@@ -429,10 +496,15 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let bool_value = |b: bool| Ok(Data::boolean(b));
     let count = |i: usize| args[i].clone().number().and_then(matrix::count);
     match (name, args.len()) {
-        ("betainc" | "gammainc" | "psi" | "besselj" | "besseli", _) => {
-            integrals::evaluate(name, args)
-        }
-        ("pascal", 1 | 2) => special::pascal(args),
+        (
+            "betainc" | "gammainc" | "psi" | "besselj" | "besseli" | "bessely" | "besselh"
+            | "besselk" | "betaincinv" | "gammaincinv" | "erfinv" | "erfcinv" | "normpdf"
+            | "normcdf" | "norminv" | "lognpdf" | "logncdf" | "logninv" | "exppdf" | "expcdf"
+            | "expinv" | "tpdf" | "tcdf" | "tinv" | "gamcdf" | "gampdf" | "gaminv" | "betapdf"
+            | "betacdf" | "betainv" | "chi2pdf" | "chi2cdf" | "chi2inv",
+            _,
+        ) => scientific::evaluate(name, args),
+        ("pascal", 1..=3) => special::pascal(args),
         ("hilb", 1) => {
             let n = count(0)?;
             Ok(Num(Matrix::new(n, n, |i, j| 1.0 / ((i + j + 1) as f64))?))

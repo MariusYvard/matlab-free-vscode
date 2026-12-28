@@ -658,6 +658,7 @@ fn moving(a: M, mut args: Vec<V>, name: &str) -> Result<V> {
     Ok(V::Num(M {
         rows,
         cols,
+        single: false,
         logical: false,
         data: result.into(),
     }))

@@ -21,7 +21,7 @@ export function decodeTraces(bytes:Uint8Array, typed=false) {
     if(buf.getUint32(0)!==0x4d465431) throw Error('Format de simulation inconnu')
     const length=buf.getUint32(4,true), n=buf.getUint32(8,true), columns=buf.getUint32(12,true)
     const start=16+8*Math.ceil(length/8)
-    if(!n || n>20001 || columns<2 || columns>17 || start+8*n*columns!==bytes.byteLength)
+    if(!n || n>20001 || columns<2 || columns>65 || start+8*n*columns!==bytes.byteLength)
         throw Error('Dimensions des traces incorrectes')
     const report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(16,16+length)))
     const result=report?.result ?? report

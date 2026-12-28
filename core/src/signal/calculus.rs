@@ -92,6 +92,7 @@ pub(crate) fn gradient(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
             M {
                 rows: values.rows,
                 cols: values.cols,
+                single: false,
                 logical: false,
                 data: data.into(),
             },
@@ -160,6 +161,7 @@ pub(crate) fn polynomial(name: &str, mut args: Vec<V>, nout: usize) -> Result<Ve
     let mut result = vec![V::Num(M {
         rows: 1,
         cols: coefficients.len(),
+        single: false,
         logical: false,
         data: coefficients.into(),
     })];

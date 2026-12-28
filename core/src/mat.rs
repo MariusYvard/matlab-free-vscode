@@ -384,6 +384,7 @@ fn decode(
             Data::shaped(
                 shape.to_vec(),
                 Matrix {
+                    single: bits & 0x2ff == 7,
                     logical: bits & 0x200 != 0,
                     rows,
                     cols,
@@ -560,6 +561,7 @@ fn level4(bytes: &[u8]) -> Result<File> {
             && script::valid_name(&name)
         {
             let m = Matrix {
+                single: label == "single",
                 logical: false,
                 rows,
                 cols,
@@ -694,6 +696,7 @@ fn level73(bytes: &[u8]) -> Result<File> {
                     return Err("Dimensions HDF5 incompatibles".into());
                 }
                 let m = Matrix {
+                    single: kind == "single",
                     logical: kind == "logical",
                     rows: r as usize,
                     cols: c as usize,
@@ -773,6 +776,7 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
         Data::Records(..) | Data::Record(_) => 2,
         Data::Text(_) => 4,
         Data::Tensor(_, m) | Data::Num(m) if m.logical => 9 | 0x200,
+        Data::Tensor(_, m) | Data::Num(m) if m.single => 7 | if m.complex() { 0x800 } else { 0 },
         Data::Tensor(_, m) | Data::Num(m) if m.complex() => 6 | 0x800,
         _ => 6,
     };
@@ -830,6 +834,22 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 .map(|x| (x.re != 0.) as u8)
                 .collect::<Vec<_>>(),
         ),
+        Data::Tensor(_, m) | Data::Num(m) if m.single => {
+            for imaginary in [false, true] {
+                if imaginary && class & 0x800 == 0 {
+                    break;
+                }
+                let plane: Vec<_> = m
+                    .data
+                    .iter()
+                    .flat_map(|z| {
+                        let x = if imaginary { z.im } else { z.re };
+                        (x as f32).to_le_bytes()
+                    })
+                    .collect();
+                emit(&mut body, 7, &plane);
+            }
+        }
         Data::Tensor(_, m) | Data::Num(m) => {
             emit(
                 &mut body,

@@ -5,7 +5,9 @@ use crate::{
     Result,
 };
 use std::sync::Arc;
+mod diagonals;
 mod solve;
+pub(crate) use diagonals::diagonals;
 pub(crate) use solve::pcg;
 
 #[derive(Clone, Debug)]

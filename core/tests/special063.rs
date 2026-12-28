@@ -24,7 +24,7 @@ fn special_shapes_and_domains() {
         "besselj(1e8,1)",
         "beta(-1,4)",
         "gammaln(-1)",
-        "pascal(3,2)",
+        "pascal(3,3)",
     ] {
         assert!(Session::default().run(bad).is_err(), "{bad}")
     }

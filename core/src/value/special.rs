@@ -53,16 +53,6 @@ pub(super) fn betaln(x: f64, y: f64) -> Result<f64> {
             + correction,
     )
 }
-fn bessel(order: f64, x: f64, second: bool) -> Result<f64> {
-    if order.fract() != 0.0 || order.abs() > 1024.0 || !x.is_finite() || (second && x < 0.0) {
-        return Err("Ordre entier de −1024 à 1024 et argument réel fini (positif ou nul pour bessely) attendus".into());
-    }
-    Ok(if second {
-        libm::yn(order as i32, x)
-    } else {
-        libm::jn(order as i32, x)
-    })
-}
 pub(super) fn operation(name: &str) -> Option<Op> {
     use Op::*;
     Some(match name {
@@ -73,16 +63,32 @@ pub(super) fn operation(name: &str) -> Option<Op> {
         "erfcx" => Real(erfcx),
         "beta" => Binary(|x, y| Ok(betaln(x, y)?.exp())),
         "betaln" => Binary(betaln),
-        "bessely" => Binary(|n, x| bessel(n, x, true)),
         _ => return None,
     })
 }
 
-pub(super) fn pascal(args: Vec<Data>) -> Result<Data> {
+pub(super) fn pascal(mut args: Vec<Data>) -> Result<Data> {
     let order = args[0].clone().number()?;
-    let triangular = args.len() == 2;
-    if triangular && args[1].clone().number()? != 1.0 {
-        return Err("Formes pascal(n) et pascal(n,1) attendues".into());
+    let single = if args.last().unwrap().text().is_ok() {
+        match args.pop().unwrap().text()? {
+            "single" => true,
+            "double" => false,
+            _ => return Err("Type single ou double attendu".into()),
+        }
+    } else {
+        false
+    };
+    let form = match args.len() {
+        1 => 0.,
+        2 => args[1].clone().number()?,
+        _ => return Err("Arguments pascal invalides".into()),
+    };
+    if args.len() == 2 && !matches!(form, 1.0 | 2.0) {
+        return Err("Variante 1 ou 2 attendue".into());
+    }
+    let triangular = form != 0.;
+    if single && order == 0. {
+        return Err("Tableau single vide non pris en charge".into());
     }
     if order == 0.0 {
         return Ok(Data::Empty);
@@ -104,8 +110,15 @@ pub(super) fn pascal(args: Vec<Data>) -> Result<Data> {
             } else {
                 m.get(i - 1, j).re + m.get(i, j - 1).re
             };
-            m.data[j * n + i] = value.into();
+            m.data[j * n + i] = if single { value as f32 as f64 } else { value }.into();
         }
     }
+    if form == 2. {
+        // The signed polynomial basis reverses columns after transposition.
+        // Degree n-1 determines the sign needed for P^3 = I.
+        let sign = if n.is_multiple_of(2) { -1.0 } else { 1.0 };
+        m = Matrix::new(n, n, |i, j| sign * m.get(n - 1 - j, i).re)?;
+    }
+    m.single = single;
     Ok(Data::Num(m))
 }

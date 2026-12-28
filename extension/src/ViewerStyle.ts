@@ -325,6 +325,17 @@ body:is(.vscode-dark,.vscode-high-contrast,.dark) :is(.figures,.models){--trace:
 .axis-tools button[aria-pressed=true]{border-color:color-mix(in srgb,var(--accent) 35%,transparent);color:var(--accent);background:var(--tint)}
 .axis-tools .icon{width:15px;height:15px}
 .axis-tools .angles,.factor{margin-left:auto;font-size:11px;color:var(--muted)}
+.axis-tools .tone,.slice select{background:var(--paper);color:var(--ink);border:1px solid var(--line);font-size:12px;padding:3px}
+.slice{background:var(--paper);border-bottom:1px solid var(--line);padding:8px 12px}
+.slice .slice-controls{display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap}
+.slice button{color:var(--accent);height:24px;padding:2px 6px}
+.slice input{accent-color:var(--accent);min-width:60px;width:25%;flex:1}
+.slice svg{display:block;width:100%;height:64px;margin-top:5px;color:var(--accent);background:var(--wash);cursor:crosshair}
+.slice .extent,.cell-readout{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.raster:focus-visible,.slice input:focus-visible{outline:2px solid var(--accent)}
+.raster [data-current]{stroke:var(--ink);stroke-width:3;vector-effect:non-scaling-stroke;paint-order:stroke}
+@media(max-width:850px){.topbar [data-action=inspect] span{display:none}}
+@media(max-width:680px){.figures .topbar{height:auto;min-height:48px;flex-wrap:wrap;padding-block:4px}.figures .topbar .actions{flex-wrap:wrap;max-width:100%}}
 .axis-tools button[data-view]{font-weight:550}
 .plane:not(.matrix){outline:1px solid color-mix(in srgb,var(--ink) 57%,transparent);color:var(--ink)}
 .plane .axis-grid{color:var(--muted)}

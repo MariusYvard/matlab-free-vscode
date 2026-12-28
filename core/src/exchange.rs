@@ -2,6 +2,7 @@
 //! Read only parameter names declared by a model. Import a completed set of
 //! traces atomically; malformed or duplicate destinations never replace data.
 use crate::{
+    binary::MAX_TRACES,
     matrix::Matrix,
     script::valid_name,
     summary,
@@ -124,7 +125,8 @@ impl Session {
         }
         let word = |i| u32::from_le_bytes(frame[i..i + 4].try_into().unwrap()) as usize;
         let (len, n, k) = (word(4), word(8), word(12));
-        if !(1..=20001).contains(&n) || !(2..=17).contains(&k) || len > frame.len() - 16 {
+        if !(1..=20001).contains(&n) || !(2..=MAX_TRACES + 1).contains(&k) || len > frame.len() - 16
+        {
             return Err(ERR.into());
         }
         let offset = (16 + len).next_multiple_of(8);
@@ -151,7 +153,7 @@ impl Session {
         n: usize,
         sample: impl Fn(usize, usize) -> f64,
     ) -> Result<Value> {
-        if n == 0 || n > 20001 || traces.len() > 16 {
+        if n == 0 || n > 20001 || traces.len() > MAX_TRACES {
             return Err("Résultat hors limites".into());
         }
         let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();

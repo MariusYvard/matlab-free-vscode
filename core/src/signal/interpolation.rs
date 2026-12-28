@@ -301,6 +301,7 @@ pub(crate) fn call(mut args: Vec<V>) -> Result<V> {
         M {
             rows: nq,
             cols: size / nq,
+            single: false,
             logical: false,
             data: out.into(),
         },

@@ -2,16 +2,20 @@ name: Compare five native VSIX targets
 on:
   workflow_dispatch:
     inputs:
+      reverse:
+        type: boolean
+        description: Reverse the additional long diagnostic sequence only
+        default: false
       previous:
-        description: Successful 0.63.0 main build ID
+        description: Successful 0.64.0 main build ID
         required: true
-        default: '51355515536'
+        default: '51390518676'
       cross_apple:
         description: Optional Intel-built Apple Silicon diagnostic from the same commit
         required: false
         type: string
       candidate:
-        description: Successful 0.64.0 main build ID
+        description: Successful 0.65.0 main build ID
         required: true
 permissions:
   contents: read
@@ -29,7 +33,9 @@ jobs:
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win32-x64, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 55
+    env:
+      DIAG_REVERSE: ${{ inputs.reverse && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,9 +52,12 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.63.0 0.64.0; do
+          versions="0.64.0 0.65.0"
+          if [[ "$TARGET" = win32-x64 || "$TARGET" = linux-x64 ]]; then versions="0.63.0 $versions"; fi
+          for version in $versions; do
             id="$OLD"
-            if [[ "$version" = 0.64.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = 0.63.0 ]]; then id=51355515536; fi
+            if [[ "$version" = 0.65.0 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
@@ -90,8 +99,8 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           npm ci --prefix extension
-          cp 0.64.0/*-darwin-arm64-*.vsix extension/
-          python test/check_vsix.py 0.64.0 darwin-arm64 --smoke
+          cp 0.65.0/*-darwin-arm64-*.vsix extension/
+          python test/check_vsix.py 0.65.0 darwin-arm64 --smoke
           cd extension
           unzip -o ./*-darwin-arm64-*.vsix 'extension/out/*' -d "$RUNNER_TEMP/apple"
           cp -R "$RUNNER_TEMP/apple/extension/out" .
@@ -111,14 +120,14 @@ jobs:
                    and .path==".github/workflows/build-vsix.yml") | .head_sha')
           [[ "$sha" = "$GITHUB_SHA" ]]
           gh run download "$CROSS" -n "matlab-free-vscode-darwin-arm64-$sha" -D cross
-          unzip -o cross/*-darwin-arm64-0.64.0.vsix extension/out/mfv-worker -d cross
+          unzip -o cross/*-darwin-arm64-0.65.0.vsix extension/out/mfv-worker -d cross
           chmod +x cross/extension/out/mfv-worker
           for n in 997 4096; do
-            MFV_COMPARE_CROSS=1 node test/perf/kernels056.cjs native 0.64.0 cross 1200 rotate "fft-$n-complex" > "apple-$n.json"
+            MFV_COMPARE_CROSS=1 node test/perf/kernels056.cjs native 0.65.0 cross 1200 rotate "fft-$n-complex" > "apple-$n.json"
           done
       - name: Alternate execution and compare every result
         shell: bash
-        run: MFV_COMPARE=064 python test/perf/pipes051.py 0.63.0 0.64.0 > results.json
+        run: MFV_COMPARE=065 python test/perf/pipes051.py 0.64.0 0.65.0 > results.json
       - uses: actions/upload-artifact@v4
         with:
           name: timings-${{ matrix.target }}
@@ -130,26 +139,26 @@ jobs:
       - name: Measure warm worker tails and kernels on each target
         shell: bash
         run: |
-          node test/perf/profile061.cjs 0.63.0 0.64.0 > profile061.json
-          node test/perf/profile061.cjs 0.64.0 0.64.0 line > framing061.json
-          node test/perf/transport060.cjs 0.64.0 600 > transport060.json
-          node test/perf/tails056.cjs native 0.63.0 0.64.0 > tails.json
-          MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.63.0 0.64.0 120 > kernels.json
+          node test/perf/profile061.cjs 0.64.0 0.65.0 > profile061.json
+          node test/perf/profile061.cjs 0.65.0 0.65.0 line > framing061.json
+          node test/perf/transport060.cjs 0.65.0 600 > transport060.json
+          node test/perf/tails056.cjs native 0.64.0 0.65.0 > tails.json
+          MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.64.0 0.65.0 120 > kernels.json
           if [[ "$RUNNER_OS" = Windows ]]; then
-            node test/perf/tails056.cjs wasm portable-0.63.0 portable-0.64.0 > portable.json
-            MFV_BALANCED=1 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > spectral.json
-            MFV_PATHS=1 MFV_BALANCED=1 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > portable-paths064.json
+            node test/perf/tails056.cjs wasm portable-0.64.0 portable-0.65.0 > portable.json
+            MFV_BALANCED=1 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > spectral.json
+            MFV_PATHS=1 MFV_BALANCED=1 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > portable-paths064.json
           fi
       - name: Compare FFT timing phases with GC observation and trace matrix refresh
         shell: bash
         run: |
           set -euo pipefail
           for n in 997 4096; do
-            node test/perf/kernels056.cjs native 0.63.0 0.64.0 120 rotate "fft-$n-complex" > "short-$n.json"
+            node test/perf/kernels056.cjs native 0.64.0 0.65.0 120 rotate "fft-$n-complex" > "short-$n.json"
           done
-          node test/perf/kernels056.cjs native 0.63.0 0.64.0 1200 rotate fft-997-complex > long-997.json
+          node test/perf/kernels056.cjs native 0.64.0 0.65.0 1200 rotate fft-997-complex > long-997.json
           for phase in AB BA rotate; do
-            node test/perf/kernels056.cjs native 0.63.0 0.64.0 1200 "$phase" > "gc-$phase.json"
+            node test/perf/kernels056.cjs native 0.64.0 0.65.0 1200 "$phase" > "gc-$phase.json"
           done
           cargo test --locked --release --manifest-path core/Cargo.toml --lib profile_plans_062 -- --ignored --nocapture > plans.log
           cargo run --locked --release --manifest-path core/Cargo.toml --example fft063 -- 1200 > fft063.csv
@@ -159,9 +168,48 @@ jobs:
           cargo test --locked --release --manifest-path core/Cargo.toml --lib profile_plans_064 -- --ignored --nocapture > plans064.log
           grep -E '^(m,k,n,edits,|[0-9]+,)' plans064.log > plans064.csv
           test "$(wc -l < plans064.csv)" -eq 1441
-          cargo run --locked --release --manifest-path core/Cargo.toml --example fft064 -- 1200 > fft064.csv
-          test "$(wc -l < fft064.csv)" -eq 4801
-          MFV_PATHS=1 MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.63.0 0.64.0 120 > paths064.json
+          cargo run --locked --release --manifest-path core/Cargo.toml --example fft064 -- 1200 extended > fft064.csv
+          test "$(wc -l < fft064.csv)" -eq 6001
+          MFV_PATHS=1 MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.64.0 0.65.0 120 > paths064.json
+      - name: Long alternating diagnostic with full frame verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
+          node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 > critical-native.json
+          MFV_CRITICAL=0 node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 rotate fft-1025-real > gc-1025.json
+          if [[ "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = X64 ]]; then
+            node test/perf/kernels056.cjs native 0.63.0 0.64.0 2000 > critical-history.json
+          fi
+      - name: Windows V8 tier and Node controls
+        if: runner.os == 'Windows'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+      - name: Paired WASM diagnostics on the same host
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
+          node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 2000 > critical-wasm-22.json
+          node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > critical-history-22.json
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Windows'
+        with:
+          node-version: '24.24.0'
+      - name: Default, Liftoff and optimizing compiler
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
+          node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 2000 > critical-wasm-24.json
+          node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > critical-history-24.json
+          for flag in --liftoff-only --no-liftoff; do
+            node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > "critical-history$flag.json"
+            MFV_CRITICAL=0 node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > "tier$flag.json"
+          done
       - name: Alternate FFT paths in process and check every coefficient
         shell: bash
         run: |
@@ -172,6 +220,8 @@ jobs:
         with:
           name: profile-${{ matrix.target }}
           path: |
+            critical-*.json
+            tier*.json
             plans.csv
             plans064.csv
             fft064.csv
@@ -198,13 +248,13 @@ jobs:
         shell: bash
         run: |
           npm ci --prefix extension --ignore-scripts --no-audit --no-fund
-          MFV_COMPARE=064 node test/perf/direct054.cjs portable-0.63.0 portable-0.64.0 > direct064.json
-          MFV_COMPARE=064 node test/perf/compare046.cjs portable-0.63.0 portable-0.64.0 0.63.0 0.64.0 bench.html
+          MFV_COMPARE=065 node test/perf/direct054.cjs portable-0.64.0 portable-0.65.0 > direct065.json
+          MFV_COMPARE=065 node test/perf/compare046.cjs portable-0.64.0 portable-0.65.0 0.64.0 0.65.0 bench.html
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
           name: workers-win
           path: |
-            benchmark-064.json
-            direct064.json
+            benchmark-065.json
+            direct065.json
           if-no-files-found: error
