@@ -12,7 +12,7 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 *Le script [figures.m](examples/figures.m) crée ces quatre vues. Faites pivoter la surface, activez **Synchroniser** et comparez-la à son maillage sous le même angle.*
 
-## Version 0.65.0 · Paquets VSIX en qualification
+## Version 0.65.0 · Calcul creux, surfaces et réseaux multiples
 
 [Guide de la version](docs/version-065.md) · [Mesures](docs/performances-065.md) · [Rapport interactif](docs/performances-065.html) · [Compatibilité](docs/couverture-065.md)
 

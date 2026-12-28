@@ -1,0 +1,38 @@
+# Calcul, mémoire et protocole de mesure 0.65
+
+## Pourquoi un produit partiel pouvait rester coûteux
+
+Une commande comme `A(1,1)=pass; C=A*B;` conserve l’état publié jusqu’au succès. Dans la [0.64](calcul-064.md), la réutilisation d’une allocation recopiait tous ses coefficients, y compris pour un changement sur une ligne. Pour 384 × 64 × 32, cela pouvait déplacer 393 216 octets pour A et 196 608 pour C. Pour 512 × 64 × 32, ces tailles atteignent 524 288 et 262 144 octets. Ces volumes décrivent les copies de réparation et excluent le calcul et la lecture de la réponse.
+
+Le [tampon](../core/src/matrix/buffer.rs) vérifie que la génération retirée est encore l’origine exacte de la trace. Il compare l’identité avant que `Arc::make_mut` ne détache les références faibles. Uniquement dans ce cas, il répare les positions du tampon d’entrée et les lignes du tampon résultat. En régime établi, avec une seule écriture et 32 colonnes de sortie, les copies correspondantes passent à 16 + 512 octets. Trois lignes modifiées sur 128 × 128 donnent 48 + 6 144 octets. Les valeurs sont recopiées avec les deux composantes IEEE 754. Une écriture libre, une colonne modifiée, une génération manquante ou un alias encore vivant empêchent la réutilisation partielle concernée.
+
+Le [calcul matriciel](../core/src/matrix/product.rs) garde la dimension intérieure complète, le noyau SIMD portable et la sélection de bandes natives. La trace d’une ligne de sortie porte un pas de colonne. Elle ne sert jamais de liste d’indices scalaires. La comparaison de générations consécutives, le retour arrière, le changement de nature et les alias sont exercés dans [les tests du cache](../core/src/cache/recycle064.rs). Les plafonds de données retirées ne changent pas. Le gain de volume copié ne permet pas de déduire le gain de latence.
+
+## Vecteurs et FFT
+
+La même réparation s’applique aux vecteurs FFT modifiés par indice, y compris de longueur impaire, une fois que la session possède les deux générations. Les anciens profils de 1 025 points sous Linux x64 donnaient 0,33 µs pour la copie d’entrée et 6,38 µs pour le plan immuable au P50. Une seule copie ne suffit donc pas à expliquer les pointes de P99. Le chemin pair réel et les choix de plans arm64 et x64 sont conservés. [RustFFT](https://docs.rs/rustfft/latest/rustfft/trait.Fft.html) peut réserver des tailles de mémoire temporaire différentes selon le plan. Les allocations sont comptées dans un profil séparé. Le parallélisme sur de multiples voies reste celui du moteur antérieur. Les vecteurs unitaires testés ne justifient pas un pool supplémentaire.
+
+| Ce que l’on cherche | Mesure utilisée |
+|---|---|
+| Préparation, copies, moteur et session Rust | [fft064 extended](../core/examples/fft064.rs), 1 200 mesures pour 997 et 1 025 réels et complexes et 4 096 complexes. Comparaison bit à bit avec la sortie de session pour le plan retenu |
+| Permutations | Contre-épreuve sur quatre voies non contiguës, distincte du vecteur contigu. Les permutations internes à RustFFT restent incluses dans le noyau |
+| Allocations | [fft063](../core/examples/fft063.rs), noyau, session et sortie gardée par un alias |
+| Cache et mises à jour | [kernels056](../test/perf/kernels056.cjs), scénarios automatiques, balayage et recalcul intégral. Les trames MFM1 sont comparées en totalité hors chronomètre |
+| Calcul et tubes | [profile061](../test/perf/profile061.cjs) et [transport060](../test/perf/transport060.cjs). Un appel direct natif depuis Node inclut le processus, un appel direct WASM reste en mémoire |
+| Worker | [tails056](../test/perf/tails056.cjs), 1 000 mesures et 300 passages instrumentés par scénario |
+| Affichage | Commande, observation du texte dans le DOM de VS Code et deux rappels de rafraîchissement. Les rappels ne datent pas la présentation physique des pixels |
+
+### Reproduction
+
+```sh
+cargo run --locked --release --manifest-path core/Cargo.toml --example fft064 -- 1200 extended
+cargo run --locked --release --manifest-path core/Cargo.toml --example fft063 -- 1200
+MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.64.0 0.65.0 120
+MFV_CRITICAL=1 MFV_BALANCED=1 node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000
+```
+
+Le [workflow](../.github/workflows/native-pairs.yml) extrait les paquets des révisions demandées. Chaque campagne conserve les 60 scénarios historiques après cinq échauffements. Le contrôle complémentaire isole six cas avec 500 échauffements et 2 000 appels mesurés. Les versions alternent dans une même paire et la séquence des scénarios longs est inversée dans la deuxième campagne. Les options de compilation de [V8](https://v8.dev/blog/liftoff) sont des contrôles expérimentaux. Aucune option n’est imposée à l’utilisateur. Le recoupement entre intervalle de calcul et ramasse-miettes ne suffit pas à lui attribuer le ralentissement.
+
+## Diagonales creuses
+
+[spdiags](https://www.mathworks.com/help/matlab/ref/spdiags.html) aligne les éléments sur les colonnes pour les matrices hautes ou carrées et sur les lignes pour les matrices larges. Le [module](../core/src/sparse/diagonals.rs) construit et remplace les bandes par colonnes compressées, lit directement les coefficients demandés et peut retourner les indices des diagonales actives. Les offsets sont entiers. La construction accepte un scalaire, une colonne répliquée ou une colonne par diagonale de hauteur min(m,n). Les diagonales dupliquées à la création, les sorties vides à l’extraction et les colonnes single ne sont pas couvertes. Le budget de génération est d’un million de positions. Un test produit 29 998 coefficients pour un tridiagonal de taille 10 000. [Sept sorties de référence](../test/parity/diagonals065_cases.m) couvrent les deux orientations, les nombres complexes et les indices hors matrice à la lecture.
