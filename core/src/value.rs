@@ -465,6 +465,9 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
             _ => Err("Conversion attendue sur un tableau dense non vide".into()),
         };
     }
+    if name == "isequal" && args.len() >= 2 {
+        return numeric_equal(&args);
+    }
     let value = dispatch(name, args)?;
     if single
         && !matches!(
@@ -492,6 +495,32 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         });
     }
     Ok(value)
+}
+// Equality has no scalar expansion. Never materialize the dense equivalent
+// of two CSC inputs, and do not shortcut shared buffers containing NaNs.
+fn numeric_equal(args: &[Data]) -> Result<Data> {
+    use Data::*;
+    if !args
+        .iter()
+        .all(|v| matches!(v, Num(_) | Tensor(..) | Sparse(_) | Empty | EmptyRow))
+    {
+        return Err("isequal attend ici des tableaux numériques".into());
+    }
+    let dims = args[0].dims();
+    Ok(Data::boolean(args[1..].iter().all(|v| {
+        if v.dims() != dims {
+            return false;
+        }
+        match (&args[0], v) {
+            (Sparse(a), Sparse(b)) => a.ptr == b.ptr && a.row == b.row && a.val == b.val,
+            (Num(m), Sparse(s)) | (Sparse(s), Num(m)) => {
+                m.data.iter().enumerate().all(|(i, z)| *z == s.get(i))
+            }
+            (Num(a) | Tensor(_, a), Num(b) | Tensor(_, b)) => a.data.iter().eq(b.data.iter()),
+            (Empty | EmptyRow, _) | (_, Empty | EmptyRow) => true,
+            _ => false,
+        }
+    })))
 }
 fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
     if let Some(op) = elementary::operation(name).or_else(|| special::operation(name)) {
