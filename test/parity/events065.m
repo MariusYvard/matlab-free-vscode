@@ -6,7 +6,7 @@ new_system(mdl);
 cleanup=onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','FixedStepDiscrete', ...
     'FixedStep','0.125','StopTime','8','SaveTime','on','TimeSaveName','tout', ...
-    'SaveOutput','on','SaveFormat','Structure With Time','OutputSaveName','yout', ...
+    'SaveOutput','on','SaveFormat','Dataset','OutputSaveName','yout', ...
     'LimitDataPoints','off','Decimation','1');
 levels=[-2 -1 0 1 2 3 1 0 -2 -1 1 -3 0 2 -1 0 1];
 add_block('simulink/Math Operations/Sum',[mdl '/Wave'],'Inputs','16', ...
@@ -57,7 +57,9 @@ out=sim(mdl,'ReturnWorkspaceOutputs','on');
 y=out.get('yout');
 EVENTS065=out.get('tout');
 for k=1:numel(paths)
-    EVENTS065(:,k+1)=double(y.signals(k).values(:));
+    signal=y.getElement(k);
+    assert(isequal(signal.Values.Time(:),EVENTS065(:,1)));
+    EVENTS065(:,k+1)=double(signal.Values.Data(:));
 end
 assert(isequal(size(EVENTS065),[65 14]) && all(isfinite(EVENTS065),'all'));
 assert(sum(EVENTS065(:,2))==16 && sum(EVENTS065(:,5))==4);
