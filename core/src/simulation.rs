@@ -270,7 +270,10 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
         {
             keys.insert(format!("Signal:{}", b["name"].as_str().unwrap_or_default()));
         }
-        if let Some(raw) = b["params"]["coefs"].as_str() {
+        if let Some(raw) = b["params"]["coefs"]
+            .as_str()
+            .or_else(|| b["params"]["Coefs"].as_str())
+        {
             if crate::script::valid_name(raw.trim()) && raw.trim() != "pi" {
                 keys.insert(format!("Coeffs:{}", raw.trim()));
             } else {

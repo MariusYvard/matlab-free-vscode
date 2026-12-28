@@ -282,9 +282,11 @@ impl Formula {
                 ),
                 1,
             ),
-            "Polynomial" => {
+            "Polynomial" | "Polyval" => {
                 let c = super::coefficients(
-                    prop("coefs").ok_or("Coefficients explicites requis")?,
+                    prop("coefs")
+                        .or_else(|| prop("Coefs"))
+                        .ok_or("Coefficients explicites requis")?,
                     bindings,
                 )?;
                 if c.is_empty() || c.len() > 65 {

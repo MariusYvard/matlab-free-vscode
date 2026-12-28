@@ -620,6 +620,7 @@ pub(super) fn parse(
         | "WrapToZero"
         | "CoulombFriction"
         | "Polynomial"
+        | "Polyval"
         | "CompareToConstant"
         | "Logic"
         | "Bias"

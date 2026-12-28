@@ -127,6 +127,7 @@ const PARAMETERS: &[&str] = &[
     "lower_limit",
     "lower_limit_unit",
     "coefs",
+    "Coefs",
     "vinit",
     "const",
     "Minimum",

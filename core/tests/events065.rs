@@ -153,3 +153,24 @@ fn physical_signal_branches_reject_bad_units_loops_and_inverted_limits() {
         .push(json!({"physical":true,"from":"ps3#rconn:1","to":"ps0#lconn:1"}));
     assert!(simulate(&m, 0.01, 0.001, 0.).is_err());
 }
+
+#[test]
+fn serialized_polyval_uses_the_same_coefficients_as_the_library_reference() {
+    // SLX serializes the Polynomial library block as a primitive Polyval
+    // with an upper-case Coefs field. Exercise both forms with a renamed block.
+    let mdl = include_str!("../../examples/events065.mdl")
+        .replace("\r\n", "\n")
+        .replace(
+            "BlockType Reference\n      Name \"Polynomial\"",
+            "BlockType Polyval\n      Name \"P\"",
+        )
+        .replace("SourceBlock \"simulink/Math Operations/Polynomial\"", "")
+        .replace("coefs \"[2 -1 0 4]", "Coefs \"[2 -1 0 4]");
+    assert!(mdl.contains("BlockType Polyval"));
+    let source = diagram(mdl.as_bytes()).unwrap()["systems"][0].take();
+    let result = simulate(&source, 8., 0.125, 0.).unwrap();
+    assert_eq!(
+        result["traces"][12]["values"],
+        simulate(&events(), 8., 0.125, 0.).unwrap()["traces"][12]["values"]
+    );
+}
