@@ -118,6 +118,7 @@ impl Controls {
             }
             match blocks[i].op {
                 Op::Filter(ref f) if f.stride == 1 => {}
+                Op::Detector(ref d) if d.stride <= 1 => {}
                 Op::Dynamic { stride: 1, .. }
                 | Op::Gain(_)
                 | Op::Vector(_)

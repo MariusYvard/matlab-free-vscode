@@ -8,6 +8,10 @@ use crate::{
     Result,
 };
 
+// Every offset must fit in the u16 edit trace, including the last cell.
+// Three independently owned slots retain at most 3 MiB of coefficients.
+const RETIRED_CAPACITY: usize = u16::MAX as usize + 1;
+
 #[derive(Default)]
 pub(crate) struct Cache {
     pub singular: SpectrumCache,
@@ -17,7 +21,7 @@ pub(crate) struct Cache {
     packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
     // COW storage for the previous left operand (or FFT input), right
-    // operand and product. Limits sum to 65536 complex coefficients.
+    // operand and product. Each slot checks capacity, not just length.
     retired_inputs: [Option<Buffer>; 2],
     retired_product: Option<Buffer>,
     elimination: Option<(Matrix, crate::matrix::Elimination)>,
@@ -72,7 +76,7 @@ impl Cache {
     // Called after expression evaluation and index validation, only for
     // a single numeric cell. Ordinary variables keep their normal COW path.
     pub(crate) fn prepare_scalar_edit(&mut self, target: &mut Matrix) {
-        if !target.data.shared() || !(256..=32768).contains(&target.data.len()) {
+        if !target.data.shared() || !(256..=RETIRED_CAPACITY).contains(&target.data.len()) {
             return;
         }
         let is_target = |m: &Matrix| std::ptr::eq(m.data.as_slice(), target.data.as_slice());
@@ -92,11 +96,9 @@ impl Cache {
         } else {
             return;
         };
-        target.data.detach_cached(
-            &mut self.retired_inputs[slot],
-            if slot == 0 { 32768 } else { 16384 },
-            true,
-        );
+        target
+            .data
+            .detach_cached(&mut self.retired_inputs[slot], RETIRED_CAPACITY, true);
     }
 
     fn release_dense(&mut self) {
@@ -242,7 +244,7 @@ impl Cache {
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
                                 previous.data.detach_cached(
                                     &mut self.retired_product,
-                                    16384,
+                                    RETIRED_CAPACITY,
                                     false,
                                 );
                                 if x.refresh_product(left, y, previous, &mut self.packed_right) {
@@ -255,7 +257,7 @@ impl Cache {
                             if let Data::Num(previous) = &mut *result {
                                 previous.data.detach_cached(
                                     &mut self.retired_product,
-                                    16384,
+                                    RETIRED_CAPACITY,
                                     false,
                                 );
                                 if same(x, left) {

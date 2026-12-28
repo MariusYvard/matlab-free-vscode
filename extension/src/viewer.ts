@@ -1,3 +1,4 @@
+import {normalize,surfaceKey,updateSurface} from './SurfaceFrame'
 import {bindMatrix,extreme,gridLinks,surfaceSection} from './ScientificInspection'
 import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
@@ -83,12 +84,6 @@ if(mat){
     }
     search.oninput=mode.onchange=filterMat
     filterMat()
-}
-
-function normalize(data:Series,[lo,hi]=limits(data)) {
-    const out=new Float64Array(data.length)
-    if(hi!==lo)for(let i=0;i<data.length;i++)out[i]=(data[i]-lo)/(hi-lo)-.5
-    return out
 }
 
 type Camera={yaw:number;pitch:number;zoom:number;tx:number;ty:number}
@@ -247,7 +242,7 @@ const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 type Face={k:number;color:string;depth:number}
-type Geometry={orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+type Geometry={recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     geometry.projectProbe=undefined
@@ -369,12 +364,18 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         const {faces,visible}=geometry
         const r=model.rows!,cols=model.cols!
         const mesh=canvas.dataset.mesh==='true',paper=css('paper')
-        if(!faces.length){
-            for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
-                const k=i+j*r,z=xyz[2]
-                const color=tone.colors[Math.round(((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4+.5)*255)]
-                faces.push({k,color,depth:0})
+        if(!faces.length||geometry.recolor){
+            const z=xyz[2]
+            const color=(k:number)=>tone.colors[Math.round(((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4+.5)*255)]
+            if(faces.length){
+                for(const item of faces)item.color=color(item.k)
+            }else{
+                for(let j=0;j<cols-1;j++)for(let i=0;i<r-1;i++){
+                    const k=i+j*r
+                    faces.push({k,color:color(k),depth:0})
+                }
             }
+            geometry.recolor=false
         }
         // Orthographic zoom and pan preserve depth. Filter the sorted faces
         // without sorting again. Break ties by cell index across rotations.
@@ -398,11 +399,15 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         c.lineWidth=mesh?1.05:.65
         if(mesh)c.fillStyle=paper
         else c.strokeStyle='rgba(12,40,78,.32)'
+        let painted:string|undefined
         for(const {k,color} of ordered){
             const a=points[k],b=points[k+1],d=points[k+r],e=points[k+r+1]
             c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.lineTo(e.x,e.y);c.lineTo(d.x,d.y);c.closePath()
-            if(mesh)c.strokeStyle=color
-            else c.fillStyle=color
+            if(painted!==color){
+                if(mesh)c.strokeStyle=color
+                else c.fillStyle=color
+                painted=color
+            }
             c.fill();c.stroke()
         }
     }
@@ -544,7 +549,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }
         restore.onclick=()=>{if(saved){camera={...saved};update()}}
         const presets:Record<string,[number,number]>={iso:[home().yaw,home().pitch],xy:[0,Math.PI/2],xz:[0,0],yz:[-Math.PI/2,0]}
-        for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
+        const viewButtons=Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))
+        for(const btn of viewButtons){
             btn.onclick=()=>{
                 const [yaw,pitch]=presets[btn.dataset.view!]
                 camera={...home(),yaw,pitch}
@@ -556,9 +562,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             const tones=host.querySelector<HTMLSelectElement>('.tone')!
             tones.onchange=()=>{
                 canvas.dataset.tone=tones.value
-                geometry.faces.length=0
-                geometry.visible.length=0
-                geometry.orientation=undefined
+                geometry.recolor=true
                 request()
             }
             const cut=host.querySelector<HTMLButtonElement>('[data-action=section]')!
@@ -571,8 +575,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                 section(keyboardPoint)
             }
             probes.peers.set(model,showPoint)
-            // A new revision may have the same axes and a changed
-            // field. Reuse the canvas and projected points, never a stale Z.
+            // Shape and controls still match. Any axis may have changed.
+            // Keep the face topology but update all dependent geometry.
             refresh?.push(next=>{
                 // Navigation is transient. A fresh command always returns to
                 // the default view, even between a key press and its RAF.
@@ -585,17 +589,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                     camera.tx!==0||camera.ty!==0||camera.zoom!==1
                 if(frame){cancelAnimationFrame(frame);frame=0}
                 camera=reset;lastCamera={...reset}
-                const z=next.z!
-                let changed=false
-                for(let i=0;i<z.length;i++)if(!Object.is(z[i],model.z![i])){changed=true;break}
-                if(!changed){if(moved)draw();return}
-                ;(model.z as Float64Array).set(z)
-                const [lo,hi]=limits(z)
-                range[0]=lo;range[1]=hi
-                if(normalized)normalized[2]=normalize(z,range)
-                geometry.faces.length=0
-                geometry.visible.length=0
-                geometry.orientation=undefined
+                const {changed,heights}=updateSurface(model,next,normalized,range,host)
+                if(!changed&&!moved)return
+                if(changed)geometry.orientation=undefined
+                if(heights)geometry.recolor=true
                 draw()
             })
         }
@@ -627,19 +624,25 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             measurements('sommets',['Sommet (indice 1)','X','Y','Z','Azimut (°)','Élévation (°)'],
                 rows.map(i=>[i+1,...coordinates(i),camera.yaw*180/Math.PI,camera.pitch*180/Math.PI]))
         }
+        let describedYaw=NaN,describedPitch=NaN
         const describe=()=>{
+            if(camera.yaw===describedYaw&&camera.pitch===describedPitch)return
+            describedYaw=camera.yaw;describedPitch=camera.pitch
             const yaw=Math.atan2(Math.sin(camera.yaw),Math.cos(camera.yaw))
             const pitch=Math.atan2(Math.sin(camera.pitch),Math.cos(camera.pitch))
             sliders.forEach((s,i)=>{
                 const value=String(Math.round((i?pitch:yaw)*180/Math.PI))
                 if(s.value!==value)s.value=value
-                s.nextElementSibling!.textContent=value+'°'
-                s.setAttribute('aria-valuetext',value+' degrés')
+                if(s.nextElementSibling!.textContent!==value+'°'){
+                    s.nextElementSibling!.textContent=value+'°'
+                    s.setAttribute('aria-valuetext',value+' degrés')
+                }
             })
             angles.textContent=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
-            for(const btn of Array.from(host.querySelectorAll<HTMLButtonElement>('[data-view]'))){
+            for(const btn of viewButtons){
                 const [a,b]=presets[btn.dataset.view!]
-                btn.setAttribute('aria-pressed',String(Math.abs(yaw-a)+Math.abs(pitch-b)<1e-6))
+                const active=String(Math.abs(yaw-a)+Math.abs(pitch-b)<1e-6)
+                if(btn.getAttribute('aria-pressed')!==active)btn.setAttribute('aria-pressed',active)
             }
         }
         describeCamera=describe
@@ -787,21 +790,13 @@ for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-s
 }
 }
 
-// Preserve only a scene with unchanged controls. Exact markup equality includes
-// titles, rounded limits, labels, layout and dimensions in the controls.
-// Compare all XY samples too. No image cache. Bounded copies isolate mutable preview buffers.
-function sameGrid(a:Chart,b:Chart){
-    if(a.rows!==b.rows||a.cols!==b.cols||a.x.length!==b.x.length)return false
-    for(let i=0;i<a.x.length;i++)if(!Object.is(a.x[i],b.x[i])||!Object.is(a.y[i],b.y[i]))return false
-    return true
-}
 let views=new AbortController()
 const region=document.getElementById('plot-region')
 if(region){
     const api=acquireVsCodeApi()
     attachExport(api)
     let revision=-1
-    let current:{plots:Chart[];markup:string;refresh:Refresh[]}|undefined
+    let current:{key:string;refresh:Refresh[]}|undefined
     const invalidate=()=>{current=undefined}
     // Pins and control changes alter more than the camera. Rebuild those
     // scenes. Ordinary hover, rotation, pan and zoom can be reset in place.
@@ -816,25 +811,21 @@ if(region){
         if(data?.type!=='figures'||!Number.isSafeInteger(data.revision)||data.revision<=revision)return
         try{
             const plots=unpackPlots(data)
-            const refs:unknown[]=[]
-            const markup=charts(plots,data.file,data.reconstructed,refs)
-            const reusable=data.values.byteLength<=2*1024*1024&&plots.length>0&&plots.every(p=>(p.kind==='surf'||p.kind==='mesh')&&
-                p.x.length===p.y.length&&p.y.length===p.z?.length)
-            const prior=current
-            if(reusable&&prior&&prior.markup===markup&&prior.refresh.length===plots.length&&
-                plots.every((p,i)=>prior.plots[i].kind===p.kind&&sameGrid(prior.plots[i],p))){
-                prior.refresh.forEach((apply,i)=>apply(plots[i]))
+            const key=surfaceKey(data,plots)
+            if(key&&current?.key===key&&current.refresh.length===plots.length){
+                current.refresh.forEach((apply,i)=>apply(plots[i]))
             }else{
                 invalidate()
                 views.abort()
                 views=new AbortController()
-                region.innerHTML=markup
+                const refs:unknown[]=[]
+                region.innerHTML=charts(plots,data.file,data.reconstructed,refs)
                 const refresh:Refresh[]=[]
-                if(reusable)for(const p of plots){
+                if(key)for(const p of plots){
                     p.x=p.x.slice();p.y=p.y.slice();p.z=p.z!.slice()
                 }
-                bindViews(views.signal,refs,reusable?refresh:undefined)
-                if(reusable)current={plots,markup,refresh}
+                bindViews(views.signal,refs,key?refresh:undefined)
+                if(key)current={key,refresh}
             }
             revision=data.revision
             region.removeAttribute('aria-busy')

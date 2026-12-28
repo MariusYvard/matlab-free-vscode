@@ -432,12 +432,15 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
 }
 
 mod cylindrical;
+mod distributions;
 mod elementary;
 mod geometry;
 mod integrals;
+mod measurements;
 mod probability;
 mod scientific;
 mod special;
+mod waveforms;
 pub(crate) use geometry::geometry;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
@@ -538,6 +541,17 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
             | "betacdf" | "betainv" | "chi2pdf" | "chi2cdf" | "chi2inv",
             _,
         ) => scientific::evaluate(name, args),
+        (_, _) if distributions::arity(name).is_some() => scientific::evaluate(name, args),
+        ("skewness" | "kurtosis" | "mad" | "zscore", 1..=3)
+        | ("moment", 2 | 3)
+        | ("iqr" | "range" | "geomean" | "harmmean" | "rssq" | "peak2rms" | "peak2peak", 1 | 2) => {
+            measurements::evaluate(name, args)
+        }
+        ("chebwin" | "enbw", 1 | 2)
+        | ("diric", 2)
+        | ("cconv", 2 | 3)
+        | ("gauspuls", 1..=5)
+        | ("sgolayfilt", 3..=5) => waveforms::evaluate(name, args),
         ("pascal", 1..=3) => special::pascal(args),
         ("hilb", 1) => {
             let n = count(0)?;

@@ -132,7 +132,7 @@ function interactive(p:Chart,refs?:unknown[]) {
     const axes=[p.x,p.y,p.z!].map((v,i)=>{
         const name=html([p.xlabel,p.ylabel,p.zlabel][i]||'XYZ'[i])
         const [min,max]=limits(v).map(label)
-        return `<span><b title="${name}">${name}</b> ${min} <i>→</i> ${max}</span>`
+        return `<span data-axis="${'xyz'[i]}"><b title="${name}">${name}</b> <data>${min}</data> <i>→</i> <data>${max}</data></span>`
     })
     return `<div class="stage"><canvas tabindex="0" aria-keyshortcuts="H B Enter Escape" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z." data-plot="${bind(p,refs)}"></canvas>
     <div class="probe" role="status" aria-atomic="true" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`

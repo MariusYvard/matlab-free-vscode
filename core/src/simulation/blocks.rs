@@ -137,6 +137,19 @@ pub(super) fn parse(
         kind = match path.as_str() {
             "simulink/Discontinuities/Quantizer" | "dspquant2/Quantizer" => "Quantizer",
             "simulink/Discontinuities/Relay" => "Relay",
+            "simulink/Discontinuities/WrapToZero" => "WrapToZero",
+            "simulink/Discontinuities/Coulomb&ViscousFriction" => "CoulombFriction",
+            "simulink/MathOperations/Polynomial" => "Polynomial",
+            "simulink/LogicandBitOperations/CompareToZero" => "CompareToZero",
+            "simulink/LogicandBitOperations/IntervalTest" => "IntervalTest",
+            "simulink/LogicandBitOperations/IntervalTestDynamic" => "IntervalTestDynamic",
+            "simulink/LogicandBitOperations/DetectChange" => "DetectChange",
+            "simulink/LogicandBitOperations/DetectIncrease" => "DetectIncrease",
+            "simulink/LogicandBitOperations/DetectDecrease" => "DetectDecrease",
+            "simulink/LogicandBitOperations/DetectRiseNonnegative" => "DetectRiseNonnegative",
+            "simulink/LogicandBitOperations/DetectRisePositive" => "DetectRisePositive",
+            "simulink/LogicandBitOperations/DetectFallNegative" => "DetectFallNegative",
+            "simulink/LogicandBitOperations/DetectFallNonpositive" => "DetectFallNonpositive",
             "simulink/Discrete/DiscreteFilter" => "DiscreteFilter",
             "simulink/MathOperations/RoundingFunction" => "Rounding",
             "simulink/MathOperations/TrigonometricFunction" => "Trigonometry",
@@ -236,7 +249,8 @@ pub(super) fn parse(
     } else {
         -1.
     };
-    let discrete = (kind.starts_with("Discrete") || pulse) && !timed
+    let discrete = kind.starts_with("Detect")
+        || (kind.starts_with("Discrete") || pulse) && !timed
         || matches!(
             kind,
             "UnitDelay" | "ZeroOrderHold" | "DigitalClock" | "Delay" | "UniformRandomNumber"
@@ -395,6 +409,19 @@ pub(super) fn parse(
                 1,
             )
         }
+        k if k.starts_with("Detect") => (
+            Op::Detector(events::Detector::parse(
+                k,
+                p,
+                bindings,
+                if sample == -1. && b["conditionId"].is_null() {
+                    0
+                } else {
+                    stride
+                },
+            )?),
+            1,
+        ),
         "StateMachine" => (Op::Machine(machine::Machine::parse(b)?), 1),
         "Inport" if !matches!(num("PortDimensions", -1.)?, -1. | 1.) => {
             let n = num("PortDimensions", -1.)?;
@@ -575,9 +602,30 @@ pub(super) fn parse(
                 pins,
             )
         }
-        "Trigonometry" | "Math" | "Sqrt" | "Fcn" | "Product" | "Abs" | "Signum" | "MinMax"
-        | "SaturationDynamic" | "DeadZoneDynamic" | "Switch" | "RelationalOperator"
-        | "CompareToConstant" | "Logic" | "Bias" | "Quantizer" | "Rounding" | "Lookup_n-D" => {
+        "Trigonometry"
+        | "Math"
+        | "Sqrt"
+        | "Fcn"
+        | "Product"
+        | "Abs"
+        | "Signum"
+        | "MinMax"
+        | "SaturationDynamic"
+        | "DeadZoneDynamic"
+        | "Switch"
+        | "RelationalOperator"
+        | "CompareToZero"
+        | "IntervalTest"
+        | "IntervalTestDynamic"
+        | "WrapToZero"
+        | "CoulombFriction"
+        | "Polynomial"
+        | "CompareToConstant"
+        | "Logic"
+        | "Bias"
+        | "Quantizer"
+        | "Rounding"
+        | "Lookup_n-D" => {
             let (formula, pins) = Formula::parse(kind, p, bindings)?;
             (Op::Formula(formula), pins)
         }

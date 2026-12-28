@@ -126,6 +126,10 @@ pub(super) enum Formula {
     Compare(Cmp, Option<f64>),
     Switch(Cmp, f64),
     DynamicLimits(bool),
+    Interval(Option<(f64, f64)>, bool, bool),
+    Wrap(f64),
+    Friction(f64, f64),
+    Polynomial(Vec<f64>),
     Abs,
     Sign,
     Quantizer(f64),
@@ -237,6 +241,57 @@ impl Formula {
                 };
                 (Self::Switch(op, limit), 3)
             }
+            "CompareToZero" => (
+                Self::Compare(Cmp::parse(prop("relop").unwrap_or("<="))?, Some(0.)),
+                1,
+            ),
+            "IntervalTest" | "IntervalTestDynamic" => {
+                let closed = |key| match prop(key) {
+                    None | Some("on") => Ok(true),
+                    Some("off") => Ok(false),
+                    _ => Err("Bornes de l’intervalle attendues sur on ou off"),
+                };
+                let bounds = if kind == "IntervalTest" {
+                    Some((
+                        scalar(prop("lowlimit").unwrap_or("-0.5"), bindings)?,
+                        scalar(prop("uplimit").unwrap_or("0.5"), bindings)?,
+                    ))
+                } else {
+                    None
+                };
+                (
+                    Self::Interval(
+                        bounds,
+                        closed("IntervalClosedLeft")?,
+                        closed("IntervalClosedRight")?,
+                    ),
+                    if bounds.is_some() { 1 } else { 3 },
+                )
+            }
+            "WrapToZero" => (
+                Self::Wrap(scalar(prop("Threshold").unwrap_or("255"), bindings)?),
+                1,
+            ),
+            "CoulombFriction" => (
+                Self::Friction(
+                    scalar(prop("gain").unwrap_or("1"), bindings)?,
+                    scalar(
+                        prop("offset").ok_or("Frottement scalaire explicite requis")?,
+                        bindings,
+                    )?,
+                ),
+                1,
+            ),
+            "Polynomial" => {
+                let c = super::coefficients(
+                    prop("coefs").ok_or("Coefficients explicites requis")?,
+                    bindings,
+                )?;
+                if c.is_empty() || c.len() > 65 {
+                    return Err("Polynôme de degré 0 à 64 attendu".into());
+                }
+                (Self::Polynomial(c), 1)
+            }
             "CompareToConstant" => (
                 Self::Compare(
                     Cmp::parse(prop("relop").unwrap_or("<="))?,
@@ -300,6 +355,29 @@ impl Formula {
             Self::Math(fun, n) => fun(a, if *n == 2 { v[inputs[1]] } else { 0. }),
             Self::Expr(e) => e.eval([a, 0.]),
             Self::Compare(op, b) => u8::from(op.test(a, b.unwrap_or_else(|| v[inputs[1]]))) as f64,
+            Self::Interval(bounds, left, right) => {
+                let (lo, x, hi) = if let Some((lo, hi)) = bounds {
+                    (*lo, a, *hi)
+                } else {
+                    (v[inputs[2]], v[inputs[1]], a)
+                };
+                u8::from((lo < x || *left && lo == x) && (x < hi || *right && x == hi)) as f64
+            }
+            Self::Wrap(t) => {
+                if a > *t {
+                    0.
+                } else {
+                    a
+                }
+            }
+            Self::Friction(gain, offset) => {
+                if a == 0. {
+                    0.
+                } else {
+                    a.signum() * (gain * a.abs() + offset)
+                }
+            }
+            Self::Polynomial(c) => c.iter().fold(0., |acc, k| acc * a + k),
             Self::Switch(op, threshold) => {
                 if op.test(v[inputs[1]], *threshold) {
                     a

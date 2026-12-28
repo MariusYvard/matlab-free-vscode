@@ -112,9 +112,13 @@ async function main(){
             numbers[13]=2
             refresh()
             if(a!==first()||initial===a.toDataURL())throw Error('Stale altitude')
+            // An XY edit no longer requires replacing the DOM. Check the
+            // actual deformed surface and the unchanged neighbour separately.
+            const second=document.querySelectorAll('canvas')[1]
+            const unchanged=a.toDataURL(),before=second.toDataURL()
             numbers[18]=.5
             refresh()
-            if(first()===a)throw Error('Stale X')
+            if(first()!==a||a.toDataURL()!==unchanged||second.toDataURL()===before)throw Error('Stale X')
             document.querySelector('[data-action=inspect]').click()
             first().dispatchEvent(new KeyboardEvent('keydown',{key:'h',bubbles:true}))
             if(!document.querySelectorAll('.probe')[1].hidden)throw Error('Different grids linked')

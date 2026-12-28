@@ -33,7 +33,7 @@ jobs:
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win32-x64, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 85
     env:
       DIAG_REVERSE: ${{ inputs.reverse && '1' || '0' }}
     steps:
@@ -54,10 +54,11 @@ jobs:
           set -euo pipefail
           versions="0.64.0 0.65.0"
           if [[ "$TARGET" = win32-x64 || "$TARGET" = linux-x64 ]]; then versions="0.63.0 $versions"; fi
-          for version in $versions; do
+          for version in rc1 $versions; do
             id="$OLD"
             if [[ "$version" = 0.63.0 ]]; then id=51355515536; fi
             if [[ "$version" = 0.65.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = rc1 ]]; then id=52264549651; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
@@ -68,6 +69,11 @@ jobs:
             else
               [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .event)" = push ]]
             fi
+            release="$version"
+            if [[ "$version" = rc1 ]]; then
+              [[ "$sha" = e9d28943fb3b4edfd79db3b451d3c04f699541fe ]]
+              release=0.65.0
+            fi
             name="matlab-free-vscode-$TARGET-$sha"
             if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
             gh run download "$id" -n "$name" -D "$version"
@@ -75,7 +81,7 @@ jobs:
             if [[ "$TARGET" = win32-x64 ]]; then exe=mfv-worker.exe; fi
             python -c 'import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as archive:
-              archive.extract(sys.argv[2], sys.argv[3])' "$version/matlab-free-vscode-$TARGET-$version.vsix" "extension/out/$exe" "$version"
+              archive.extract(sys.argv[2], sys.argv[3])' "$version/matlab-free-vscode-$TARGET-$release.vsix" "extension/out/$exe" "$version"
             chmod +x "$version/extension/out/$exe"
             if [[ "$TARGET" = win32-x64 ]]; then
               gh run download "$id" -n "matlab-free-vscode-$sha" -D "portable-$version"
@@ -86,7 +92,7 @@ jobs:
                 if [[ "$base" = "$version" ]]; then suffix="-$TARGET"; fi
                 python -c 'import sys,zipfile
           with zipfile.ZipFile(sys.argv[1]) as archive:
-              archive.extractall(sys.argv[2],["extension/package.json","extension/out/mfv_core.wasm","extension/out/worker.js"])' "$base/matlab-free-vscode$suffix-$version.vsix" "$base"
+              archive.extractall(sys.argv[2],["extension/package.json","extension/out/mfv_core.wasm","extension/out/worker.js"])' "$base/matlab-free-vscode$suffix-$release.vsix" "$base"
             done
           done
       - uses: actions/setup-node@v4
@@ -177,6 +183,7 @@ jobs:
           set -euo pipefail
           export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
           node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 > critical-native.json
+          node test/perf/kernels056.cjs native rc1 0.65.0 2000 > critical-rc1.json
           MFV_CRITICAL=0 node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 rotate fft-1025-real > gc-1025.json
           if [[ "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = X64 ]]; then
             node test/perf/kernels056.cjs native 0.63.0 0.64.0 2000 > critical-history.json
@@ -211,10 +218,45 @@ jobs:
           node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > critical-history-24.json
           MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > tier-history-24.json
           MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > tier-current-24.json
+          node test/perf/kernels056.cjs wasm portable-rc1 portable-0.65.0 2000 > critical-rc1-wasm.json
           for flag in --liftoff-only --no-liftoff; do
             node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > "critical-history$flag.json"
             MFV_CRITICAL=0 node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > "tier$flag.json"
           done
+      - name: Sample allocation requests and Linux minor faults
+        shell: bash
+        run: |
+          cargo run --locked --release --manifest-path core/Cargo.toml --example alloc065 > alloc065.csv
+          test "$(wc -l < alloc065.csv)" -eq 2501
+      - uses: actions/checkout@v4
+        if: runner.os == 'Linux'
+        with:
+          ref: e9d28943fb3b4edfd79db3b451d3c04f699541fe
+          path: original
+          persist-credentials: false
+      - name: Measure the original Linux source with the identical probe
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cp -R core/examples/{alloc065.rs,meter} original/core/examples/
+          cargo run --locked --release --manifest-path original/core/Cargo.toml --example alloc065 > alloc065-rc1.csv
+          test "$(wc -l < alloc065-rc1.csv)" -eq 2501
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - name: Verify the stable Node release on the same host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(node --version)" = v26.15.1
+          export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
+          node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 > critical-stable.json
+          if [[ "$RUNNER_OS" = Windows ]]; then
+            node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 2000 > critical-stable-wasm.json
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
       - name: Alternate FFT paths in process and check every coefficient
         shell: bash
         run: |
@@ -225,6 +267,7 @@ jobs:
         with:
           name: profile-${{ matrix.target }}
           path: |
+            alloc065*.csv
             critical-*.json
             tier*.json
             plans.csv

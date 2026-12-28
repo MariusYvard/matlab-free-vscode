@@ -2,6 +2,9 @@
 
 ## 0.65.0
 
+- Reuse matrix storage for incremental products through 65,536 coefficients per buffer. Reproject surface heights on unchanged XY grids.
+- Add 48 statistical and signal functions, sampled transition detectors, interval tests and physical signal conditioning on supported sensor paths.
+
 - Synchronize surface probes, inspect sections and export their samples. Explore matrix cells from the keyboard.
 - Import independent electrothermal networks with shared controls. Stream up to 64 measurement channels in supported binary views.
 - Add signed Pascal matrices, single-precision conversions, new Bessel and probability functions, and sparse diagonal construction and extraction.

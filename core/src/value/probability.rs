@@ -1,6 +1,6 @@
 //! Scalar density, probability and quantile kernels. Distribution CDFs
 //! call the requested tail directly, even for small survival probabilities.
-use super::integrals::{beta, gamma};
+use super::integrals::{beta, gamma, inverse};
 use super::{Data, Result};
 use std::f64::consts::{SQRT_2, TAU};
 
@@ -10,6 +10,17 @@ pub(super) fn options(name: &str, args: &mut Vec<Data>, upper: &mut bool) -> Res
             return Err("Option upper attendue".into());
         }
         *upper = true;
+    }
+    if let Some(n) = super::distributions::arity(name) {
+        if matches!(
+            name,
+            "evpdf" | "evcdf" | "evinv" | "unifpdf" | "unifcdf" | "unifinv"
+        ) && args.len() == 1
+        {
+            args.push(Data::scalar(0.));
+            args.push(Data::scalar(1.));
+        }
+        return Ok(n);
     }
     let arity = match name {
         "erfinv" | "erfcinv" => 1,
@@ -32,38 +43,6 @@ pub(super) fn options(name: &str, args: &mut Vec<Data>, upper: &mut bool) -> Res
         _ => 3,
     };
     Ok(arity)
-}
-// Search the ordered bit patterns of nonnegative doubles. At most 63
-// evaluations even for subnormals. Keep the smaller tail for conditioning.
-fn inverse(p: f64, upper: bool, end: f64, f: impl Fn(f64, bool) -> Result<f64>) -> Result<f64> {
-    if p.is_nan() {
-        return Ok(p);
-    }
-    if !(0.0..=1.0).contains(&p) {
-        return Err("Probabilité entre 0 et 1 attendue".into());
-    }
-    if p == 0. || p == 1. {
-        return Ok(if upper == (p == 0.) { end } else { 0. });
-    }
-    let (p, upper) = if p > 0.5 {
-        (1. - p, !upper)
-    } else {
-        (p, upper)
-    };
-    let (mut lo, mut hi) = (0, end.to_bits());
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        let y = f(f64::from_bits(mid), upper)?;
-        if y.is_nan() {
-            return Err("Quantile non défini".into());
-        }
-        if (y < p) != upper {
-            lo = mid
-        } else {
-            hi = mid
-        }
-    }
-    Ok(f64::from_bits(hi))
 }
 fn erfc_inv(p: f64) -> Result<f64> {
     if !(0.0..=2.0).contains(&p) {
@@ -99,6 +78,9 @@ fn gamma_pdf(x: f64, a: f64, b: f64) -> f64 {
     ((a - 1.) * z.ln() - z - libm::lgamma(a) - b.ln()).exp()
 }
 pub(super) fn evaluate(name: &str, x: f64, a: f64, b: f64, upper: bool) -> Result<f64> {
+    if super::distributions::arity(name).is_some() {
+        return super::distributions::evaluate(name, x, a, b, upper);
+    }
     if x.is_nan() || a.is_nan() || b.is_nan() {
         return Ok(f64::NAN);
     }

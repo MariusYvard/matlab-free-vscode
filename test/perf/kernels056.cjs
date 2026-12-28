@@ -174,7 +174,7 @@ async function main() {
         Object.assign(results,{reverse, flags:process.execArgv})
         if(critical)results.freeBefore=os.freemem()
         for (const [name, setup, code, force] of schedule) {
-            if(critical&&!['shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
+            if(critical&&!['shape-32x32x32','shape-256x256x256','shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(phase&&name!==target)continue
             const digest = sha(), times = [[], []]
             const beforeLoad=critical&&resources()

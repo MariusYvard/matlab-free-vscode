@@ -163,3 +163,37 @@ fn rotating_rows_and_unrelated_generations_never_share_stale_values() {
         }
     }
 }
+
+#[test]
+fn large_dense_generations_recycle_through_last_u16_offset() {
+    for n in [192, 256] {
+        let mut s = Session::default();
+        s.run(&format!(
+            "A=reshape(sin(1:{}),{n},{n}); B=reshape(cos(1:{}),{n},{n}); C=A*B;",
+            n * n,
+            n * n
+        ))
+        .unwrap();
+        let pointers = |s: &Session| ["A", "B", "C"].map(|id| matrix(s, id).data.as_ptr());
+        let mut generations = vec![pointers(&s)];
+        for i in 1..=4 {
+            s.run(&format!("A(end)={i}; C=A*B;")).unwrap();
+            let current = pointers(&s);
+            if i >= 2 {
+                assert_eq!(current, generations[i - 2]);
+            }
+            generations.push(current);
+        }
+        check_product(&s);
+        for i in 1..=3 {
+            s.run(&format!("A(1)={i}; B(end)=-{i}; C=A*B;")).unwrap();
+        }
+        assert_eq!(bytes_retired(&s.cache), 3 * n * n * size_of::<Z>());
+        check_product(&s);
+        s.run("saved=C;").unwrap();
+        assert!(s.run("A(end)=0; C=A*B; assert(false);").is_err());
+        s.run("A(2)=7; C=A*B; A(2)=8; C=A*B;").unwrap();
+        check_product(&s);
+        assert!(!same(&matrix(&s, "C"), &matrix(&s, "saved")));
+    }
+}

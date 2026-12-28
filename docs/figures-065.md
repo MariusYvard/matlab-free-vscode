@@ -20,9 +20,19 @@ Dans la vue d’un modèle, survoler un bloc ou utiliser Tab pour lire ses param
 
 ## Réaffichage et invalidation
 
-Le [visualiseur](../extension/src/viewer.ts) ne garde que la scène courante. Sur les galeries exclusivement composées de surfaces ou de maillages dont les données ne dépassent pas 2 Mio, il isole les tableaux numériques d’une éventuelle mutation du tampon de présentation. Il vérifie le balisage produit, les dimensions et chaque coordonnée XY. Lorsque seules les hauteurs changent à présentation égale, il conserve les éléments DOM et les tableaux de projection, recalcule la plage et la normalisation Z, puis reconstruit les faces et leur ordre de profondeur. Si les valeurs sont inchangées et la caméra au repos, la révision est acceptée sans nouveau tracé.
+La première 0.65 de travail, révision `e9d2894`, remplaçait toute la galerie au moindre changement de X ou Y. Cette décision supprimait les canevas, les contrôles et les observateurs de taille, y compris ceux des figures restées identiques. Une modification de Z avec de nouvelles limites affichées pouvait aussi provoquer ce remplacement. Les résultats des deux séries initiales restent disponibles dans la [section historique](#historique-des-paquets-e9d2894).
 
-Après navigation, la nouvelle commande masque la sonde, rétablit la caméra et annule une rotation en attente si nécessaire. Modifier un réglage, activer une liaison ou épingler une mesure invalide la scène. Un changement de grille, de titre, d’échelle affichée ou de structure rétablit la construction complète. Hors de cette voie rapide, la trame originale reste décodée normalement. L’intégration ne nécessite ni copie de code propriétaire ni nouvelle dépendance.
+La correction sépare la [mise à jour des coordonnées](../extension/src/SurfaceFrame.ts) de la [gestion des vues](../extension/src/viewer.ts). Le chemin rapide concerne une galerie composée exclusivement de surfaces ou de maillages rectangulaires, avec un tampon de données de 2 Mio au maximum. Chaque axe est conservé dans un tableau indépendant pour qu’une modification du tampon d’entrée entre deux messages ne change pas la scène publiée.
+
+| Changement | Traitement |
+|---|---|
+| Même forme, mêmes données, caméra au repos | Comparaison exacte des échantillons, signes des zéros compris. Aucun nouveau tracé. |
+| X ou Y modifié, même nombre de lignes et colonnes | Nouvelle plage et renormalisation de tout axe modifié, même si un seul sommet change. Les faces gardent leurs quatre indices et leur couleur. Le moteur reprojette tous les points de la surface concernée et trie les faces selon leur nouvelle profondeur. |
+| Z modifié | Même mise à jour des coordonnées, puis calcul des couleurs à partir des quatre hauteurs. La légende de couleur et les limites des axes suivent les nouvelles valeurs. |
+| Rotation, déplacement ou zoom avant réexécution | Retour au cadrage initial, suppression de la sonde transitoire et annulation de tout tracé en attente. L’ordre de profondeur reste valable lors d’un zoom ou d’une translation sans rotation ni changement de coordonnées. |
+| Changement de dimensions, de titre, de légende d’axe, de disposition ou de type de vue | Reconstruction complète. Modifier un réglage, activer une liaison ou épingler une mesure invalide également la scène réutilisable. |
+
+L’affichage met à jour les champs des angles quand ils changent. Deux faces consécutives de même couleur évitent une réaffectation du style Canvas, tout en conservant leurs tracés et leur ordre. Le rendu ne remplace aucun échantillon par une approximation. Le changement de coordonnées d’un maillage de forme stable et la reconstruction après un changement de dimensions sont deux scénarios distincts.
 
 ## Contrôles reproductibles
 
@@ -31,12 +41,15 @@ Dans le dossier `extension`, utiliser Playwright et Chromium installés séparé
 ```sh
 node test/demo065.cjs destination
 node test/inspection065.cjs destination
+node test/surface-refresh065.cjs wasm065 destination/refresh.json
 node test/surfaces065.cjs destination wasm064 win064 wasm065 win065
 ```
 
 Le [générateur](../extension/test/demo065.cjs) produit quatre pages hors ligne à partir des réponses du moteur. La page Coupes active les sondes, les caméras liées et les deux profils pour montrer la comparaison dès l’ouverture. Dans l’extension, ces commandes restent optionnelles. L’oscilloscope compare deux simulations préenregistrées de `feedback.mdl`. Les démos de figures et de Scope ne recalculent aucun script dans le navigateur.
 
 Le [parcours automatisé](../extension/test/inspection065.cjs) vérifie les palettes Canvas et leur retour à l’image initiale, les deux caméras, la coupe, le changement de direction, le CSV, la différence de 0,4, la navigation clavier et le panneau de 390 pixels. Il injecte aussi des trames synthétiques pour contrôler une grille incompatible, un tampon modifié en place, le retour après rotation déjà peinte ou encore en attente, l’invalidation sur modification de réglage et les indices d’une matrice rectangulaire. La démo des coupes active des réglages dès réception. Un premier essai d’invalidation dans cette page a donc déclenché une reconstruction. Le test des trames isolées utilise désormais la page de figures sans activation automatique.
+
+Le [contrôle de fidélité](../extension/test/surface-refresh065.cjs) réutilise le même tampon mutable sur des grilles 2 × 9, 7 × 4 et 33 × 41. Il vérifie une surface et un maillage après rotation et zoom, notamment avec extrema nouveaux, axes constants, coordonnées déformées et sommets superposés. Pour chaque changement, une seconde réception après épinglage force une reconstruction complète. Les quatre composantes de chaque pixel et les libellés de limites doivent correspondre exactement. Les changements de titre et de dimensions doivent remplacer les canevas. Ce test contrôle l’image en mémoire dans Chromium. Il ne mesure pas le délai d’affichage.
 
 ## Choix de conception
 
@@ -48,11 +61,11 @@ Le [banc de surfaces](../extension/test/surfaces065.cjs) décode les mêmes scri
 
 Chaque série comprend 36 observations brutes. Les tableaux retiennent les 31 dernières comme en 0.64. Les mesures de la première réception et du premier geste ont une seule observation par passage, d’où les seules médianes et pointes sur trois passages. Le premier geste intervient après les réaffichages. Le banc compare une et deux surfaces et contrôle la rotation de chaque image et l’accord des angles. Les délais « 1 RAF » et « 2 RAF » s’arrêtent au premier et au deuxième rappel de rafraîchissement. Ces rappels ne datent pas la présentation physique de l’image. Pour une rotation, le temps synchrone ne comprend que la remise de la commande, le tracé est différé.
 
-Le premier candidat local réutilisait une surface seulement avant toute interaction. Les trois comparaisons du 28 décembre 2026 à 09 h 40 sur Intel Core Ultra 7 258V ont isolé un défaut. En une vue après simple survol, le P95 synchrone augmentait de 21,7 % en portable et de 20,1 % en Windows natif. Le déplacement du pointeur supprimait le droit de réutiliser la scène sans changer les données. Le survol figure donc toujours dans le banc final, avec un cas distinct de reconstruction forcée par changement de X. Les premières mesures ont utilisé les moteurs 0.64 dans les deux bras pour isoler le visualiseur. Le taux d’activité moyen sur chaque passage variait de 73 à 89 % et la mémoire libre de départ de 1,9 à 3,7 Gio. Les données intermédiaires sont conservées séparément.
+Le premier candidat local réutilisait une surface seulement avant toute interaction. Les trois comparaisons du 28 décembre 2026 à 09 h 40 sur Intel Core Ultra 7 258V ont isolé un défaut. En une vue après simple survol, le P95 synchrone augmentait de 21,7 % en portable et de 20,1 % en Windows natif. Le déplacement du pointeur supprimait le droit de réutiliser la scène sans changer les données. Le survol figure donc toujours dans le banc final, avec un cas distinct de changement de X. Celui-ci forçait la reconstruction dans les premiers paquets. Les premières mesures ont utilisé les moteurs 0.64 dans les deux bras pour isoler le visualiseur. Le taux d’activité moyen sur chaque passage variait de 73 à 89 % et la mémoire libre de départ de 1,9 à 3,7 Gio. Les données intermédiaires sont conservées séparément.
 
-## Qualification sur les paquets e9d2894
+## Historique des paquets e9d2894
 
-Les données de calcul des quatre pages ont été régénérées depuis le VSIX portable de [la révision e9d2894](https://github.com/MariusYvard/matlab-free-vscode/commit/e9d28943fb3b4edfd79db3b451d3c04f699541fe). L’égalité des pages contrôlées avant le dernier correctif et des pages finales a été vérifiée octet par octet en neutralisant uniquement le nonce de sécurité aléatoire du document. La vérification inclut les données, le style et le code des vues. Les captures portent sur ces mêmes vues en Chromium headless 160.0.8195.19 à 1 440 × 900. Le parcours des deux coupes confirme ΔZ = 0,4 au point (21, 21). Les deux exports contrôlés sont la colonne centrale de 41 sommets et une matrice de deux lignes sur trois colonnes. Un contrôle supplémentaire des trois palettes en WebGL 2 logiciel SwiftShader donne trois empreintes d’image distinctes et reproduit exactement l’empreinte initiale au retour à Océan. Aucune conclusion sur un GPU matériel à partir de cette vérification.
+Les données de calcul des quatre pages ont été régénérées depuis le VSIX portable de [la révision e9d2894](https://github.com/MariusYvard/matlab-free-vscode/commit/e9d28943fb3b4edfd79db3b451d3c04f699541fe). L’égalité des pages contrôlées avant cette révision et de celles de cette révision a été vérifiée octet par octet en neutralisant uniquement le nonce de sécurité aléatoire du document. La vérification inclut les données, le style et le code des vues. Les captures portent sur ces mêmes vues en Chromium headless 160.0.8195.19 à 1 440 × 900. Le parcours des deux coupes confirme ΔZ = 0,4 au point (21, 21). Les deux exports contrôlés sont la colonne centrale de 41 sommets et une matrice de deux lignes sur trois colonnes. Un contrôle supplémentaire des trois palettes en WebGL 2 logiciel SwiftShader donne trois empreintes d’image distinctes et reproduit exactement l’empreinte initiale au retour à Océan. Aucune conclusion sur un GPU matériel à partir de cette vérification.
 
 Dans l’arbre d’accessibilité Chromium, les boutons, listes, cases, commutateurs et curseurs examinés possèdent un nom accessible. Les 161 occurrences se répartissent en 70 sur les figures 3D, 27 sur les mesures 2D, 17 sur le Scope et 47 sur les coupes. Le périmètre a changé depuis les 109 observations de la 0.64. Ces occurrences peuvent répéter une même commande. NVDA n’a pas été trouvé à son emplacement usuel et aucune restitution vocale n’a été vérifiée.
 
@@ -78,7 +91,7 @@ Le second groupe a démarré à 14 h 37. Les douze empreintes de lots (moteur, w
 | Nouvelle grille XY | 1 | 7,65 → 8,35 | +11,4 % | 7,45 → 7,90 | +9,4 % |
 | Nouvelle grille XY | 2 | 11,65 → 12,60 | +8,2 % | 12,15 → 12,50 | +0,8 % |
 
-Les durées sont les médianes des centiles par version, 0.64 puis 0.65. Les pourcentages sont les médianes des variations relatives calculées par paire. La différence de deux médianes ne reproduit donc pas nécessairement le pourcentage.
+Les durées sont les médianes des centiles par version, 0.64 puis 0.65 sur la révision e9d2894. Les pourcentages sont les médianes des variations relatives calculées par paire. La différence de deux médianes ne reproduit donc pas nécessairement le pourcentage.
 
 **Résultat pour la création de surface.** Le coût de réception en série de la même trame, scénario répété en 0.64, baisse avec les deux moteurs. Les changements de Z sur une grille stable bénéficient aussi du travail évité. La première réception en vue simple donne des médianes synchrones de 60,9 → 48,1 ms en portable et 56,1 → 55,7 ms en natif sur cette seconde série. Avec trois premières réceptions par version et par moteur, on ne peut pas garantir un gain de démarrage. Changer les X ou les Y exige une reconstruction qui reste plus coûteuse dans les deux séries. L’optimisation de réception ne couvre donc pas tous les modes de création.
 

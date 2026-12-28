@@ -348,6 +348,7 @@ fn integrate(
                     Op::Relay { .. }
                         | Op::Slew { .. }
                         | Op::Machine(_)
+                        | Op::Detector(_)
                         | Op::Limited(_)
                         | Op::Filter(_)
                         | Op::Transport { .. }

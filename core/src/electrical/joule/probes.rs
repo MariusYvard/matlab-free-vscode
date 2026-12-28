@@ -1,6 +1,7 @@
 //! Resolve Simscape ports by their declared component IDs, then eliminate
 //! ideal series sensors while retaining their orientation and observation.
 use super::*;
+mod signals;
 type Pins = BTreeMap<String, usize>;
 
 pub(super) fn instrument(kind: &str) -> bool {
@@ -10,6 +11,10 @@ pub(super) fn instrument(kind: &str) -> bool {
             | "Voltage Sensor"
             | "Current Sensor"
             | "Heat Flow Rate Sensor"
+            | "PS Gain"
+            | "PS Abs"
+            | "PS Bias"
+            | "PS Saturation"
             | "PS-Simulink Converter"
             | "Scope"
             | "Outport"
@@ -135,6 +140,7 @@ struct Probe {
     port: usize,
     order: usize,
     quantity: Quantity,
+    stages: Vec<signals::Stage>,
     unit: String,
     divisor: f64,
     offset: f64,
@@ -240,7 +246,7 @@ impl Probes {
         let mut channels = Vec::new();
         let mut terminals = 0;
         let mut config = None;
-        let mut converters = BTreeMap::new();
+        let mut converters = signals::Lines::default();
         let mut sinks = BTreeMap::new();
         let mut orders = BTreeSet::new();
         for b in raw {
@@ -252,13 +258,14 @@ impl Probes {
                     }
                     terminals += 1;
                 }
-                "PS-Simulink Converter" => {
+                typ @ ("PS-Simulink Converter"
+                | "PS Gain"
+                | "PS Abs"
+                | "PS Bias"
+                | "PS Saturation") => {
                     let signal = pin(pins, id, "lconn:1")?;
-                    converters
-                        .entry(signal)
-                        .or_insert_with(Vec::new)
-                        .push((id, b));
-                    terminals += 1;
+                    converters.add(signal, id, b);
+                    terminals += if typ == "PS-Simulink Converter" { 1 } else { 2 };
                 }
                 "Scope" | "Outport" => {
                     let out = b["type"] == "Outport";
@@ -305,17 +312,16 @@ impl Probes {
             }
             let id = b["id"].as_str().ok_or("Identifiant de sonde absent")?;
             let signal = pin(pins, id, "rconn:1")?;
-            let receivers = converters
-                .remove(&signal)
-                .ok_or("Convertisseur de mesure absent")?;
-            // Physical signals can fan out to converters with independent
-            // units. Each net must still have exactly one sensor driving it.
-            if pins.values().filter(|&&net| net == signal).count() != receivers.len() + 1 {
-                return Err("Connexion de mesure physique ambiguë".into());
-            }
+            let si = match typ.as_str() {
+                "Current Sensor" => "A",
+                "Voltage Sensor" => "V",
+                "Temperature Sensor" => "K",
+                _ => "W",
+            };
+            let receivers = converters.take(signal, si, pins, &sys["bindings"])?;
             let absolute = typ == "Temperature Sensor" && absolute_sensor(b)?;
             terminals += if absolute { 2 } else { 3 };
-            for (converter, c) in receivers {
+            for (converter, c, stages) in receivers {
                 let p = &c["params"];
                 let unit = p["Unit"].as_str().unwrap_or("inherit");
                 if typ != "Temperature Sensor" && p["AffineConversion"] == "on" {
@@ -390,6 +396,7 @@ impl Probes {
                         port,
                         order,
                         quantity,
+                        stages: stages.clone(),
                         unit: unit.to_owned(),
                         divisor,
                         offset,
@@ -424,7 +431,9 @@ impl Probes {
                 Quantity::Current(i, sign) => sign * sample.currents[i],
                 Quantity::Voltage(a, b) => sample.potential[a] - sample.potential[b],
                 Quantity::Heat(branch, sign) => sign * flux[branch],
-            } / channel.divisor
+            };
+            let value = channel.stages.iter().try_fold(value, |x, op| op.apply(x))?
+                / channel.divisor
                 + channel.offset;
             if !value.is_finite() {
                 return Err("Mesure électrothermique non finie".into());

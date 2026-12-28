@@ -44,6 +44,7 @@ mod frames;
 pub(crate) use frames::FrameCache;
 mod rk4;
 pub(crate) use rk4::advance;
+mod events;
 mod filter;
 mod lookup;
 mod machine;
@@ -98,6 +99,7 @@ enum Op {
         previous: Option<(f64, f64)>,
     },
     Machine(machine::Machine),
+    Detector(events::Detector),
     Formula(Formula),
     Signal(operators::Signal),
     Vector(Vec<f64>),
@@ -154,7 +156,8 @@ impl Block {
             | Op::Formula(_)
             | Op::Limited(_)
             | Op::Filter(_)
-            | Op::Machine(_) => true,
+            | Op::Machine(_)
+            | Op::Detector(_) => true,
             Op::Delay(q) => q.is_empty(),
             _ => false,
         }
@@ -266,6 +269,17 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             && b["params"]["SourceBlock"] == "SignalEditorBlockLib/Signal Editor"
         {
             keys.insert(format!("Signal:{}", b["name"].as_str().unwrap_or_default()));
+        }
+        if let Some(raw) = b["params"]["coefs"].as_str() {
+            if crate::script::valid_name(raw.trim()) && raw.trim() != "pi" {
+                keys.insert(format!("Coeffs:{}", raw.trim()));
+            } else {
+                for term in terms(raw) {
+                    if let Ok((_, names)) = crate::kernel::parameter(term, None) {
+                        keys.extend(names);
+                    }
+                }
+            }
         }
         if b["type"] == "FromWorkspace" {
             keys.insert(format!("Signal:{}", signal_name(b)));
@@ -394,6 +408,14 @@ pub(crate) fn parameters(blocks: &[Value]) -> Vec<String> {
             "DCVoltage",
             "DCCurrent",
             "Threshold",
+            "gain",
+            "offset",
+            "bias",
+            "lowlimit",
+            "uplimit",
+            "upper_limit",
+            "lower_limit",
+            "vinit",
             "const",
             "Minimum",
             "Maximum",
@@ -785,6 +807,33 @@ impl Network {
                     .into(),
             );
         }
+        // Inherit rates from a directly connected sampled producer. For a
+        // scalar expression with no explicit clock, use the base tick.
+        for &i in &order {
+            if matches!(&blocks[i].op,Op::Detector(d) if d.stride==0) {
+                let src = blocks[i].inputs[0];
+                let stride = match &blocks[src].op {
+                    Op::SampledSource(_, k, _)
+                    | Op::DigitalClock(k, _)
+                    | Op::Dynamic { stride: k, .. } => (*k).max(1),
+                    Op::Filter(f) => f.stride,
+                    Op::Detector(d) => d.stride,
+                    Op::Step(..) => {
+                        let time = raw[src]["params"]["SampleTime"].as_str().unwrap_or("-1");
+                        let dt = if time.trim().starts_with('[') {
+                            vector(time)?[0]
+                        } else {
+                            scalar(time, &sys["bindings"])?
+                        };
+                        (dt / step).round().max(1.) as usize
+                    }
+                    _ => 1,
+                };
+                if let Op::Detector(d) = &mut blocks[i].op {
+                    d.stride = stride.max(1);
+                }
+            }
+        }
         let independent = if conditional.is_none() {
             independent_linear(&blocks, &order)
         } else {
@@ -925,6 +974,7 @@ impl Network {
                     }
                 }
                 Op::Machine(m) => m.output(v[inputs[0]], tick),
+                Op::Detector(d) => d.output(v[inputs[0]], tick, restarting),
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
                 Op::Filter(f) => f.output(inputs, v, x, tick, restarting),
@@ -1068,6 +1118,7 @@ impl Network {
                 Op::Slew { previous, .. } => *previous = Some((t, self.values[i])),
                 Op::Pwm(pwm) => pwm.commit(tick, self.values[b.inputs[0]], self.values[i]),
                 Op::Machine(m) => m.latch(self.values[b.inputs[0]], tick),
+                Op::Detector(d) => d.commit(self.values[b.inputs[0]], self.values[i], tick),
                 Op::Limited(pi) if tick.is_multiple_of(pi.stride) => {
                     pi.update(&b.inputs, &self.values, x, self.values[i])
                 }

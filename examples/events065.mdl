@@ -1,0 +1,564 @@
+Model {
+  Name "Sampled events"
+  System {
+    Block {
+      BlockType Sum
+      Name "Wave"
+      SID "1"
+      Position [300, 600, 470, 655]
+      Inputs "16"
+      IconShape "rectangular"
+    }
+    Block {
+      BlockType Step
+      Name "Level1"
+      SID "2"
+      Position [50, 95, 220, 150]
+      Time "0.5"
+      Before "-2"
+      After "-1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level2"
+      SID "3"
+      Position [50, 190, 220, 245]
+      Time "1.0"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level3"
+      SID "4"
+      Position [50, 285, 220, 340]
+      Time "1.5"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level4"
+      SID "5"
+      Position [50, 380, 220, 435]
+      Time "2.0"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level5"
+      SID "6"
+      Position [50, 475, 220, 530]
+      Time "2.5"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level6"
+      SID "7"
+      Position [50, 570, 220, 625]
+      Time "3.0"
+      Before "0"
+      After "-2"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level7"
+      SID "8"
+      Position [50, 665, 220, 720]
+      Time "3.5"
+      Before "0"
+      After "-1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level8"
+      SID "9"
+      Position [50, 760, 220, 815]
+      Time "4.0"
+      Before "0"
+      After "-2"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level9"
+      SID "10"
+      Position [50, 855, 220, 910]
+      Time "4.5"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level10"
+      SID "11"
+      Position [50, 950, 220, 1005]
+      Time "5.0"
+      Before "0"
+      After "2"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level11"
+      SID "12"
+      Position [50, 1045, 220, 1100]
+      Time "5.5"
+      Before "0"
+      After "-4"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level12"
+      SID "13"
+      Position [50, 1140, 220, 1195]
+      Time "6.0"
+      Before "0"
+      After "3"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level13"
+      SID "14"
+      Position [50, 1235, 220, 1290]
+      Time "6.5"
+      Before "0"
+      After "2"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level14"
+      SID "15"
+      Position [50, 1330, 220, 1385]
+      Time "7.0"
+      Before "0"
+      After "-3"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level15"
+      SID "16"
+      Position [50, 1425, 220, 1480]
+      Time "7.5"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Level16"
+      SID "17"
+      Position [50, 1520, 220, 1575]
+      Time "8.0"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Upper"
+      SID "18"
+      Position [460, 901, 630, 956]
+      Time "4"
+      Before "2"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Constant
+      Name "Lower"
+      SID "19"
+      Position [460, 980, 630, 1035]
+      Value "-1"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Change"
+      SID "20"
+      Position [700, 95, 870, 150]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Change"
+      vinit "-2"
+    }
+    Block {
+      BlockType Outport
+      Name "Y1"
+      SID "21"
+      Position [970, 95, 1140, 150]
+      Port "1"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Increase"
+      SID "22"
+      Position [700, 190, 870, 245]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Increase"
+      vinit "-3"
+    }
+    Block {
+      BlockType Outport
+      Name "Y2"
+      SID "23"
+      Position [970, 190, 1140, 245]
+      Port "2"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Decrease"
+      SID "24"
+      Position [700, 285, 870, 340]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Decrease"
+      vinit "0"
+    }
+    Block {
+      BlockType Outport
+      Name "Y3"
+      SID "25"
+      Position [970, 285, 1140, 340]
+      Port "3"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Rise Positive"
+      SID "26"
+      Position [700, 380, 870, 435]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Rise Positive"
+      vinit "0"
+    }
+    Block {
+      BlockType Outport
+      Name "Y4"
+      SID "27"
+      Position [970, 380, 1140, 435]
+      Port "4"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Rise Nonnegative"
+      SID "28"
+      Position [700, 475, 870, 530]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Rise Nonnegative"
+      vinit "0"
+    }
+    Block {
+      BlockType Outport
+      Name "Y5"
+      SID "29"
+      Position [970, 475, 1140, 530]
+      Port "5"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Fall Negative"
+      SID "30"
+      Position [700, 570, 870, 625]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Fall Negative"
+      vinit "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Y6"
+      SID "31"
+      Position [970, 570, 1140, 625]
+      Port "6"
+    }
+    Block {
+      BlockType Reference
+      Name "Detect Fall Nonpositive"
+      SID "32"
+      Position [700, 665, 870, 720]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Fall Nonpositive"
+      vinit "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Y7"
+      SID "33"
+      Position [970, 665, 1140, 720]
+      Port "7"
+    }
+    Block {
+      BlockType Reference
+      Name "Compare To Zero"
+      SID "34"
+      Position [700, 760, 870, 815]
+      SourceBlock "simulink/Logic and Bit Operations/Compare To Zero"
+      relop ">="
+    }
+    Block {
+      BlockType Outport
+      Name "Y8"
+      SID "35"
+      Position [970, 760, 1140, 815]
+      Port "8"
+    }
+    Block {
+      BlockType Reference
+      Name "Interval Test"
+      SID "36"
+      Position [700, 855, 870, 910]
+      SourceBlock "simulink/Logic and Bit Operations/Interval Test"
+      lowlimit "-1"
+      uplimit "1"
+      IntervalClosedLeft "off"
+    }
+    Block {
+      BlockType Outport
+      Name "Y9"
+      SID "37"
+      Position [970, 855, 1140, 910]
+      Port "9"
+    }
+    Block {
+      BlockType Reference
+      Name "Interval Test Dynamic"
+      SID "38"
+      Position [700, 950, 870, 1005]
+      SourceBlock "simulink/Logic and Bit Operations/Interval Test Dynamic"
+      IntervalClosedRight "off"
+    }
+    Block {
+      BlockType Outport
+      Name "Y10"
+      SID "39"
+      Position [970, 950, 1140, 1005]
+      Port "10"
+    }
+    Block {
+      BlockType Reference
+      Name "Wrap To Zero"
+      SID "40"
+      Position [700, 1045, 870, 1100]
+      SourceBlock "simulink/Discontinuities/Wrap To Zero"
+      Threshold "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Y11"
+      SID "41"
+      Position [970, 1045, 1140, 1100]
+      Port "11"
+    }
+    Block {
+      BlockType Reference
+      Name "Coulomb & Viscous Friction"
+      SID "42"
+      Position [700, 1140, 870, 1195]
+      SourceBlock "simulink/Discontinuities/Coulomb & Viscous Friction"
+      offset "0.5"
+      gain "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Y12"
+      SID "43"
+      Position [970, 1140, 1140, 1195]
+      Port "12"
+    }
+    Block {
+      BlockType Reference
+      Name "Polynomial"
+      SID "44"
+      Position [700, 1235, 870, 1290]
+      SourceBlock "simulink/Math Operations/Polynomial"
+      coefs "[2 -1 0 4]"
+    }
+    Block {
+      BlockType Outport
+      Name "Y13"
+      SID "45"
+      Position [970, 1235, 1140, 1290]
+      Port "13"
+    }
+    Line {
+      Src "2#out:1"
+      Dst "1#in:1"
+    }
+    Line {
+      Src "3#out:1"
+      Dst "1#in:2"
+    }
+    Line {
+      Src "4#out:1"
+      Dst "1#in:3"
+    }
+    Line {
+      Src "5#out:1"
+      Dst "1#in:4"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "1#in:5"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "1#in:6"
+    }
+    Line {
+      Src "8#out:1"
+      Dst "1#in:7"
+    }
+    Line {
+      Src "9#out:1"
+      Dst "1#in:8"
+    }
+    Line {
+      Src "10#out:1"
+      Dst "1#in:9"
+    }
+    Line {
+      Src "11#out:1"
+      Dst "1#in:10"
+    }
+    Line {
+      Src "12#out:1"
+      Dst "1#in:11"
+    }
+    Line {
+      Src "13#out:1"
+      Dst "1#in:12"
+    }
+    Line {
+      Src "14#out:1"
+      Dst "1#in:13"
+    }
+    Line {
+      Src "15#out:1"
+      Dst "1#in:14"
+    }
+    Line {
+      Src "16#out:1"
+      Dst "1#in:15"
+    }
+    Line {
+      Src "17#out:1"
+      Dst "1#in:16"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "20#in:1"
+    }
+    Line {
+      Src "20#out:1"
+      Dst "21#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "22#in:1"
+    }
+    Line {
+      Src "22#out:1"
+      Dst "23#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "24#in:1"
+    }
+    Line {
+      Src "24#out:1"
+      Dst "25#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "26#in:1"
+    }
+    Line {
+      Src "26#out:1"
+      Dst "27#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "28#in:1"
+    }
+    Line {
+      Src "28#out:1"
+      Dst "29#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "30#in:1"
+    }
+    Line {
+      Src "30#out:1"
+      Dst "31#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "32#in:1"
+    }
+    Line {
+      Src "32#out:1"
+      Dst "33#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "34#in:1"
+    }
+    Line {
+      Src "34#out:1"
+      Dst "35#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "36#in:1"
+    }
+    Line {
+      Src "36#out:1"
+      Dst "37#in:1"
+    }
+    Line {
+      Src "18#out:1"
+      Dst "38#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "38#in:2"
+    }
+    Line {
+      Src "19#out:1"
+      Dst "38#in:3"
+    }
+    Line {
+      Src "38#out:1"
+      Dst "39#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "40#in:1"
+    }
+    Line {
+      Src "40#out:1"
+      Dst "41#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "42#in:1"
+    }
+    Line {
+      Src "42#out:1"
+      Dst "43#in:1"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "44#in:1"
+    }
+    Line {
+      Src "44#out:1"
+      Dst "45#in:1"
+    }
+  }
+}
