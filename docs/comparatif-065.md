@@ -23,3 +23,8 @@ Les sources publiques orientent la conception. Aucun nouveau code tiers n’est 
 | Simulation et formats | [Simulink](https://www.mathworks.com/help/simulink/), [Simscape](https://www.mathworks.com/help/simscape/), [SLX2MDL](https://github.com/mdstepha/SLX2MDL) MIT, [SUNDIALS](https://github.com/LLNL/sundials) BSD-3-Clause, [matio](https://github.com/tbeu/matio) BSD-2-Clause | Conserver le lecteur local et la résolution topologique. Un moteur DAE externe demanderait de qualifier compilation, ABI et WASM |
 | Figures et diagrammes | [Plotly.js](https://github.com/plotly/plotly.js), [Cytoscape.js](https://github.com/cytoscape/cytoscape.js), MIT | Conserver les trames binaires et la scène locale. Pas de ressources distantes dans les démonstrations |
 | WASM | [V8](https://v8.dev/blog/liftoff), [Wasmtime](https://github.com/bytecodealliance/wasmtime) Apache-2.0 | Tester les niveaux de compilation du moteur intégré à Node. Un autre runtime ne reproduirait pas les conditions de l’hôte VS Code |
+
+
+### Correctifs de la 0.65
+
+La révision 2 exécute [48 fonctions supplémentaires](toolbox-065.md) dans le moteur autonome et compare un [scénario de 13 blocs](blocs-065.md) au SLX créé par Simulink. Les extensions qui pilotent MATLAB restent dépendantes de la version et des produits effectivement installés pour ce scénario. La portée du moteur Rust sur un projet utilisant une toolbox complète reste à vérifier fonction par fonction. Les comparaisons de latence de la [qualification](performances-065.md) portent sur MATLAB Free et sur les calculs MATLAB de référence. Elles ne mesurent pas les autres extensions.

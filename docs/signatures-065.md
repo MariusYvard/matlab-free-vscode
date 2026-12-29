@@ -1,8 +1,8 @@
-# Référence numérique 0.65 · 288 noms et 405 observations
+# Référence numérique 0.65 · 336 noms et 477 observations
 
-Ces 405 observations renvoient à 392 lignes de script. Un appel peut produire plusieurs sorties, une mesure dérivée peut renseigner plusieurs opérations. Une observation ne représente donc pas une signature distincte. La comparaison porte sur les scripts passés dans [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52264549546) et rejoués dans les paquets [de cette révision](https://github.com/MariusYvard/matlab-free-vscode/commit/e9d28943fb3b4edfd79db3b451d3c04f699541fe) sous Windows x64. La dernière colonne correspond à la sélection automatique du VSIX natif.
+Ces 477 observations renvoient à 464 lignes de script. Un appel peut produire plusieurs sorties, une mesure dérivée peut renseigner plusieurs opérations. Une observation ne représente donc pas une signature distincte. La comparaison porte sur les scripts passés dans [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630) et rejoués dans les paquets [de cette révision](https://github.com/MariusYvard/matlab-free-vscode/commit/20e59d5fe348d8187284cf8b7295ac58b69d1384) sous Windows x64. La dernière colonne correspond à la sélection automatique du VSIX natif.
 
-La forme et la classe sont celles du fichier de référence MATLAB. Les nombres indiquent le maximum de l’écart absolu sur les valeurs finies, en module pour les complexes. Pour les anciennes séries, les tolérances absolue et relative sont de 2 × 10⁻¹¹. Pour les séries 065, comparaison de la classe déclarée, des dimensions et de la nature réelle ou complexe, contrôle des positions non finies, tolérance relative 2 × 10⁻¹¹ en double ou 2 × 10⁻⁶ en single et absolue 3 × 10⁻¹², ramenée à zéro pour la petite queue normale r30 de library065. Les [diagonales](../test/parity/diagonals065.py) sont également vérifiées à l’identique. Les mesures dérivées des objets ne vérifient pas leur représentation interne.
+La forme et la classe sont celles du fichier de référence MATLAB. Les nombres indiquent le maximum de l’écart absolu sur les valeurs finies, en module pour les complexes. Pour les anciennes séries, les tolérances absolue et relative sont de 2 × 10⁻¹¹. Pour les séries 065, comparaison de la classe déclarée, des dimensions et de la nature réelle ou complexe, contrôle des positions non finies, tolérance relative 2 × 10⁻¹¹ en double ou 2 × 10⁻⁶ en single et absolue 3 × 10⁻¹², ramenée à zéro pour la petite queue normale r30 de library065 et la queue de Poisson r32 de toolbox065. Les [diagonales](../test/parity/diagonals065.py) sont également vérifiées à l’identique. Les mesures dérivées des objets ne vérifient pas leur représentation interne.
 
 [Inventaire global](couverture-065.md) · [Calcul](calcul-065.md) · [Domaines numériques](numerique-065.md) · [Limites](compatibilite.md)
 
@@ -73,6 +73,11 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [betainv](https://www.mathworks.com/help/stats/betainv.html) | [`betainv([0.001 0.5 0.999],2,3)`](../test/parity/library065_cases.m#L49) | 1 × 3 double | 1.6653e-16 | 1.6653e-16 | 1.6653e-16 |
 | [betaln](https://www.mathworks.com/help/matlab/ref/betaln.html) | [`betaln([0.5 1 5 100],[2 3 6 80])`](../test/parity/library063_cases.m#L25) | 1 × 4 double | 1.7764e-15 | 1.7764e-15 | 1.7764e-15 |
 | [betapdf](https://www.mathworks.com/help/stats/betapdf.html) | [`betapdf([0.1 0.5 0.9],2,3)`](../test/parity/library065_cases.m#L47) | 1 × 3 double | 0 | 0 | 0 |
+| [binocdf](https://www.mathworks.com/help/stats/binocdf.html) | [`binocdf([0 1 4 9],12,0.3,'upper')`](../test/parity/toolbox065_cases.m#L2) | 1 × 4 double | 7.2164e-16 | 7.2164e-16 | 7.2164e-16 |
+| [binocdf](https://www.mathworks.com/help/stats/binocdf.html) | [`binocdf(2,[8 12 16],0.2)`](../test/parity/toolbox065_cases.m#L31) | 1 × 3 double | 1.6653e-15 | 2.2204e-16 | 1.6653e-15 |
+| [binoinv](https://www.mathworks.com/help/stats/binoinv.html) | [`binoinv([0.025 0.37 0.95],12,0.3)`](../test/parity/toolbox065_cases.m#L3) | 1 × 3 double | 0 | 0 | 0 |
+| [binopdf](https://www.mathworks.com/help/stats/binopdf.html) | [`binopdf([0 1 4 9],12,0.3)`](../test/parity/toolbox065_cases.m#L1) | 1 × 4 double | 1.1657e-15 | 1.0825e-15 | 1.1657e-15 |
+| [binopdf](https://www.mathworks.com/help/stats/binopdf.html) | [`binopdf([0 1 2 3],3,1)`](../test/parity/toolbox065_cases.m#L39) | 1 × 4 double | 0 | 0 | 0 |
 | [blackman](https://www.mathworks.com/help/signal/ref/blackman.html) | [`blackman(7)`](../test/parity/index062_cases.m#L198) | 7 × 1 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
 | [blackmanharris](https://www.mathworks.com/help/signal/ref/blackmanharris.html) | [`blackmanharris(7)`](../test/parity/index062_cases.m#L199) | 7 × 1 double | 0 | 0 | 0 |
 | [bohmanwin](https://www.mathworks.com/help/signal/ref/bohmanwin.html) | [`bohmanwin(7)`](../test/parity/index062_cases.m#L203) | 7 × 1 double | 2.2204e-16 | 2.2204e-16 | 2.2204e-16 |
@@ -85,6 +90,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [cat](https://www.mathworks.com/help/matlab/ref/double.cat.html) | [`cat(1,[1 2;3 4],[5 6])`](../test/parity/index062_cases.m#L227) | 3 × 2 double | 0 | 0 | 0 |
 | [cat](https://www.mathworks.com/help/matlab/ref/double.cat.html) | [`cat(2,reshape(1:8,2,2,2),reshape(9:16,2,2,2))`](../test/parity/index062_cases.m#L228) | 2 × 4 × 2 double | 0 | 0 | 0 |
 | [cat](https://www.mathworks.com/help/matlab/ref/double.cat.html) | [`cat(4,reshape(1:8,2,2,2),reshape(9:16,2,2,2))`](../test/parity/index062_cases.m#L229) | 2 × 2 × 2 × 2 double | 0 | 0 | 0 |
+| [cconv](https://www.mathworks.com/help/signal/ref/cconv.html) | [`cconv([1 2 3 4],[1 -1 2],3)`](../test/parity/toolbox065_cases.m#L66) | 1 × 3 double | 2.2204e-15 | 2.2204e-15 | 2.2204e-15 |
+| [cconv](https://www.mathworks.com/help/signal/ref/cconv.html) | [`cconv([1;2;3],[1;2])`](../test/parity/toolbox065_cases.m#L67) | 4 × 1 double | 0 | 0 | 0 |
 | [ceil](https://www.mathworks.com/help/matlab/ref/double.ceil.html) | [`ceil([-2.8 0 0.3 1.7])`](../test/parity/index062_cases.m#L11) | 1 × 4 double | 0 | 0 | 0 |
 | [centroid](https://www.mathworks.com/help/matlab/ref/polyshape.centroid.html) | [`centroid(P) · r11`](../test/parity/library063_cases.m#L12) | 1 × 1 double | 5.5511e-17 | 5.5511e-17 | 5.5511e-17 |
 | [centroid](https://www.mathworks.com/help/matlab/ref/polyshape.centroid.html) | [`centroid(P) · r12`](../test/parity/library063_cases.m#L12) | 1 × 1 double | 5.5511e-17 | 5.5511e-17 | 5.5511e-17 |
@@ -92,6 +99,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [centroid](https://www.mathworks.com/help/matlab/ref/polyshape.centroid.html) | [`centroid(R) · r19`](../test/parity/library063_cases.m#L19) | 1 × 1 double | 0 | 0 | 0 |
 | [centroid](https://www.mathworks.com/help/matlab/ref/polyshape.centroid.html) | [`centroid(P) · r23`](../test/parity/library064_cases.m#L24) | 1 × 1 double | 4.4409e-16 | 4.4409e-16 | 4.4409e-16 |
 | [centroid](https://www.mathworks.com/help/matlab/ref/polyshape.centroid.html) | [`centroid(P) · r24`](../test/parity/library064_cases.m#L24) | 1 × 1 double | 2.2204e-16 | 2.2204e-16 | 2.2204e-16 |
+| [chebwin](https://www.mathworks.com/help/signal/ref/chebwin.html) | [`chebwin(9,65)`](../test/parity/toolbox065_cases.m#L68) | 9 × 1 double | 3.8164e-16 | 1.6653e-16 | 3.8164e-16 |
+| [chebwin](https://www.mathworks.com/help/signal/ref/chebwin.html) | [`chebwin(12,80)`](../test/parity/toolbox065_cases.m#L69) | 12 × 1 double | 6.8175e-16 | 4.7184e-16 | 6.8175e-16 |
 | [chi2cdf](https://www.mathworks.com/help/stats/chi2cdf.html) | [`chi2cdf([0.25 1 4],3,'upper')`](../test/parity/library065_cases.m#L39) | 1 × 3 double | 2.7756e-16 | 2.7756e-16 | 2.7756e-16 |
 | [chi2inv](https://www.mathworks.com/help/stats/chi2inv.html) | [`chi2inv([0.001 0.5 0.999],3)`](../test/parity/library065_cases.m#L40) | 1 × 3 double | 3.5527e-15 | 3.5527e-15 | 3.5527e-15 |
 | [chi2pdf](https://www.mathworks.com/help/stats/chi2pdf.html) | [`chi2pdf([0.25 1 4],3)`](../test/parity/library065_cases.m#L38) | 1 × 3 double | 2.7756e-17 | 2.7756e-17 | 2.7756e-17 |
@@ -139,6 +148,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [det](https://www.mathworks.com/help/matlab/ref/det.html) | [`det([4 1;1 3])`](../test/parity/index062_cases.m#L146) | 1 × 1 double | 0 | 0 | 0 |
 | [diag](https://www.mathworks.com/help/matlab/ref/diag.html) | [`diag([4 1;1 3])`](../test/parity/index062_cases.m#L136) | 2 × 1 double | 0 | 0 | 0 |
 | [diff](https://www.mathworks.com/help/matlab/ref/double.diff.html) | [`diff([1 4 2 7 9])`](../test/parity/index062_cases.m#L168) | 1 × 4 double | 0 | 0 | 0 |
+| [diric](https://www.mathworks.com/help/signal/ref/diric.html) | [`diric([0 0.2 1 2*pi 4*pi],4)`](../test/parity/toolbox065_cases.m#L63) | 1 × 5 double | 0 | 0 | 0 |
 | [double](https://www.mathworks.com/help/matlab/ref/double.html) | [`double([0 1 2])`](../test/parity/index062_cases.m#L128) | 1 × 3 double | 0 | 0 | 0 |
 | [double](https://www.mathworks.com/help/matlab/ref/double.html) | [`double(single(1/7))`](../test/parity/library065_cases.m#L5) | 1 × 1 double | 0 | 0 | 0 |
 | [downsample](https://www.mathworks.com/help/signal/ref/downsample.html) | [`downsample(samples062,4,1)`](../test/parity/calcul062_cases.m#L26) | 3 × 2 double complexe | 0 | 0 | 0 |
@@ -146,6 +156,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [ellipke](https://www.mathworks.com/help/matlab/ref/ellipke.html) | [`ellipke(0.5)`](../test/parity/library063_cases.m#L6) | 1 × 1 double | 0 | 0 | 0 |
 | [ellipke](https://www.mathworks.com/help/matlab/ref/ellipke.html) | [`ellipke([0 0.25 0.75 0.999]) · r30`](../test/parity/library063_cases.m#L30) | 1 × 4 double | 0 | 0 | 0 |
 | [ellipke](https://www.mathworks.com/help/matlab/ref/ellipke.html) | [`ellipke([0 0.25 0.75 0.999]) · r31`](../test/parity/library063_cases.m#L30) | 1 × 4 double | 0 | 0 | 0 |
+| [enbw](https://www.mathworks.com/help/signal/ref/enbw.html) | [`enbw([0 0.5 1 0.5 0])`](../test/parity/toolbox065_cases.m#L61) | 1 × 1 double | 4.4409e-16 | 4.4409e-16 | 4.4409e-16 |
+| [enbw](https://www.mathworks.com/help/signal/ref/enbw.html) | [`enbw([0 0.5 1 0.5 0],8000)`](../test/parity/toolbox065_cases.m#L62) | 1 × 1 double | 9.0949e-13 | 9.0949e-13 | 9.0949e-13 |
 | [eq](https://www.mathworks.com/help/matlab/ref/double.eq.html) | [`eq([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L84) | 1 × 3 logical | 0 | 0 | 0 |
 | [erf](https://www.mathworks.com/help/matlab/ref/erf.html) | [`erf([-5 0 0.25 1 10])`](../test/parity/library063_cases.m#L22) | 1 × 5 double | 0 | 0 | 0 |
 | [erfc](https://www.mathworks.com/help/matlab/ref/erfc.html) | [`erfc([-5 0 0.25 1 10])`](../test/parity/library063_cases.m#L23) | 1 × 5 double | 0 | 0 | 0 |
@@ -155,6 +167,10 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [erfcx](https://www.mathworks.com/help/matlab/ref/erfcx.html) | [`erfcx([-2 0 1 7 28 100])`](../test/parity/library063_cases.m#L24) | 1 × 6 double | 5.5511e-17 | 0 | 5.5511e-17 |
 | [erfinv](https://www.mathworks.com/help/matlab/ref/erfinv.html) | [`erfinv([-0.95 -0.001 0 0.5 0.9])`](../test/parity/library065_cases.m#L26) | 1 × 5 double | 0 | 0 | 0 |
 | [erfinv](https://www.mathworks.com/help/matlab/ref/erfinv.html) | [`erfinv([])`](../test/parity/library065_cases.m#L51) | 0 × 0 double | 0 | 0 | 0 |
+| [evcdf](https://www.mathworks.com/help/stats/evcdf.html) | [`evcdf([0.1 0.5 2 4],1,2,'upper')`](../test/parity/toolbox065_cases.m#L26) | 1 × 4 double | 0 | 1.7347e-18 | 0 |
+| [evcdf](https://www.mathworks.com/help/stats/evcdf.html) | [`evcdf([-1 0 1])`](../test/parity/toolbox065_cases.m#L38) | 1 × 3 double | 0 | 5.5511e-17 | 0 |
+| [evinv](https://www.mathworks.com/help/stats/evinv.html) | [`evinv([0.025 0.37 0.95],1,2)`](../test/parity/toolbox065_cases.m#L27) | 1 × 3 double | 1.7764e-15 | 1.7764e-15 | 1.7764e-15 |
+| [evpdf](https://www.mathworks.com/help/stats/evpdf.html) | [`evpdf([0.1 0.5 2 4],1,2)`](../test/parity/toolbox065_cases.m#L25) | 1 × 4 double | 0 | 2.7756e-17 | 0 |
 | [exp](https://www.mathworks.com/help/matlab/ref/double.exp.html) | [`exp([-0.8 -0.1 0 0.125 0.75])`](../test/parity/index062_cases.m#L29) | 1 × 5 double | 0 | 0 | 0 |
 | [expcdf](https://www.mathworks.com/help/stats/expcdf.html) | [`expcdf([0.25 1 4],2,'upper')`](../test/parity/library065_cases.m#L36) | 1 × 3 double | 0 | 0 | 0 |
 | [expinv](https://www.mathworks.com/help/stats/expinv.html) | [`expinv([0.001 0.5 0.999],2)`](../test/parity/library065_cases.m#L37) | 1 × 3 double | 1.7347e-18 | 1.7347e-18 | 1.7347e-18 |
@@ -164,6 +180,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [eye](https://www.mathworks.com/help/matlab/ref/eye.html) | [`eye(3)`](../test/parity/index062_cases.m#L131) | 3 × 3 double | 0 | 0 | 0 |
 | [factorial](https://www.mathworks.com/help/matlab/ref/factorial.html) | [`factorial([0 1 4 9 15])`](../test/parity/index062_cases.m#L13) | 1 × 5 double | 0 | 0 | 0 |
 | [false](https://www.mathworks.com/help/matlab/ref/false.html) | [`false(3)`](../test/parity/index062_cases.m#L130) | 3 × 3 logical | 0 | 0 | 0 |
+| [fcdf](https://www.mathworks.com/help/stats/fcdf.html) | [`fcdf([0.1 0.5 2 4],3,8,'upper')`](../test/parity/toolbox065_cases.m#L29) | 1 × 4 double | 2.7756e-16 | 2.7756e-16 | 2.7756e-16 |
+| [fcdf](https://www.mathworks.com/help/stats/fcdf.html) | [`fcdf([0.01 0.1 1 10],5,7)`](../test/parity/toolbox065_cases.m#L37) | 1 × 4 double | 2.2204e-16 | 1.1102e-16 | 2.2204e-16 |
 | [fft](https://www.mathworks.com/help/matlab/ref/fft.html) | [`fft([1 4 2 7 9])`](../test/parity/index062_cases.m#L174) | 1 × 5 double complexe | 9.9301e-16 | 8.8818e-16 | 8.8818e-16 |
 | [fft2](https://www.mathworks.com/help/matlab/ref/fft2.html) | [`fft2([1 2;3 4])`](../test/parity/index062_cases.m#L179) | 2 × 2 double | 0 | 0 | 0 |
 | [fftfilt](https://www.mathworks.com/help/signal/ref/fftfilt.html) | [`fftfilt(h062,samples062,8)`](../test/parity/calcul062_cases.m#L32) | 11 × 2 double complexe | 7.7557e-15 | 7.4443e-15 | 7.4443e-15 |
@@ -172,6 +190,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [fftn](https://www.mathworks.com/help/matlab/ref/fftn.html) | [`fftn([1 2;3 4])`](../test/parity/index062_cases.m#L180) | 2 × 2 double | 0 | 0 | 0 |
 | [fftshift](https://www.mathworks.com/help/matlab/ref/fftshift.html) | [`fftshift([1 4 2 7 9])`](../test/parity/index062_cases.m#L172) | 1 × 5 double | 0 | 0 | 0 |
 | [find](https://www.mathworks.com/help/matlab/ref/find.html) | [`find([1 0 2 3])`](../test/parity/index062_cases.m#L217) | 1 × 3 double | 0 | 0 | 0 |
+| [finv](https://www.mathworks.com/help/stats/finv.html) | [`finv([0.025 0.37 0.95],3,8)`](../test/parity/toolbox065_cases.m#L30) | 1 × 3 double | 8.8818e-16 | 8.8818e-16 | 8.8818e-16 |
 | [fix](https://www.mathworks.com/help/matlab/ref/double.fix.html) | [`fix([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L1) | 1 × 4 double complexe | 0 | 0 | 0 |
 | [fix](https://www.mathworks.com/help/matlab/ref/double.fix.html) | [`fix([1.2 -1.3])`](../test/parity/index062_cases.m#L196) | 1 × 2 double | 0 | 0 | 0 |
 | [flattopwin](https://www.mathworks.com/help/signal/ref/flattopwin.html) | [`flattopwin(7)`](../test/parity/index062_cases.m#L200) | 7 × 1 double | 5.5511e-16 | 5.5511e-16 | 5.5511e-16 |
@@ -179,6 +198,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [fliplr](https://www.mathworks.com/help/matlab/ref/fliplr.html) | [`fliplr([4 1;1 3])`](../test/parity/index062_cases.m#L142) | 2 × 2 double | 0 | 0 | 0 |
 | [flipud](https://www.mathworks.com/help/matlab/ref/flipud.html) | [`flipud([4 1;1 3])`](../test/parity/index062_cases.m#L143) | 2 × 2 double | 0 | 0 | 0 |
 | [floor](https://www.mathworks.com/help/matlab/ref/double.floor.html) | [`floor([-2.8 0 0.3 1.7])`](../test/parity/index062_cases.m#L10) | 1 × 4 double | 0 | 0 | 0 |
+| [fpdf](https://www.mathworks.com/help/stats/fpdf.html) | [`fpdf([0.1 0.5 2 4],3,8)`](../test/parity/toolbox065_cases.m#L28) | 1 × 4 double | 5.5511e-16 | 5.5511e-16 | 5.5511e-16 |
 | [full](https://www.mathworks.com/help/matlab/ref/full.html) | [`full(A)`](../test/parity/diagonals065_cases.m#L4) | 6 × 4 double | 0 | 0 | 0 |
 | [full](https://www.mathworks.com/help/matlab/ref/full.html) | [`full(D)`](../test/parity/diagonals065_cases.m#L5) | 4 × 6 double | 0 | 0 | 0 |
 | [full](https://www.mathworks.com/help/matlab/ref/full.html) | [`full(spdiags(2,0,D))`](../test/parity/diagonals065_cases.m#L8) | 4 × 6 double | 0 | 0 | 0 |
@@ -202,7 +222,14 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [gammaincinv](https://www.mathworks.com/help/matlab/ref/gammaincinv.html) | [`gammaincinv([1e-12 0.1 0.9],0.5,'upper')`](../test/parity/library065_cases.m#L25) | 1 × 3 double | 3.5527e-15 | 3.5527e-15 | 3.5527e-15 |
 | [gammaln](https://www.mathworks.com/help/matlab/ref/gammaln.html) | [`gammaln(1)`](../test/parity/library063_cases.m#L1) | 1 × 1 double | 0 | 0 | 0 |
 | [gampdf](https://www.mathworks.com/help/stats/gampdf.html) | [`gampdf([0.25 1 4],3,2)`](../test/parity/library065_cases.m#L44) | 1 × 3 double | 6.9389e-18 | 6.9389e-18 | 6.9389e-18 |
+| [gauspuls](https://www.mathworks.com/help/signal/ref/gauspuls.html) | [`gauspuls([-0.001 0 0.0005 0.001],1000,0.5,-6)`](../test/parity/toolbox065_cases.m#L64) | 1 × 4 double | 1.1102e-16 | 1.1102e-16 | 1.1102e-16 |
+| [gauspuls](https://www.mathworks.com/help/signal/ref/gauspuls.html) | [`gauspuls('cutoff',1200,0.7,-6,-50)`](../test/parity/toolbox065_cases.m#L65) | 1 × 1 double | 0 | 0 | 0 |
 | [ge](https://www.mathworks.com/help/matlab/ref/double.ge.html) | [`ge([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L87) | 1 × 3 logical | 0 | 0 | 0 |
+| [geocdf](https://www.mathworks.com/help/stats/geocdf.html) | [`geocdf([0 1 4 9],0.3,'upper')`](../test/parity/toolbox065_cases.m#L11) | 1 × 4 double | 2.7756e-16 | 2.2204e-16 | 2.7756e-16 |
+| [geoinv](https://www.mathworks.com/help/stats/geoinv.html) | [`geoinv([0.025 0.37 0.95],0.3)`](../test/parity/toolbox065_cases.m#L12) | 1 × 3 double | 0 | 0 | 0 |
+| [geomean](https://www.mathworks.com/help/stats/geomean.html) | [`geomean([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L45) | 1 × 1 double | 0 | 0 | 0 |
+| [geopdf](https://www.mathworks.com/help/stats/geopdf.html) | [`geopdf([0 1 4 9],0.3)`](../test/parity/toolbox065_cases.m#L10) | 1 × 4 double | 5.5511e-17 | 2.7756e-17 | 5.5511e-17 |
+| [geopdf](https://www.mathworks.com/help/stats/geopdf.html) | [`geopdf([0 1 2],0.5)`](../test/parity/toolbox065_cases.m#L34) | 1 × 3 double | 2.7756e-17 | 2.7756e-17 | 2.7756e-17 |
 | [goertzel](https://www.mathworks.com/help/signal/ref/goertzel.html) | [`goertzel(samples062)`](../test/parity/calcul062_cases.m#L35) | 11 × 2 double complexe | 9.1445e-14 | 8.2434e-14 | 8.2434e-14 |
 | [goertzel](https://www.mathworks.com/help/signal/ref/goertzel.html) | [`goertzel(samples062,[1 4.25 8 10.1])`](../test/parity/calcul062_cases.m#L36) | 4 × 2 double complexe | 4.4551e-14 | 4.4551e-14 | 4.4551e-14 |
 | [goertzel](https://www.mathworks.com/help/signal/ref/goertzel.html) | [`goertzel(x062,[1.3 2],2)`](../test/parity/calcul062_cases.m#L37) | 2 × 2 × 2 double complexe | 4.4409e-15 | 4.4409e-15 | 4.4409e-15 |
@@ -210,6 +237,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [gt](https://www.mathworks.com/help/matlab/ref/double.gt.html) | [`gt([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L88) | 1 × 3 logical | 0 | 0 | 0 |
 | [hamming](https://www.mathworks.com/help/signal/ref/hamming.html) | [`hamming(7)`](../test/parity/index062_cases.m#L206) | 7 × 1 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
 | [hann](https://www.mathworks.com/help/signal/ref/hann.html) | [`hann(7)`](../test/parity/index062_cases.m#L207) | 7 × 1 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
+| [harmmean](https://www.mathworks.com/help/stats/harmmean.html) | [`harmmean([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L46) | 1 × 1 double | 0 | 0 | 0 |
 | [hilb](https://www.mathworks.com/help/matlab/ref/hilb.html) | [`hilb(4)`](../test/parity/library063_cases.m#L28) | 4 × 4 double | 0 | 0 | 0 |
 | [horzcat](https://www.mathworks.com/help/matlab/ref/double.horzcat.html) | [`horzcat([1;2],[3;4])`](../test/parity/index062_cases.m#L231) | 2 × 2 double | 0 | 0 | 0 |
 | [hypot](https://www.mathworks.com/help/matlab/ref/hypot.html) | [`hypot([2 3 5],[1 7 3])`](../test/parity/index062_cases.m#L96) | 1 × 3 double | 0 | 0 | 0 |
@@ -222,6 +250,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [imag](https://www.mathworks.com/help/matlab/ref/imag.html) | [`imag([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L8) | 1 × 4 double | 0 | 0 | 0 |
 | [interpft](https://www.mathworks.com/help/matlab/ref/interpft.html) | [`interpft([1 2 3 4],8)`](../test/parity/index062_cases.m#L184) | 1 × 8 double | 0 | 2.2204e-16 | 2.2204e-16 |
 | [inv](https://www.mathworks.com/help/matlab/ref/inv.html) | [`inv([4 1;1 3])`](../test/parity/index062_cases.m#L145) | 2 × 2 double | 0 | 0 | 0 |
+| [iqr](https://www.mathworks.com/help/matlab/ref/iqr.html) | [`iqr([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L44) | 1 × 1 double | 0 | 0 | 0 |
 | [iscell](https://www.mathworks.com/help/matlab/ref/iscell.html) | [`iscell([0 1 2])`](../test/parity/index062_cases.m#L106) | 1 × 1 logical | 0 | 0 | 0 |
 | [ischar](https://www.mathworks.com/help/matlab/ref/ischar.html) | [`ischar([0 1 2])`](../test/parity/index062_cases.m#L108) | 1 × 1 logical | 0 | 0 | 0 |
 | [iscolumn](https://www.mathworks.com/help/matlab/ref/double.iscolumn.html) | [`iscolumn([0 1 2])`](../test/parity/index062_cases.m#L118) | 1 × 1 logical | 0 | 0 | 0 |
@@ -249,6 +278,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [istriu](https://www.mathworks.com/help/matlab/ref/istriu.html) | [`istriu([4 1;1 3])`](../test/parity/index062_cases.m#L153) | 1 × 1 logical | 0 | 0 | 0 |
 | [isvector](https://www.mathworks.com/help/matlab/ref/double.isvector.html) | [`isvector([0 1 2])`](../test/parity/index062_cases.m#L115) | 1 × 1 logical | 0 | 0 | 0 |
 | [kaiser](https://www.mathworks.com/help/signal/ref/kaiser.html) | [`kaiser(9,3)`](../test/parity/index062_cases.m#L210) | 9 × 1 double | 7.7716e-16 | 7.7716e-16 | 7.7716e-16 |
+| [kurtosis](https://www.mathworks.com/help/stats/kurtosis.html) | [`kurtosis([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L50) | 1 × 1 double | 4.4409e-16 | 4.4409e-16 | 4.4409e-16 |
+| [kurtosis](https://www.mathworks.com/help/stats/kurtosis.html) | [`kurtosis([1 2 3 6 11],0)`](../test/parity/toolbox065_cases.m#L51) | 1 × 1 double | 2.2204e-15 | 2.2204e-15 | 2.2204e-15 |
 | [ldivide](https://www.mathworks.com/help/matlab/ref/double.ldivide.html) | [`ldivide([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L83) | 1 × 3 double | 0 | 0 | 0 |
 | [le](https://www.mathworks.com/help/matlab/ref/double.le.html) | [`le([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L86) | 1 × 3 logical | 0 | 0 | 0 |
 | [length](https://www.mathworks.com/help/matlab/ref/double.length.html) | [`length([0 1 2])`](../test/parity/index062_cases.m#L120) | 1 × 1 double | 0 | 0 | 0 |
@@ -265,6 +296,9 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [lognpdf](https://www.mathworks.com/help/stats/lognpdf.html) | [`lognpdf([0.25 1 4],1,2)`](../test/parity/library065_cases.m#L32) | 1 × 3 double | 0 | 0 | 0 |
 | [logspace](https://www.mathworks.com/help/matlab/ref/logspace.html) | [`logspace(1,3,7)`](../test/parity/index062_cases.m#L135) | 1 × 7 double | 0 | 3.5527e-15 | 3.5527e-15 |
 | [lt](https://www.mathworks.com/help/matlab/ref/double.lt.html) | [`lt([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L89) | 1 × 3 logical | 0 | 0 | 0 |
+| [mad](https://www.mathworks.com/help/stats/mad.html) | [`mad([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L42) | 1 × 1 double | 0 | 0 | 0 |
+| [mad](https://www.mathworks.com/help/stats/mad.html) | [`mad([1 2 3 6 11],1)`](../test/parity/toolbox065_cases.m#L43) | 1 × 1 double | 0 | 0 | 0 |
+| [mad](https://www.mathworks.com/help/stats/mad.html) | [`mad([1 2 3;4 7 11],1,'all')`](../test/parity/toolbox065_cases.m#L55) | 1 × 1 double | 0 | 0 | 0 |
 | [mag2db](https://www.mathworks.com/help/signal/ref/mag2db.html) | [`mag2db([1 2 3 4])`](../test/parity/index062_cases.m#L214) | 1 × 4 double | 0 | 0 | 0 |
 | [max](https://www.mathworks.com/help/matlab/ref/double.max.html) | [`max([1 4 2 7 9])`](../test/parity/index062_cases.m#L154) | 1 × 1 double | 0 | 0 | 0 |
 | [mean](https://www.mathworks.com/help/matlab/ref/double.mean.html) | [`mean([1 4 2 7 9])`](../test/parity/index062_cases.m#L158) | 1 × 1 double | 0 | 0 | 0 |
@@ -276,12 +310,17 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [mod](https://www.mathworks.com/help/matlab/ref/double.mod.html) | [`mod([-11 11 -3 3],[4 -4 -2 2])`](../test/parity/index062_cases.m#L14) | 1 × 4 double | 0 | 0 | 0 |
 | [mod](https://www.mathworks.com/help/matlab/ref/double.mod.html) | [`mod([-3 0 3],0)`](../test/parity/index062_cases.m#L16) | 1 × 3 double | 0 | 0 | 0 |
 | [mod](https://www.mathworks.com/help/matlab/ref/double.mod.html) | [`mod([0.3 0.5 0.7],0.1)`](../test/parity/index062_cases.m#L17) | 1 × 3 double | 0 | 0 | 0 |
+| [moment](https://www.mathworks.com/help/stats/moment.html) | [`moment([1 2 3 6 11],4)`](../test/parity/toolbox065_cases.m#L47) | 1 × 1 double | 5.6843e-14 | 0 | 5.6843e-14 |
+| [moment](https://www.mathworks.com/help/stats/moment.html) | [`moment(reshape(1:24,2,3,4),2,3)`](../test/parity/toolbox065_cases.m#L54) | 2 × 3 double | 0 | 0 | 0 |
 | [movmax](https://www.mathworks.com/help/matlab/ref/movmax.html) | [`movmax([3 7 1 9 2],3)`](../test/parity/index062_cases.m#L189) | 1 × 5 double | 0 | 0 | 0 |
 | [movmean](https://www.mathworks.com/help/matlab/ref/movmean.html) | [`movmean([3 7 1 9 2],3)`](../test/parity/index062_cases.m#L186) | 1 × 5 double | 0 | 0 | 0 |
 | [movmin](https://www.mathworks.com/help/matlab/ref/movmin.html) | [`movmin([3 7 1 9 2],3)`](../test/parity/index062_cases.m#L188) | 1 × 5 double | 0 | 0 | 0 |
 | [movsum](https://www.mathworks.com/help/matlab/ref/movsum.html) | [`movsum([3 7 1 9 2],3)`](../test/parity/index062_cases.m#L187) | 1 × 5 double | 0 | 0 | 0 |
 | [mpower](https://www.mathworks.com/help/matlab/ref/mpower.html) | [`mpower([1 2;3 4],3)`](../test/parity/index062_cases.m#L95) | 2 × 2 double | 0 | 0 | 0 |
 | [mtimes](https://www.mathworks.com/help/matlab/ref/double.mtimes.html) | [`mtimes([1 2;3 4],[0 1;2 3])`](../test/parity/index062_cases.m#L94) | 2 × 2 double | 0 | 0 | 0 |
+| [nbincdf](https://www.mathworks.com/help/stats/nbincdf.html) | [`nbincdf([0 1 4 9],2.5,0.4,'upper')`](../test/parity/toolbox065_cases.m#L8) | 1 × 4 double | 1.249e-16 | 1.249e-16 | 1.249e-16 |
+| [nbininv](https://www.mathworks.com/help/stats/nbininv.html) | [`nbininv([0.025 0.37 0.95],2.5,0.4)`](../test/parity/toolbox065_cases.m#L9) | 1 × 3 double | 0 | 0 | 0 |
+| [nbinpdf](https://www.mathworks.com/help/stats/nbinpdf.html) | [`nbinpdf([0 1 4 9],2.5,0.4)`](../test/parity/toolbox065_cases.m#L7) | 1 × 4 double | 1.5266e-16 | 1.5266e-16 | 1.5266e-16 |
 | [ndims](https://www.mathworks.com/help/matlab/ref/double.ndims.html) | [`ndims([0 1 2])`](../test/parity/index062_cases.m#L119) | 1 × 1 double | 0 | 0 | 0 |
 | [ne](https://www.mathworks.com/help/matlab/ref/double.ne.html) | [`ne([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L85) | 1 × 3 logical | 0 | 0 | 0 |
 | [nextpow2](https://www.mathworks.com/help/matlab/ref/double.nextpow2.html) | [`nextpow2([1 2 3 4])`](../test/parity/index062_cases.m#L212) | 1 × 4 double | 0 | 0 | 0 |
@@ -316,12 +355,19 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [pascal](https://www.mathworks.com/help/matlab/ref/pascal.html) | [`pascal(4,2,'double')`](../test/parity/library065_cases.m#L2) | 4 × 4 double | 0 | 0 | 0 |
 | [pascal](https://www.mathworks.com/help/matlab/ref/pascal.html) | [`pascal(6,2,'single')`](../test/parity/library065_cases.m#L3) | 6 × 6 single | 0 | 0 | 0 |
 | [pascal](https://www.mathworks.com/help/matlab/ref/pascal.html) | [`pascal(0,2)`](../test/parity/library065_cases.m#L60) | 1 × 0 double | 0 | 0 | 0 |
+| [peak2peak](https://www.mathworks.com/help/signal/ref/peak2peak.html) | [`peak2peak([1 2 3;4 7 11],2)`](../test/parity/toolbox065_cases.m#L60) | 2 × 1 double | 0 | 0 | 0 |
+| [peak2rms](https://www.mathworks.com/help/signal/ref/peak2rms.html) | [`peak2rms([-3 1 2 7])`](../test/parity/toolbox065_cases.m#L59) | 1 × 1 double | 0 | 0 | 0 |
 | [perimeter](https://www.mathworks.com/help/matlab/ref/polyshape.perimeter.html) | [`perimeter(P)`](../test/parity/library063_cases.m#L9) | 1 × 1 double | 0 | 0 | 0 |
 | [perimeter](https://www.mathworks.com/help/matlab/ref/polyshape.perimeter.html) | [`perimeter(P)`](../test/parity/library064_cases.m#L22) | 1 × 1 double | 0 | 0 | 0 |
 | [permute](https://www.mathworks.com/help/matlab/ref/double.permute.html) | [`permute(reshape(1:24,2,3,4),[3 1 2])`](../test/parity/index062_cases.m#L218) | 4 × 2 × 3 double | 0 | 0 | 0 |
 | [pinv](https://www.mathworks.com/help/matlab/ref/pinv.html) | [`pinv([4 1;1 3])`](../test/parity/index062_cases.m#L150) | 2 × 2 double | 1.1102e-16 | 1.1102e-16 | 1.1102e-16 |
 | [plus](https://www.mathworks.com/help/matlab/ref/double.plus.html) | [`plus([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L78) | 1 × 3 double | 0 | 0 | 0 |
 | [plus](https://www.mathworks.com/help/matlab/ref/double.plus.html) | [`plus([1;2],[1 2 3])`](../test/parity/index062_cases.m#L93) | 2 × 3 double | 0 | 0 | 0 |
+| [poisscdf](https://www.mathworks.com/help/stats/poisscdf.html) | [`poisscdf([0 1 4 9],3.5,'upper')`](../test/parity/toolbox065_cases.m#L5) | 1 × 4 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
+| [poisscdf](https://www.mathworks.com/help/stats/poisscdf.html) | [`poisscdf([25 30 35],3,'upper')`](../test/parity/toolbox065_cases.m#L32) | 1 × 3 double | 6.0151e-30 | 3.5006e-30 | 6.0151e-30 |
+| [poissinv](https://www.mathworks.com/help/stats/poissinv.html) | [`poissinv([0.025 0.37 0.95],3.5)`](../test/parity/toolbox065_cases.m#L6) | 1 × 3 double | 0 | 0 | 0 |
+| [poisspdf](https://www.mathworks.com/help/stats/poisspdf.html) | [`poisspdf([0 1 4 9],3.5)`](../test/parity/toolbox065_cases.m#L4) | 1 × 4 double | 5.5511e-17 | 5.5511e-17 | 5.5511e-17 |
+| [poisspdf](https://www.mathworks.com/help/stats/poisspdf.html) | [`poisspdf([0 1 2 3],1)`](../test/parity/toolbox065_cases.m#L40) | 1 × 4 double | 0 | 0 | 0 |
 | [polyder](https://www.mathworks.com/help/matlab/ref/polyder.html) | [`polyder([1 3 2])`](../test/parity/index062_cases.m#L191) | 1 × 2 double | 0 | 0 | 0 |
 | [polyint](https://www.mathworks.com/help/matlab/ref/polyint.html) | [`polyint([1 3 2])`](../test/parity/index062_cases.m#L192) | 1 × 4 double | 0 | 0 | 0 |
 | [polyshape](https://www.mathworks.com/help/matlab/ref/polyshape.html) | [`polyshape([0 1 0],[0 0 1]) → r07`](../test/parity/library063_cases.m#L7) | 1 × 1 double | 0 | 0 | 0 |
@@ -340,7 +386,13 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [psi](https://www.mathworks.com/help/matlab/ref/psi.html) | [`psi([])`](../test/parity/library064_cases.m#L31) | 0 × 0 double | 0 | 0 | 0 |
 | [psi](https://www.mathworks.com/help/matlab/ref/psi.html) | [`psi(1,single([0.25 1 4]))`](../test/parity/library065_cases.m#L8) | 1 × 3 single | 0 | 0 | 0 |
 | [rad2deg](https://www.mathworks.com/help/matlab/ref/rad2deg.html) | [`rad2deg([0 0.1 1 90])`](../test/parity/index062_cases.m#L77) | 1 × 4 double | 0 | 0 | 0 |
+| [range](https://www.mathworks.com/help/stats/range.html) | [`range([1 2 3;4 7 11])`](../test/parity/toolbox065_cases.m#L41) | 1 × 3 double | 0 | 0 | 0 |
+| [range](https://www.mathworks.com/help/stats/range.html) | [`range([1 2 3;4 7 11],2)`](../test/parity/toolbox065_cases.m#L56) | 2 × 1 double | 0 | 0 | 0 |
 | [rank](https://www.mathworks.com/help/matlab/ref/rank.html) | [`rank([4 1;1 3])`](../test/parity/index062_cases.m#L147) | 1 × 1 double | 0 | 0 | 0 |
+| [raylcdf](https://www.mathworks.com/help/stats/raylcdf.html) | [`raylcdf([0.1 0.5 2 4],2,'upper')`](../test/parity/toolbox065_cases.m#L23) | 1 × 4 double | 1.1102e-16 | 1.1102e-16 | 1.1102e-16 |
+| [raylinv](https://www.mathworks.com/help/stats/raylinv.html) | [`raylinv([0.025 0.37 0.95],2)`](../test/parity/toolbox065_cases.m#L24) | 1 × 3 double | 1.1102e-16 | 1.1102e-16 | 1.1102e-16 |
+| [raylinv](https://www.mathworks.com/help/stats/raylinv.html) | [`raylinv([0 0.5 1],1)`](../test/parity/toolbox065_cases.m#L36) | 1 × 3 double | 0 | 0 | 0 |
+| [raylpdf](https://www.mathworks.com/help/stats/raylpdf.html) | [`raylpdf([0.1 0.5 2 4],2)`](../test/parity/toolbox065_cases.m#L22) | 1 × 4 double | 5.5511e-17 | 5.5511e-17 | 5.5511e-17 |
 | [rdivide](https://www.mathworks.com/help/matlab/ref/double.rdivide.html) | [`rdivide([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L82) | 1 × 3 double | 0 | 0 | 0 |
 | [real](https://www.mathworks.com/help/matlab/ref/real.html) | [`real([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L7) | 1 × 4 double | 0 | 0 | 0 |
 | [real](https://www.mathworks.com/help/matlab/ref/real.html) | [`real(fft([3 2 1 4]))`](../test/parity/index062_cases.m#L226) | 1 × 4 double | 0 | 0 | 0 |
@@ -356,10 +408,15 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [rotate](https://www.mathworks.com/help/matlab/ref/polyshape.rotate.html) | [`rotate(Q,90,[2 -3]) → r18,r19 · r18`](../test/parity/library063_cases.m#L18) | 1 × 1 double | 0 | 0 | 0 |
 | [rotate](https://www.mathworks.com/help/matlab/ref/polyshape.rotate.html) | [`rotate(Q,90,[2 -3]) → r18,r19 · r19`](../test/parity/library063_cases.m#L18) | 1 × 1 double | 0 | 0 | 0 |
 | [round](https://www.mathworks.com/help/matlab/ref/double.round.html) | [`round([-2.8 0 0.3 1.7])`](../test/parity/index062_cases.m#L12) | 1 × 4 double | 0 | 0 | 0 |
+| [rssq](https://www.mathworks.com/help/signal/ref/rssq.html) | [`rssq([1+2i 2-3i 3+4i])`](../test/parity/toolbox065_cases.m#L57) | 1 × 1 double | 0 | 0 | 0 |
+| [rssq](https://www.mathworks.com/help/signal/ref/rssq.html) | [`rssq(reshape(1:24,2,3,4),2)`](../test/parity/toolbox065_cases.m#L58) | 2 × 1 × 4 double | 3.5527e-15 | 3.5527e-15 | 3.5527e-15 |
 | [sawtooth](https://www.mathworks.com/help/signal/ref/sawtooth.html) | [`sawtooth(4*t062,0.4)`](../test/parity/calcul062_cases.m#L46) | 1 × 17 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
 | [sec](https://www.mathworks.com/help/matlab/ref/double.sec.html) | [`sec([-0.5 0.25 1])`](../test/parity/index062_cases.m#L68) | 1 × 3 double | 0 | 0 | 0 |
 | [secd](https://www.mathworks.com/help/matlab/ref/double.secd.html) | [`secd([-60 -30 30 45 60])`](../test/parity/index062_cases.m#L71) | 1 × 5 double | 2.2204e-16 | 2.2204e-16 | 2.2204e-16 |
 | [sech](https://www.mathworks.com/help/matlab/ref/double.sech.html) | [`sech([-0.5 0.25 1])`](../test/parity/index062_cases.m#L63) | 1 × 3 double | 1.1102e-16 | 0 | 0 |
+| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt([1 3 8 3 2 1 4 1 3],2,5)`](../test/parity/toolbox065_cases.m#L70) | 1 × 9 double | 7.9936e-15 | 7.9936e-15 | 7.9936e-15 |
+| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt([1 3 8 3 2 1 4 1 3],2,5,[1 2 3 2 1])`](../test/parity/toolbox065_cases.m#L71) | 1 × 9 double | 4.4409e-15 | 4.4409e-15 | 4.4409e-15 |
+| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt(reshape(1:24,2,12),2,5,[],2)`](../test/parity/toolbox065_cases.m#L72) | 2 × 12 double | 2.8422e-14 | 2.8422e-14 | 2.8422e-14 |
 | [sign](https://www.mathworks.com/help/matlab/ref/double.sign.html) | [`sign([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L2) | 1 × 4 double complexe | 0 | 0 | 0 |
 | [sign](https://www.mathworks.com/help/matlab/ref/double.sign.html) | [`sign(reshape(1:12,2,2,3))`](../test/parity/index062_cases.m#L74) | 2 × 2 × 3 double | 0 | 0 | 0 |
 | [sin](https://www.mathworks.com/help/matlab/ref/double.sin.html) | [`sin([-0.8 -0.1 0 0.125 0.75])`](../test/parity/index062_cases.m#L39) | 1 × 5 double | 0 | 0 | 0 |
@@ -374,6 +431,8 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [sinpi](https://www.mathworks.com/help/matlab/ref/double.sinpi.html) | [`sinpi([-2 -1.5 -1 0 0.5 1 1.5 19.25])`](../test/parity/index062_cases.m#L52) | 1 × 8 double | 1.1102e-16 | 0 | 0 |
 | [sinpi](https://www.mathworks.com/help/matlab/ref/double.sinpi.html) | [`sinpi(reshape(1:12,2,2,3))`](../test/parity/index062_cases.m#L75) | 2 × 2 × 3 double | 0 | 0 | 0 |
 | [size](https://www.mathworks.com/help/matlab/ref/double.size.html) | [`size([0 1 2])`](../test/parity/index062_cases.m#L121) | 1 × 2 double | 0 | 0 | 0 |
+| [skewness](https://www.mathworks.com/help/stats/skewness.html) | [`skewness([1 2 3 6 11])`](../test/parity/toolbox065_cases.m#L48) | 1 × 1 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
+| [skewness](https://www.mathworks.com/help/stats/skewness.html) | [`skewness([1 2 3 6 11],0)`](../test/parity/toolbox065_cases.m#L49) | 1 × 1 double | 6.6613e-16 | 6.6613e-16 | 6.6613e-16 |
 | [sort](https://www.mathworks.com/help/matlab/ref/double.sort.html) | [`sort([1 4 2 7 9])`](../test/parity/index062_cases.m#L156) | 1 × 5 double | 0 | 0 | 0 |
 | [spdiags](https://www.mathworks.com/help/matlab/ref/spdiags.html) | [`spdiags(A) · r3`](../test/parity/diagonals065_cases.m#L6) | 4 × 3 double | 0 | 0 | 0 |
 | [spdiags](https://www.mathworks.com/help/matlab/ref/spdiags.html) | [`spdiags(A) · r4`](../test/parity/diagonals065_cases.m#L6) | 3 × 1 double | 0 | 0 | 0 |
@@ -401,6 +460,13 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [triu](https://www.mathworks.com/help/matlab/ref/triu.html) | [`triu([4 1;1 3])`](../test/parity/index062_cases.m#L138) | 2 × 2 double | 0 | 0 | 0 |
 | [true](https://www.mathworks.com/help/matlab/ref/true.html) | [`true(3)`](../test/parity/index062_cases.m#L129) | 3 × 3 logical | 0 | 0 | 0 |
 | [uminus](https://www.mathworks.com/help/matlab/ref/double.uminus.html) | [`uminus([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L4) | 1 × 4 double complexe | 0 | 0 | 0 |
+| [unidcdf](https://www.mathworks.com/help/stats/unidcdf.html) | [`unidcdf([0 1 4 9],8,'upper')`](../test/parity/toolbox065_cases.m#L14) | 1 × 4 double | 0 | 0 | 0 |
+| [unidinv](https://www.mathworks.com/help/stats/unidinv.html) | [`unidinv([0.025 0.37 0.95],8)`](../test/parity/toolbox065_cases.m#L15) | 1 × 3 double | 0 | 0 | 0 |
+| [unidpdf](https://www.mathworks.com/help/stats/unidpdf.html) | [`unidpdf([0 1 4 9],8)`](../test/parity/toolbox065_cases.m#L13) | 1 × 4 double | 0 | 0 | 0 |
+| [unifcdf](https://www.mathworks.com/help/stats/unifcdf.html) | [`unifcdf([0.1 0.5 2 4],-2,5,'upper')`](../test/parity/toolbox065_cases.m#L17) | 1 × 4 double | 0 | 0 | 0 |
+| [unifinv](https://www.mathworks.com/help/stats/unifinv.html) | [`unifinv([0.025 0.37 0.95],-2,5)`](../test/parity/toolbox065_cases.m#L18) | 1 × 3 double | 8.8818e-16 | 8.8818e-16 | 8.8818e-16 |
+| [unifpdf](https://www.mathworks.com/help/stats/unifpdf.html) | [`unifpdf([0.1 0.5 2 4],-2,5)`](../test/parity/toolbox065_cases.m#L16) | 1 × 4 double | 0 | 0 | 0 |
+| [unifpdf](https://www.mathworks.com/help/stats/unifpdf.html) | [`unifpdf(single([0.1 0.2 0.3]),single(0),single(1))`](../test/parity/toolbox065_cases.m#L35) | 1 × 3 single | 0 | 0 | 0 |
 | [upfirdn](https://www.mathworks.com/help/signal/ref/upfirdn.html) | [`upfirdn(samples062,h062,3,2)`](../test/parity/calcul062_cases.m#L29) | 18 × 2 double complexe | 0 | 0 | 0 |
 | [upfirdn](https://www.mathworks.com/help/signal/ref/upfirdn.html) | [`upfirdn(samples062(:,1),filters062,2,3)`](../test/parity/calcul062_cases.m#L30) | 8 × 2 double complexe | 0 | 0 | 0 |
 | [upfirdn](https://www.mathworks.com/help/signal/ref/upfirdn.html) | [`upfirdn(samples062,filters062)`](../test/parity/calcul062_cases.m#L31) | 13 × 2 double complexe | 0 | 0 | 0 |
@@ -410,6 +476,12 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [var](https://www.mathworks.com/help/matlab/ref/double.var.html) | [`var([1 4 2 7 9])`](../test/parity/index062_cases.m#L159) | 1 × 1 double | 0 | 0 | 0 |
 | [vecnorm](https://www.mathworks.com/help/matlab/ref/vecnorm.html) | [`vecnorm([3 2;4 1])`](../test/parity/index062_cases.m#L185) | 1 × 2 double | 0 | 0 | 0 |
 | [vertcat](https://www.mathworks.com/help/matlab/ref/double.vertcat.html) | [`vertcat([1 2],[3 4])`](../test/parity/index062_cases.m#L230) | 2 × 2 double | 0 | 0 | 0 |
+| [wblcdf](https://www.mathworks.com/help/stats/wblcdf.html) | [`wblcdf([0.1 0.5 2 4],2,1.5,'upper')`](../test/parity/toolbox065_cases.m#L20) | 1 × 4 double | 0 | 2.7756e-17 | 0 |
+| [wblcdf](https://www.mathworks.com/help/stats/wblcdf.html) | [`wblcdf([-2 0 1 Inf],3,2)`](../test/parity/toolbox065_cases.m#L33) | 1 × 4 double | 0 | 1.3878e-17 | 0 |
+| [wblinv](https://www.mathworks.com/help/stats/wblinv.html) | [`wblinv([0.025 0.37 0.95],2,1.5)`](../test/parity/toolbox065_cases.m#L21) | 1 × 3 double | 8.3267e-17 | 8.3267e-17 | 8.3267e-17 |
+| [wblpdf](https://www.mathworks.com/help/stats/wblpdf.html) | [`wblpdf([0.1 0.5 2 4],2,1.5)`](../test/parity/toolbox065_cases.m#L19) | 1 × 4 double | 2.7756e-17 | 2.7756e-17 | 2.7756e-17 |
 | [xcorr](https://www.mathworks.com/help/matlab/ref/xcorr.html) | [`xcorr([2 1 1],[1 2 1])`](../test/parity/index062_cases.m#L194) | 1 × 5 double | 0 | 0 | 0 |
 | [xor](https://www.mathworks.com/help/matlab/ref/double.xor.html) | [`xor([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L91) | 1 × 3 logical | 0 | 0 | 0 |
 | [zeros](https://www.mathworks.com/help/matlab/ref/zeros.html) | [`zeros(3,2)`](../test/parity/index062_cases.m#L132) | 3 × 2 double | 0 | 0 | 0 |
+| [zscore](https://www.mathworks.com/help/stats/zscore.html) | [`zscore([1 2 3;4 7 11],0,2)`](../test/parity/toolbox065_cases.m#L52) | 2 × 3 double | 0 | 0 | 0 |
+| [zscore](https://www.mathworks.com/help/stats/zscore.html) | [`zscore([1 2 3;4 7 11],1)`](../test/parity/toolbox065_cases.m#L53) | 2 × 3 double | 2.2204e-16 | 2.2204e-16 | 2.2204e-16 |

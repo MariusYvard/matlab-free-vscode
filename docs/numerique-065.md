@@ -1,5 +1,7 @@
 # Calcul numérique et classes de précision en 0.65
 
+La révision 2 ajoute les [distributions et traitements du signal](toolbox-065.md). Le [banc de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630) exécute 72 sorties pour 48 noms, 272 valeurs confrontées à MATLAB R2025b. La vérification inclut les dimensions, le type et les valeurs non finies des cas sélectionnés. Les [familles de lois documentées](https://www.mathworks.com/help/stats/supported-distributions.html) comportent aussi des objets ajustés et des méthodes qui restent hors du champ de ce banc.
+
 Depuis une section VS Code, essayer le [script de probabilités et de fonctions cylindriques](../examples/probability065.m). Les expressions du [jeu de référence](../test/parity/library065_cases.m) montrent les signatures précises. Une sortie réussie sur un tableau ne garantit pas la prise en charge de tous les arguments d’une fonction.
 
 ## Nouvelles familles

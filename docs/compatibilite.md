@@ -2,6 +2,8 @@
 
 ## Extension du périmètre en 0.65.0
 
+La révision 2 étend le réemploi des matrices jusqu’à 65 536 coefficients par tampon. Essayez les [48 fonctions de statistiques et de traitement du signal](toolbox-065.md) ou consultez les [blocs Simulink et Simscape](blocs-065.md). Le moteur Rust exécute localement les signatures indiquées. Il ne charge pas les bibliothèques binaires propriétaires.
+
 | Domaine | Cas à essayer | Limite |
 |---|---|---|
 | [Calcul](numerique-065.md) | `pascal(6,2,'single')`, probabilités, fonctions inverses et cylindriques | Précision et domaines par signature. Les calculs internes utilisent aussi des doubles |

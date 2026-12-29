@@ -1,5 +1,7 @@
 # Deux réseaux physiques et une commande commune en 0.65
 
+Consulter aussi les [13 opérations Simulink, les 4 opérateurs de signaux physiques et leurs limites](blocs-065.md) ainsi que l’[inventaire par bloc](blocs-065.csv). Les opérateurs PS Gain, PS Abs, PS Bias et PS Saturation disposent de tests Rust ciblés. Le modèle comparé à Simscape R2025b pour les deux réseaux ne teste pas ces quatre opérateurs. Les principes de [propagation des unités](https://www.mathworks.com/help/simscape/ug/physical-signal-unit-propagation.html) et la [résolution de réseaux physiques](https://www.mathworks.com/help/simscape/ug/how-simscape-simulation-works.html) délimitent les extensions nécessaires pour les signaux dimensionnés et les systèmes différentiels et algébriques génériques.
+
 ## Essai dans le Scope
 
 Ouvrir [joule065.mdl](../examples/joule065.mdl), régler la durée à 0,05 s et le pas à 0,00005 s. Le [pont de la version 0.64](simulation-064.md) conserve ses 24 sorties. Un second réseau ajoute sept mesures. Ses deux résistances sont en série et chauffent une plaque par deux contacts distincts. Chaque circuit a son propre retour, son propre air ambiant et sa propre configuration de solveur.

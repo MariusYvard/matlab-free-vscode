@@ -1,5 +1,7 @@
 # MATLAB Free 0.65.0
 
+La révision 2 étend le réemploi des matrices jusqu’à 65 536 coefficients par tampon. Essayez les [48 fonctions de statistiques et de traitement du signal](toolbox-065.md) ou consultez les [blocs Simulink et Simscape](blocs-065.md). Le moteur Rust exécute localement les signatures indiquées. Il ne charge pas les bibliothèques binaires propriétaires.
+
 ## Quatre essais dans VS Code
 
 Dans un espace local de confiance, installer le VSIX de sa plateforme et vérifier la commande d’état du moteur. Le paquet universel contient Rust WebAssembly SIMD. Les éditions Windows x64, Linux x64 et ARM64, macOS Intel et Apple Silicon embarquent aussi leur exécutable. Aucune installation de Python, Rust ou MATLAB n’est requise pour ces essais.
@@ -31,3 +33,14 @@ L’extension vise un sous-ensemble des langages et bibliothèques MathWorks. Le
 ## Contrôles dans l’éditeur
 
 Les deux VSIX Windows et portable sont installés chacun dans un profil de recette isolé. Un compagnon de test invoque les commandes de l’extension installée. Les deux modes vérifient les probabilités, la persistance des variables entre fichiers, le tridiagonal de 29 998 coefficients et le tracé des deux surfaces. Dans le profil portable, le test ouvre aussi le fichier MDL, règle la durée à 0,05 s et le pas à 0,00005 s, puis actionne **Simuler** et attend l’oscilloscope. La vue annonce deux réseaux indépendants, dix états et 1 001 échantillons par signal. Le contrôle numérique contre Simscape est exécuté séparément sur le SLX. Ces manipulations dans l’hôte VS Code ont été réalisées sous Windows uniquement.
+
+Dans les deux profils scientifiques, le [script des bibliothèques](../test/parity/toolbox065_cases.m) a été exécuté avant les autres fichiers. Un contrôle de forme en fin de script vérifie la dernière sortie et un moment de tableau multidimensionnel. La comparaison numérique détaillée avec MATLAB a lieu dans le [workflow de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630) et sur les moteurs extraits, séparément des gestes dans VS Code.
+
+## Priorités proposées pour la 0.66
+
+1. Mesurer côté processus natif les temps d’attente, de réveil et de calcul des produits rectangulaires sur Linux ARM64. Rejouer 384 × 64 × 32 sous Node 24 et 26 avec le même ordre de paires.
+2. Isoler les latences extrêmes des FFT réelles et complexes sur Linux et Apple, en distinguant la taille, les allocations et les événements de la boucle Node.
+3. Stabiliser les changements de hauteur et les rotations de deux vues. Vérifier la restitution des sondes avec NVDA et mesurer l’affichage dans VS Code sur macOS et Linux.
+4. Comparer les quatre opérateurs PS à des chaînes Simscape exportées, puis aborder les conversions dimensionnées et les contraintes différentielles et algébriques.
+5. Étendre les tests Simulink aux signaux vectoriels, bus, transitions multirates, réinitialisations asynchrones et boucles algébriques.
+6. Porter de nouvelles signatures utilisées dans les projets scientifiques réels, leurs erreurs et avertissements, les objets de toolbox et les tableaux de classes, avec un cas MATLAB pour chaque comportement revendiqué.

@@ -14,6 +14,8 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 ## Version 0.65.0 · Calcul creux, surfaces et réseaux multiples
 
+La révision 2 étend le réemploi des matrices jusqu’à 65 536 coefficients par tampon. Essayez les [48 fonctions de statistiques et de traitement du signal](docs/toolbox-065.md) ou consultez les [blocs Simulink et Simscape](docs/blocs-065.md). Le moteur Rust exécute localement les signatures indiquées. Il ne charge pas les bibliothèques binaires propriétaires.
+
 [Guide de la version](docs/version-065.md) · [Mesures](docs/performances-065.md) · [Rapport interactif](docs/performances-065.html) · [Compatibilité](docs/couverture-065.md)
 
 Comparez des [coupes de surfaces](examples/coupes065.m), simulez [deux réseaux électrothermiques](examples/joule065.mdl) et restaurez les graphes contenant des matrices creuses. Les exemples [numériques](test/parity/library065_cases.m) et [de diagonales](test/parity/diagonals065_cases.m) détaillent les signatures à essayer. Les paquets 0.65.0 se chargent avec **Extensions → Install from VSIX**. Le Marketplace distribue encore la 0.64.0.

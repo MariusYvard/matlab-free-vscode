@@ -23,9 +23,9 @@ Neuf rubriques ne proposent aucun de ces deux types. Les index agrégés de la r
 
 ## Ce que les contrôles démontrent
 
-La [sonde](../test/parity/probe062.cjs) tente jusqu’à quatre appels sur chacun des 18 427 noms simples. 311 noms produisent une affectation en 0.65, contre 288 en 0.64. Toutes les réponses positives de la série précédente sont conservées. Les nouvelles réponses concernent besselh, besselk, chi2cdf, chi2inv, chi2pdf, erfcinv, erfinv, expcdf, expinv, exppdf, gammaincinv, isequal, logncdf, logninv, lognpdf, normcdf, norminv, normpdf, single, spdiags, tcdf, tinv, tpdf. Une réponse positive peut venir d’un homonyme et un échec peut être dû aux arguments. Les sondes vérifient les moteurs WASM embarqués dans les six fichiers VSIX, en regroupant les empreintes identiques.
+La [sonde](../test/parity/probe062.cjs) tente jusqu’à quatre appels sur chacun des 18 427 noms simples. 346 noms produisent une affectation en révision 2, contre 311 dans la première 0.65 et 288 en 0.64. Toutes les réponses positives de la série précédente sont conservées. Les nouvelles réponses concernent besselh, besselk, cconv, chebwin, chi2cdf, chi2inv, chi2pdf, diric, enbw, erfcinv, erfinv, evcdf, evinv, evpdf, expcdf, expinv, exppdf, gammaincinv, gauspuls, geocdf, geoinv, geomean, geopdf, harmmean, iqr, isequal, kurtosis, logncdf, logninv, lognpdf, mad, moment, normcdf, norminv, normpdf, peak2peak, peak2rms, poisscdf, poissinv, poisspdf, range, raylcdf, raylinv, raylpdf, rssq, single, skewness, spdiags, tcdf, tinv, tpdf, unidcdf, unidinv, unidpdf, unifcdf, unifinv, unifpdf, zscore. Une réponse positive peut venir d’un homonyme et un échec peut être dû aux arguments. Les sondes vérifient les moteurs WASM embarqués dans les six fichiers VSIX, en regroupant les empreintes identiques.
 
-La [matrice de mesures](signatures-065.md) passe de 338 à 405 observations et de 258 à 288 noms. Elle précise la forme, le type MATLAB et les écarts sur trois modes Windows. Le catalogue contient 324 entrées liées à ces tests, certaines pages référencent plusieurs libellés. Les [tests de bibliothèque](../test/parity/library065_cases.m) et [opérations sur diagonales](../test/parity/diagonals065_cases.m) font partie du contrôle [MathWorks](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52264549546). Les assertions sur isequal sont séparées des valeurs exportées.
+La [matrice de mesures](signatures-065.md) passe de 338 à 477 observations et de 258 à 336 noms. Elle précise la forme, le type MATLAB et les écarts sur trois modes Windows. Le catalogue contient 375 entrées liées à ces tests, certaines pages référencent plusieurs libellés. Les [tests de bibliothèque](../test/parity/library065_cases.m) et [opérations sur diagonales](../test/parity/diagonals065_cases.m) font partie du contrôle [MathWorks](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630). Les [72 contrôles statistiques et de signal](toolbox-065.md) font partie de ces 477 observations réparties sur 464 lignes de script. Les assertions sur isequal sont séparées des valeurs exportées.
 
 ## Usages dans quatre projets publics
 
@@ -43,3 +43,8 @@ La 0.65 couvre notamment les diagonales creuses et l’égalité de tableaux num
 ## Limites
 
 Les [domaines numériques](numerique-065.md) précisent les restrictions de type, d’ordre et d’argument. Les objets de bibliothèques propriétaires, tables et timetables générales, les géométries arbitraires, les solveurs DAE et les palettes de blocs complètes restent hors de cette validation. Les 569 dépôts de l’inventaire [MathWorks](https://github.com/mathworks) sont des références documentaires. Le catalogue R2026b est distinct de la version R2025b utilisée comme oracle.
+
+
+## Bibliothèques de blocs
+
+L’[inventaire par bloc](blocs-065.md) couvre 4 952 entrées du relevé documentaire. Les 13 nouveaux cas exécutés par Simulink, les quatre opérations PS testées localement et les 119 autres chemins partiels sont séparés des 4 816 lignes sans évaluation individuelle. Les noms de bloc et les noms de fonction ne s’additionnent pas.
