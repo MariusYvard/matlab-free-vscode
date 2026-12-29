@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -53,7 +54,12 @@ jobs:
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$id" = "$NEW" ]]; then
-              [[ "$sha" = "$GITHUB_SHA" ]]
+              if [[ "$sha" != "$GITHUB_SHA" ]]; then
+                # R2 was built immediately before pinning Node. Only allow the CI-only child.
+                [[ "$sha" = 00662fed17c01abf829f7f07ab6535d1750cf586 && "$id" = 52516826521 ]]
+                [[ "$(git rev-parse HEAD^)" = "$sha" ]]
+                git diff --exit-code "$sha" HEAD -- . ':(exclude).github/workflows/qualify-066.yml'
+              fi
             else
               [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .event)" = push ]]
             fi
@@ -113,8 +119,8 @@ jobs:
           fi
       - uses: actions/setup-node@v4
         with:
-          node-version: 'node'
-      - name: Check latest stable Node on identical artifacts
+          node-version: '26.15.1'
+      - name: Check Node 26.15.1 LTS on identical artifacts
         shell: bash
         env:
           MFV_RECURRENCE: '1'
@@ -122,6 +128,7 @@ jobs:
           MFV_REVERSE: ${{ inputs.reverse && '1' || '0' }}
         run: |
           set -euo pipefail
+          [[ "$(node --version)" = v26.15.1 ]]
           node test/perf/kernels056.cjs native 0.65.0 0.66.0 120 > results/native-current.json
           if [[ -d portable-0.66.0 ]]; then
             node test/perf/kernels056.cjs wasm portable-0.65.0 portable-0.66.0 120 > results/wasm-current.json
