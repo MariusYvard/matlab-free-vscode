@@ -138,9 +138,9 @@ fn run(n: usize, real: bool, count: usize) {
                 }
             }
         }
-        // Keep the 0.63 architecture-specific odd-length choice. The
+        // Check the architecture-specific odd-length policy. The
         // alternative plan is diagnostic and may round differently.
-        let expected = if cfg!(target_arch = "aarch64") && !n.is_power_of_two() {
+        let expected = if n % 2 == 1 && !kernel::immutable_odd(n, false) {
             &a
         } else {
             &b

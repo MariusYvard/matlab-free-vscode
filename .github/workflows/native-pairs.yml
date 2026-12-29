@@ -54,11 +54,12 @@ jobs:
           set -euo pipefail
           versions="0.64.0 0.65.0"
           if [[ "$TARGET" = win32-x64 || "$TARGET" = linux-x64 ]]; then versions="0.63.0 $versions"; fi
-          for version in rc1 $versions; do
+          for version in rc1 rc2 $versions; do
             id="$OLD"
             if [[ "$version" = 0.63.0 ]]; then id=51355515536; fi
             if [[ "$version" = 0.65.0 ]]; then id="$NEW"; fi
             if [[ "$version" = rc1 ]]; then id=52264549651; fi
+            if [[ "$version" = rc2 ]]; then id=52328662644; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
@@ -72,6 +73,10 @@ jobs:
             release="$version"
             if [[ "$version" = rc1 ]]; then
               [[ "$sha" = e9d28943fb3b4edfd79db3b451d3c04f699541fe ]]
+              release=0.65.0
+            fi
+            if [[ "$version" = rc2 ]]; then
+              [[ "$sha" = 20e59d5fe348d8187284cf8b7295ac58b69d1384 ]]
               release=0.65.0
             fi
             name="matlab-free-vscode-$TARGET-$sha"
@@ -184,6 +189,8 @@ jobs:
           export MFV_BALANCED=1 MFV_CRITICAL=1 MFV_REVERSE="$DIAG_REVERSE"
           node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 > critical-native.json
           node test/perf/kernels056.cjs native rc1 0.65.0 2000 > critical-rc1.json
+          node test/perf/kernels056.cjs native rc2 0.65.0 2000 > critical-rc2.json
+          node test/perf/transport060.cjs rc2 2000 0.65.0 > rectangle065.json
           MFV_CRITICAL=0 node test/perf/kernels056.cjs native 0.64.0 0.65.0 2000 rotate fft-1025-real > gc-1025.json
           if [[ "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = X64 ]]; then
             node test/perf/kernels056.cjs native 0.63.0 0.64.0 2000 > critical-history.json
@@ -219,6 +226,7 @@ jobs:
           MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > tier-history-24.json
           MFV_CRITICAL=0 node test/perf/kernels056.cjs wasm portable-0.64.0 portable-0.65.0 120 > tier-current-24.json
           node test/perf/kernels056.cjs wasm portable-rc1 portable-0.65.0 2000 > critical-rc1-wasm.json
+          node test/perf/kernels056.cjs wasm portable-rc2 portable-0.65.0 2000 > critical-rc2-wasm.json
           for flag in --liftoff-only --no-liftoff; do
             node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 2000 > "critical-history$flag.json"
             MFV_CRITICAL=0 node "$flag" test/perf/kernels056.cjs wasm portable-0.63.0 portable-0.64.0 120 > "tier$flag.json"
@@ -284,6 +292,7 @@ jobs:
             scratch059.csv
             mirror060.csv
             transport060.json
+            rectangle065.json
             profile061.json
             framing061.json
             tails.json

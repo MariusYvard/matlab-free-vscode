@@ -1,4 +1,4 @@
-import {normalize,surfaceKey,updateSurface} from './SurfaceFrame'
+import {damageBounds,normalize,surfaceKey,updateSurface} from './SurfaceFrame'
 import {bindMatrix,extreme,gridLinks,surfaceSection} from './ScientificInspection'
 import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
@@ -241,8 +241,10 @@ function nearestPoint(points:Point[],x:number,y:number,grid?:ProbeGrid){
 const shade=(z:number)=>swatches[Math.round((z+.5)*255)]
 const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
+let patchLayer:CanvasRenderingContext2D|null=null
 type Face={k:number;color:string;depth:number}
-type Geometry={recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+const byDepth=(a:Face,b:Face)=>b.depth-a.depth||a.k-b.k
+type Geometry={edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
     const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
     geometry.projectProbe=undefined
@@ -251,7 +253,6 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const width=Math.round(w*ratio),height=Math.round(h*ratio)
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
     c.setTransform(width/w,0,0,height/h,0,0)
-    c.clearRect(0,0,w,h)
     const style=getComputedStyle(canvas)
     const css=(key:string)=>style.getPropertyValue('--'+key).trim()
     const {yaw,pitch,tx,ty,zoom}=camera
@@ -273,6 +274,23 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         p.depth=cp*d-sp*z*zScale
         return p
     }
+    // Clipping the path itself can change edge antialiasing. Rasterize
+    // unclipped in the same coordinate system, then copy integer pixels.
+    // Share one temporary layer (at most 6 MiB of RGBA) across the gallery.
+    const target=c
+    let damaged=geometry.edits&&width===w&&height===h&&w*h<=1572864&&points.length===model.x.length
+        ?damageBounds(geometry.edits,points,model.rows!,model.cols!,i=>project(xyz[0][i],xyz[1][i],xyz[2][i]),w,h)
+        :undefined
+    geometry.edits=undefined
+    if(damaged){
+        patchLayer??=document.createElement('canvas').getContext('2d')
+        if(!patchLayer||patchLayer.isContextLost?.()||target.isContextLost?.())damaged=undefined
+        else{
+            c=patchLayer
+            if(c.canvas.width!==w||c.canvas.height!==h){c.canvas.width=w;c.canvas.height=h}
+        }
+    }
+    c.clearRect(0,0,w,h)
     const segment=(a:Point,b:Point)=>{
         c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
     }
@@ -366,7 +384,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         const mesh=canvas.dataset.mesh==='true',paper=css('paper')
         if(!faces.length||geometry.recolor){
             const z=xyz[2]
-            const color=(k:number)=>tone.colors[Math.round(((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4+.5)*255)]
+            const color=(k:number)=>tone.canvas[Math.round(((z[k]+z[k+1]+z[k+r+1]+z[k+r])/4+.5)*255)]
             if(faces.length){
                 for(const item of faces)item.color=color(item.k)
             }else{
@@ -385,7 +403,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
                 const k=item.k
                 item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
             }
-            faces.sort((a,b)=>b.depth-a.depth||a.k-b.k)
+            faces.sort(byDepth)
             geometry.orientation=[yaw,pitch]
         }
         if(codes){
@@ -402,6 +420,8 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         let painted:string|undefined
         for(const {k,color} of ordered){
             const a=points[k],b=points[k+1],d=points[k+r],e=points[k+r+1]
+            if(damaged&&(Math.min(a.x,b.x,d.x,e.x)>damaged.right+3||Math.max(a.x,b.x,d.x,e.x)<damaged.left-3||
+                Math.min(a.y,b.y,d.y,e.y)>damaged.bottom+3||Math.max(a.y,b.y,d.y,e.y)<damaged.top-3))continue
             c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.lineTo(e.x,e.y);c.lineTo(d.x,d.y);c.closePath()
             if(painted!==color){
                 if(mesh)c.strokeStyle=color
@@ -436,8 +456,28 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         c.fillStyle=style.color;c.textAlign='left';c.font='11px system-ui'
         for(let i=0;i<=4;i++)c.fillText(fmt(hi-(hi-lo)*i/4,3),x+14,top+len*i/4,50)
     }
+    if(damaged){
+        const {left,top,right,bottom}=damaged
+        const dx=right-left,dy=bottom-top
+        target.clearRect(left,top,dx,dy)
+        target.drawImage(c.canvas,left,top,dx,dy,left,top,dx,dy)
+    }
     return points
 }
+
+// Batch linked camera captions before querying layout for any canvas.
+// A second gesture in the same frame replaces the first camera state.
+const pending=new Map<()=>void,()=>void>()
+let animation=0
+function flush(){
+    animation=0
+    const batch=Array.from(pending)
+    pending.clear()
+    if(signal.aborted)return
+    for(const [,describe] of batch)describe()
+    for(const [paint] of batch)paint()
+}
+signal.addEventListener('abort',()=>{cancelAnimationFrame(animation);pending.clear()},{once:true})
 
 for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interactive'))) {
     const el=host.querySelector<HTMLElement>('canvas,svg[tabindex]')!
@@ -464,7 +504,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const probe=host.querySelector<HTMLElement>('.probe')
     const marker=host.querySelector<HTMLElement>('.marker')
     const counter=host.querySelector('output')!
-    let camera=home(),frame=0,points:Point[]=[]
+    let camera=home(),points:Point[]=[]
     let anchorIndex=-1,keyboardPoint=0
     const surface=model?.kind==='surf'||model?.kind==='mesh'
     let section:ReturnType<typeof surfaceSection>|undefined
@@ -504,7 +544,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
     function request(){
         if(probe)probe.hidden=true
-        if(!frame&&!signal.aborted)frame=requestAnimationFrame(draw)
+        if(!pending.has(draw)&&!signal.aborted){
+            pending.set(draw,describeCamera??(()=>{}))
+            if(!animation)animation=requestAnimationFrame(flush)
+        }
     }
     function update(){
         request()
@@ -513,7 +556,6 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(linked)cameras.forEach((apply,other)=>{if(host!==other)apply(camera)})
     }
     function draw(){
-        frame=0
         if(signal.aborted)return
         const {tx,ty,zoom}=camera
         const caption=Math.round(zoom*100)+' %'
@@ -585,14 +627,15 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                 if(probe)probe.hidden=true
                 keyboardPoint=0;lastProbe=-1
                 const reset=home()
-                const moved=frame!==0||camera.yaw!==reset.yaw||camera.pitch!==reset.pitch||
+                const moved=pending.delete(draw)||camera.yaw!==reset.yaw||camera.pitch!==reset.pitch||
                     camera.tx!==0||camera.ty!==0||camera.zoom!==1
-                if(frame){cancelAnimationFrame(frame);frame=0}
                 camera=reset;lastCamera={...reset}
-                const {changed,heights}=updateSurface(model,next,normalized,range,host)
+                const {changed,heights,smallEdit}=updateSurface(model,next,normalized,range,host)
                 if(!changed&&!moved)return
                 if(changed)geometry.orientation=undefined
                 if(heights)geometry.recolor=true
+                if(smallEdit&&!moved&&!geometry.gpu&&drawnRatio===1&&window.devicePixelRatio===1&&
+                    drawnWidth===canvas.clientWidth&&drawnHeight===canvas.clientHeight)geometry.edits=smallEdit
                 draw()
             })
         }

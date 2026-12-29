@@ -2,6 +2,13 @@
 use rustfft::{num_complex::Complex64 as Z, Fft, FftPlanner};
 use std::sync::Arc;
 
+// Shared by the kernel, the session and both direct timing harnesses.
+// ARM64 medium odd lengths avoid a full input copy. Keep the existing
+// in-place path outside the profiled range and for inverse odd lanes.
+pub(super) fn immutable_odd(n: usize, inverse: bool) -> bool {
+    n % 2 == 1 && (!cfg!(target_arch = "aarch64") || (!inverse && (512..=2048).contains(&n)))
+}
+
 pub(super) struct Plan {
     pub(super) fft: Arc<dyn Fft<f64>>,
     pub(super) inverse: bool,

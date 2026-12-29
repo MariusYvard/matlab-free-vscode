@@ -1,6 +1,6 @@
 //! cargo run --locked --release --example fft063 -- 1200 > fft063.csv
 //! This executable uses only the public session API and the existing FFT kernel.
-//! It can also be built against 0.62 for a paired comparison.
+//! Select the same odd-length policy as the current shared kernel.
 #[allow(dead_code)]
 #[path = "../src/fourier/kernel.rs"]
 mod kernel;
@@ -70,7 +70,7 @@ fn main() {
                             if packed {
                                 assert!(kernel::pack_real(src, &mut out[..n / 2]));
                                 kernel::finish_real_fused(&mut plan, &mut out);
-                            } else if cfg!(target_arch = "aarch64") && n % 2 == 1 {
+                            } else if n % 2 == 1 && !kernel::immutable_odd(n, false) {
                                 out.copy_from_slice(src);
                                 plan.run(&mut out);
                             } else {

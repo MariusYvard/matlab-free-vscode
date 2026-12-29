@@ -1,5 +1,7 @@
 //! Single client, binary pipes only. No path, CLI or shell operations.
 use mfv_core::{handle, Session};
+#[cfg(any(unix, test))]
+use std::io::IoSlice;
 use std::io::{self, Read, Write};
 
 const LAST_OPERATION: u32 = 35;
@@ -8,6 +10,23 @@ enum Mode {
     Standard,
     Profile,
     Transport(usize),
+}
+
+// A response larger than the normal native buffer used to force two
+// writes, waking the client for a standalone header. On Unix, send both
+// slices together and handle partial writes without copying the payload.
+#[cfg(any(unix, test))]
+fn send_parts(out: &mut impl Write, header: &[u8], data: &[u8]) -> io::Result<()> {
+    let mut parts = &mut [IoSlice::new(header), IoSlice::new(data)][..];
+    while !parts.is_empty() {
+        match out.write_vectored(parts) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => IoSlice::advance_slices(&mut parts, n),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    out.flush()
 }
 
 fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()> {
@@ -46,8 +65,10 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
         };
         // V2 is opt-in. Time only the dispatcher, never pipe writes.
         let writing = (mode != Mode::Standard).then(std::time::Instant::now);
+        let mut header_bytes = [0; 36];
+        let mut head = &mut header_bytes[..];
         if let (Some(start), Some(end)) = (start, writing) {
-            output.write_all(&(end.duration_since(start).as_nanos() as u64).to_le_bytes())?;
+            head.write_all(&(end.duration_since(start).as_nanos() as u64).to_le_bytes())?;
             // Diagnostic V3 only. Report write+flush on the NEXT reply so
             // instrumentation never requires a second flush. The wait includes
             // time on the client between requests, not just OS wake-up.
@@ -57,14 +78,26 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
                     read.duration_since(wait).as_nanos() as u64,
                     start.duration_since(read).as_nanos() as u64,
                 ] {
-                    output.write_all(&ns.to_le_bytes())?;
+                    head.write_all(&ns.to_le_bytes())?;
                 }
             }
         }
         let size = i32::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
-        output.write_all(&(sign * size).to_le_bytes())?;
-        output.write_all(&bytes)?;
-        output.flush()?;
+        head.write_all(&(sign * size).to_le_bytes())?;
+        let used = 36 - head.len();
+        let header_bytes = &header_bytes[..used];
+        #[cfg(unix)]
+        let grouped = capacity == 66 && bytes.len() + used > output.capacity();
+        #[cfg(not(unix))]
+        let grouped = false;
+        if grouped {
+            #[cfg(unix)]
+            send_parts(output.get_mut(), header_bytes, &bytes)?;
+        } else {
+            output.write_all(header_bytes)?;
+            output.write_all(&bytes)?;
+            output.flush()?;
+        }
         if transport {
             waiting = Some(std::time::Instant::now());
             if let (Some(begin), Some(end)) = (writing, waiting) {
@@ -116,6 +149,28 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_response_handles_interrupted_and_short_writes() {
+        #[derive(Default)]
+        struct Short(Vec<u8>, bool);
+        impl Write for Short {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                if !self.1 {
+                    self.1 = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let n = data.len().min(3);
+                self.0.extend_from_slice(&data[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut out = Short::default();
+        send_parts(&mut out, b"head", b"body with newline\n").unwrap();
+        assert_eq!(out.0, b"headbody with newline\n");
+    }
     #[test]
     fn errors_preserve_state_and_framing() {
         let mut input = Vec::new();

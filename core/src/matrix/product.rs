@@ -379,6 +379,40 @@ impl Matrix {
         Some(rows)
     }
 
+    #[cfg(any(
+        test,
+        all(target_arch = "aarch64", target_feature = "neon"),
+        all(target_arch = "wasm32", target_feature = "simd128")
+    ))]
+    #[inline]
+    fn single_row(&self, row: usize, right: &[f64], dst: &mut [f64], fused: bool) {
+        let k = self.cols;
+        let mut left = [0.; 128];
+        for (x, col) in left[..k].iter_mut().zip(self.data.chunks_exact(self.rows)) {
+            *x = col[row].re;
+        }
+        // Independent accumulators expose parallelism without reassociation.
+        for (out, block) in dst
+            .as_chunks_mut::<WIDTH>()
+            .0
+            .iter_mut()
+            .zip(right.chunks_exact(WIDTH * k))
+        {
+            let mut sums = [0.; WIDTH];
+            for (i, &x) in left[..k].iter().enumerate() {
+                for (j, acc) in sums.iter_mut().enumerate() {
+                    let y = block[j * k + i];
+                    *acc = if fused {
+                        x.mul_add(y, *acc)
+                    } else {
+                        *acc + x * y
+                    };
+                }
+            }
+            out.copy_from_slice(&sums);
+        }
+    }
+
     fn refresh_rows(
         &self,
         old: &Self,
@@ -414,6 +448,32 @@ impl Matrix {
         }
         if packed.is_none() && b.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
             return false;
+        }
+        // A single short dot product per column needs no padded GEMM.
+        // ARM NEON uses fused accumulation. WASM SIMD uses separate ops.
+        // Stay inside one reduction block and retain the full k order.
+        #[cfg(any(
+            all(target_arch = "aarch64", target_feature = "neon"),
+            all(target_arch = "wasm32", target_feature = "simd128")
+        ))]
+        if changes == 1
+            && self.cols <= 128
+            && b.cols <= 128
+            && b.cols.is_multiple_of(WIDTH)
+            && prepared_left.is_none()
+        {
+            let row = bands[0] + dirty[0].trailing_zeros() as usize;
+            let right = packed.get_or_insert_with(|| b.packed());
+            let mut values = [0.; 128];
+            let updates = &mut values[..b.cols];
+            self.single_row(
+                row,
+                right.as_slice(),
+                updates,
+                cfg!(target_arch = "aarch64"),
+            );
+            out.data.scatter_rows(self.rows, &[row], 1, updates);
+            return true;
         }
         // Gather when it saves a band, or when at least half the padded
         // panel can be zero-filled instead of loaded and scattered.

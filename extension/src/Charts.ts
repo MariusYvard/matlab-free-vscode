@@ -51,7 +51,8 @@ const interpolate=(ramp:string[])=>Array.from({length:256},(_,i)=>{
 })
 const tone=(steps:string[])=>{
     const rgb=interpolate(steps)
-    return {steps,rgb,colors:rgb.map(value=>`rgb(${value.join(',')})`)}
+    const canvas=rgb.map(([r,g,b])=>'#'+((1<<24)|(r<<16)|(g<<8)|b).toString(16).slice(1))
+    return {steps,rgb,canvas,colors:rgb.map(value=>`rgb(${value.join(',')})`)}
 }
 const original=tone(ramp)
 export const swatches=original.colors

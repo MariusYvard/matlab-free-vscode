@@ -63,8 +63,13 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
             let hit = plans.remove(i);
             plans.push(hit);
         } else {
-            if plans.len() == 4 {
-                plans.remove(0);
+            // Alternating three forward/inverse pairs thrashed the old
+            // four-entry LRU. A small plan uses one slot, a large one two.
+            // At most eight plans, four large, and 4*32768 points in total.
+            let cost = |len| if len <= 4096 { 1 } else { 2 };
+            let mut used = cost(n) + plans.iter().map(|p| cost(p.fft.len())).sum::<usize>();
+            while used > 8 {
+                used -= cost(plans.remove(0).fft.len());
             }
             plans.push(Plan::new(n, inverse));
         }
@@ -137,6 +142,22 @@ pub(crate) fn power_spectrum(x: &[f64], w: &[f64], stride: usize, n: usize) -> V
     power
 }
 
+// Multiplication by a power-of-two reciprocal is exact as a scale
+// factor, including the final rounding for subnormal components. Other
+// lengths keep division to preserve per-component IEEE results.
+fn normalize_inverse(data: &mut [Z], n: usize) {
+    if n.is_power_of_two() {
+        let scale = 1. / n as f64;
+        for v in data {
+            *v *= scale;
+        }
+    } else {
+        for v in data {
+            *v /= n as f64;
+        }
+    }
+}
+
 pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
     if n == 1 {
         return;
@@ -163,9 +184,7 @@ pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
                     // Normalize while the compact lanes are hot, before
                     // scattering them into a potentially much larger page.
                     if inverse {
-                        for z in lane.iter_mut() {
-                            *z /= n as f64;
-                        }
+                        normalize_inverse(lane, n);
                     }
                     lanes::scatter(lane, &mut page[j..], stride);
                 }
@@ -183,9 +202,7 @@ pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
         }
     });
     if inverse && stride == 1 {
-        for z in data {
-            *z /= n as f64;
-        }
+        normalize_inverse(data, n);
     }
 }
 
@@ -314,10 +331,10 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         !inverse && n.is_multiple_of(2) && input.data[0].im == 0. && input.data[1].im == 0.;
     // At 512 points copying a complex vector already moves 8 KiB.
     // The power-of-two plans can take immutable input directly, including
-    // NEON. Keep the existing odd-length policy separate.
+    // NEON. Medium odd vectors can also bypass the NEON input copy.
     let immutable = (n.is_power_of_two()
         && (n >= 1024 || (cfg!(target_arch = "x86_64") && n >= 512)))
-        || (!cfg!(target_arch = "aarch64") && n % 2 == 1);
+        || kernel::immutable_odd(n, inverse);
     let fresh_large = spare.is_none() && n >= 1024;
     let mut copied = false;
     let mut out = match spare {
@@ -329,7 +346,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         }
         // Without a spare, pack directly into a growing vector as before.
         _ if direct_even && !fresh_large && !input.complex() => return None,
-        // The odd NEON plan and some mixed-radix lengths need mutable
+        // Other odd NEON and some mixed-radix plans need mutable
         // inputs. A new lane can start as a copy instead of being zeroed
         // and then immediately overwritten.
         _ if !immutable && !direct_even => {
@@ -396,9 +413,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         with_plan(n, inverse, |p| p.run(&mut out.data));
     }
     if inverse {
-        for z in &mut out.data {
-            *z /= n as f64;
-        }
+        normalize_inverse(&mut out.data, n);
     }
     Some(out)
 }
@@ -642,12 +657,12 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
     }
     for d in axes {
         let n = dims[d];
-        // AArch64: retain the in-place NEON plan for individual odd lanes.
+        // Match the shared-vector policy for individual odd lanes.
         // For small contiguous batches use a single read-only plan call.
         if (257..=32768).contains(&n)
             && n % 2 == 1
             && m.data.len() < 131072
-            && (!cfg!(target_arch = "aarch64") || n != m.data.len())
+            && (n != m.data.len() || kernel::immutable_odd(n, inverse))
             && dims[..d].iter().all(|&x| x == 1)
             && m.data.shared()
         {
@@ -962,6 +977,58 @@ mod tests {
         }
     }
     #[test]
+    fn alternating_spectra_reuse_all_six_plans_and_private_scratch() {
+        PLANS.with_borrow_mut(Vec::clear);
+        let mut saved = Vec::new();
+        for pass in 0..3 {
+            for n in [997, 1025, 4096] {
+                for inverse in [false, true] {
+                    with_plan(n, inverse, |plan| {
+                        let mut signal = vec![Z::new(1., -0.); n];
+                        plan.run(&mut signal);
+                        if pass == 0 {
+                            saved.push((plan.fft.clone(), plan.scratch.as_ptr()));
+                        } else {
+                            let (fft, scratch) = &saved[0];
+                            assert!(std::sync::Arc::ptr_eq(fft, &plan.fft));
+                            assert_eq!(*scratch, plan.scratch.as_ptr());
+                            saved.rotate_left(1);
+                        }
+                    });
+                }
+            }
+        }
+        PLANS.with_borrow(|p| assert_eq!(p.len(), 6));
+    }
+
+    #[test]
+    fn shared_odd_plans_and_inverse_scales_keep_reference_bits() {
+        for n in [997, 1025, 4096] {
+            for real in [false, true] {
+                let x = Matrix::new(1, n, |_, i| {
+                    let im = if real { -0. } else { (i % 31) as f64 / 32. };
+                    Z::new((i % 53) as f64 / 64., im)
+                })
+                .unwrap();
+                if !real || n % 2 == 1 {
+                    let mut reference = x.data.to_vec();
+                    Plan::new(n, false).run(&mut reference);
+                    identical(&vector(&x, false, None).unwrap().data, &reference);
+                }
+            }
+            let mut data = vec![
+                Z::new(-0., 0.),
+                Z::new(f64::MIN_POSITIVE, -f64::MAX),
+                Z::new(f64::from_bits(8193), -f64::from_bits(2048)),
+                Z::new(1., -2.),
+            ];
+            let reference: Vec<_> = data.iter().map(|z| *z / n as f64).collect();
+            normalize_inverse(&mut data, n);
+            identical(&data, &reference);
+        }
+    }
+
+    #[test]
     fn bounded_cache_and_native_parallel_batch() {
         PLANS.with_borrow_mut(Vec::clear);
         let mut data: Vec<_> = (0..131072)
@@ -984,6 +1051,10 @@ mod tests {
             .all(|(a, b)| (*a - b).norm() < 1e-10));
         for n in [5, 7, 9, 13, 16, 5, 16] {
             axis(&mut vec![Z::default(); n], 1, n, false);
+        }
+        PLANS.with_borrow(|p| assert_eq!(p.len(), 7));
+        for n in [8192, 16384, 32768, 12288] {
+            with_plan(n, false, |_| {});
         }
         PLANS.with_borrow(|p| assert_eq!(p.len(), 4));
     }

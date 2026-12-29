@@ -107,3 +107,31 @@ fn detached_block_updates_skip_overwritten_runs_and_retain_live_aliases() {
     assert_eq!(changed.data[6144], Z::new(0., 3.));
     assert!(!a.complex());
 }
+
+#[test]
+fn one_row_kernel_preserves_reduction_order_and_output_bounds() {
+    for (m, k, n) in [(32, 32, 32), (384, 64, 32), (72, 71, 56), (512, 128, 128)] {
+        let a = Matrix::new(m, k, |i, j| ((i + j * m + 1) as f64).sin()).unwrap();
+        let b = Matrix::new(k, n, |i, j| ((i + j * k + 3) as f64).cos()).unwrap();
+        let right = b.packed();
+        for row in [0, m / 2, m - 1] {
+            for fused in [true, false] {
+                let mut out = vec![f64::NAN; n + 2];
+                a.single_row(row, right.as_slice(), &mut out[1..=n], fused);
+                assert!(out[0].is_nan() && out[n + 1].is_nan());
+                for j in 0..n {
+                    let expected = (0..k).fold(0., |sum, i| {
+                        let x = a.get(row, i).re;
+                        let y = b.get(i, j).re;
+                        if fused {
+                            x.mul_add(y, sum)
+                        } else {
+                            sum + x * y
+                        }
+                    });
+                    assert_eq!(out[j + 1].to_bits(), expected.to_bits());
+                }
+            }
+        }
+    }
+}

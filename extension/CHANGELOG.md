@@ -2,6 +2,10 @@
 
 ## 0.65.0
 
+- Recompute a single edited row directly on ARM64 and WASM SIMD for short dense products. Group large Unix pipe responses.
+- Retain more small FFT plans and avoid redundant input copies on medium odd ARM64 transforms.
+- Batch linked surface rotations and redraw local height edits within the affected area.
+
 - Reuse matrix storage for incremental products through 65,536 coefficients per buffer. Reproject surface heights on unchanged XY grids.
 - Add 48 statistical and signal functions, sampled transition detectors, interval tests and physical signal conditioning on supported sensor paths.
 
