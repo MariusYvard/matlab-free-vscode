@@ -108,6 +108,9 @@ fn rotate(input: V, turns: f64) -> Result<V> {
         }
         _ => {
             dims.swap(0, 1);
+            // A reordering only copies existing values. Keep their precision
+            // without a second traversal to round already quantized samples.
+            let single = x.single;
             x = M::new(cols, x.data.len() / cols, |i, j| {
                 let page = j / rows;
                 let col = j % rows;
@@ -118,6 +121,7 @@ fn rotate(input: V, turns: f64) -> Result<V> {
                 }
             })?
             .typed(x.logical);
+            x.single = single;
         }
     }
     V::shaped(dims, x)

@@ -3,36 +3,43 @@ use super::{construct::vector, Data as V, Matrix as M, Result, Z};
 use crate::matrix::count;
 use std::f64::consts::{PI, TAU};
 
-fn statistic(name: &str, v: &mut [f64], population: bool) -> f64 {
+fn statistic(name: &str, v: &mut [Z], population: bool, complex: bool) -> Z {
     if name == "movprod" {
-        return v.iter().product();
-    }
-    if v.is_empty() || v.iter().any(|z| z.is_nan()) {
-        return f64::NAN;
-    }
-    if matches!(name, "medfilt1" | "movmedian") {
-        let n = v.len();
-        let (a, b, _) = v.select_nth_unstable_by(n / 2, f64::total_cmp);
-        return if n.is_multiple_of(2) {
-            a.iter().copied().fold(f64::NEG_INFINITY, f64::max) * 0.5 + *b * 0.5
+        return if complex {
+            v.iter().copied().product()
         } else {
-            *b
+            Z::from(v.iter().map(|z| z.re).product::<f64>())
         };
     }
-    let mean = v.iter().sum::<f64>() / v.len() as f64;
-    let norm = v.iter().fold(0.0_f64, |norm, x| norm.hypot(*x - mean));
-    let sd = norm / ((v.len() - usize::from(!population)).max(1) as f64).sqrt();
-    if name == "movvar" {
-        sd * sd
-    } else {
-        sd
+    if v.is_empty() || v.iter().any(|z| z.is_nan()) {
+        return Z::from(f64::NAN);
     }
+    if matches!(name, "medfilt1" | "movmedian") {
+        let cmp = |a: &Z, b: &Z| {
+            if complex {
+                a.norm()
+                    .total_cmp(&b.norm())
+                    .then_with(|| a.arg().total_cmp(&b.arg()))
+            } else {
+                a.re.total_cmp(&b.re)
+            }
+        };
+        let n = v.len();
+        let (lo, m, _) = v.select_nth_unstable_by(n / 2, cmp);
+        return if n.is_multiple_of(2) {
+            lo.iter().copied().max_by(cmp).unwrap() * 0.5 + *m * 0.5
+        } else {
+            *m
+        };
+    }
+    let mean = v.iter().sum::<Z>() / v.len() as f64;
+    let norm = v
+        .iter()
+        .fold(0.0_f64, |norm, x| norm.hypot((*x - mean).norm()));
+    let sd = norm / ((v.len() - usize::from(!population)).max(1) as f64).sqrt();
+    Z::from(if name == "movvar" { sd * sd } else { sd })
 }
 pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
-    let x = match &args[0] {
-        V::Num(m) | V::Tensor(_, m) if !m.logical && !m.complex() => m,
-        _ => return Err("Échantillons réels denses attendus".into()),
-    };
     let mut dims = args[0].dims();
     let mut tail = &args[1..];
     let mut tol = PI;
@@ -107,6 +114,15 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
             _ => return Err("Option inconnue".into()),
         }
     }
+    let x = match &args[0] {
+        V::Empty if axis < 2 && !discard => return Ok(V::Empty),
+        V::Num(m) | V::Tensor(_, m) if name == "unwrap" && m.logical && axis < dims.len() => {
+            return Ok(args[0].clone())
+        }
+        V::Num(m) | V::Tensor(_, m) if name.starts_with("mov") || !m.logical && !m.complex() => m,
+        _ => return Err("Échantillons denses incompatibles".into()),
+    };
+    let complex = x.complex();
     let n = *dims.get(axis).ok_or("Dimension absente")?;
     let stride = dims[..axis].iter().product::<usize>();
     let (left, right) = span;
@@ -125,12 +141,12 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
     for lane in 0..x.data.len() / n {
         let at = lane / stride * stride * n + lane % stride;
         let base = lane / stride * stride * width + lane % stride;
-        let val = |k: usize| x.data[at + k * stride].re;
+        let val = |k: usize| x.data[at + k * stride];
         let mut correction = 0.;
         let mut previous = f64::NAN;
         for i in 0..width {
             let result = if name == "unwrap" {
-                let value = val(i);
+                let value = val(i).re;
                 if value.is_finite() {
                     let dx = value - previous;
                     if dx.abs() > tol {
@@ -139,7 +155,7 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                     }
                     previous = value;
                 }
-                value + correction
+                Z::from(value + correction)
             } else {
                 let center = if discard { i + left } else { i };
                 let start = center.saturating_sub(left);
@@ -147,13 +163,68 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                 work.clear();
                 work.extend((start..end).map(val).filter(|x| !omit || !x.is_nan()));
                 if pad {
-                    work.resize(work.len() + left + right + 1 - (end - start), 0.)
+                    work.resize(work.len() + left + right + 1 - (end - start), Z::default())
                 }
-                statistic(name, &mut work, pop)
+                statistic(name, &mut work, pop, complex)
             };
-            out.data[base + i * stride] = Z::from(result)
+            out.data[base + i * stride] = result
         }
     }
     dims[axis] = width;
     V::shaped(dims, out)
+}
+
+// Reduction and moving windows share the same order statistics. Store one
+// lane at a time even for non-contiguous axes of a dense tensor.
+pub(super) fn median(args: &[V]) -> Result<V> {
+    let mut dims = args[0].dims();
+    let mut axis = dims.iter().position(|&n| n > 1).unwrap_or(0);
+    let mut omit = false;
+    let mut all = false;
+    for (i, opt) in args[1..].iter().enumerate() {
+        match opt {
+            V::Num(m) if i == 0 => axis = count(m.number()?)? - 1,
+            v if i == 0 && v.text().is_ok_and(|s| s.eq_ignore_ascii_case("all")) => all = true,
+            v if i + 2 == args.len() => {
+                omit = match v.text()?.to_ascii_lowercase().as_str() {
+                    "omitnan" | "omitmissing" => true,
+                    "includenan" | "includemissing" => false,
+                    _ => return Err("Option median inconnue".into()),
+                }
+            }
+            _ => return Err("Arguments median invalides".into()),
+        }
+    }
+    let input = match &args[0] {
+        V::Num(m) | V::Tensor(_, m) => m,
+        V::Empty if args.len() == 1 || all => return Ok(V::scalar(f64::NAN)),
+        _ => return Err("median attend un tableau numérique dense".into()),
+    };
+    if all {
+        axis = 0;
+        dims = vec![input.data.len(), 1]
+    }
+    if axis >= dims.len() {
+        return Ok(args[0].clone());
+    }
+    let inner: usize = dims[..axis].iter().product();
+    let n = dims[axis];
+    dims[axis] = 1;
+    let complex = input.complex();
+    let mut lane = Vec::with_capacity(n);
+    let out = M::new(dims[0], input.data.len() / n / dims[0], |i, j| {
+        let k = i + dims[0] * j;
+        let start = (k / inner) * inner * n + k % inner;
+        lane.clear();
+        lane.extend(
+            (0..n)
+                .map(|p| input.data[start + p * inner])
+                .filter(|v| !omit || !v.is_nan()),
+        );
+        if input.logical {
+            return Z::from((lane.iter().filter(|v| v.re != 0.).count() * 2 >= n) as u8 as f64);
+        }
+        statistic("movmedian", &mut lane, false, complex)
+    })?;
+    V::shaped(dims, out.typed(input.logical).precision(input.single))
 }

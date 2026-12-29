@@ -6,7 +6,7 @@ use super::{
 use crate::matrix::MAX;
 fn real(v: &V) -> Result<&M> {
     let m = dense(v)?;
-    if m.logical || m.complex() {
+    if m.complex() {
         return Err("Matrice réelle attendue".into());
     }
     Ok(m)
@@ -148,9 +148,17 @@ fn distances(args: &[V], cross: bool) -> Result<V> {
     }
     Ok(V::Num(m))
 }
-fn ranks(x: &[f64]) -> Vec<f64> {
+fn ranks(x: &[Z], complex: bool) -> Vec<f64> {
     let mut ids: Vec<_> = (0..x.len()).filter(|&i| !x[i].is_nan()).collect();
-    ids.sort_unstable_by(|&i, &j| x[i].total_cmp(&x[j]));
+    ids.sort_unstable_by(|&i, &j| {
+        if complex {
+            x[i].norm()
+                .total_cmp(&x[j].norm())
+                .then_with(|| x[i].arg().total_cmp(&x[j].arg()))
+        } else {
+            x[i].re.total_cmp(&x[j].re)
+        }
+    });
     let mut out = vec![f64::NAN; x.len()];
     let mut start = 0;
     while start < ids.len() {
@@ -166,47 +174,47 @@ fn ranks(x: &[f64]) -> Vec<f64> {
     out
 }
 fn quantiles(name: &str, args: &[V]) -> Result<V> {
-    let x = real(&args[0])?;
-    let mut p = vector(&args[1])?.real_data()?;
+    let params = vector(&args[1])?;
+    let mut p = params.real_data()?;
+    let mut shape = (params.rows, params.cols);
     if name == "prctile" {
         for t in &mut p {
             *t /= 100.
         }
-    } else if p.len() == 1 && p[0] >= 1. && p[0].fract() == 0. {
+    } else if p.len() == 1 && p[0] > 1. && p[0].fract() == 0. {
         let n = crate::matrix::count(p[0])?;
+        shape = (1, n);
         p = (1..=n).map(|i| i as f64 / (n + 1) as f64).collect()
     }
     if p.iter().any(|t| !(0.0..=1.0).contains(t)) {
         return Err("Probabilité incorrecte".into());
     }
-    let first = match args.get(2).map(|v| v.clone().number()).transpose()? {
-        None => x.rows > 1,
-        Some(1.) => true,
-        Some(2.) => false,
-        _ => return Err("Axe 1 ou 2 attendu".into()),
+    if matches!(args[0], V::Empty) && args.len() == 2 {
+        return Ok(V::Num(M::new(shape.0, shape.1, |_, _| f64::NAN)?));
+    }
+    let x = match &args[0] {
+        V::Num(m) | V::Tensor(_, m) if !m.complex() => m,
+        _ => return Err("Tableau réel attendu".into()),
     };
-    let (n, c) = if first {
-        (x.rows, x.cols)
-    } else {
-        (x.cols, x.rows)
-    };
+    let mut dims = args[0].dims();
+    let axis = args
+        .get(2)
+        .map(|d| crate::matrix::count(d.clone().number()?).map(|i| i - 1))
+        .transpose()?
+        .unwrap_or_else(|| dims.iter().position(|&n| n > 1).unwrap_or(0));
+    let n = *dims.get(axis).ok_or("Dimension absente")?;
+    let stride = dims[..axis].iter().product::<usize>();
+    let lanes = x.data.len() / n;
     let mut values = Vec::with_capacity(n);
-    let mut out = M::new(
-        if first { p.len() } else { c },
-        if first { c } else { p.len() },
-        |_, _| 0.,
-    )?;
-    for j in 0..c {
+    let mut out = M::new(p.len(), lanes, |_, _| 0.)?;
+    let data = out.data.as_mut_slice();
+    for j in 0..lanes {
+        let at = j / stride * stride * n + j % stride;
+        let dst = j / stride * stride * p.len() + j % stride;
         values.clear();
         values.extend(
             (0..n)
-                .map(|i| {
-                    if first {
-                        x.get(i, j).re
-                    } else {
-                        x.get(j, i).re
-                    }
-                })
+                .map(|i| x.data[at + i * stride].re)
                 .filter(|v| !v.is_nan()),
         );
         values.sort_unstable_by(f64::total_cmp);
@@ -222,17 +230,43 @@ fn quantiles(name: &str, args: &[V]) -> Result<V> {
                     values[i] * (1. - t.fract()) + values[i + 1] * t.fract()
                 }
             };
-            out.data[if first { k + p.len() * j } else { j + k * c }] = Z::from(v)
+            data[dst + k * stride] = Z::from(v)
         }
     }
-    Ok(V::Num(out))
+    if args.len() == 2 && dims.len() == 2 && lanes == 1 {
+        dims = vec![shape.0, shape.1]
+    } else {
+        dims[axis] = p.len()
+    }
+    V::shaped(dims, out)
 }
 fn correlation(name: &str, args: &[V]) -> Result<V> {
-    let x = real(&args[0])?;
+    if matches!(name, "corrcoef" | "cov") {
+        match args {
+            [V::Empty] => return Ok(V::scalar(f64::NAN)),
+            [V::Empty, V::Empty] => return Ok(V::Num(M::new(2, 2, |_, _| f64::NAN)?)),
+            _ => (),
+        }
+    }
+    let x = dense(&args[0])?;
     let cov = name == "cov";
     let mut tail = &args[1..];
-    let other = if matches!(tail.first(),Some(V::Num(m)) if !cov || m.data.len()!=1) {
-        let y = real(&tail[0])?;
+    let other = if matches!(tail.first(),Some(V::Num(m)) if !cov || m.data.len()!=1 || (x.data.len()==1 && (m.complex() || !matches!(m.data[0].re,0.|1.))))
+    {
+        let y = dense(&tail[0])?;
+        if name == "corrcoef" {
+            if x.logical && y.logical {
+                return Err("Deux tableaux logiques incompatibles avec corrcoef".into());
+            }
+            if x.data.len() == 1 && y.data.len() == 1 {
+                let (u, v) = (x.data[0], y.data[0]);
+                return Ok(V::scalar(if u == v || !u.is_finite() || !v.is_finite() {
+                    f64::NAN
+                } else {
+                    1.
+                }));
+            }
+        }
         tail = &tail[1..];
         Some(y)
     } else {
@@ -278,19 +312,23 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
     if na > MAX / nb || na > 32_000_000 / nb / samples {
         return Err("Matrice de corrélation trop grande".into());
     }
+    if spearman && (x.complex() || other.is_some_and(M::complex)) {
+        return Err("Rangs réels attendus".into());
+    }
     let columns = |m: &M| {
         m.data
             .chunks_exact(samples)
             .map(|c| {
-                let mut v = c.iter().map(|z| z.re).collect::<Vec<_>>();
-                if spearman {
-                    v = ranks(&v)
-                }
-                let mu = v.iter().sum::<f64>() / samples as f64;
+                let mut v = if spearman {
+                    ranks(c, false).into_iter().map(Z::from).collect()
+                } else {
+                    c.to_vec()
+                };
+                let mu = v.iter().sum::<Z>() / samples as f64;
                 for z in &mut v {
                     *z -= mu;
                 }
-                let norm = v.iter().map(|z| z * z).sum::<f64>().sqrt();
+                let norm = v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
                 (v, norm)
             })
             .collect::<Vec<_>>()
@@ -304,7 +342,12 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
     }
     let b = b.as_ref().unwrap_or(&a);
     Ok(V::Num(M::new(na, nb, |i, j| {
-        let dot = a[i].0.iter().zip(&b[j].0).map(|(x, y)| x * y).sum::<f64>();
+        let dot = a[i]
+            .0
+            .iter()
+            .zip(&b[j].0)
+            .map(|(x, y)| x.conj() * y)
+            .sum::<Z>();
         if cov {
             dot / (if population {
                 samples
@@ -312,7 +355,17 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
                 (samples - 1).max(1)
             }) as f64
         } else {
-            (dot / (a[i].1 * b[j].1)).clamp(-1., 1.)
+            let d = a[i].1 * b[j].1;
+            if d == 0. {
+                Z::from(f64::NAN)
+            } else {
+                let z = dot / d;
+                if z.im == 0. {
+                    Z::from(z.re.clamp(-1., 1.))
+                } else {
+                    z
+                }
+            }
         }
     })?))
 }
@@ -321,9 +374,27 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         "pdist" | "pdist2" => distances(args, name == "pdist2"),
         "squareform" => squareform(&args[0]),
         "tiedrank" => {
-            let m = vector(&args[0])?;
-            let v = ranks(&m.real_data()?);
-            Ok(V::Num(M::new(m.rows, m.cols, |r, c| v[r + c])?))
+            let m = match &args[0] {
+                V::Num(m) | V::Tensor(_, m) => m,
+                V::Empty => return Ok(V::Empty),
+                _ => return Err("Tableau numérique attendu".into()),
+            };
+            let dims = args[0].dims();
+            let n = dims.iter().copied().find(|&n| n > 1).unwrap_or(1);
+            let mut out = M::new(m.rows, m.cols, |_, _| 0.)?;
+            let logical = m.logical && n != m.data.len();
+            let complex = m.complex();
+            for (dst, src) in out
+                .data
+                .as_mut_slice()
+                .chunks_exact_mut(n)
+                .zip(m.data.chunks_exact(n))
+            {
+                for (y, r) in dst.iter_mut().zip(ranks(src, complex)) {
+                    *y = Z::from(if logical { f64::from(r != 0.) } else { r });
+                }
+            }
+            V::shaped(dims, out.typed(logical))
         }
         "quantile" | "prctile" => quantiles(name, args),
         _ => correlation(name, args),

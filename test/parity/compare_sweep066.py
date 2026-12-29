@@ -1,5 +1,6 @@
 """Separately report rejected, excluded, mismatched and matching calls."""
 from collections import Counter
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -49,4 +50,8 @@ with tempfile.TemporaryDirectory() as tmp:
     print(counts)
     print('Names with at least one match',len(set(r[0] for r in rows if r[3]=='match')))
     Path('sweep066-results.json').write_text(json.dumps(rows,ensure_ascii=False))
-    assert counts['match']>1000,'Diagnostic suite appears broken'
+    baseline=json.loads(gzip.decompress((here/'contracts066.json.gz').read_bytes()))
+    matches={r[2] for r in rows if r[3]=='match'}
+    lost=[case[0] for case in baseline if case[0] not in matches]
+    print('Archived agreements', len(baseline), 'lost', len(lost))
+    assert not lost, lost[:20]

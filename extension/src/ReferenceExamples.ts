@@ -344,6 +344,12 @@ export function referenceFor(name:string) {
     return {url:'https://www.mathworks.com/help/'+page,example}
 }
 export const extraSignatures:Record<string,string>={
+    ismember:"ismember(A,B)",
+    isequaln:"isequaln(A,B,...)",
+    setdiff:"setdiff(A,B)",
+    setxor:"setxor(A,B)",
+    union:"union(A,B)",
+    intersect:"intersect(A,B)",
     toeplitz:"toeplitz(c,r)",
     hankel:"hankel(c,r)",
     vander:"vander(v)",

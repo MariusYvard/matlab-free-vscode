@@ -103,6 +103,14 @@ jobs:
           }
           measure native 0.65.0 0.66.0
           if [[ -d portable-0.66.0 ]]; then measure wasm portable-0.65.0 portable-0.66.0; fi
+      - name: Check packaged worker binary frames against MATLAB R2025b
+        shell: bash
+        run: |
+          set -euo pipefail
+          node test/parity/frames066.cjs native 0.66.0 > results/native-frames.json
+          if [[ -d portable-0.66.0 ]]; then
+            node test/parity/frames066.cjs wasm portable-0.66.0 > results/wasm-frames.json
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 'node'

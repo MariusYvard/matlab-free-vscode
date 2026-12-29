@@ -46,7 +46,8 @@ impl SpectrumCache {
     #[inline]
     fn shared(old: &M, input: &M) -> bool {
         std::ptr::eq(old.data.as_slice(), input.data.as_slice())
-            && (old.rows, old.cols, old.logical) == (input.rows, input.cols, input.logical)
+            && (old.rows, old.cols, old.logical, old.single)
+                == (input.rows, input.cols, input.logical, input.single)
     }
 
     fn by_value(&mut self, input: &M) -> Option<usize> {
@@ -57,7 +58,9 @@ impl SpectrumCache {
         let current = input.data.as_slice();
         self.order.iter().rposition(|&slot| {
             let old = &entries[slot].0;
-            if (old.rows, old.cols, old.logical) != (input.rows, input.cols, input.logical) {
+            if (old.rows, old.cols, old.logical, old.single)
+                != (input.rows, input.cols, input.logical, input.single)
+            {
                 return false;
             }
             let previous = old.data.as_slice();
@@ -156,7 +159,24 @@ impl SpectrumCache {
         Ok(s)
     }
 
-    pub fn compute(&mut self, name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    pub fn compute(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+        // Keep decompositions and the spectrum cache in widened precision.
+        // Narrow the public results together, including all factor matrices.
+        let single = name != "rank" && matches!(args.first(), Some(V::Num(m)) if m.single);
+        let results = self.decompose(name, args, nout)?;
+        if !single {
+            return Ok(results);
+        }
+        Ok(results
+            .into_iter()
+            .map(|value| match value {
+                V::Num(m) => V::Num(m.precision(true)),
+                other => other,
+            })
+            .collect())
+    }
+
+    fn decompose(&mut self, name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         if args.is_empty() || args.len() > if name == "svd" { 3 } else { 2 } {
             return Err("Matrice attendue".into());
         }
@@ -275,7 +295,7 @@ pub(crate) fn vecnorm(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let input = args.remove(0);
     let mut dims = input.dims();
     let x = match input {
-        V::Num(m) | V::Tensor(_, m) => m,
+        V::Num(m) | V::Tensor(_, m) if !m.logical => m,
         _ => return Err("Tableau numérique dense attendu".into()),
     };
     let axis = if args.len() == 2 {
@@ -300,7 +320,7 @@ pub(crate) fn vecnorm(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         }
         vector_length(slice.map(|z| z.norm()), order)
     })?;
-    Ok(vec![V::shaped(dims, data)?])
+    Ok(vec![V::shaped(dims, data.precision(x.single))?])
 }
 
 /// Normalize independent vectors in MATLAB storage order. Only allocate the
@@ -747,7 +767,17 @@ fn eig(a: Dense, nout: usize) -> Result<Vec<V>> {
     let (vectors, lambda) = if a == a.adjoint() {
         let e = SymmetricEigen::try_new(a, f64::EPSILON, 10000)
             .ok_or("Diagonalisation non convergente")?;
-        (e.eigenvectors, e.eigenvalues.map(Z::from))
+        // Preserve the correspondence between ascending Hermitian eigenvalues
+        // and eigenvectors. Do not impose this ordering on general matrices.
+        let mut order: Vec<_> = (0..n).collect();
+        order.sort_by(|&i, &j| e.eigenvalues[i].total_cmp(&e.eigenvalues[j]));
+        let lambda = nalgebra::DVector::from_fn(n, |i, _| Z::from(e.eigenvalues[order[i]]));
+        let vectors = if nout == 2 {
+            e.eigenvectors.select_columns(&order)
+        } else {
+            e.eigenvectors
+        };
+        (vectors, lambda)
     } else {
         let (q, t) = Schur::try_new(a, f64::EPSILON, 10000)
             .ok_or("Décomposition de Schur non convergente")?

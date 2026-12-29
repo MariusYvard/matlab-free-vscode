@@ -178,7 +178,24 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
     if matches!(name, "repelem" | "repmat") {
         return repeated(name, args);
     }
-    let a = dense(&args[0])?;
+    match (name, &args[0]) {
+        ("isdiag" | "issymmetric" | "ishermitian", V::Empty | V::Tensor(..)) if args.len() == 1 => {
+            return Ok(V::boolean(matches!(args[0], V::Empty)))
+        }
+        ("trace", V::Empty) => return Ok(V::scalar(0.)),
+        ("hankel" | "vander", V::Empty) if args.len() == 1 => return Ok(V::Empty),
+        _ => (),
+    }
+    let a = match (name, &args[0]) {
+        ("vander" | "hankel" | "toeplitz", V::Tensor(_, m)) => m,
+        _ => dense(&args[0])?,
+    };
+    if name == "toeplitz" && a.logical {
+        return Err("Données numériques attendues".into());
+    }
+    if name == "trace" && a.rows != a.cols {
+        return Err("Matrice carrée attendue".into());
+    }
     let n = a.data.len();
     let out = match name {
         "kron" => {
@@ -236,7 +253,10 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
             ));
         }
         _ => {
-            let x = &vector(&args[0])?.data;
+            if name == "compan" {
+                vector(&args[0])?;
+            }
+            let x = &a.data;
             match name {
                 "vander" => M::new(n, n, |i, j| {
                     if j == n - 1 {
@@ -253,7 +273,11 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                     }
                     M::new(n - 1, n - 1, |i, j| {
                         if i == 0 {
-                            -x[j + 1] / x[0]
+                            if a.logical {
+                                x[j + 1]
+                            } else {
+                                -x[j + 1] / x[0]
+                            }
                         } else {
                             Z::from(f64::from(i == j + 1))
                         }
@@ -283,5 +307,9 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
             }
         }
     };
-    Ok(V::Num(out))
+    let logical = matches!(name, "blkdiag" | "hankel" | "compan")
+        && args
+            .iter()
+            .all(|x| matches!(x,V::Num(m)|V::Tensor(_,m) if m.logical));
+    Ok(V::Num(out.typed(logical)))
 }

@@ -1,4 +1,5 @@
 use super::*;
+mod membership;
 
 impl<'a> Parser<'a> {
     pub(super) fn ident(&mut self) -> Result<&'a str> {
@@ -372,6 +373,9 @@ impl<'a> Parser<'a> {
             ) {
                 return crate::control::call(name, args, nout);
             }
+            if matches!(name, "isequaln" | "ismember") {
+                return membership::call(name, &args, nout);
+            }
             if name == "vecnorm" {
                 return crate::linalg::vecnorm(args, nout);
             }
@@ -529,11 +533,13 @@ impl<'a> Parser<'a> {
                     1
                 };
                 let m = args.into_iter().next().unwrap().matrix()?;
-                return Ok(matrix::extrema(name, m, dim)?
-                    .into_iter()
-                    .take(nout)
-                    .map(V::Num)
-                    .collect());
+                let (logical, single) = (m.logical, m.single);
+                let mut outputs = matrix::extrema(name, m, dim)?;
+                // Selected samples are copied verbatim. Position indices
+                // always remain double, even for logical and single input.
+                outputs[0].logical = logical;
+                outputs[0].single = single;
+                return Ok(outputs.into_iter().take(nout).map(V::Num).collect());
             }
             if name == "size" && args.len() == 1 && nout >= 2 {
                 let mut d = args[0].dims();

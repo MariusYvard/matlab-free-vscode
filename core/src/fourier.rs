@@ -589,7 +589,9 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             let d = if args.len() == 2 {
                 index(1)?
             } else {
-                dims.iter().position(|&n| n > 1).unwrap_or(0)
+                dims.iter()
+                    .position(|&n| n > 1)
+                    .unwrap_or(usize::from(matches!(name, "fft" | "ifft")))
             };
             if d >= dims.len() {
                 dims.resize(d + 1, 1);

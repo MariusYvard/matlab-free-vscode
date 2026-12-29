@@ -2,6 +2,8 @@
 
 ## 0.66.0
 
+- Preserve single precision across more operations, align scalar FFT padding and quantile endpoints, and support dense set operations and numeric membership.
+
 - Run scalar recurrences with a guarded register program and iterate over matrix columns and cells.
 - Check class property dimensions and numeric validators before updating shared handles.
 - Browse archived MATLAB examples offline. Add structured matrices, sliding statistics, polynomial fits and signal analysis.

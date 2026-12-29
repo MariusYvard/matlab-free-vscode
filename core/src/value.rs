@@ -444,6 +444,7 @@ mod prediction;
 mod probability;
 mod responses;
 mod scientific;
+mod sets;
 mod sliding;
 mod special;
 mod waveforms;
@@ -462,7 +463,13 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
         return call(kind, vec![dispatch(name, args)?]);
     }
-    let single = args
+    // setdiff returns elements of its first operand in their original class.
+    let operands = if name == "setdiff" && !args.is_empty() {
+        &args[..1]
+    } else {
+        &args[..]
+    };
+    let single = operands
         .iter()
         .any(|a| matches!(a,Num(m)|Tensor(_,m) if m.single));
     if matches!(name, "single" | "double") && args.len() == 1 {
@@ -477,7 +484,20 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     if name == "isequal" && args.len() >= 2 {
         return numeric_equal(&args);
     }
+    // For pairwise extrema both operands determine the output class.
+    // A window width, dimension or endpoint policy is not a data operand.
+    let logical_extrema = match name {
+        "min" | "max" => args.iter().all(|v| matches!(v, Num(m) if m.logical)),
+        "movmin" | "movmax" => matches!(args.first(), Some(Num(m)) if m.logical),
+        _ => false,
+    };
     let value = dispatch(name, args)?;
+    if logical_extrema {
+        return Ok(match value {
+            Num(m) => Num(m.typed(true)),
+            other => other,
+        });
+    }
     if single
         && !matches!(
             name,
@@ -567,6 +587,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("kron", 2)
         | ("blkdiag", 1..)
         | ("repmat" | "repelem", 2..=17) => construct::evaluate(name, &args),
+        ("union" | "intersect" | "setdiff" | "setxor", 2..=4) => sets::evaluate(name, &args),
         ("polyfit", 3) | ("poly" | "roots", 1) | ("polyarea", 2 | 3) | ("deconv", 2) => {
             fitting::evaluate(name, &args)
         }
@@ -578,6 +599,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("pdist2", 2..=4)
         | ("squareform" | "tiedrank", 1)
         | ("quantile" | "prctile", 2 | 3) => observations::evaluate(name, &args),
+        ("median", 1..=3) => sliding::median(&args),
         ("unwrap", 1..=3)
         | ("medfilt1", 1..=6)
         | ("movmedian" | "movprod" | "movstd" | "movvar", 2..=7) => sliding::evaluate(name, &args),
@@ -738,9 +760,12 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
                     } else {
                         Z::default()
                     }
-                })?))
+                })?
+                .typed(m.logical)))
             } else {
-                Ok(Num(Matrix::new(m.rows.min(m.cols), 1, |i, _| m.get(i, i))?))
+                Ok(Num(
+                    Matrix::new(m.rows.min(m.cols), 1, |i, _| m.get(i, i))?.typed(m.logical)
+                ))
             }
         }
         ("struct", n) if n % 2 == 0 => crate::arrays::records(args),

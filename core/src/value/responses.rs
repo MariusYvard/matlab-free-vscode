@@ -147,6 +147,9 @@ fn covariance(name: &str, args: &[V]) -> Result<V> {
     };
     let length = n.max(y.map_or(0, <[Z]>::len));
     let lag = if matches!(tail.first(), Some(V::Num(_))) {
+        if matches!(&tail[0],V::Num(m) if m.logical) {
+            return Err("Retard numérique attendu".into());
+        }
         let v = count(tail[0].clone().number()? + 1.)? - 1;
         tail = &tail[1..];
         v
@@ -205,7 +208,7 @@ fn covariance(name: &str, args: &[V]) -> Result<V> {
             _ => sum,
         }
     };
-    Ok(V::Num(if x.rows == 1 {
+    Ok(V::Num(if x.rows == 1 && x.cols > 1 {
         M::new(1, samples, |_, i| at(i, 0))?
     } else {
         M::new(samples, channels * channels, at)?

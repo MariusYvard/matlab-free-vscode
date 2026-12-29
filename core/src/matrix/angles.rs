@@ -136,12 +136,14 @@ pub(crate) fn coordinates(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V
     let mut dims = vec![1; 2];
     let mut strides = vec![[0usize; 3]; 2];
     let zero = [Z::default()];
+    let mut single = false;
     let mut inputs: [&[Z]; 3] = [&zero; 3];
     for (i, input) in args.iter().enumerate() {
         let m = match input {
             V::Num(m) | V::Tensor(_, m) if !m.logical && (name == "hypot" || !m.complex()) => m,
             _ => return Err(format!("Type de coordonnées incompatible avec {name}")),
         };
+        single |= m.single;
         inputs[i] = &m.data;
         let shape = input.dims();
         if shape.len() > dims.len() {
@@ -220,7 +222,8 @@ pub(crate) fn coordinates(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V
                     single: false,
                     logical: false,
                     data: data.into(),
-                },
+                }
+                .precision(single),
             )
         })
         .collect()

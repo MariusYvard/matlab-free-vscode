@@ -4,6 +4,8 @@ mod arrays;
 mod binary;
 mod cache;
 mod checkpoint;
+#[cfg(test)]
+mod contracts066;
 mod control;
 mod dae;
 mod dsp;

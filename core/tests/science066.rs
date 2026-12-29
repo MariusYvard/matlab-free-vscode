@@ -131,3 +131,31 @@ fn filter_history_from_matlab_r2025b() {
         "1"
     );
 }
+
+#[test]
+fn quantile_probability_one_and_count() {
+    assert_eq!(run("q=[0.25;0.5;0.75];disp(quantile(q,1));disp(quantile(q,2));disp(quantile(q,2,1));disp(quantile([1 2 3;4 5 6],1));"),"0.75\n0.375\t0.625\n0.375\n0.625\n4\t5\t6");
+    assert_eq!(run("disp(isa(quantile(single([2 4]),1),'single'));disp(size(quantile(reshape(1:12,2,3,2),1)));disp(isnan(quantile([],1)));"),"1\n1\t3\t2\n1");
+}
+#[test]
+fn logical_matrix_constructors() {
+    assert_eq!(run("x=logical([1 0 1]);disp(islogical(blkdiag(x,x)));disp(islogical(hankel(x)));disp(islogical(compan(x)));disp(double(compan(x)));"),"1\n1\n1\n0\t1\n1\t0");
+    for code in [
+        "trace(ones(2,3))",
+        "toeplitz(logical([1 0]))",
+        "roots(logical([1 1]))",
+        "xcorr(1,true)",
+    ] {
+        assert!(Session::default().run(code).is_err(), "{code}");
+    }
+}
+#[test]
+fn scalar_correlations_and_lags() {
+    assert_eq!(run("disp(corrcoef(0.75,2));disp(isnan(corrcoef(0.75,0.75)));disp(size(xcorr(0.75,2)));disp(cov([1 2i]));"),"1\n1\n5\t1\n2.5");
+}
+
+#[test]
+fn complex_and_logical_window_lanes() {
+    assert_eq!(run("x=[1+2i 2+3i 3+4i];disp(max(abs(movprod(x,2)-[1+2i -4+7i -6+17i]))<1e-12);disp(max(abs(movmedian(x,2)-[1+2i 1.5+2.5i 2.5+3.5i]))<1e-12);disp(max(abs(movvar(x,2)-[0 1 1]))<1e-12);disp(max(abs(movstd(x,2)-[0 1 1]))<1e-12);"),"1\n1\n1\n1");
+    assert_eq!(run("disp(movmedian(logical([0 1 1 0]),2));disp(size(movprod([],2)));disp(tiedrank([3 2;1 2;2 3]));"),"0\t0.5\t1\t0.5\n0\t0\n3\t1.5\n1\t1.5\n2\t3");
+}

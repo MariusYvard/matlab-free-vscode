@@ -9,6 +9,9 @@ fn row(values: &[Z]) -> Result<V> {
     Ok(V::Num(M::new(1, values.len(), |_, i| values[i])?))
 }
 fn polynomial(x: &M) -> Result<V> {
+    if x.logical && x.rows == x.cols {
+        return Err("Matrice numérique attendue".into());
+    }
     if x.rows.min(x.cols) == 1 {
         if x.data.len() > 2048 {
             return Err("Polynôme trop long".into());
@@ -88,7 +91,7 @@ fn roots(x: &M) -> Result<V> {
     if n == 0 {
         return Ok(V::Empty);
     }
-    if n > 128 || x.complex() || p.iter().any(|z| !z.is_finite()) {
+    if n > 128 || x.logical || x.complex() || p.iter().any(|z| !z.is_finite()) {
         return Err("Coefficients réels finis de degré ≤ 128 attendus".into());
     }
     let c = DMatrix::from_fn(n, n, |r, j| {
