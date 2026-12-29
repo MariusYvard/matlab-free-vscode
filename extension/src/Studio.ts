@@ -22,7 +22,10 @@ Object.assign(texts,{
     InitialOutput:'Sortie initiale',RisingSlewLimit:'Pente maximale',FallingSlewLimit:'Pente minimale',DelayTime:'Retard (s)'
 })
 const snap=(v:number)=>Math.max(0,Math.min(4000,Math.round(v/10)*10))
+import {paintPath,type RouteMode} from './SignalPath'
+
 export function studio(select:HTMLSelectElement){
+    let traceMode:RouteMode|null=null
     const api=acquireVsCodeApi()
     const area=field('board'),sheet=field('sheet'),tools=field('tools'),notice=field('notice')
     const save=field('save-model'),guide=field('guide')
@@ -247,6 +250,13 @@ export function studio(select:HTMLSelectElement){
             if(src===selected)link(dst,false,output,input)
         }
         if(connections.childElementCount>1)tools.append(connections)
+        const routes=document.createElement('div')
+        routes.className='studio-trace'
+        routes.innerHTML='<label>Suivre le signal<select aria-label="Suivre le signal"><option value="">Connexions directes</option><option value="up">Tout en amont</option><option value="down">Tout en aval</option></select></label><small role="status"></small>'
+        tools.append(routes)
+        const mode=routes.querySelector('select')!
+        mode.value=traceMode??''
+        mode.onchange=()=>{traceMode=(mode.value||null) as RouteMode|null;highlight()}
         tools.querySelectorAll<HTMLInputElement>('[data-key]').forEach(input=>{
             input.onkeydown=e=>{if(e.key==='Enter')input.blur()}
             input.onchange=()=>{
@@ -266,6 +276,13 @@ export function studio(select:HTMLSelectElement){
         })
     }
     const yPort=(n:number,p:number)=>64*p/(n+1)
+    function highlight(){
+        const active=selected>=0?traceMode:null
+        const route=paintPath(Array.from(sheet.querySelectorAll('[data-box]')),Array.from(sheet.querySelectorAll('[data-wire]')),
+            selected,model.wires.map(([from,to])=>({from,to})),active)
+        const note=tools.querySelector('.studio-trace small')
+        if(note)note.textContent=route?(route.distance.size-1)+' autres blocs · '+route.links.size+' liaisons · niveau courant':''
+    }
     function lines(){
         const wires=field('wires')
         wires.innerHTML=`<defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path fill="currentColor" d="M0 0L6 3L0 6Z"/></marker></defs>`+model.wires.map(([a,b,p,q=1],i)=>{
@@ -305,6 +322,7 @@ export function studio(select:HTMLSelectElement){
             ${Array.from({length:count},(_,j)=>pin(j+1)).join('')}${Array.from({length:outputs(node)},(_,j)=>pin(0,j+1)).join('')}</div>`
         }).join('')
         lines();inspect()
+        if(traceMode)highlight()
     }
     const focusBlock=()=>sheet.querySelector<HTMLButtonElement>('.chosen .body')?.focus({preventScroll:true})
     sheet.onclick=e=>{
@@ -316,6 +334,7 @@ export function studio(select:HTMLSelectElement){
             from=selected=-1
             sheet.querySelector('.chosen')?.classList.remove('chosen')
             lines()
+            if(traceMode)highlight()
             sheet.querySelector('.out.lit')?.classList.remove('lit')
             guide.textContent='Double-cliquez sur la grille pour ajouter un bloc à cet endroit.'
             inspect()
@@ -371,6 +390,7 @@ export function studio(select:HTMLSelectElement){
             b.x=snap(x+(event.clientX-e.clientX)/zoom);b.y=snap(y+(event.clientY-e.clientY)/zoom)
             box.style.left=b.x+'px';box.style.top=b.y+'px'
             lines()
+            if(traceMode)highlight()
         }
         body.onpointerup=body.onpointercancel=event=>{
             body.onpointermove=null

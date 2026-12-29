@@ -115,13 +115,15 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
 #[derive(Clone, Copy, PartialEq)]
 enum Node {
     Mass(usize),
+    Junction(usize),
     Ambient,
     Zero,
 }
 impl Node {
-    fn value(self, state: &[f64], ambient: f64) -> f64 {
+    fn value(self, state: &[f64], ambient: f64, junctions: &[f64]) -> f64 {
         match self {
             Self::Mass(i) => state[i],
+            Self::Junction(i) => junctions[i],
             Self::Ambient => ambient,
             Self::Zero => 0.,
         }
@@ -241,6 +243,13 @@ impl Probes {
                 .iter()
                 .position(|&id| id == n)
                 .map(Node::Mass)
+                .or_else(|| {
+                    graph
+                        .junctions
+                        .iter()
+                        .position(|&id| id == n)
+                        .map(Node::Junction)
+                })
                 .ok_or("Sonde hors du réseau thermique"),
         };
         let mut channels = Vec::new();
@@ -336,6 +345,7 @@ impl Probes {
                     };
                     let (u, d, o) = match unit {
                         "inherit" | "K" => ("K", 1., 0.),
+                        "mK" if p["AffineConversion"] != "on" => ("mK", 1e-3, 0.),
                         "degC" | "degF" if b != Node::Zero || p["AffineConversion"] == "on" => {
                             thermal::reading(p, b == Node::Zero)?
                         }
@@ -371,8 +381,15 @@ impl Probes {
                         let (u, d) = match unit {
                             "inherit" | "W" => ("W", 1.),
                             "mW" => ("mW", 1e-3),
+                            "uW" | "µW" => ("uW", 1e-6),
+                            "nW" => ("nW", 1e-9),
+                            "MW" => ("MW", 1e6),
                             "kW" => ("kW", 1e3),
-                            _ => return Err("Flux thermique attendu en W, mW ou kW".into()),
+                            _ => {
+                                return Err(
+                                    "Flux thermique attendu en nW, uW, mW, W, kW ou MW".into()
+                                )
+                            }
                         };
                         (Quantity::Heat(branch, sign), u, d, 0.)
                     }
@@ -424,10 +441,13 @@ impl Probes {
         ambient: f64,
         sample: &circuit::Sample,
         flux: &[f64],
+        junctions: &[f64],
     ) -> Result<()> {
         for channel in &mut self.channels {
             let value = match channel.quantity {
-                Quantity::Temperature(a, b) => a.value(state, ambient) - b.value(state, ambient),
+                Quantity::Temperature(a, b) => {
+                    a.value(state, ambient, junctions) - b.value(state, ambient, junctions)
+                }
                 Quantity::Current(i, sign) => sign * sample.currents[i],
                 Quantity::Voltage(a, b) => sample.potential[a] - sample.potential[b],
                 Quantity::Heat(branch, sign) => sign * flux[branch],

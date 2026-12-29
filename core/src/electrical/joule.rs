@@ -245,6 +245,11 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         storage.push(Mass::read(b, bind)?);
     }
     let graph = Graph::compile(paths, pins, &mass_nets, air, bind)?;
+    for &pin in &graph.junctions {
+        if !nets.insert(pin) {
+            return Err("Jonction thermique confondue avec un autre domaine".into());
+        }
+    }
     let mut probes = probes::Probes::compile(
         sys,
         pins,
@@ -332,7 +337,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         if housing.is_some() {
             case_values.push(y[1])
         }
-        probes.record(y, ambient, &sample, &q.flux)
+        probes.record(y, ambient, &sample, &q.flux, &q.junctions)
     };
     // Both sides of an edge share the same thermal state. Record the left
     // power for integration and the right power for the next interval.

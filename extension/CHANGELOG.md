@@ -1,5 +1,13 @@
 # Historique
 
+## 0.66.0
+
+- Run scalar recurrences with a guarded register program and iterate over matrix columns and cells.
+- Check class property dimensions and numeric validators before updating shared handles.
+- Browse archived MATLAB examples offline. Add structured matrices, sliding statistics, polynomial fits and signal analysis.
+- Inspect surface differences, trace signals and measure time-weighted Scope intervals.
+- Extend vector Simulink paths and thermal networks with junctions. See the supported subsets in the 0.66 notes.
+
 ## 0.65.0
 
 - Recompute a single edited row directly on ARM64 and WASM SIMD for short dense products. Group large Unix pipe responses.

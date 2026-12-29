@@ -134,6 +134,8 @@ const PARAMETERS: &[&str] = &[
     "Maximum",
     "DelayLength",
     "DelayLengthSource",
+    "NumberOfDimensions",
+    "Multiplication",
     "IndexOptions",
     "IndexMode",
     "Indices",

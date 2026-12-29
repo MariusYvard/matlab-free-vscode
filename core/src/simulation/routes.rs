@@ -34,6 +34,16 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             )
         )
     };
+    if blocks.iter().any(super::vectors::candidate)
+        && !blocks.iter().any(|b| {
+            matches!(
+                b["type"].as_str(),
+                Some("BusCreator" | "BusSelector" | "Goto" | "From" | "GotoTagVisibility")
+            ) || super::filter::is_filter(b)
+        })
+    {
+        return super::vectors::expand(system);
+    }
     if !blocks.iter().any(virtual_kind) {
         return Ok(None);
     }

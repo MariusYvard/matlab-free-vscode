@@ -314,6 +314,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
     <div class="topbar">${icon('layers')}<h1>Figures</h1>${file?`<span class="source" title="${html(file)}">${html(file)}</span>`:''}
     <div class="actions">${controls}${linkable>1?button('follow','Suivre la même abscisse sur les courbes','Curseur X','aria-pressed="false"')+button('linkAxes','Lier le zoom horizontal des axes compatibles','Axes X','aria-pressed="false"')+button('linkY','Lier les ordonnées par groupe et unité (réglages dans Unités)','Axes Y','aria-pressed="false"'):''}${cameras>1?button('link','Synchroniser les vues 3D','Synchroniser','aria-pressed="false"'):''}
     ${surfaces>1?button('inspect','Lier les sondes des surfaces de même grille XY','Sondes','aria-pressed="false"'):''}
+    ${surfaces>1?'<button data-action="difference" aria-expanded="false" title="Comparer les hauteurs de deux surfaces">Carte ΔZ</button>':''}
     ${cameras?button('help','Commandes 3D','','aria-expanded="false" aria-controls="help"'):''}</div>
     <aside id="help" hidden><strong>Commandes 3D</strong>
     <dl><dt>Rotation</dt><dd>Glisser ou flèches</dd><dt>Déplacement</dt><dd>Maj + glisser</dd>
@@ -374,11 +375,12 @@ function systemGraph(s:System,index:number,systems:System[]) {
     const lines=s.links.map(l=>{
         const a=byId.get(l.from.split('#')[0]),b=byId.get(l.to.split('#')[0])
         if(!a||!b){missed++;return ''}
+        const trace=`data-from="${html(a.id)}" data-to="${html(b.id)}"`
         if(l.physical){
             const ax=a.x+a.w/2,ay=terminal(a,l.from),bx=b.x+b.w/2,by=terminal(b,l.to)
             const middle=(ax+bx)/2
             const route=Math.abs(ax-bx)>Math.abs(ay-by)?`H${middle}V${by}H${bx}`:`V${(ay+by)/2}H${bx}V${by}`
-            return `<path d="M${ax} ${ay} ${route}" fill="none" stroke="var(--green)" stroke-width="1.5"><title>${html(l.from)} ↔ ${html(l.to)}</title></path>`
+            return `<path d="M${ax} ${ay} ${route}" ${trace} data-physical fill="none" stroke="var(--green)" stroke-width="1.5"><title>${html(l.from)} ↔ ${html(l.to)}</title></path>`
         }
         const forward=a.x+a.w<=b.x
         const x2=b.x
@@ -392,7 +394,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         const lane=Math.max(y2,...between.map(n=>n.y+n.h+28))
         const route=!forward?`h18 V${Math.max(a.y+a.h,b.y+b.h)+36} H${x2-18} V${y2}`:
             between.length?`h20 V${lane} H${x2-22} V${y2}`:`H${(x1+x2)/2} V${y2}`
-        return `<path d="M${x1} ${y1} ${route} H${x2}" fill="none" stroke="currentColor" stroke-width="1.3" ${l.physical?'':`marker-end="url(#arr${index})"`}><title>${html(l.from)} → ${html(l.to)}</title></path>`
+        return `<path d="M${x1} ${y1} ${route} H${x2}" ${trace} fill="none" stroke="currentColor" stroke-width="1.3" marker-end="url(#arr${index})"><title>${html(l.from)} → ${html(l.to)}</title></path>`
     }).join('')
     const blocks=nodes.map(b=>{
         const cx=b.x+b.w/2
@@ -407,7 +409,7 @@ function systemGraph(s:System,index:number,systems:System[]) {
         const max=Math.max(1,Math.floor((b.w-4)/7))
         const text=glyph.length<=max?glyph:max<3?glyph[0]:glyph.slice(0,max-1)+'…'
         const tag=target>=0&&target!==index?`data-target="${target}" role="button" style="cursor:pointer"`:'role="img"'
-        return `<g ${tag} tabindex="0" data-component="${html(description)}" aria-label="${html(description)}"><title>${html([description,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
+        return `<g ${tag} tabindex="0" data-component="${html(description)}" data-node="${html(b.id)}" aria-label="${html(description)}"><title>${html([description,...Object.entries(p).map(([k,v])=>k+' = '+v)].join(' · '))}</title>
         <rect x="${b.x}" y="${b.y}" rx="3" width="${b.w}" height="${b.h}" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.6"/>
         <text x="${cx}" y="${b.y+b.h/2+3}" text-anchor="middle" font-size="12">${html(text)}</text>
         ${compact?'':`<text x="${cx}" y="${b.y+b.h+13}" text-anchor="middle" font-size="12">${html(name.slice(0,32))}</text>`}</g>`
@@ -415,6 +417,13 @@ function systemGraph(s:System,index:number,systems:System[]) {
     return `<section class="interactive system" data-inport="${s.blocks.filter(b=>b.type==='Inport').length===1}" ${index?'hidden':''}><p>${nodes.length} blocs · ${s.links.length-missed} connexions${missed?' · '+missed+' non résolues':''}</p>
     ${s.blocks.map(b=>b.machine?stateList(b.machine,b.name):'').join('')}
     <nav>${zoomTools()}${button('reset','Réinitialiser la vue')}<small>Glisser pour déplacer · Molette pour zoomer</small></nav>
+    ${nodes.length?`<details class="trace-panel"><summary>Parcourir les connexions · Espace sur un bloc</summary>
+    <div><input type="search" aria-label="Filtrer les blocs" placeholder="Nom, type ou identifiant">
+    <select aria-label="Bloc de départ"></select>
+    <select aria-label="Sens de parcours"><option value="down">Vers les sorties</option><option value="up">Vers les entrées</option></select>
+    <select aria-label="Profondeur du parcours"><option value="0">Tous les niveaux de liaison</option><option value="1">Voisins directs</option><option value="2">Deux liaisons</option><option value="3">Trois liaisons</option></select>
+    <select aria-label="Repartir d’un bloc atteint" class="trace-jump"></select>
+    <span role="status"></span></div></details>`:''}
     <svg tabindex="0" aria-label="Schéma ${html(s.name)}" viewBox="${minX} ${minY} ${width} ${height}"><defs><marker id="arr${index}" markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="currentColor"/></marker></defs>
     <g class="diagram">${lines}${blocks}</g></svg>
     <div class="component-info" role="status">Survolez un bloc ou utilisez Tab pour lire ses paramètres.</div></section>`
@@ -455,10 +464,16 @@ export function diagrams(systems:System[],editing=false) {
     <label>Temps <select id="time-unit"><option value="1">s</option><option value="1000">ms</option><option value="1000000">µs</option></select></label>
     </div>
     <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
+    <button id="interval-toggle" aria-expanded="false" aria-controls="interval-panel">Bilan temporel</button>
     <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
     <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
+    <div id="interval-panel" hidden>
+    <div class="interval-scroll" tabindex="0" role="region" aria-label="Mesures pondérées par la durée">
+    <table><caption></caption><thead><tr><th>Signal</th><th>Moyenne</th><th>RMS</th><th>Intégrale (y · s)</th><th>Pente (y/s)</th></tr></thead><tbody></tbody></table></div>
+    <div><small>Interpolation linéaire · Temps en secondes · M pour délimiter avec A et B</small>
+    <button title="Exporter les échantillons de l’intervalle en secondes">CSV de l’intervalle</button></div></div>
     <div class="readings" role="status" aria-live="polite" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
     <span id="scope-repeat" role="status" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
     <p id="scope-help">R pour relire les valeurs · Cliquez pour fixer le curseur · M pour mesurer · N et P pour les pics · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>

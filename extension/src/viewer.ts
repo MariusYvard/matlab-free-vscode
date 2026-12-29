@@ -1,5 +1,6 @@
 import {damageBounds,normalize,surfaceKey,updateSurface} from './SurfaceFrame'
 import {bindMatrix,extreme,gridLinks,surfaceSection} from './ScientificInspection'
+import {differencePanel} from './SurfaceDifference'
 import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
 declare function acquireVsCodeApi():{postMessage(message:unknown):void}
@@ -22,6 +23,7 @@ if(form){
 }
 import { studio } from './Studio'
 import { setupScope } from './Scope'
+import { signalExplorer } from './SignalPath'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
 import { packedEnd, clipCodes } from './Projection'
@@ -104,6 +106,13 @@ let lastCamera=home()
 if(figures){
     const byName=(key:string)=>figures.querySelector<HTMLButtonElement>(`[data-action="${key}"]`)
     const bounds=byName('linkAxes')
+    const difference=byName('difference')
+    let removePanel:(()=>void)|undefined
+    if(difference)difference.onclick=()=>{
+        if(removePanel){removePanel();removePanel=undefined}
+        else removePanel=differencePanel(figures,probes.peers)
+        difference.setAttribute('aria-expanded',String(!!removePanel))
+    }
     if(bounds)bounds.onclick=()=>{
         const active=figures.classList.toggle('linked-axes')
         bounds.setAttribute('aria-pressed',String(active))
@@ -487,6 +496,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     const diagram=host.querySelector<SVGGElement>('.diagram')
     const info=host.querySelector<HTMLElement>('.component-info')
     if(diagram && info){
+        signalExplorer(host,diagram)
         const describe=(event:Event)=>{
             const block=(event.target as Element).closest<SVGGElement>('[data-component]')
             if(block)info.textContent=block.querySelector('title')?.textContent||block.dataset.component!
@@ -656,7 +666,11 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         orient.onclick=()=>{
             drawer.hidden=!drawer.hidden
             orient.setAttribute('aria-expanded',String(!drawer.hidden))
-            if(!drawer.hidden)sliders[0].focus()
+            if(!drawer.hidden){
+                describedYaw=NaN
+                describe()
+                sliders[0].focus()
+            }
         }
         sliders.forEach((s,i)=>s.oninput=()=>{
             camera[i?'pitch':'yaw']=s.valueAsNumber*Math.PI/180
@@ -673,7 +687,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             describedYaw=camera.yaw;describedPitch=camera.pitch
             const yaw=Math.atan2(Math.sin(camera.yaw),Math.cos(camera.yaw))
             const pitch=Math.atan2(Math.sin(camera.pitch),Math.cos(camera.pitch))
-            sliders.forEach((s,i)=>{
+            if(!drawer.hidden)sliders.forEach((s,i)=>{
                 const value=String(Math.round((i?pitch:yaw)*180/Math.PI))
                 if(s.value!==value)s.value=value
                 if(s.nextElementSibling!.textContent!==value+'°'){
@@ -681,7 +695,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                     s.setAttribute('aria-valuetext',value+' degrés')
                 }
             })
-            angles.textContent=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
+            const caption=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
+            if(angles.textContent!==caption)angles.textContent=caption
             for(const btn of viewButtons){
                 const [a,b]=presets[btn.dataset.view!]
                 const active=String(Math.abs(yaw-a)+Math.abs(pitch-b)<1e-6)
@@ -749,10 +764,14 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     }
     function showPoint(index:number,dz?:number){
         if(!probe||!model)return
-        if(index===lastProbe&&!probe.hidden&&dz===undefined)return
+        if(index===lastProbe&&!probe.hidden&&dz===undefined&&probe.dataset.delta===undefined)return
+        if(dz===undefined)delete probe.dataset.delta
+        else probe.dataset.delta=''
         lastProbe=index
         probe.hidden=index<0
         if(index<0)return
+        geometry.projectProbe?.()
+        geometry.projectProbe=undefined
         const p=points[index]
         if(!p){probe.hidden=true;return}
         keyboardPoint=index
@@ -776,6 +795,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     el.onpointerdown=e=>{
         if(e.button!==0||drag)return
         if((e.target as Element).closest('[data-target]'))return
+        if(diagram&&host.querySelector('.trace-panel[open]')&&(e.target as Element).closest('[data-node]'))return
         if(probe)probe.hidden=true
         el.focus({preventScroll:true});el.setPointerCapture(e.pointerId);drag={id:e.pointerId,x:e.clientX,y:e.clientY}
     }
@@ -789,7 +809,11 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         else pan(dx,dy)
         update()
     }
-    el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>{drag=undefined}
+    // A second pen or finger may go up before the pointer that owns the
+    // rotation. Never terminate the primary gesture on its behalf.
+    el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
+        if(drag?.id===e.pointerId)drag=undefined
+    }
     el.addEventListener('wheel',e=>{
         if(e.ctrlKey||!e.deltaY)return
         // Let the wheel scroll long galleries until the user selects a canvas.

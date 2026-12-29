@@ -1,4 +1,5 @@
 import { sampleKey } from './ScopeKeys'
+import { intervalInspector } from './ScopeInterval'
 import {timeAxis,amplitudeAxis} from './ScopeGeometry'
 import {attachExport,measurements} from './Measurements'
 import { decodeTraces } from './Binary'
@@ -216,6 +217,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         if(!result)return 0
         return timeAxis(result.time,lo,hi,canvas.clientWidth).nearest(x)
     }
+    const interval=intervalInspector(byId('interval-panel'),draw)
     const stack=byId('stack')
     stack.onclick=()=>{
         stack.setAttribute('aria-pressed',String(stack.getAttribute('aria-pressed')!=='true'))
@@ -233,6 +235,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         const overlay=delta?undefined:baseline
         scope.classList.toggle('residual',delta)
         statistics(traces,delta)
+        interval(time,traces,hidden,lo,hi,anchor,cursor,delta)
         const count=traces.length-hidden.size
         const separate=stack.getAttribute('aria-pressed')==='true'&&count>1
         const height=separate?Math.min(3600,count*164+40)+'px':''
@@ -493,6 +496,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         fields.concat(parameters).forEach(input=>input.disabled=value)
     }
     const reset=()=>{
+        interval([],[],hidden,0,0,undefined,0,false)
         byId('input-label').hidden=document.querySelectorAll<HTMLElement>('.system')[select.selectedIndex]?.dataset.inport!=='true'
         result=undefined;scope.hidden=true
         if(saved&&(saved.system!==select.selectedIndex||saved.stamp!==stamp?.()))saved=undefined

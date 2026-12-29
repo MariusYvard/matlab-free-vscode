@@ -10,6 +10,10 @@
 
 ## English
 
+**0.66** · Use **MATLAB: Browse Calls Compared with MATLAB** for offline examples from 0.65 R3. Inspect ΔZ between surfaces and measure a Scope interval. Try [validated properties and matrix columns](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project066). Support varies by signature.
+
+**0.66** · Ouvrez **MATLAB : Parcourir les appels comparés à MATLAB** pour consulter hors ligne les exemples de la 0.65 R3. Explorez la différence ΔZ entre surfaces, mesurez un intervalle dans le Scope et essayez les [propriétés validées](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project066). La compatibilité dépend de la signature.
+
 ### 0.65.0 · Compare surfaces and physical networks
 
 Try `binocdf(8,200,0.02,'upper')` or `sgolayfilt([1 3 8 3 2 1 4],2,5)`. Inspect [sampled events](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/events065.mdl) in Scope. These Rust implementations cover selected signatures. They do not load MathWorks toolboxes.

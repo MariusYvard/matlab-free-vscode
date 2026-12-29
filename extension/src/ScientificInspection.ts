@@ -7,7 +7,7 @@ export function extreme(z:Series,high:boolean){
     return best
 }
 
-function sameXY(a:Chart,b:Chart){
+export function sameXY(a:Chart,b:Chart){
     if(a.rows!==b.rows||a.cols!==b.cols||axisUnit(a.xlabel)!==axisUnit(b.xlabel)||axisUnit(a.ylabel)!==axisUnit(b.ylabel))return false
     for(let i=0;i<a.x.length;i++)if(a.x[i]!==b.x[i]||a.y[i]!==b.y[i])return false
     return true

@@ -1,0 +1,323 @@
+Model {
+  Name "Vector paths and event detectors"
+  System {
+    Block {
+      BlockType Step
+      SID "1"
+      Name "U1"
+      Position [20, 50, 160, 105]
+      Time "0.5"
+      Before "-2"
+      After "3"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      SID "2"
+      Name "U2"
+      Position [20, 140, 160, 195]
+      Time "1.0"
+      Before "1"
+      After "-1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      SID "3"
+      Name "U3"
+      Position [20, 230, 160, 285]
+      Time "1.5"
+      Before "0"
+      After "2"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      SID "4"
+      Name "U4"
+      Position [20, 320, 160, 375]
+      Time "2.0"
+      Before "4"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Mux
+      SID "5"
+      Name "Wave"
+      Position [210, 140, 350, 195]
+      Inputs "4"
+    }
+    Block {
+      BlockType Gain
+      SID "6"
+      Name "Scale"
+      Position [400, 140, 540, 195]
+      Gain "2"
+    }
+    Block {
+      BlockType Bias
+      SID "7"
+      Name "Offset"
+      Position [580, 140, 720, 195]
+      Bias "-1"
+    }
+    Block {
+      BlockType UnitDelay
+      SID "8"
+      Name "Hold"
+      Position [770, 45, 910, 100]
+      InitialCondition "0"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Constant
+      SID "9"
+      Name "Weights"
+      Position [770, 150, 910, 205]
+      Value "[2 -1 3 -2]"
+    }
+    Block {
+      BlockType DotProduct
+      SID "10"
+      Name "Projection"
+      Position [990, 45, 1130, 100]
+    }
+    Block {
+      BlockType Sum
+      SID "11"
+      Name "Total"
+      Position [990, 132, 1130, 187]
+      Inputs "+"
+    }
+    Block {
+      BlockType Product
+      SID "12"
+      Name "Joint"
+      Position [990, 219, 1130, 274]
+      Inputs "1"
+    }
+    Block {
+      BlockType MinMax
+      SID "13"
+      Name "Largest"
+      Position [990, 306, 1130, 361]
+      Inputs "1"
+      Function "max"
+    }
+    Block {
+      BlockType Demux
+      SID "14"
+      Name "Groups"
+      Position [760, 375, 900, 430]
+      Outputs "[2 2]"
+    }
+    Block {
+      BlockType Sum
+      SID "15"
+      Name "First"
+      Position [990, 393, 1130, 448]
+      Inputs "+"
+    }
+    Block {
+      BlockType Sum
+      SID "16"
+      Name "Last"
+      Position [990, 480, 1130, 535]
+      Inputs "+"
+    }
+    Block {
+      BlockType Reference
+      SID "17"
+      Name "Changes"
+      Position [580, 630, 720, 685]
+      SourceBlock "simulink/Logic and Bit Operations/Detect Change"
+      vinit "0"
+    }
+    Block {
+      BlockType Demux
+      SID "18"
+      Name "Flags"
+      Position [930, 690, 1070, 745]
+      Outputs "4"
+    }
+    Block {
+      BlockType Outport
+      SID "20"
+      Name "Y1"
+      Position [1240, 45, 1380, 100]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      SID "21"
+      Name "Y2"
+      Position [1240, 132, 1380, 187]
+      Port "2"
+    }
+    Block {
+      BlockType Outport
+      SID "22"
+      Name "Y3"
+      Position [1240, 219, 1380, 274]
+      Port "3"
+    }
+    Block {
+      BlockType Outport
+      SID "23"
+      Name "Y4"
+      Position [1240, 306, 1380, 361]
+      Port "4"
+    }
+    Block {
+      BlockType Outport
+      SID "24"
+      Name "Y5"
+      Position [1240, 393, 1380, 448]
+      Port "5"
+    }
+    Block {
+      BlockType Outport
+      SID "25"
+      Name "Y6"
+      Position [1240, 480, 1380, 535]
+      Port "6"
+    }
+    Block {
+      BlockType Outport
+      SID "26"
+      Name "Y7"
+      Position [1240, 567, 1380, 622]
+      Port "7"
+    }
+    Block {
+      BlockType Outport
+      SID "27"
+      Name "Y8"
+      Position [1240, 654, 1380, 709]
+      Port "8"
+    }
+    Block {
+      BlockType Outport
+      SID "28"
+      Name "Y9"
+      Position [1240, 741, 1380, 796]
+      Port "9"
+    }
+    Block {
+      BlockType Outport
+      SID "29"
+      Name "Y10"
+      Position [1240, 828, 1380, 883]
+      Port "10"
+    }
+    Line {
+      Src "1#out:1"
+      Dst "5#in:1"
+    }
+    Line {
+      Src "2#out:1"
+      Dst "5#in:2"
+    }
+    Line {
+      Src "3#out:1"
+      Dst "5#in:3"
+    }
+    Line {
+      Src "4#out:1"
+      Dst "5#in:4"
+    }
+    Line {
+      Src "5#out:1"
+      Dst "6#in:1"
+    }
+    Line {
+      Src "6#out:1"
+      Dst "7#in:1"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "8#in:1"
+    }
+    Line {
+      Src "8#out:1"
+      Dst "10#in:1"
+    }
+    Line {
+      Src "9#out:1"
+      Dst "10#in:2"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "11#in:1"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "12#in:1"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "13#in:1"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "14#in:1"
+    }
+    Line {
+      Src "14#out:1"
+      Dst "15#in:1"
+    }
+    Line {
+      Src "14#out:2"
+      Dst "16#in:1"
+    }
+    Line {
+      Src "7#out:1"
+      Dst "17#in:1"
+    }
+    Line {
+      Src "17#out:1"
+      Dst "18#in:1"
+    }
+    Line {
+      Src "10#out:1"
+      Dst "20#in:1"
+    }
+    Line {
+      Src "11#out:1"
+      Dst "21#in:1"
+    }
+    Line {
+      Src "12#out:1"
+      Dst "22#in:1"
+    }
+    Line {
+      Src "13#out:1"
+      Dst "23#in:1"
+    }
+    Line {
+      Src "15#out:1"
+      Dst "24#in:1"
+    }
+    Line {
+      Src "16#out:1"
+      Dst "25#in:1"
+    }
+    Line {
+      Src "18#out:1"
+      Dst "26#in:1"
+    }
+    Line {
+      Src "18#out:2"
+      Dst "27#in:1"
+    }
+    Line {
+      Src "18#out:3"
+      Dst "28#in:1"
+    }
+    Line {
+      Src "18#out:4"
+      Dst "29#in:1"
+    }
+  }
+}

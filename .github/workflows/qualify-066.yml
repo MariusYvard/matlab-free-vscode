@@ -1,0 +1,128 @@
+name: Qualification 0.66 on six VSIX targets
+on:
+  workflow_dispatch:
+    inputs:
+      reverse:
+        type: boolean
+        description: Reverse scenario order
+        default: false
+      candidate:
+        description: Successful 0.66.0 main build ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-x64, runner: macos-15-intel }
+          - { target: win32-x64, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 85
+    env:
+      DIAG_REVERSE: ${{ inputs.reverse && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Fetch verified main builds and require this exact revision for manual builds
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: '52487360511'
+          NEW: ${{ inputs.candidate }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          for version in 0.65.0 0.66.0; do
+            id="$OLD"
+            if [[ "$version" = 0.66.0 ]]; then id="$NEW"; fi
+            [[ "$id" =~ ^[0-9]+$ ]]
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
+              select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
+                     and .path==".github/workflows/build-vsix.yml") | .head_sha')
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            if [[ "$id" = "$NEW" ]]; then
+              [[ "$sha" = "$GITHUB_SHA" ]]
+            else
+              [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .event)" = push ]]
+            fi
+            release="$version"
+            if [[ "$id" = "$OLD" ]]; then
+              [[ "$sha" = f4c1557691c5565b500ea0ae25314d216d7064d0 ]]
+            fi
+            name="matlab-free-vscode-$TARGET-$sha"
+            if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
+            gh run download "$id" -n "$name" -D "$version"
+            exe=mfv-worker
+            if [[ "$TARGET" = win32-x64 ]]; then exe=mfv-worker.exe; fi
+            python -c 'import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extract(sys.argv[2], sys.argv[3])' "$version/matlab-free-vscode-$TARGET-$release.vsix" "extension/out/$exe" "$version"
+            chmod +x "$version/extension/out/$exe"
+            if [[ "$TARGET" = win32-x64 ]]; then
+              gh run download "$id" -n "matlab-free-vscode-$sha" -D "portable-$version"
+            fi
+            for base in "$version" "portable-$version"; do
+                [[ -d "$base" ]] || continue
+                suffix=""
+                if [[ "$base" = "$version" ]]; then suffix="-$TARGET"; fi
+                python -c 'import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extractall(sys.argv[2],["extension/package.json","extension/out/mfv_core.wasm","extension/out/worker.js"])' "$base/matlab-free-vscode$suffix-$release.vsix" "$base"
+            done
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Compare packaged engines and workers serially
+        shell: bash
+        env:
+          MFV_RECURRENCE: '1'
+          MFV_BALANCED: '1'
+          MFV_REVERSE: ${{ inputs.reverse && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          mkdir results
+          measure() {
+            local mode=$1 old=$2 new=$3
+            node test/perf/kernels056.cjs "$mode" "$old" "$new" 120 > "results/$mode-full.json"
+            MFV_CRITICAL=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 5000 > "results/$mode-critical.json"
+            MFV_CRITICAL=1 MFV_TAILS=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 20000 > "results/$mode-tails.json"
+            node test/perf/tails056.cjs "$mode" "$old" "$new" > "results/$mode-worker.json"
+          }
+          measure native 0.65.0 0.66.0
+          if [[ -d portable-0.66.0 ]]; then measure wasm portable-0.65.0 portable-0.66.0; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'node'
+      - name: Check latest stable Node on identical artifacts
+        shell: bash
+        env:
+          MFV_RECURRENCE: '1'
+          MFV_BALANCED: '1'
+          MFV_REVERSE: ${{ inputs.reverse && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          node test/perf/kernels056.cjs native 0.65.0 0.66.0 120 > results/native-current.json
+          if [[ -d portable-0.66.0 ]]; then
+            node test/perf/kernels056.cjs wasm portable-0.65.0 portable-0.66.0 120 > results/wasm-current.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compare-${{ matrix.target }}-${{ github.sha }}
+          path: results/*.json
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: warn

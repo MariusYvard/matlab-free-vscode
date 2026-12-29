@@ -27,6 +27,7 @@ new Function('module','require','__dirname',code)(mod, k=>k==='vscode'?host:requ
 const tools = new mod.exports.RustTools()
 
 const dir=process.argv[2]
+const extended=process.argv[3]==='066'
 const list=[
  ['coupes065.m','coupes','Coupes XYZ','Les sondes et caméras sont liées. Déplacez le curseur de coupe ou cliquez sur un profil. Dans la vue 3D, pressez H pour le maximum et B pour le minimum.'],
  ['figures.m','vues-3d','Surfaces 3D','Réglez la vue en degrés avec Angles. Sélectionnez un sommet et activez Repère pour comparer deux positions.'],
@@ -66,8 +67,25 @@ async function main(){
   const run=model?';window.addEventListener("message",function init(e){if(e.data?.type!=="result")return;window.removeEventListener("message",init);document.querySelector("#keep-run").click();window.postMessage({...e.data,frame:Uint8Array.from(atob("'+second+'"),c=>c.charCodeAt(0)).buffer},"*");const b=document.querySelector("#keep-run");b.addEventListener("click",()=>{b.disabled=true;b.textContent="Recharger la page pour comparer"})});':slug==='mesures'?';window.addEventListener("message",e=>{if(e.data?.type==="figures")document.querySelector("[data-action=follow]")?.click()});':''
   const inspect=slug==='coupes'?';window.addEventListener("message",e=>{if(e.data?.type==="figures"){document.querySelector("[data-action=link]").click();document.querySelector("[data-action=inspect]").click();document.querySelectorAll("[data-action=section]").forEach(b=>b.click())}});':''
   let html=panel.webview.html.replace('</head>','<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+title+' · MATLAB Free</title>'+style+'</head>').replace(/<body[^>]*>/,m=>m+nav).replace(/<script nonce="[^"]*">/,m=>m+pre).replace('</script></body>',()=>run+inspect+after+'</script></body>')
+  if(extended){
+    html=html.replaceAll('-065.html','-066.html').replace('MATLAB Free · 0.65.0','MATLAB Free · 0.66.0')
+    if(slug==='coupes'){
+      const map=`;window.addEventListener('message',e=>{
+        if(e.data?.type!=='figures')return
+        document.querySelector('[data-action=difference]').click()
+        const box=document.querySelector('.delta-controls input')
+        box.value='0.1';box.dispatchEvent(new Event('input'))
+        document.querySelector('.delta-controls button:nth-of-type(3)').click()
+      });`
+      html=html.replace(hint,'Carte B − A et coupes liées. Parcourez la carte avec les flèches. H rejoint la bosse de 0,4. Permutez les surfaces pour inverser le signe ou changez la tolérance.').replace('</script></body>',()=>map+'</script></body>')
+    }
+    if(model){
+      const inspect=`;document.querySelector('.trace-panel').open=true;document.querySelector('#interval-toggle').click();`
+      html=html.replace(hint,'Deux essais de feedback.mdl sur 5 s, au pas de 0,1 s. Le bilan interpole les points entre les curseurs. Sous le Scope, suivez le signal dans la boucle de rétroaction.').replace('</script></body>',()=>inspect+'</script></body>')
+    }
+  }
   assert.ok(html.includes(pre)&&html.includes(b64)&&!html.includes(process.cwd()))
-  fs.writeFileSync(path.join(dir,slug+'-065.html'),html)
+  fs.writeFileSync(path.join(dir,slug+(extended?'-066.html':'-065.html')),html)
   console.log(slug,html.length,(await tools.runtime()).engine)
   dispose?.()
  }

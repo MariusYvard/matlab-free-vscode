@@ -390,3 +390,23 @@ fn polygon(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
     };
     Ok(vec![result])
 }
+
+pub(super) fn inpolygon(args: &[V]) -> Result<V> {
+    let x = super::construct::dense(&args[0])?;
+    let y = super::construct::dense(&args[1])?;
+    if x.complex() || y.complex() || x.rows != y.rows || x.cols != y.cols {
+        return Err("Coordonnées réelles de même taille attendues".into());
+    }
+    let shape = Shape::new(&args[2..])?;
+    let n = shape.rings.iter().map(|r| r.p.len()).sum::<usize>();
+    if x.data.len() > 16_777_216 / n {
+        return Err("Trop de points pour ce contour".into());
+    }
+    Ok(V::Num(
+        Matrix::new(x.rows, x.cols, |r, c| {
+            let p = (x.get(r, c).re, y.get(r, c).re);
+            f64::from(p.0.is_finite() && p.1.is_finite() && shape.locate(p).0)
+        })?
+        .typed(true),
+    ))
+}

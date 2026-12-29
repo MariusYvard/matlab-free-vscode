@@ -24,20 +24,100 @@ struct Attributes {
     sealed: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Validator {
+    Finite,
+    Real,
+    Nonempty,
+    Nonzero,
+    Integer,
+    Positive,
+    Negative,
+    Nonpositive,
+    Nonnegative,
+    NonNan,
+    Numeric,
+    Vector,
+    ScalarOrEmpty,
+}
+impl Validator {
+    fn parse(name: &str) -> Result<Self> {
+        Ok(match name {
+            "mustBeFinite" => Self::Finite,
+            "mustBeReal" => Self::Real,
+            "mustBeNonempty" => Self::Nonempty,
+            "mustBeNonzero" => Self::Nonzero,
+            "mustBeInteger" => Self::Integer,
+            "mustBePositive" => Self::Positive,
+            "mustBeNegative" => Self::Negative,
+            "mustBeNonpositive" => Self::Nonpositive,
+            "mustBeNonnegative" => Self::Nonnegative,
+            "mustBeNonNan" => Self::NonNan,
+            "mustBeNumeric" => Self::Numeric,
+            "mustBeVector" => Self::Vector,
+            "mustBeScalarOrEmpty" => Self::ScalarOrEmpty,
+            _ => {
+                return Err(format!(
+                    "Validateur de propriété non pris en charge · {name}"
+                ))
+            }
+        })
+    }
+    fn accepts(self, v: &V) -> bool {
+        let (r, c) = v.shape();
+        match self {
+            Self::Nonempty => return r * c != 0,
+            Self::ScalarOrEmpty => return r * c <= 1,
+            Self::Vector => return !matches!(v, V::Tensor(..)) && (r == 1 || c == 1),
+            _ => {}
+        }
+        let m = match v {
+            V::Empty | V::EmptyRow => return true,
+            V::Num(m) | V::Tensor(_, m) => m,
+            _ => return false,
+        };
+        m.data.iter().all(|z| match self {
+            Self::Finite => z.is_finite(),
+            Self::NonNan => !z.is_nan(),
+            Self::Real => z.im == 0.,
+            Self::Nonzero => z.re != 0. || z.im != 0.,
+            Self::Integer => z.im == 0. && z.re.fract() == 0.,
+            Self::Positive => z.im == 0. && z.re > 0.,
+            Self::Negative => z.im == 0. && z.re < 0.,
+            Self::Nonnegative => z.im == 0. && z.re >= 0.,
+            Self::Nonpositive => z.im == 0. && z.re <= 0.,
+            Self::Numeric => !m.logical,
+            _ => unreachable!(),
+        })
+    }
+}
+
 #[derive(Clone)]
 struct Property {
     attributes: Attributes,
     initial: V,
-    scalar: bool,
+    dimensions: Option<[Option<usize>; 2]>,
+    validators: Vec<(String, Validator)>,
     double: bool,
 }
 
 impl Property {
     fn validate(&self, value: &V, key: &str) -> Result<()> {
-        if self.scalar && value.shape() != (1, 1)
-            || self.double && !matches!(value,V::Num(m) if !m.logical) && !matches!(value, V::Empty)
+        let (r, c) = value.shape();
+        if self.dimensions.is_some_and(|[rows, cols]| {
+            rows.is_some_and(|x| r != x)
+                || cols.is_some_and(|x| c != x)
+                || matches!(value, V::Tensor(..))
+        }) || self.double
+            && !matches!(value,V::Num(m) if !m.logical)
+            && !matches!(value, V::Empty)
         {
             return Err(format!("Valeur incompatible avec la déclaration de {key}"));
+        }
+        for (name, test) in &self.validators {
+            if !test.accepts(value) {
+                return Err(format!("Valeur de {key} refusée par {name}"));
+            }
         }
         Ok(())
     }
@@ -274,14 +354,39 @@ impl<'a> Parser<'a> {
                 class.abstract_class |= attrs.abstract_member;
                 if section == "properties" {
                     let key = self.ident()?;
-                    let scalar = self.take("(");
-                    if scalar {
-                        self.expect("1")?;
-                        self.expect(",")?;
-                        self.expect("1")?;
+                    let dimensions = if self.take("(") {
+                        let mut shape = [None; 2];
+                        for (i, d) in shape.iter_mut().enumerate() {
+                            if i == 1 {
+                                self.expect(",")?
+                            }
+                            if !self.take(":") {
+                                *d = Some(
+                                    self.next()
+                                        .parse::<usize>()
+                                        .ok()
+                                        .filter(|n| *n > 0 && *n <= MAX)
+                                        .ok_or("Dimension de propriété incorrecte")?,
+                                );
+                            }
+                        }
                         self.expect(")")?;
-                    }
+                        Some(shape)
+                    } else {
+                        None
+                    };
                     let double = self.take("double");
+                    let mut validators = vec![];
+                    if self.take("{") {
+                        loop {
+                            let name = self.ident()?;
+                            validators.push((name.to_owned(), Validator::parse(name)?));
+                            if self.take("}") {
+                                break;
+                            }
+                            self.expect(",")?;
+                        }
+                    }
                     let initial = if self.take("=") {
                         if attrs.dependent || attrs.abstract_member {
                             return Err(format!("Valeur initiale interdite · {key}"));
@@ -289,7 +394,7 @@ impl<'a> Parser<'a> {
                         self.initial_value()?
                     } else if attrs.constant {
                         return Err(format!("Valeur de constante manquante · {key}"));
-                    } else if scalar && double {
+                    } else if dimensions == Some([Some(1), Some(1)]) && double {
                         V::scalar(0.)
                     } else {
                         V::Empty
@@ -297,7 +402,8 @@ impl<'a> Parser<'a> {
                     let field = Property {
                         attributes: attrs,
                         initial,
-                        scalar,
+                        dimensions,
+                        validators,
                         double,
                     };
                     if !attrs.dependent && !attrs.abstract_member {
@@ -526,7 +632,8 @@ impl<'a> Parser<'a> {
                     || a.write != Access::Public
                     || a.constant
                     || a.dependent
-                    || p.scalar
+                    || p.dimensions.is_some()
+                    || !p.validators.is_empty()
                     || p.double;
                 if fields.insert(key.into(), p.initial.clone()).is_some() {
                     return Err(format!("Propriété héritée redéfinie · {key}"));

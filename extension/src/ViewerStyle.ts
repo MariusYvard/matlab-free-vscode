@@ -407,4 +407,39 @@ div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px 
 #scope button:focus-visible,.figures button:focus-visible,.camera-settings input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .units select{background:var(--vscode-dropdown-background,white);color:inherit;border:1px solid currentColor;padding:2px 6px}
 @media(max-width:520px){.topbar button[data-action=linkY] span,.topbar button[data-action=linkAxes] span{display:none}.topbar .actions{gap:2px}}
+.difference-panel{margin:12px 12px 0;padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:4px;background:var(--paper)}
+.delta-controls,.trace-panel>div,#interval-panel>div:last-child{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.delta-controls label{display:flex;align-items:center;min-width:0;gap:6px;font-weight:600}
+.delta-controls :is(input,select),.trace-panel :is(input,select){min-width:0;max-width:min(235px,68vw);padding:4px 6px;border:1px solid var(--line);border-radius:3px;background:var(--paper);color:var(--ink)}
+.delta-controls input{width:7em}
+.delta-controls button,#interval-panel button{height:28px;padding:4px 10px;color:var(--accent);border:1px solid var(--line)}
+.delta-controls button[aria-pressed=true]{color:white;background:#086caa}
+.delta-layout{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px 20px;margin:12px 0}
+.delta-map{position:relative;height:min(205px,31vw);max-width:320px}
+.delta-map canvas{width:100%;height:100%;image-rendering:pixelated;display:block;cursor:crosshair}
+.delta-map i{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;box-shadow:0 0 0 1.5px #18263d;pointer-events:none}
+.delta-scale{height:8px;width:min(100%,240px);margin-top:7px;background:linear-gradient(90deg,#0f63ad,#f4f7f9,#bf3b27)}
+.delta-limits,.delta-values small,.delta-alert,.trace-panel [role=status],.studio-trace small{font-size:12px;color:var(--muted)}
+.delta-limits{width:min(100%,240px);display:flex;justify-content:space-between}
+.delta-cell{padding:7px 10px;background:var(--wash);white-space:pre-line;overflow-wrap:anywhere;border-left:3px solid var(--green)}
+.delta-stats,.delta-cell,.delta-alert{margin-top:7px}
+@media(max-width:650px){.delta-layout{grid-template-columns:1fr}.difference-panel{margin-inline:6px;padding:8px}.delta-map{height:160px;max-width:100%;justify-self:center}}
+.trace-panel{clear:both;border-block:1px solid var(--line);padding:7px 0}
+.trace-panel summary{cursor:pointer;color:var(--accent);font-weight:600}
+.trace-panel>div{padding:10px 0 3px}
+.system:has(.trace-panel[open]) [data-node]{cursor:pointer}
+.diagram [data-trace=off],#sheet [data-trace=off]{opacity:.34}
+.diagram [data-trace=off]:is(:focus,:hover),#sheet [data-trace=off]:is(:focus-within,:hover){opacity:1}
+.diagram [data-trace=start] rect{stroke:var(--purple);stroke-width:3;fill:var(--tint)}
+.diagram path[data-trace=on],#wires [data-trace=on] .wire{stroke:var(--accent);stroke-width:3.2}
+.diagram path[data-trace=on][data-physical]{stroke:var(--green)}
+.diagram [data-trace=on] rect{stroke-width:2.4}
+#sheet [data-trace=on] .body{border-color:var(--accent)}
+.interval-scroll{overflow:auto}
+#interval-panel{border-block:1px solid var(--line);background:var(--paper)}
+#interval-panel table{width:100%;border-collapse:collapse;font-size:12px;text-align:right}
+#interval-panel :is(th,td,caption){padding:6px 12px;white-space:nowrap;border-bottom:1px solid var(--line)}
+#interval-panel :is(th,td):first-child,#interval-panel caption{text-align:left}
+#interval-panel th{background:var(--wash)}
+#interval-panel>div:last-child{padding:6px 12px;justify-content:space-between}
 `

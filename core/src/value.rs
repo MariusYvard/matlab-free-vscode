@@ -431,14 +431,20 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
     Ok(root)
 }
 
+mod construct;
 mod cylindrical;
 mod distributions;
 mod elementary;
+mod fitting;
 mod geometry;
 mod integrals;
 mod measurements;
+mod observations;
+mod prediction;
 mod probability;
+mod responses;
 mod scientific;
+mod sliding;
 mod special;
 mod waveforms;
 pub(crate) use geometry::geometry;
@@ -552,6 +558,45 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("cconv", 2 | 3)
         | ("gauspuls", 1..=5)
         | ("sgolayfilt", 3..=5) => waveforms::evaluate(name, args),
+        (
+            "toeplitz" | "hankel" | "issymmetric" | "ishermitian" | "magic" | "invhilb"
+            | "hadamard" | "wilkinson",
+            1 | 2,
+        )
+        | ("isdiag" | "trace" | "vander" | "compan", 1)
+        | ("kron", 2)
+        | ("blkdiag", 1..)
+        | ("repmat" | "repelem", 2..=17) => construct::evaluate(name, &args),
+        ("polyfit", 3) | ("poly" | "roots", 1) | ("polyarea", 2 | 3) | ("deconv", 2) => {
+            fitting::evaluate(name, &args)
+        }
+        ("inpolygon", 4) => geometry::inpolygon(&args),
+        ("cov", 1..=3)
+        | ("corr", 1..=4)
+        | ("corrcoef", 1 | 2)
+        | ("pdist", 1..=3)
+        | ("pdist2", 2..=4)
+        | ("squareform" | "tiedrank", 1)
+        | ("quantile" | "prctile", 2 | 3) => observations::evaluate(name, &args),
+        ("unwrap", 1..=3)
+        | ("medfilt1", 1..=6)
+        | ("movmedian" | "movprod" | "movstd" | "movvar", 2..=7) => sliding::evaluate(name, &args),
+        ("aryule" | "arburg" | "lpc" | "rc2ac" | "poly2ac", 2)
+        | ("levinson", 1 | 2)
+        | ("rc2poly" | "poly2rc" | "ac2rc" | "ac2poly", 1) => prediction::evaluate(name, &args),
+        ("filtic", 3 | 4)
+        | ("stepz" | "freqs", 3)
+        | ("sosfilt", 2 | 3)
+        | ("grpdelay" | "phasez", 3..=5)
+        | ("xcov", 1..=4)
+        | ("xcorr", 3 | 4) => responses::evaluate(name, &args),
+        ("xcorr", 1 | 2)
+            if matches!(&args[0],Num(m) if m.rows>1&&m.cols>1)
+                || matches!(args.get(1), Some(Text(_)))
+                || matches!(args.get(1),Some(Num(m)) if m.data.len()==1) =>
+        {
+            responses::evaluate(name, &args)
+        }
         ("pascal", 1..=3) => special::pascal(args),
         ("hilb", 1) => {
             let n = count(0)?;

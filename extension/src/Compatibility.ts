@@ -1,3 +1,4 @@
+import {baseline} from './Baseline066'
 import {Dependencies} from './Dependencies'
 import * as vscode from 'vscode'
 import {searchDirs} from './ProjectPath'
@@ -17,6 +18,21 @@ export function registerCompatibility(context:vscode.ExtensionContext){
     const t=(a:string,b:string)=>fr?a:b
     const title='MATLAB Free · '+t('Compatibilité','Compatibility')
     let output:vscode.OutputChannel|undefined
+    // C4 is attached to one archived call, never to a whole project or function.
+    context.subscriptions.push(vscode.commands.registerCommand('matlab-free.signatures',async()=>{
+        const items=baseline.map(([label,shape,kind,line])=>({
+            label,description:kind+' · '+shape,detail:line+' · MATLAB R2025b · 0.65.0 R3'
+        }))
+        const pick=await window.showQuickPick(items,{
+            title:t('Appels comparés à MATLAB · référence 0.65 R3','MATLAB comparisons · 0.65 R3 baseline'),
+            placeHolder:t('Rechercher puis ouvrir un exemple sans l’exécuter','Search and open an example without running it'),
+            matchOnDescription:true,matchOnDetail:true
+        })
+        if(!pick)return
+        const doc=await workspace.openTextDocument({language:'matlab',
+            content:['% '+pick.detail,'% '+pick.description,'% '+t('Seul cet appel a été comparé.','Only this call was compared.'),pick.label].join('\n')})
+        await window.showTextDocument(doc,{preview:true})
+    }))
     let generation=0
     const invalidate=(uri:vscode.Uri)=>{
         if(script.test(uri.path)||uri.scheme==='untitled')generation++

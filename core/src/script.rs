@@ -1,4 +1,5 @@
 pub(crate) mod analysis;
+mod bytecode;
 mod charts;
 mod classes;
 mod commands;
@@ -1291,16 +1292,19 @@ impl<'a> Parser<'a> {
                 self.expect("=")?;
                 let range = self.expr(0, false)?;
                 let (rows, cols) = range.shape();
-                if cols > 10_000
-                    || (!range.object() && rows != 1)
-                    || !matches!(self.peek(), "\n" | "," | ";")
-                {
-                    return Err("Boucle sur un vecteur ligne ou un tableau d’objets de 10 000 colonnes maximum attendue".into());
+                if cols > 10_000 || !matches!(self.peek(), "\n" | "," | ";") {
+                    return Err("Boucle de 10 000 colonnes maximum attendue".into());
                 }
                 let start = self.at;
                 let (alt, end) = self.bounds()?;
                 if alt.is_some() {
                     return Err("else inattendu".into());
+                }
+                if let V::Num(m) = &range {
+                    if self.recurrence(id, m, end, depth)? {
+                        self.at = end + 1;
+                        continue;
+                    }
                 }
                 let run_column = |parser: &mut Self, value: V| -> Result<bool> {
                     parser.at = start;
@@ -1314,9 +1318,32 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
+                } else if let V::Text(text) = range {
+                    for ch in text.chars() {
+                        if !run_column(self, V::Text(ch.into()))? {
+                            break;
+                        }
+                    }
                 } else {
-                    for x in range.matrix()?.data {
-                        if !run_column(self, V::scalar(x))? {
+                    for k in 0..cols {
+                        let span = k * rows..(k + 1) * rows;
+                        let column = match &range {
+                            V::Num(m) | V::Tensor(_, m) => {
+                                let col = if rows == 1 {
+                                    M::scalar(m.data[k])
+                                } else {
+                                    M::new(rows, 1, |r, _| m.data[k * rows + r])?
+                                };
+                                V::Num(col.typed(m.logical).precision(m.single))
+                            }
+                            V::Cells(.., v) => V::Cells(rows, 1, v[span].to_vec()),
+                            V::Strings(.., v) => V::Strings(rows, 1, v[span].to_vec()),
+                            V::Records(.., v) if rows == 1 => V::Record(v[k].clone()),
+                            V::Records(.., v) => V::Records(rows, 1, v[span].to_vec()),
+                            V::Record(_) | V::Handle(_) | V::Missing => range.clone(),
+                            _ => return Err("Type de colonne non pris en charge dans for".into()),
+                        };
+                        if !run_column(self, column)? {
                             break;
                         }
                     }

@@ -1,5 +1,8 @@
 # MATLAB Free
 
+**0.66.0 en développement** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). La version de travail est distincte de la version publique du Marketplace.
+
+
 **Run MATLAB scripts offline in VS Code with a built-in Rust engine.** [English guide](extension/README.md#english) · [Guide en français](#installation) · [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)
 
 **Calcul scientifique, figures interactives et simulation de systèmes dans VS Code.**

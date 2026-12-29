@@ -84,6 +84,7 @@ async function open(root) {
 }
 
 function* cases() {
+    if(process.env.MFV_RECURRENCE==='1')yield ['recurrence', 'clear;', 's=0; b=pass; for k=1:4096; s=s+b*k; b=b+1; end; answer=[s b k];']
     // Separate diagnostic. Include the cost of the same-value slice write in
     // scan, but evict the cache outside the timer for the full control.
     if(process.env.MFV_PATHS==='1'){
@@ -153,7 +154,7 @@ function summarize(raw) {
         const pos = q * (sorted.length - 1), i = Math.floor(pos)
         return sorted[i] + (sorted[Math.ceil(pos)] - sorted[i]) * (pos - i)
     }
-    return { p50: pct(.5), p90: pct(.9), p95: pct(.95), p99: pct(.99), max: sorted.at(-1), raw }
+    return { p50: pct(.5), p90: pct(.9), p95: pct(.95), p99: pct(.99), p999: pct(.999), max: sorted.at(-1), raw }
 }
 
 function resources(){
@@ -175,6 +176,7 @@ async function main() {
         if(critical)results.freeBefore=os.freemem()
         for (const [name, setup, code, force] of schedule) {
             if(critical&&!['shape-32x32x32','shape-256x256x256','shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
+            if(process.env.MFV_TAILS==='1'&&!['shape-384x64x32','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(phase&&name!==target)continue
             const digest = sha(), times = [[], []]
             const beforeLoad=critical&&resources()

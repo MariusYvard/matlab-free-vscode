@@ -51,6 +51,7 @@ mod machine;
 mod operators;
 mod relay;
 mod routes;
+mod vectors;
 use operators::{Formula, LimitedPi};
 
 enum Op {

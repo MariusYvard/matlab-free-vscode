@@ -4,6 +4,7 @@ use super::*;
 
 pub(super) const MAX_MASSES: usize = 8;
 const MAX_PATHS: usize = 24;
+const MAX_JUNCTIONS: usize = 16;
 pub(super) fn path_kind(typ: &str) -> bool {
     matches!(
         typ,
@@ -24,6 +25,9 @@ struct Path<'a> {
 pub(super) struct Graph<'a> {
     paths: Vec<Path<'a>>,
     n: usize,
+    pub junctions: Vec<usize>,
+    // T_j = T_air + W (T_mass - T_air), computed once for the graph.
+    weights: nalgebra::DMatrix<f64>,
 }
 pub(super) struct HeatRates {
     pub power: f64,
@@ -31,6 +35,7 @@ pub(super) struct HeatRates {
     pub internal: f64,
     pub net: [f64; MAX_MASSES],
     pub flux: [f64; MAX_PATHS],
+    pub junctions: [f64; MAX_JUNCTIONS],
 }
 
 impl<'a> Graph<'a> {
@@ -46,17 +51,26 @@ impl<'a> Graph<'a> {
         }
         let n = masses.len();
         let mut paths = Vec::new();
+        let mut junctions = Vec::new();
         for (typ, id, params) in raw {
-            let pin = |port| {
+            let mut pin = |port| -> Result<usize> {
                 let net = pins
                     .get(&endpoint(id, port))
                     .ok_or_else(|| format!("Chemin thermique incomplet · {id}"))?;
                 if *net == air {
                     return Ok(n);
                 }
-                masses.iter().position(|m| m == net).ok_or_else(|| {
-                    format!("Relier {id} entre la masse et le milieu ou entre deux masses")
-                })
+                if let Some(i) = masses.iter().position(|m| m == net) {
+                    return Ok(i);
+                }
+                if let Some(i) = junctions.iter().position(|m| m == net) {
+                    return Ok(n + 1 + i);
+                }
+                if junctions.len() == MAX_JUNCTIONS {
+                    return Err("Seize jonctions thermiques sans masse au maximum".into());
+                }
+                junctions.push(*net);
+                Ok(n + junctions.len())
             };
             let a = pin("lconn:1")?;
             let b = pin("rconn:1")?;
@@ -84,19 +98,51 @@ impl<'a> Graph<'a> {
             }
             paths.push(Path { id, a, b, cooling });
         }
+        // A massless contact satisfies sum_i G_ji (T_j - T_i) = 0.
+        // Retain every original edge so flux probes preserve orientation.
+        let m = junctions.len();
+        let mut lhs = nalgebra::DMatrix::<f64>::zeros(m, m);
+        let mut rhs = nalgebra::DMatrix::<f64>::zeros(m, n);
+        let mut degree = vec![0; m];
+        for e in &paths {
+            for (i, j) in [(e.a, e.b), (e.b, e.a)] {
+                if i <= n {
+                    continue;
+                }
+                let row = i - n - 1;
+                let g = e.cooling.conductance + e.cooling.convection;
+                if !e.cooling.linear() || !g.is_finite() || g <= 0. {
+                    return Err(
+                        "Jonction sans masse limitée aux conductances constantes positives".into(),
+                    );
+                }
+                degree[row] += 1;
+                lhs[(row, row)] += g;
+                if j < n {
+                    rhs[(row, j)] += g;
+                }
+                if j > n {
+                    lhs[(row, j - n - 1)] -= g;
+                }
+            }
+        }
+        if degree.iter().any(|&count| count < 2) {
+            return Err("Branche thermique sans terminaison".into());
+        }
         // Ambient temperature is imposed, so an air-only connection cannot
         // transmit any perturbation from the heater into a separate island.
-        let mut seen = [false; MAX_MASSES];
+        let mut seen = vec![false; n + 1 + m];
         seen[0] = true;
-        for _ in 1..n {
+        for _ in 1..n + m {
             for path in &paths {
-                if path.a < n && path.b < n && (seen[path.a] || seen[path.b]) {
+                if path.a != n && path.b != n && (seen[path.a] || seen[path.b]) {
                     seen[path.a] = true;
                     seen[path.b] = true;
                 }
             }
         }
-        if seen[..n].contains(&false) {
+        seen[n] = true;
+        if seen.contains(&false) {
             return Err(if n == 2 {
                 "Relier les deux masses par un chemin thermique"
             } else {
@@ -107,7 +153,32 @@ impl<'a> Graph<'a> {
         if !paths.iter().any(|e| e.a == n || e.b == n) {
             return Err("Relier au moins une masse au milieu ambiant".into());
         }
-        Ok(Self { paths, n })
+        let weights = if m == 0 {
+            rhs
+        } else {
+            let w = lhs
+                .clone()
+                .cholesky()
+                .ok_or("Jonction thermique singulière")?
+                .solve(&rhs);
+            let residual = &lhs * &w - &rhs;
+            for r in 0..m {
+                if !lhs[(r, r)].is_finite()
+                    || w.row(r).iter().any(|v| !v.is_finite() || *v < -1e-10)
+                    || w.row(r).sum() > 1. + 1e-10
+                    || residual.row(r).amax() > 1e-10 * lhs[(r, r)]
+                {
+                    return Err("Mauvais conditionnement des jonctions thermiques".into());
+                }
+            }
+            w
+        };
+        Ok(Self {
+            paths,
+            n,
+            junctions,
+            weights,
+        })
     }
     pub fn branch(&self, id: &str) -> Result<usize> {
         self.paths
@@ -122,8 +193,25 @@ impl<'a> Graph<'a> {
             internal: 0.,
             net: power,
             flux: [0.; MAX_PATHS],
+            junctions: [0.; MAX_JUNCTIONS],
         };
-        let temp = |k| y.get(k).copied().unwrap_or(ambient);
+        for (i, weights) in self.weights.row_iter().enumerate() {
+            rates.junctions[i] = ambient
+                + weights
+                    .iter()
+                    .zip(y)
+                    .map(|(w, t)| w * (t - ambient))
+                    .sum::<f64>();
+        }
+        let temp = |k: usize| {
+            if k < self.n {
+                y[k]
+            } else if k == self.n {
+                ambient
+            } else {
+                rates.junctions[k - self.n - 1]
+            }
+        };
         for (k, path) in self.paths.iter().enumerate() {
             let losses = path.cooling.losses(temp(path.a), temp(path.b));
             let flux = losses.iter().sum::<f64>();
@@ -135,7 +223,7 @@ impl<'a> Graph<'a> {
                     for (dst, loss) in rates.external.iter_mut().zip(losses) {
                         *dst += sign * loss;
                     }
-                } else {
+                } else if i < self.n {
                     rates.net[i] += sign * flux;
                     if i == 0 && path.a != self.n && path.b != self.n {
                         rates.internal -= sign * flux;
@@ -163,13 +251,17 @@ impl<'a> Graph<'a> {
             }
             let g = path.cooling.conductance + path.cooling.convection;
             for (i, j) in [(path.a, path.b), (path.b, path.a)] {
-                if i == self.n {
+                if i >= self.n {
                     continue;
                 }
                 let rate = g / masses[i].capacity;
                 matrix[(i, i)] -= rate;
-                if j != self.n {
+                if j < self.n {
                     matrix[(i, j)] += rate;
+                } else if j > self.n {
+                    for k in 0..self.n {
+                        matrix[(i, k)] += rate * self.weights[(j - self.n - 1, k)];
+                    }
                 }
             }
         }

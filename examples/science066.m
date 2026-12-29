@@ -1,0 +1,23 @@
+% Filtre discret, prédiction et estimation de la dispersion locale.
+n = 0:255;
+x = cos(0.13*pi*n) + 0.3*sin(0.67*pi*n);
+s = [0.125 0.25 0.125 1 -0.5 0];
+y = sosfilt(s,x);
+a = aryule(y,5);
+k = poly2rc(a);
+disp('Coefficients de prediction');
+disp(a);
+disp('Erreur de reconstruction depuis les coefficients de reflexion');
+disp(max(abs(rc2poly(k)-a)));
+disp('Quartiles de la dispersion sur 15 points');
+disp(prctile(movstd(y,15),[25 50 75]));
+subplot(3,1,1);
+plot(n,x);
+title('Entree');
+subplot(3,1,2);
+plot(n,y);
+title('Sortie du filtre');
+subplot(3,1,3);
+plot(0:127,grpdelay([1 0.25 0.125],[1 -0.75 0.125],128));
+title('Retard de groupe en echantillons');
+xlabel('Indice de frequence');
