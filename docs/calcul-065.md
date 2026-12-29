@@ -37,7 +37,7 @@ Le [workflow](../.github/workflows/native-pairs.yml) extrait les paquets des ré
 
 [spdiags](https://www.mathworks.com/help/matlab/ref/spdiags.html) aligne les éléments sur les colonnes pour les matrices hautes ou carrées et sur les lignes pour les matrices larges. Le [module](../core/src/sparse/diagonals.rs) construit et remplace les bandes par colonnes compressées, lit directement les coefficients demandés et peut retourner les indices des diagonales actives. Les offsets sont entiers. La construction accepte un scalaire, une colonne répliquée ou une colonne par diagonale de hauteur min(m,n). Les diagonales dupliquées à la création, les sorties vides à l’extraction et les colonnes single ne sont pas couvertes. Le budget de génération est d’un million de positions. Un test produit 29 998 coefficients pour un tridiagonal de taille 10 000. [Sept sorties de référence](../test/parity/diagonals065_cases.m) couvrent les deux orientations, les nombres complexes et les indices hors matrice à la lecture.
 
-## Vérification de la correction 256³
+## Révision 2 · vérification de la correction 256³
 
 Les trois campagnes ([1](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52342923872), [2](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52343035976), [3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52343055717)) comparent les trames MFM1 complètes après chaque édition. Les pourcentages sont les médianes de trois variations de P95, en appariant les versions sur la même machine.
 
@@ -47,3 +47,11 @@ Les trois campagnes ([1](https://github.com/MariusYvard/matlab-free-vscode/actio
 | ARM64 | −26,5 % | −70,3 % | −70,7 % | −70,6 % |
 
 La sonde Rust montre une réduction de 2 097 304 octets par appel. La différence correspond aux deux tableaux de 1 Mio et à 152 octets supplémentaires dont la sonde ne distingue pas la provenance. Le compteur Linux de défauts mineurs passe de 96 000 à zéro sur chacun des six lots de 500 appels. Cette sonde compte les demandes à l’allocateur global et les défauts de page du processus. Elle ne donne pas une mesure de bande passante ni une preuve que l’intégralité du ralentissement initial provenait du système de mémoire virtuelle.
+
+## Révision 3 · rectangle et FFT
+
+Le [banc direct](../test/perf/kernels056.cjs) reste inchangé. Chaque paire exécute deux commandes, lit séparément les résultats et compare les trames. La première commande d’une paire suit la validation de la paire précédente. La seconde suit la lecture du premier moteur. Leur environnement temporel diffère donc, même si les versions alternent entre les deux rangs. Les mesures conservent les deux rangs.
+
+Le [diagnostic supplémentaire](../test/perf/transport060.cjs) utilise MFV3 sur les deux révisions. La mesure interne commence après réception de la requête et se termine avant l’écriture de la réponse. La durée d’écriture arrive dans la trame suivante. La période entre la fin de l’écriture précédente et la réception du premier octet inclut le client, le transport et l’attente du processus. Elle ne permet pas de mesurer isolément le temps de réveil par le noyau Linux.
+
+Les [résultats détaillés](performances-065.md) séparent la comparaison appariée avec la révision 2, celle avec la version publiée et les chemins de lecture de la [FFT](fft-065.md).

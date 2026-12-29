@@ -14,6 +14,8 @@ Ouvrez un fichier `.m`, exécutez une section et inspectez le résultat dans la 
 
 ## Version 0.65.0 · Calcul creux, surfaces et réseaux multiples
 
+La révision 3 cible les mises à jour d’une ligne sur ARM64 et WebAssembly SIMD, la réutilisation des [plans FFT](docs/fft-065.md) et les rotations de plusieurs surfaces. Les [mesures par plateforme](docs/performances-065.md) séparent les comparaisons avec la 0.64 et la première correction 0.65 du 29 décembre.
+
 La révision 2 étend le réemploi des matrices jusqu’à 65 536 coefficients par tampon. Essayez les [48 fonctions de statistiques et de traitement du signal](docs/toolbox-065.md) ou consultez les [blocs Simulink et Simscape](docs/blocs-065.md). Le moteur Rust exécute localement les signatures indiquées. Il ne charge pas les bibliothèques binaires propriétaires.
 
 [Guide de la version](docs/version-065.md) · [Mesures](docs/performances-065.md) · [Rapport interactif](docs/performances-065.html) · [Compatibilité](docs/couverture-065.md)

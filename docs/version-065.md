@@ -1,6 +1,12 @@
 # MATLAB Free 0.65.0
 
+La révision 3 cible les mises à jour d’une ligne sur ARM64 et WebAssembly SIMD, la réutilisation des [plans FFT](fft-065.md) et les rotations de plusieurs surfaces. Les [mesures par plateforme](performances-065.md) séparent les comparaisons avec la 0.64 et la première correction 0.65 du 29 décembre.
+
 La révision 2 étend le réemploi des matrices jusqu’à 65 536 coefficients par tampon. Essayez les [48 fonctions de statistiques et de traitement du signal](toolbox-065.md) ou consultez les [blocs Simulink et Simscape](blocs-065.md). Le moteur Rust exécute localement les signatures indiquées. Il ne charge pas les bibliothèques binaires propriétaires.
+
+## Qualification du 29 décembre 2026
+
+Les [six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52487360511) correspondent au [moteur f4c1557](https://github.com/MariusYvard/matlab-free-vscode/commit/f4c1557691c5565b500ea0ae25314d216d7064d0). Les trois campagnes couvrent chaque architecture. Face à la 0.64 sous Node 24, le P95 long du produit 384 × 64 × 32 baisse sur les six éditions. Le P95 court reste en hausse sur Linux ARM64. Les FFT alternées bénéficient du cache dans les deux essais Windows. Les pointes de la FFT 4 096 et les rotations doubles ne sont pas stabilisées sur tous les parcours. Consulter les [séries et limites](performances-065.md) avant de généraliser un gain.
 
 ## Quatre essais dans VS Code
 
@@ -34,11 +40,11 @@ L’extension vise un sous-ensemble des langages et bibliothèques MathWorks. Le
 
 Les deux VSIX Windows et portable sont installés chacun dans un profil de recette isolé. Un compagnon de test invoque les commandes de l’extension installée. Les deux modes vérifient les probabilités, la persistance des variables entre fichiers, le tridiagonal de 29 998 coefficients et le tracé des deux surfaces. Dans le profil portable, le test ouvre aussi le fichier MDL, règle la durée à 0,05 s et le pas à 0,00005 s, puis actionne **Simuler** et attend l’oscilloscope. La vue annonce deux réseaux indépendants, dix états et 1 001 échantillons par signal. Le contrôle numérique contre Simscape est exécuté séparément sur le SLX. Ces manipulations dans l’hôte VS Code ont été réalisées sous Windows uniquement.
 
-Dans les deux profils scientifiques, le [script des bibliothèques](../test/parity/toolbox065_cases.m) a été exécuté avant les autres fichiers. Un contrôle de forme en fin de script vérifie la dernière sortie et un moment de tableau multidimensionnel. La comparaison numérique détaillée avec MATLAB a lieu dans le [workflow de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630) et sur les moteurs extraits, séparément des gestes dans VS Code.
+Dans les deux profils scientifiques, le [script des bibliothèques](../test/parity/toolbox065_cases.m) a été exécuté avant les autres fichiers. Un contrôle de forme en fin de script vérifie la dernière sortie et un moment de tableau multidimensionnel. La comparaison numérique détaillée avec MATLAB a lieu dans le [workflow de référence](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52487360541) et sur les moteurs extraits, séparément des gestes dans VS Code.
 
 ## Priorités proposées pour la 0.66
 
-1. Mesurer côté processus natif les temps d’attente, de réveil et de calcul des produits rectangulaires sur Linux ARM64. Rejouer 384 × 64 × 32 sous Node 24 et 26 avec le même ordre de paires.
+1. Distinguer le réveil système du temps passé dans le client sur Linux ARM64, puis vérifier les séries courtes de 384 × 64 × 32 avec la trace du planificateur.
 2. Isoler les latences extrêmes des FFT réelles et complexes sur Linux et Apple, en distinguant la taille, les allocations et les événements de la boucle Node.
 3. Stabiliser les changements de hauteur et les rotations de deux vues. Vérifier la restitution des sondes avec NVDA et mesurer l’affichage dans VS Code sur macOS et Linux.
 4. Comparer les quatre opérateurs PS à des chaînes Simscape exportées, puis aborder les conversions dimensionnées et les contraintes différentielles et algébriques.

@@ -34,6 +34,14 @@ La correction sépare la [mise à jour des coordonnées](../extension/src/Surfac
 
 L’affichage met à jour les champs des angles quand ils changent. Deux faces consécutives de même couleur évitent une réaffectation du style Canvas, tout en conservant leurs tracés et leur ordre. Le rendu ne remplace aucun échantillon par une approximation. Le changement de coordonnées d’un maillage de forme stable et la reconstruction après un changement de dimensions sont deux scénarios distincts.
 
+### Retouches locales de hauteur et rotations liées en R3
+
+Dans la [révision R3](https://github.com/MariusYvard/matlab-free-vscode/commit/f4c1557691c5565b500ea0ae25314d216d7064d0), les deux vues liées se partagent un rappel `requestAnimationFrame`. Les libellés des angles sont mis à jour ensemble avant les lectures de dimensions. Plusieurs gestes arrivés avant la prochaine image s’accumulent dans l’état des caméras. Le rendu ne trace que le dernier état. Cette économie concerne la planification et les accès à la mise en page. Les deux surfaces restent chacune projetées et triées. Les tables de couleurs fournissent les mêmes composantes RVB à Canvas sous forme hexadécimale.
+
+Pour une retouche de Z, la révision R2 redessinait toutes les faces, y compris celles dont aucun pixel ne changeait. La R3 détermine la zone couverte par les faces adjacentes aux sommets modifiés, avant et après projection. Elle y rejoue aussi les faces superposées, dans le même ordre de profondeur. Le premier essai rognait directement le tracé dans Canvas. Une pointe locale sur 33 × 41 points a révélé une différence d’anticrénelage. La correction trace les chemins entiers sur un canevas auxiliaire partagé, puis recopie un rectangle de pixels aligné sur la grille. Le canevas auxiliaire peut représenter jusqu’à 6 Mio de composantes RGBA brutes, hors surcoûts du navigateur.
+
+Cette mise à jour locale demande des coordonnées X et Y et des extrema Z inchangés, une caméra au repos, des dimensions stables et un pixel physique par pixel CSS. Elle s’applique à Canvas pour une grille d’au moins 256 sommets, avec 32 changements de hauteur au plus et un canevas d’au plus 1 572 864 pixels. La zone avec marge doit couvrir moins de 40 % de la vue. Si l’un des critères manque, la surface modifiée est retracée entièrement. Les mesures sur une retouche isolée ne permettent donc pas d’estimer le coût d’une déformation de toute la surface.
+
 ## Contrôles reproductibles
 
 Dans le dossier `extension`, utiliser Playwright et Chromium installés séparément. Chaque argument de moteur désigne le sous-dossier `extension/out` d’un VSIX de confiance extrait. Sélectionner la version portable pour `MFV_TEST_OUT` lors de la génération des démonstrations. La variable `MFV_CHROMIUM` peut préciser le chemin de l’exécutable headless. Créer le dossier destination avant de lancer les commandes.
@@ -49,7 +57,7 @@ Le [générateur](../extension/test/demo065.cjs) produit quatre pages hors ligne
 
 Le [parcours automatisé](../extension/test/inspection065.cjs) vérifie les palettes Canvas et leur retour à l’image initiale, les deux caméras, la coupe, le changement de direction, le CSV, la différence de 0,4, la navigation clavier et le panneau de 390 pixels. Il injecte aussi des trames synthétiques pour contrôler une grille incompatible, un tampon modifié en place, le retour après rotation déjà peinte ou encore en attente, l’invalidation sur modification de réglage et les indices d’une matrice rectangulaire. La démo des coupes active des réglages dès réception. Un premier essai d’invalidation dans cette page a donc déclenché une reconstruction. Le test des trames isolées utilise désormais la page de figures sans activation automatique.
 
-Le [contrôle de fidélité](../extension/test/surface-refresh065.cjs) réutilise le même tampon mutable sur des grilles 2 × 9, 7 × 4 et 33 × 41. Il vérifie une surface et un maillage après rotation et zoom, notamment avec extrema nouveaux, axes constants, coordonnées déformées et sommets superposés. Pour chaque changement, une seconde réception après épinglage force une reconstruction complète. Les quatre composantes de chaque pixel et les libellés de limites doivent correspondre exactement. Les changements de titre et de dimensions doivent remplacer les canevas. Ce test contrôle l’image en mémoire dans Chromium. Il ne mesure pas le délai d’affichage.
+Le [contrôle de fidélité](../extension/test/surface-refresh065.cjs) réutilise le même tampon mutable sur des grilles 2 × 9, 7 × 4, 33 × 41 et 41 × 41. Il vérifie une surface et un maillage avec retouches isolées, voisines ou en bordure, puis après rotation et zoom, notamment avec extrema nouveaux, axes constants, coordonnées déformées et sommets superposés. Pour chaque changement, une seconde réception après épinglage force une reconstruction complète. Les quatre composantes de chaque pixel et les libellés de limites doivent correspondre exactement. Les changements de titre et de dimensions doivent remplacer les canevas. Ce test contrôle l’image en mémoire dans Chromium. Il ne mesure pas le délai d’affichage.
 
 ## Choix de conception
 
@@ -63,7 +71,266 @@ Chaque série comprend 36 observations brutes. Les tableaux retiennent les 31 de
 
 Le premier candidat local réutilisait une surface seulement avant toute interaction. Les trois comparaisons du 28 décembre 2026 à 09 h 40 sur Intel Core Ultra 7 258V ont isolé un défaut. En une vue après simple survol, le P95 synchrone augmentait de 21,7 % en portable et de 20,1 % en Windows natif. Le déplacement du pointeur supprimait le droit de réutiliser la scène sans changer les données. Le survol figure donc toujours dans le banc final, avec un cas distinct de changement de X. Celui-ci forçait la reconstruction dans les premiers paquets. Les premières mesures ont utilisé les moteurs 0.64 dans les deux bras pour isoler le visualiseur. Le taux d’activité moyen sur chaque passage variait de 73 à 89 % et la mémoire libre de départ de 1,9 à 3,7 Gio. Les données intermédiaires sont conservées séparément.
 
-## Qualification des paquets corrigés du 28 décembre 2026
+## Qualification R3 du 29 décembre 2026
+
+**Une retouche locale de hauteur coûte moins cher dans les quatre configurations testées. La rotation de deux vues demande moins de temps dans les rappels de dessin, mais le délai jusqu’au deuxième rappel de rafraîchissement reste irrégulier.**
+
+Le banc compare les fichiers extraits des VSIX portable et Windows x64. La série principale oppose `20e59d5` à `f4c1557` et le contrôle indépendant oppose `4be9236` à `f4c1557`. Les fichiers bruts `final/surfaces065.json` et `control/surfaces065.json` de l’archive de preuves contiennent chacun 4 368 observations, échauffements compris. La R3 est désignée par `candidate`. Chaque campagne vérifie les empreintes des données des deux scripts, le moteur demandé, les images après rotation et la synchronisation des angles. La fonction de chronométrage est identique dans les deux séries.
+
+Chromium 160.0.8195.19 s’exécute hors ligne sur un PC Windows équipé d’un Intel Core Ultra 7 258V. Le navigateur emploie le même visualiseur pour les deux moteurs de chaque version. Les résultats décrivent la charge du rendu sur cette machine, le calcul et le transport étant exclus. De 10 h 13 à 10 h 22, l’activité moyenne du processeur est passée de 79 % à 100 % et la mémoire libre en début de lot a varié de 2,9 à 8,7 Gio. Sur les 24 lots, 21 atteignent 100 % d’activité arrondie. Les maxima bruts sur deux rappels, tous scénarios et échauffements inclus, atteignent 159,1 ms dans la première série et 129,3 ms dans le contrôle.
+
+### P95 des réaffichages et des rotations
+
+Pour les réaffichages, le tableau donne la durée synchrone à réception de la trame. Pour les rotations, il mesure le délai depuis la touche jusqu’au deuxième rappel de rafraîchissement. Les durées en millisecondes indiquent les médianes de trois P95 par version. Le pourcentage indique la médiane des trois écarts relatifs appariés. Une inversion entre ces deux résumés est possible. Sur les deux surfaces en portable, le P95 de rotation passe de 38,85 à 35,25 ms mais la médiane des écarts atteint +1,2 %. Le maximum sur ces rotations passe de 41,2 à 68,2 ms. Il faut donc conserver la réserve sur les latences extrêmes.
+
+| Données | Vues | Scénario | 0.65 R2 → R3 | 0.64 → R3 |
+|---|---:|---|---:|---:|
+| WASM | 1 | Z modifié | 2,30 → 1,95 (-15,2 %) | 6,60 → 1,95 (-72,0 %) |
+| WASM | 1 | Rotations | 34,20 → 34,25 (+0,1 %) | 34,65 → 34,25 (-1,0 %) |
+| WASM | 1 | Coordonnée X modifiée | 2,30 → 2,25 (-2,2 %) | 6,65 → 2,35 (-64,7 %) |
+| WASM | 1 | Même trame | 0,20 → 0,20 (+0,0 %) | 7,50 → 0,20 (-97,3 %) |
+| WASM | 1 | Après survol | 0,30 → 0,30 (+0,0 %) | 6,60 → 0,30 (-95,9 %) |
+| WASM | 2 | Z modifié | 2,65 → 1,70 (-34,0 %) | 12,60 → 1,70 (-85,8 %) |
+| WASM | 2 | Rotations | 38,85 → 35,25 (+1,2 %) | 35,25 → 36,75 (+3,3 %) |
+| WASM | 2 | Coordonnée X modifiée | 2,45 → 2,35 (-4,0 %) | 11,50 → 2,30 (-80,0 %) |
+| WASM | 2 | Même trame | 0,20 → 0,20 (+0,0 %) | 13,30 → 0,20 (-98,4 %) |
+| WASM | 2 | Après survol | 0,30 → 0,30 (-14,3 %) | 12,45 → 0,30 (-97,6 %) |
+| Windows | 1 | Z modifié | 2,50 → 2,00 (-21,6 %) | 6,70 → 2,00 (-70,8 %) |
+| Windows | 1 | Rotations | 34,30 → 34,50 (+0,1 %) | 34,00 → 34,40 (+0,9 %) |
+| Windows | 1 | Coordonnée X modifiée | 2,30 → 2,35 (+2,2 %) | 6,80 → 2,35 (-65,9 %) |
+| Windows | 1 | Même trame | 0,20 → 0,20 (+0,0 %) | 7,85 → 0,20 (-97,5 %) |
+| Windows | 1 | Après survol | 0,30 → 0,30 (+0,0 %) | 6,85 → 0,30 (-95,6 %) |
+| Windows | 2 | Z modifié | 2,50 → 1,85 (-26,0 %) | 12,55 → 1,80 (-85,7 %) |
+| Windows | 2 | Rotations | 35,90 → 36,95 (+2,9 %) | 35,75 → 35,90 (+3,0 %) |
+| Windows | 2 | Coordonnée X modifiée | 2,55 → 2,50 (-2,0 %) | 13,40 → 2,35 (-82,5 %) |
+| Windows | 2 | Même trame | 0,20 → 0,20 (+0,0 %) | 12,05 → 0,25 (-97,9 %) |
+| Windows | 2 | Après survol | 0,30 → 0,30 (+0,0 %) | 12,15 → 0,30 (-97,5 %) |
+
+### Temps passé dans les rappels de dessin des deux vues
+
+Le diagnostic complémentaire `final/callbacks.cjs` intercepte les rappels demandés directement par la flèche droite, sur deux vues liées. Il additionne les durées synchrones de ces rappels pour chaque geste. Sur trois passages, les 432 rotations des deux versions et des deux moteurs atteignent les mêmes angles. La R2 demande deux rappels pour un geste, la R3 un seul. Les 31 dernières observations sur 36 par passage entrent dans le tableau. La durée inclut le JavaScript et les appels synchrones de Canvas. Le navigateur peut ensuite différer la rastérisation et la composition des images.
+
+| Données | P50 | P90 | P95 | P99 | Max | Δ P95 |
+|---|---:|---:|---:|---:|---:|---:|
+| WASM | 5,70 → 5,00 | 6,00 → 5,50 | 6,30 → 5,50 | 7,83 → 5,77 | 8,80 → 6,30 | -19,8 % |
+| Windows | 5,30 → 4,50 | 5,90 → 5,30 | 6,00 → 5,35 | 6,80 → 5,65 | 7,50 → 10,70 | -10,8 % |
+
+Le maximum sur Windows progresse de 7,5 à 10,7 ms malgré la baisse du P95. Ces mesures n’établissent pas de gain de débit à l’écran.
+
+### Contre-épreuve R2 et R3 de 11 h 02 à 11 h 07
+
+La [révision R3](https://github.com/MariusYvard/matlab-free-vscode/commit/f4c1557691c5565b500ea0ae25314d216d7064d0) a été rejouée contre la R2 avec les mêmes empreintes de moteurs, de données, de styles et de visualiseurs. Cette campagne supplémentaire est conservée dans `extra`, séparément des résultats précédents. Les trois passages du banc complet donnent 4 368 observations. Le diagnostic complémentaire ajoute 432 rotations des deux vues.
+
+L’activité CPU était de 72,7 % immédiatement avant le lancement. Elle a ensuite varié de 68,5 à 100 % pendant les douze lots du banc complet, dont neuf à 97 % ou plus. La mémoire libre au début de ces lots allait de 4,17 à 6,03 Gio. Pendant le diagnostic des rappels, l’activité s’est établie entre 78,5 et 100 %, avec 6,80 à 7,05 Gio libres. La machine est donc restée très sollicitée. Ces résultats ne caractérisent pas une exécution au repos.
+
+| Données | Deux vues, durées en ms | P50 R2 → R3 | P95 R2 → R3 | P99 R2 → R3 | Maximum R2 → R3 | Δ P95 apparié |
+|---|---|---:|---:|---:|---:|---:|
+| WASM | Retouche de Z | 2,20 → 1,30 | 2,70 → 1,70 | 3,01 → 1,98 | 4,00 → 2,20 | −34,8 % |
+| Windows | Retouche de Z | 2,00 → 1,40 | 2,45 → 1,65 | 2,50 → 2,05 | 3,70 → 2,40 | −28,3 % |
+| WASM | Rappels de dessin | 4,90 → 4,70 | 5,95 → 5,40 | 6,14 → 5,92 | 7,10 → 6,10 | −10,2 % |
+| Windows | Rappels de dessin | 5,40 → 4,80 | 6,25 → 5,60 | 6,40 → 5,77 | 9,60 → 6,50 | −7,3 % |
+| WASM | Rotation, deux RAF | 34,60 → 33,70 | 36,85 → 35,10 | 37,24 → 35,62 | 41,00 → 46,00 | ≈ 0,0 % |
+| Windows | Rotation, deux RAF | 34,10 → 33,40 | 35,80 → 34,45 | 37,63 → 34,50 | 43,90 → 37,80 | −3,1 % |
+
+La baisse du coût des retouches et du temps de dessin se retrouve dans les deux séries. Pour les rotations doubles à deux RAF en portable, les trois variations de P95 sont de 0,0 %, +3,4 % et −4,7 %. En natif, elles sont de −3,1 %, −4,6 % et −0,1 %. La première série avait donné +1,2 % et +2,9 % en médiane appariée. Le gain sur le délai de rafraîchissement ne se reproduit donc pas systématiquement. Sur une seule vue, le P95 à deux RAF évolue de +2,5 % en portable et de −0,4 % en natif lors de cette contre-épreuve. Le maximum portable atteint alors 49,3 ms contre 35,0 ms en R2.
+
+Les tableaux complets figurent dans `extra/stats.md` et `extra/callbacks.md`. Les fichiers `extra/surfaces065.json` et `extra/callbacks.json` contiennent les mesures brutes. Le fichier `extra/checks.json` donne leurs empreintes, les charges et la mémoire libre par lot. Les scénarios et les règles de calcul sont ceux du banc principal.
+
+### Fidélité des images et accessibilité
+
+Les deux VSIX R3 contiennent le même fichier `viewer.js`, d’empreinte SHA-256 `b3b339f8b7e3a98ff95fa42bbebce9598cf99b7ef912c949348ad74614c50dad`. Dans le contrôle du portable, les 112 images comparées entre réaffichage et reconstruction donnent 101 321 472 octets RGBA identiques. Le test observe 16 copies locales de pixels. Deux commandes de rotation sur des vues liées avant le prochain rafraîchissement ne demandent qu’un seul rappel.
+
+Les quatre démonstrations HTML utilisent les réponses préenregistrées du moteur portable R3. Le parcours de contrôle retrouve 161 occurrences de commandes nommées dans Chromium, dont 70 sur les vues 3D, 27 sur les mesures, 17 sur l’oscilloscope et 47 sur les coupes. Certaines commandes sont répétées dans plusieurs vues. Les captures des coupes et de l’oscilloscope sont issues de Chromium à 1 440 × 900. Le contrôle de la page étroite à 390 pixels et les tests de navigation clavier ne qualifient pas la restitution vocale par NVDA.
+
+Une comparaison directe des visualiseurs R2 et R3 sur une surface et un maillage de 41 × 41 donne 176 images PNG identiques et les mêmes libellés de limites. Ce parcours comprend 36 retouches de hauteur, 36 rotations successives des deux vues, des coordonnées déformées et les trois palettes. Le contrôle WebGL 2 avec SwiftShader vérifie trois palettes distinctes et le retour à l’image initiale. La vérification emploie un rendu logiciel, sans qualification d’un GPU physique.
+
+### Mesures détaillées de la R3
+
+<details>
+<summary>0.65 R2 → R3</summary>
+
+| Moteur des données | Vues | Scénario | P50 | P90 | P95 | P99 | Max | Δ P95 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| WASM | 1 | Première réception · traitement | 63,70 → 60,60 | — | — | — | 64,80 → 61,30 | — |
+| WASM | 1 | Première réception · 1 RAF | 75,10 → 70,60 | — | — | — | 76,80 → 71,30 | — |
+| WASM | 1 | Première réception · 2 RAF | 82,70 → 81,80 | — | — | — | 86,40 → 83,30 | — |
+| WASM | 1 | Après survol · traitement | 0,20 → 0,20 | 0,20 → 0,30 | 0,30 → 0,30 | 0,30 → 0,37 | 0,40 → 0,40 | +0,0 % |
+| WASM | 1 | Après survol · 1 RAF | 16,50 → 16,70 | 17,40 → 17,50 | 17,65 → 17,80 | 17,91 → 17,97 | 18,00 → 18,50 | +0,8 % |
+| WASM | 1 | Après survol · 2 RAF | 33,20 → 33,40 | 34,00 → 34,10 | 34,10 → 34,25 | 34,24 → 34,44 | 34,40 → 34,70 | +0,3 % |
+| WASM | 1 | Coordonnée X modifiée · traitement | 2,00 → 1,90 | 2,20 → 2,20 | 2,30 → 2,25 | 2,37 → 2,30 | 4,10 → 2,90 | -2,2 % |
+| WASM | 1 | Coordonnée X modifiée · 1 RAF | 16,80 → 16,60 | 17,50 → 17,70 | 17,60 → 17,80 | 17,77 → 18,00 | 19,30 → 18,10 | +1,7 % |
+| WASM | 1 | Coordonnée X modifiée · 2 RAF | 33,50 → 33,20 | 34,30 → 34,00 | 34,65 → 34,45 | 34,90 → 35,03 | 35,20 → 35,30 | -0,7 % |
+| WASM | 1 | Même trame · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,20 | 0,30 → 0,30 | +0,0 % |
+| WASM | 1 | Même trame · 1 RAF | 16,70 → 16,50 | 17,50 → 17,40 | 17,85 → 17,70 | 17,90 → 17,77 | 18,00 → 18,20 | -1,1 % |
+| WASM | 1 | Même trame · 2 RAF | 33,30 → 33,50 | 34,10 → 34,20 | 34,25 → 34,45 | 34,40 → 34,64 | 34,60 → 35,00 | +0,9 % |
+| WASM | 1 | Z modifié · traitement | 2,00 → 1,60 | 2,30 → 1,90 | 2,30 → 1,95 | 2,30 → 2,07 | 2,60 → 2,20 | -15,2 % |
+| WASM | 1 | Z modifié · 1 RAF | 16,90 → 16,80 | 17,80 → 17,50 | 17,95 → 17,65 | 18,07 → 17,80 | 18,10 → 18,30 | -1,7 % |
+| WASM | 1 | Z modifié · 2 RAF | 33,40 → 33,10 | 34,10 → 34,00 | 34,40 → 34,40 | 34,41 → 34,84 | 35,30 → 35,20 | -0,4 % |
+| WASM | 1 | Premier geste · traitement | 0,50 → 0,40 | — | — | — | 0,60 → 0,60 | — |
+| WASM | 1 | Premier geste · 1 RAF | 19,40 → 20,00 | — | — | — | 21,30 → 20,90 | — |
+| WASM | 1 | Premier geste · 2 RAF | 33,50 → 33,90 | — | — | — | 34,20 → 34,10 | — |
+| WASM | 1 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,27 → 0,20 | 0,30 → 0,30 | +0,0 % |
+| WASM | 1 | Rotations · 1 RAF | 19,30 → 19,20 | 20,00 → 20,00 | 20,45 → 20,35 | 20,91 → 20,47 | 21,60 → 20,60 | -2,1 % |
+| WASM | 1 | Rotations · 2 RAF | 33,40 → 33,30 | 34,00 → 34,00 | 34,20 → 34,25 | 34,42 → 34,48 | 34,90 → 34,60 | +0,1 % |
+| WASM | 2 | Première réception · traitement | 76,90 → 78,10 | — | — | — | 82,00 → 79,50 | — |
+| WASM | 2 | Première réception · 1 RAF | 92,60 → 94,00 | — | — | — | 97,80 → 94,60 | — |
+| WASM | 2 | Première réception · 2 RAF | 99,50 → 98,80 | — | — | — | 109,60 → 108,40 | — |
+| WASM | 2 | Après survol · traitement | 0,20 → 0,20 | 0,30 → 0,30 | 0,30 → 0,30 | 0,37 → 0,30 | 0,40 → 0,40 | -14,3 % |
+| WASM | 2 | Après survol · 1 RAF | 16,70 → 16,60 | 17,50 → 17,70 | 17,95 → 17,90 | 18,07 → 18,12 | 20,40 → 18,30 | +0,0 % |
+| WASM | 2 | Après survol · 2 RAF | 33,40 → 33,30 | 34,10 → 34,20 | 34,50 → 34,40 | 34,75 → 34,50 | 34,90 → 34,70 | -0,3 % |
+| WASM | 2 | Coordonnée X modifiée · traitement | 2,00 → 2,10 | 2,30 → 2,30 | 2,45 → 2,35 | 2,65 → 2,82 | 3,30 → 4,10 | -4,0 % |
+| WASM | 2 | Coordonnée X modifiée · 1 RAF | 16,60 → 16,60 | 17,60 → 17,30 | 17,80 → 17,75 | 18,00 → 17,97 | 18,10 → 18,20 | -0,3 % |
+| WASM | 2 | Coordonnée X modifiée · 2 RAF | 33,40 → 33,20 | 34,20 → 34,00 | 34,35 → 34,10 | 34,40 → 34,38 | 34,90 → 34,70 | +0,0 % |
+| WASM | 2 | Même trame · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,20 | 0,30 → 0,20 | +0,0 % |
+| WASM | 2 | Même trame · 1 RAF | 16,80 → 16,60 | 17,80 → 17,50 | 17,85 → 17,60 | 18,10 → 17,88 | 19,30 → 18,40 | -2,0 % |
+| WASM | 2 | Même trame · 2 RAF | 33,40 → 33,20 | 34,10 → 34,10 | 34,25 → 34,25 | 34,37 → 34,44 | 35,30 → 34,90 | +0,0 % |
+| WASM | 2 | Z modifié · traitement | 2,20 → 1,40 | 2,40 → 1,60 | 2,65 → 1,70 | 2,84 → 1,87 | 2,90 → 2,10 | -34,0 % |
+| WASM | 2 | Z modifié · 1 RAF | 16,60 → 16,50 | 17,60 → 17,70 | 18,00 → 17,80 | 19,05 → 17,97 | 33,40 → 18,10 | -1,4 % |
+| WASM | 2 | Z modifié · 2 RAF | 33,50 → 33,30 | 34,50 → 34,20 | 34,50 → 34,25 | 34,78 → 34,65 | 50,50 → 34,90 | -0,7 % |
+| WASM | 2 | Premier geste · traitement | 0,50 → 0,60 | — | — | — | 0,60 → 0,60 | — |
+| WASM | 2 | Premier geste · 1 RAF | 22,00 → 21,50 | — | — | — | 22,40 → 21,90 | — |
+| WASM | 2 | Premier geste · 2 RAF | 33,50 → 34,00 | — | — | — | 34,00 → 49,70 | — |
+| WASM | 2 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,27 → 0,20 | 0,30 → 0,30 | +0,0 % |
+| WASM | 2 | Rotations · 1 RAF | 22,20 → 21,60 | 23,50 → 22,40 | 24,45 → 22,80 | 25,82 → 23,08 | 27,00 → 29,20 | -0,7 % |
+| WASM | 2 | Rotations · 2 RAF | 34,60 → 34,00 | 36,30 → 35,00 | 38,85 → 35,25 | 40,63 → 35,37 | 41,20 → 68,20 | +1,2 % |
+| Windows | 1 | Première réception · traitement | 65,40 → 61,00 | — | — | — | 142,40 → 62,70 | — |
+| Windows | 1 | Première réception · 1 RAF | 76,10 → 72,00 | — | — | — | 152,90 → 74,30 | — |
+| Windows | 1 | Première réception · 2 RAF | 83,70 → 82,50 | — | — | — | 159,10 → 83,70 | — |
+| Windows | 1 | Après survol · traitement | 0,20 → 0,20 | 0,30 → 0,30 | 0,30 → 0,30 | 0,30 → 0,37 | 0,40 → 0,50 | +0,0 % |
+| Windows | 1 | Après survol · 1 RAF | 16,50 → 16,60 | 17,60 → 17,60 | 17,75 → 17,80 | 18,04 → 17,90 | 18,10 → 18,00 | +0,8 % |
+| Windows | 1 | Après survol · 2 RAF | 33,30 → 33,30 | 34,30 → 34,10 | 34,40 → 34,25 | 34,85 → 34,50 | 37,80 → 34,70 | -0,1 % |
+| Windows | 1 | Coordonnée X modifiée · traitement | 2,00 → 2,00 | 2,30 → 2,20 | 2,30 → 2,35 | 2,37 → 3,00 | 2,50 → 3,40 | +2,2 % |
+| Windows | 1 | Coordonnée X modifiée · 1 RAF | 16,50 → 16,60 | 17,50 → 17,40 | 17,60 → 17,65 | 17,80 → 17,98 | 18,10 → 18,10 | -1,4 % |
+| Windows | 1 | Coordonnée X modifiée · 2 RAF | 33,40 → 33,10 | 34,00 → 34,10 | 34,20 → 34,45 | 34,84 → 34,64 | 35,40 → 34,70 | +0,1 % |
+| Windows | 1 | Même trame · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,27 | 0,20 → 0,30 | +0,0 % |
+| Windows | 1 | Même trame · 1 RAF | 16,50 → 16,40 | 17,50 → 17,40 | 17,75 → 17,70 | 18,00 → 17,97 | 18,20 → 18,10 | -0,8 % |
+| Windows | 1 | Même trame · 2 RAF | 33,50 → 33,20 | 34,20 → 34,00 | 34,30 → 34,35 | 34,64 → 34,57 | 34,90 → 34,70 | +0,1 % |
+| Windows | 1 | Z modifié · traitement | 2,10 → 1,70 | 2,40 → 1,90 | 2,50 → 2,00 | 2,57 → 2,07 | 2,80 → 2,30 | -21,6 % |
+| Windows | 1 | Z modifié · 1 RAF | 16,90 → 16,70 | 17,80 → 17,40 | 18,00 → 17,75 | 18,38 → 17,97 | 18,80 → 18,10 | -0,8 % |
+| Windows | 1 | Z modifié · 2 RAF | 33,20 → 33,20 | 34,20 → 34,10 | 34,45 → 34,30 | 35,03 → 34,30 | 35,30 → 34,80 | -0,1 % |
+| Windows | 1 | Premier geste · traitement | 0,50 → 0,60 | — | — | — | 0,70 → 0,60 | — |
+| Windows | 1 | Premier geste · 1 RAF | 19,60 → 20,00 | — | — | — | 19,90 → 21,40 | — |
+| Windows | 1 | Premier geste · 2 RAF | 33,30 → 33,50 | — | — | — | 33,90 → 34,00 | — |
+| Windows | 1 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,27 → 0,27 | 0,30 → 0,30 | +0,0 % |
+| Windows | 1 | Rotations · 1 RAF | 19,20 → 19,30 | 19,90 → 20,20 | 20,15 → 20,70 | 20,58 → 21,24 | 20,90 → 22,00 | +4,0 % |
+| Windows | 1 | Rotations · 2 RAF | 33,30 → 33,30 | 34,10 → 34,30 | 34,30 → 34,50 | 34,73 → 34,93 | 35,00 → 35,20 | +0,1 % |
+| Windows | 2 | Première réception · traitement | 76,80 → 80,80 | — | — | — | 80,30 → 96,70 | — |
+| Windows | 2 | Première réception · 1 RAF | 94,60 → 96,50 | — | — | — | 95,50 → 112,80 | — |
+| Windows | 2 | Première réception · 2 RAF | 108,00 → 102,50 | — | — | — | 110,80 → 124,70 | — |
+| Windows | 2 | Après survol · traitement | 0,20 → 0,20 | 0,30 → 0,30 | 0,30 → 0,30 | 0,37 → 0,37 | 0,50 → 0,40 | +0,0 % |
+| Windows | 2 | Après survol · 1 RAF | 16,60 → 16,60 | 17,50 → 17,70 | 17,80 → 17,80 | 18,00 → 18,00 | 18,10 → 19,30 | -0,0 % |
+| Windows | 2 | Après survol · 2 RAF | 33,20 → 33,30 | 33,90 → 34,10 | 34,10 → 34,30 | 34,41 → 34,68 | 34,60 → 34,80 | +0,6 % |
+| Windows | 2 | Coordonnée X modifiée · traitement | 2,10 → 2,00 | 2,20 → 2,40 | 2,55 → 2,50 | 2,60 → 2,78 | 6,60 → 3,60 | -2,0 % |
+| Windows | 2 | Coordonnée X modifiée · 1 RAF | 16,50 → 16,50 | 17,30 → 17,70 | 17,60 → 18,00 | 17,97 → 18,07 | 18,10 → 18,10 | +2,3 % |
+| Windows | 2 | Coordonnée X modifiée · 2 RAF | 33,20 → 33,50 | 33,70 → 34,40 | 33,90 → 34,50 | 34,10 → 34,57 | 34,70 → 35,10 | +1,2 % |
+| Windows | 2 | Même trame · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,20 | 0,30 → 1,90 | +0,0 % |
+| Windows | 2 | Même trame · 1 RAF | 16,60 → 16,60 | 17,40 → 17,60 | 17,55 → 17,80 | 17,81 → 18,99 | 17,90 → 21,20 | +1,4 % |
+| Windows | 2 | Même trame · 2 RAF | 33,40 → 33,20 | 34,30 → 34,30 | 34,45 → 34,45 | 34,85 → 34,77 | 35,70 → 35,30 | -0,0 % |
+| Windows | 2 | Z modifié · traitement | 2,10 → 1,60 | 2,30 → 1,80 | 2,50 → 1,85 | 3,16 → 2,12 | 3,80 → 3,00 | -26,0 % |
+| Windows | 2 | Z modifié · 1 RAF | 16,60 → 16,50 | 17,40 → 17,70 | 17,80 → 17,80 | 17,94 → 18,01 | 18,00 → 18,10 | +0,3 % |
+| Windows | 2 | Z modifié · 2 RAF | 33,40 → 33,40 | 34,10 → 34,20 | 34,20 → 34,40 | 34,57 → 34,41 | 34,70 → 34,80 | +0,9 % |
+| Windows | 2 | Premier geste · traitement | 0,60 → 0,40 | — | — | — | 0,80 → 0,50 | — |
+| Windows | 2 | Premier geste · 1 RAF | 23,30 → 21,30 | — | — | — | 23,40 → 22,60 | — |
+| Windows | 2 | Premier geste · 2 RAF | 35,50 → 33,50 | — | — | — | 35,50 → 34,90 | — |
+| Windows | 2 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,27 → 0,34 | 0,30 → 0,60 | +0,0 % |
+| Windows | 2 | Rotations · 1 RAF | 21,80 → 21,90 | 23,20 → 23,00 | 23,35 → 23,40 | 23,76 → 24,74 | 24,30 → 26,00 | -0,9 % |
+| Windows | 2 | Rotations · 2 RAF | 33,90 → 34,50 | 35,40 → 35,80 | 35,90 → 36,95 | 37,96 → 40,44 | 39,90 → 46,20 | +2,9 % |
+
+</details>
+
+<details>
+<summary>0.64 → R3</summary>
+
+| Moteur des données | Vues | Scénario | P50 | P90 | P95 | P99 | Max | Δ P95 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| WASM | 1 | Première réception · traitement | 63,70 → 66,20 | — | — | — | 64,90 → 102,50 | — |
+| WASM | 1 | Première réception · 1 RAF | 75,80 → 76,90 | — | — | — | 76,60 → 113,60 | — |
+| WASM | 1 | Première réception · 2 RAF | 86,50 → 83,30 | — | — | — | 86,90 → 129,30 | — |
+| WASM | 1 | Après survol · traitement | 5,90 → 0,20 | 6,40 → 0,20 | 6,60 → 0,30 | 6,87 → 0,30 | 8,50 → 0,30 | -95,9 % |
+| WASM | 1 | Après survol · 1 RAF | 16,60 → 16,60 | 25,30 → 17,60 | 25,95 → 17,90 | 27,15 → 18,00 | 27,70 → 18,10 | -30,4 % |
+| WASM | 1 | Après survol · 2 RAF | 33,30 → 33,60 | 33,90 → 34,10 | 34,15 → 34,30 | 34,50 → 34,65 | 35,10 → 35,20 | +0,6 % |
+| WASM | 1 | Coordonnée X modifiée · traitement | 5,70 → 1,90 | 6,40 → 2,20 | 6,65 → 2,35 | 6,80 → 2,84 | 8,50 → 3,10 | -64,7 % |
+| WASM | 1 | Coordonnée X modifiée · 1 RAF | 16,80 → 16,60 | 18,30 → 17,40 | 24,35 → 17,65 | 26,21 → 17,77 | 29,10 → 17,80 | -29,2 % |
+| WASM | 1 | Coordonnée X modifiée · 2 RAF | 33,40 → 33,20 | 34,20 → 34,00 | 34,55 → 34,15 | 34,81 → 34,45 | 37,00 → 35,20 | -0,6 % |
+| WASM | 1 | Même trame · traitement | 6,20 → 0,10 | 7,30 → 0,20 | 7,50 → 0,20 | 7,64 → 0,27 | 11,00 → 0,30 | -97,3 % |
+| WASM | 1 | Même trame · 1 RAF | 16,80 → 16,70 | 17,90 → 17,50 | 22,60 → 17,90 | 26,80 → 18,21 | 41,60 → 18,30 | -20,8 % |
+| WASM | 1 | Même trame · 2 RAF | 33,30 → 33,50 | 34,30 → 34,20 | 34,50 → 34,30 | 41,88 → 34,58 | 55,70 → 35,00 | -0,6 % |
+| WASM | 1 | Z modifié · traitement | 5,70 → 1,60 | 6,30 → 1,90 | 6,60 → 1,95 | 6,77 → 2,07 | 9,20 → 2,10 | -72,0 % |
+| WASM | 1 | Z modifié · 1 RAF | 17,00 → 16,90 | 18,80 → 17,40 | 21,75 → 17,60 | 25,43 → 17,82 | 25,80 → 18,00 | -17,9 % |
+| WASM | 1 | Z modifié · 2 RAF | 33,40 → 33,50 | 34,00 → 34,00 | 34,30 → 34,10 | 34,57 → 34,37 | 35,00 → 35,30 | -0,6 % |
+| WASM | 1 | Premier geste · traitement | 0,40 → 0,50 | — | — | — | 0,50 → 0,70 | — |
+| WASM | 1 | Premier geste · 1 RAF | 21,10 → 19,60 | — | — | — | 22,40 → 20,40 | — |
+| WASM | 1 | Premier geste · 2 RAF | 33,50 → 33,10 | — | — | — | 33,60 → 33,10 | — |
+| WASM | 1 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,30 → 0,20 | 0,70 → 0,30 | -0,0 % |
+| WASM | 1 | Rotations · 1 RAF | 19,30 → 19,30 | 20,50 → 20,20 | 20,70 → 20,25 | 21,04 → 20,58 | 21,30 → 21,00 | -1,9 % |
+| WASM | 1 | Rotations · 2 RAF | 33,50 → 33,50 | 34,40 → 34,10 | 34,65 → 34,25 | 35,07 → 34,51 | 35,40 → 35,20 | -1,0 % |
+| WASM | 2 | Première réception · traitement | 70,20 → 71,50 | — | — | — | 82,80 → 89,80 | — |
+| WASM | 2 | Première réception · 1 RAF | 85,10 → 86,10 | — | — | — | 98,50 → 108,10 | — |
+| WASM | 2 | Première réception · 2 RAF | 96,30 → 92,00 | — | — | — | 104,00 → 123,10 | — |
+| WASM | 2 | Après survol · traitement | 11,50 → 0,20 | 12,40 → 0,30 | 12,45 → 0,30 | 12,57 → 0,30 | 25,50 → 0,40 | -97,6 % |
+| WASM | 2 | Après survol · 1 RAF | 26,40 → 16,50 | 29,10 → 17,50 | 33,15 → 17,65 | 34,60 → 17,91 | 47,20 → 18,30 | -46,6 % |
+| WASM | 2 | Après survol · 2 RAF | 34,10 → 33,30 | 43,80 → 34,10 | 49,20 → 34,30 | 50,34 → 34,62 | 58,10 → 34,90 | -30,6 % |
+| WASM | 2 | Coordonnée X modifiée · traitement | 10,50 → 2,10 | 11,40 → 2,30 | 11,50 → 2,30 | 12,04 → 2,44 | 12,60 → 2,60 | -80,0 % |
+| WASM | 2 | Coordonnée X modifiée · 1 RAF | 24,80 → 16,60 | 26,10 → 17,60 | 26,35 → 17,80 | 28,43 → 18,10 | 33,10 → 18,50 | -32,4 % |
+| WASM | 2 | Coordonnée X modifiée · 2 RAF | 33,50 → 33,30 | 38,90 → 34,20 | 39,30 → 34,45 | 40,49 → 34,64 | 49,90 → 35,10 | -12,3 % |
+| WASM | 2 | Même trame · traitement | 11,30 → 0,10 | 12,50 → 0,20 | 13,30 → 0,20 | 14,23 → 0,27 | 16,50 → 0,30 | -98,4 % |
+| WASM | 2 | Même trame · 1 RAF | 25,50 → 16,60 | 29,20 → 17,30 | 29,55 → 17,55 | 32,18 → 17,88 | 34,90 → 18,00 | -40,6 % |
+| WASM | 2 | Même trame · 2 RAF | 33,90 → 33,40 | 41,00 → 34,10 | 47,55 → 34,50 | 51,44 → 34,57 | 53,10 → 35,20 | -27,2 % |
+| WASM | 2 | Z modifié · traitement | 10,40 → 1,40 | 11,80 → 1,70 | 12,60 → 1,70 | 14,96 → 1,95 | 18,50 → 3,50 | -85,8 % |
+| WASM | 2 | Z modifié · 1 RAF | 25,30 → 16,50 | 26,70 → 17,50 | 27,05 → 17,70 | 29,83 → 17,87 | 44,90 → 18,20 | -34,5 % |
+| WASM | 2 | Z modifié · 2 RAF | 33,90 → 33,30 | 38,60 → 34,10 | 40,10 → 34,35 | 46,74 → 34,60 | 51,30 → 35,40 | -14,3 % |
+| WASM | 2 | Premier geste · traitement | 0,70 → 0,40 | — | — | — | 0,70 → 0,50 | — |
+| WASM | 2 | Premier geste · 1 RAF | 21,40 → 21,50 | — | — | — | 21,50 → 21,60 | — |
+| WASM | 2 | Premier geste · 2 RAF | 32,10 → 33,30 | — | — | — | 33,30 → 33,40 | — |
+| WASM | 2 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,20 | +0,0 % |
+| WASM | 2 | Rotations · 1 RAF | 21,50 → 21,50 | 22,50 → 22,80 | 22,65 → 23,70 | 23,19 → 24,30 | 24,00 → 26,50 | +1,3 % |
+| WASM | 2 | Rotations · 2 RAF | 33,60 → 34,10 | 35,10 → 35,90 | 35,25 → 36,75 | 35,86 → 38,80 | 38,60 → 41,90 | +3,3 % |
+| Windows | 1 | Première réception · traitement | 59,40 → 60,60 | — | — | — | 61,40 → 62,50 | — |
+| Windows | 1 | Première réception · 1 RAF | 69,80 → 71,10 | — | — | — | 72,30 → 74,70 | — |
+| Windows | 1 | Première réception · 2 RAF | 80,00 → 83,10 | — | — | — | 83,50 → 88,20 | — |
+| Windows | 1 | Après survol · traitement | 6,00 → 0,20 | 6,80 → 0,30 | 6,85 → 0,30 | 7,11 → 0,37 | 7,70 → 0,40 | -95,6 % |
+| Windows | 1 | Après survol · 1 RAF | 16,60 → 16,50 | 23,60 → 17,60 | 25,10 → 17,70 | 25,73 → 17,77 | 28,40 → 18,00 | -28,3 % |
+| Windows | 1 | Après survol · 2 RAF | 33,30 → 33,50 | 34,00 → 34,00 | 34,25 → 34,30 | 34,60 → 34,64 | 35,00 → 34,70 | -0,4 % |
+| Windows | 1 | Coordonnée X modifiée · traitement | 5,60 → 1,90 | 6,40 → 2,20 | 6,80 → 2,35 | 6,90 → 2,40 | 7,50 → 2,40 | -65,9 % |
+| Windows | 1 | Coordonnée X modifiée · 1 RAF | 16,60 → 16,80 | 23,90 → 17,80 | 25,15 → 17,95 | 26,09 → 18,10 | 26,30 → 18,30 | -28,4 % |
+| Windows | 1 | Coordonnée X modifiée · 2 RAF | 33,40 → 33,20 | 34,20 → 34,00 | 34,50 → 34,35 | 34,71 → 34,67 | 35,20 → 35,00 | -0,4 % |
+| Windows | 1 | Même trame · traitement | 6,10 → 0,10 | 7,50 → 0,20 | 7,85 → 0,20 | 8,49 → 0,20 | 9,00 → 0,30 | -97,5 % |
+| Windows | 1 | Même trame · 1 RAF | 16,80 → 16,60 | 19,30 → 17,50 | 22,65 → 17,85 | 28,80 → 18,22 | 40,70 → 18,90 | -21,2 % |
+| Windows | 1 | Même trame · 2 RAF | 33,30 → 33,20 | 34,40 → 34,00 | 34,70 → 34,50 | 41,05 → 34,71 | 45,60 → 34,80 | -0,6 % |
+| Windows | 1 | Z modifié · traitement | 5,60 → 1,50 | 6,30 → 1,90 | 6,70 → 2,00 | 7,05 → 2,04 | 8,50 → 2,30 | -70,8 % |
+| Windows | 1 | Z modifié · 1 RAF | 16,90 → 16,60 | 22,10 → 17,40 | 24,65 → 17,70 | 26,16 → 17,90 | 27,10 → 18,00 | -27,4 % |
+| Windows | 1 | Z modifié · 2 RAF | 33,10 → 33,00 | 34,10 → 34,00 | 34,25 → 34,25 | 34,37 → 34,65 | 34,50 → 34,90 | +0,0 % |
+| Windows | 1 | Premier geste · traitement | 0,50 → 0,70 | — | — | — | 0,50 → 0,90 | — |
+| Windows | 1 | Premier geste · 1 RAF | 20,00 → 20,80 | — | — | — | 20,50 → 21,30 | — |
+| Windows | 1 | Premier geste · 2 RAF | 33,50 → 34,00 | — | — | — | 34,50 → 34,80 | — |
+| Windows | 1 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,27 → 0,27 | 0,30 → 0,30 | +0,0 % |
+| Windows | 1 | Rotations · 1 RAF | 19,20 → 19,20 | 19,80 → 20,50 | 20,10 → 20,65 | 20,48 → 20,70 | 22,10 → 20,80 | +2,7 % |
+| Windows | 1 | Rotations · 2 RAF | 33,40 → 33,30 | 34,00 → 34,10 | 34,00 → 34,40 | 34,48 → 34,50 | 35,10 → 34,60 | +0,9 % |
+| Windows | 2 | Première réception · traitement | 67,40 → 77,30 | — | — | — | 73,10 → 84,70 | — |
+| Windows | 2 | Première réception · 1 RAF | 82,30 → 92,50 | — | — | — | 87,90 → 100,50 | — |
+| Windows | 2 | Première réception · 2 RAF | 87,00 → 104,30 | — | — | — | 100,20 → 117,20 | — |
+| Windows | 2 | Après survol · traitement | 10,10 → 0,20 | 11,90 → 0,30 | 12,15 → 0,30 | 12,20 → 0,44 | 12,60 → 0,70 | -97,5 % |
+| Windows | 2 | Après survol · 1 RAF | 24,10 → 16,70 | 25,90 → 17,60 | 26,30 → 18,05 | 27,07 → 18,27 | 28,70 → 18,50 | -31,2 % |
+| Windows | 2 | Après survol · 2 RAF | 33,80 → 33,50 | 38,60 → 34,20 | 38,75 → 34,35 | 41,56 → 34,50 | 43,10 → 35,10 | -11,4 % |
+| Windows | 2 | Coordonnée X modifiée · traitement | 10,80 → 2,00 | 12,80 → 2,30 | 13,40 → 2,35 | 15,72 → 2,47 | 16,60 → 4,90 | -82,5 % |
+| Windows | 2 | Coordonnée X modifiée · 1 RAF | 25,90 → 16,50 | 28,40 → 17,50 | 30,10 → 17,65 | 31,45 → 17,98 | 39,20 → 19,50 | -40,0 % |
+| Windows | 2 | Coordonnée X modifiée · 2 RAF | 33,90 → 33,40 | 43,70 → 34,30 | 49,10 → 34,45 | 51,05 → 34,82 | 61,30 → 35,10 | -30,0 % |
+| Windows | 2 | Même trame · traitement | 10,20 → 0,10 | 11,80 → 0,20 | 12,05 → 0,25 | 12,10 → 0,30 | 14,60 → 0,30 | -97,9 % |
+| Windows | 2 | Même trame · 1 RAF | 24,40 → 16,50 | 25,80 → 17,30 | 26,50 → 17,45 | 27,13 → 17,88 | 30,20 → 18,30 | -35,1 % |
+| Windows | 2 | Même trame · 2 RAF | 33,40 → 33,40 | 39,60 → 34,00 | 41,05 → 34,20 | 47,81 → 34,37 | 56,70 → 34,50 | -16,4 % |
+| Windows | 2 | Z modifié · traitement | 10,30 → 1,40 | 11,70 → 1,70 | 12,55 → 1,80 | 12,74 → 1,87 | 13,00 → 2,00 | -85,7 % |
+| Windows | 2 | Z modifié · 1 RAF | 24,80 → 16,70 | 27,30 → 17,60 | 27,60 → 18,00 | 29,37 → 18,17 | 30,00 → 18,30 | -35,0 % |
+| Windows | 2 | Z modifié · 2 RAF | 33,70 → 33,50 | 40,40 → 34,30 | 42,05 → 34,50 | 43,70 → 34,74 | 49,40 → 36,00 | -17,7 % |
+| Windows | 2 | Premier geste · traitement | 0,50 → 0,40 | — | — | — | 0,50 → 0,60 | — |
+| Windows | 2 | Premier geste · 1 RAF | 22,90 → 21,10 | — | — | — | 23,50 → 21,60 | — |
+| Windows | 2 | Premier geste · 2 RAF | 35,00 → 33,20 | — | — | — | 36,30 → 33,60 | — |
+| Windows | 2 | Rotations · traitement | 0,10 → 0,10 | 0,20 → 0,20 | 0,20 → 0,20 | 0,20 → 0,27 | 0,30 → 0,30 | +0,0 % |
+| Windows | 2 | Rotations · 1 RAF | 21,80 → 21,40 | 22,80 → 22,70 | 23,15 → 23,05 | 25,30 → 23,32 | 28,00 → 24,50 | +1,5 % |
+| Windows | 2 | Rotations · 2 RAF | 33,90 → 33,90 | 34,90 → 35,40 | 35,75 → 35,90 | 37,73 → 36,14 | 47,90 → 42,30 | +3,0 % |
+
+</details>
+
+## Historique des paquets R2 du 28 décembre 2026
 
 **Le surcoût des changements XY de forme stable a disparu sur les deux éditions Windows testées.** La [révision 20e59d5](https://github.com/MariusYvard/matlab-free-vscode/commit/20e59d5fe348d8187284cf8b7295ac58b69d1384) conserve la topologie de la surface. Le changement de X qui entraînait la reconstruction de toute la galerie dans la première 0.65 ne retrace désormais que la surface modifiée. Changer les dimensions ou passer à une galerie de types différents continue de nécessiter une nouvelle construction. Les essais de rapidité portent sur un changement de X à forme constante. Y, les changements d’extrema et les déformations simultanées sont vérifiés séparément pour la fidélité.
 

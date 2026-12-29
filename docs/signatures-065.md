@@ -1,6 +1,6 @@
 # Référence numérique 0.65 · 336 noms et 477 observations
 
-Ces 477 observations renvoient à 464 lignes de script. Un appel peut produire plusieurs sorties, une mesure dérivée peut renseigner plusieurs opérations. Une observation ne représente donc pas une signature distincte. La comparaison porte sur les scripts passés dans [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52328662630) et rejoués dans les paquets [de cette révision](https://github.com/MariusYvard/matlab-free-vscode/commit/20e59d5fe348d8187284cf8b7295ac58b69d1384) sous Windows x64. La dernière colonne correspond à la sélection automatique du VSIX natif.
+Ces 477 observations renvoient à 464 lignes de script. Un appel peut produire plusieurs sorties, une mesure dérivée peut renseigner plusieurs opérations. Une observation ne représente donc pas une signature distincte. La comparaison porte sur les scripts passés dans [MATLAB R2025b](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52487360541) et rejoués dans les paquets [de cette révision](https://github.com/MariusYvard/matlab-free-vscode/commit/f4c1557691c5565b500ea0ae25314d216d7064d0) sous Windows x64. La dernière colonne correspond à la sélection automatique du VSIX natif.
 
 La forme et la classe sont celles du fichier de référence MATLAB. Les nombres indiquent le maximum de l’écart absolu sur les valeurs finies, en module pour les complexes. Pour les anciennes séries, les tolérances absolue et relative sont de 2 × 10⁻¹¹. Pour les séries 065, comparaison de la classe déclarée, des dimensions et de la nature réelle ou complexe, contrôle des positions non finies, tolérance relative 2 × 10⁻¹¹ en double ou 2 × 10⁻⁶ en single et absolue 3 × 10⁻¹², ramenée à zéro pour la petite queue normale r30 de library065 et la queue de Poisson r32 de toolbox065. Les [diagonales](../test/parity/diagonals065.py) sont également vérifiées à l’identique. Les mesures dérivées des objets ne vérifient pas leur représentation interne.
 
@@ -360,7 +360,7 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [perimeter](https://www.mathworks.com/help/matlab/ref/polyshape.perimeter.html) | [`perimeter(P)`](../test/parity/library063_cases.m#L9) | 1 × 1 double | 0 | 0 | 0 |
 | [perimeter](https://www.mathworks.com/help/matlab/ref/polyshape.perimeter.html) | [`perimeter(P)`](../test/parity/library064_cases.m#L22) | 1 × 1 double | 0 | 0 | 0 |
 | [permute](https://www.mathworks.com/help/matlab/ref/double.permute.html) | [`permute(reshape(1:24,2,3,4),[3 1 2])`](../test/parity/index062_cases.m#L218) | 4 × 2 × 3 double | 0 | 0 | 0 |
-| [pinv](https://www.mathworks.com/help/matlab/ref/pinv.html) | [`pinv([4 1;1 3])`](../test/parity/index062_cases.m#L150) | 2 × 2 double | 1.1102e-16 | 1.1102e-16 | 1.1102e-16 |
+| [pinv](https://www.mathworks.com/help/matlab/ref/pinv.html) | [`pinv([4 1;1 3])`](../test/parity/index062_cases.m#L150) | 2 × 2 double | 1.6653e-16 | 1.6653e-16 | 1.6653e-16 |
 | [plus](https://www.mathworks.com/help/matlab/ref/double.plus.html) | [`plus([1 2 4],[3 2 1])`](../test/parity/index062_cases.m#L78) | 1 × 3 double | 0 | 0 | 0 |
 | [plus](https://www.mathworks.com/help/matlab/ref/double.plus.html) | [`plus([1;2],[1 2 3])`](../test/parity/index062_cases.m#L93) | 2 × 3 double | 0 | 0 | 0 |
 | [poisscdf](https://www.mathworks.com/help/stats/poisscdf.html) | [`poisscdf([0 1 4 9],3.5,'upper')`](../test/parity/toolbox065_cases.m#L5) | 1 × 4 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
@@ -409,14 +409,14 @@ La forme et la classe sont celles du fichier de référence MATLAB. Les nombres 
 | [rotate](https://www.mathworks.com/help/matlab/ref/polyshape.rotate.html) | [`rotate(Q,90,[2 -3]) → r18,r19 · r19`](../test/parity/library063_cases.m#L18) | 1 × 1 double | 0 | 0 | 0 |
 | [round](https://www.mathworks.com/help/matlab/ref/double.round.html) | [`round([-2.8 0 0.3 1.7])`](../test/parity/index062_cases.m#L12) | 1 × 4 double | 0 | 0 | 0 |
 | [rssq](https://www.mathworks.com/help/signal/ref/rssq.html) | [`rssq([1+2i 2-3i 3+4i])`](../test/parity/toolbox065_cases.m#L57) | 1 × 1 double | 0 | 0 | 0 |
-| [rssq](https://www.mathworks.com/help/signal/ref/rssq.html) | [`rssq(reshape(1:24,2,3,4),2)`](../test/parity/toolbox065_cases.m#L58) | 2 × 1 × 4 double | 3.5527e-15 | 3.5527e-15 | 3.5527e-15 |
+| [rssq](https://www.mathworks.com/help/signal/ref/rssq.html) | [`rssq(reshape(1:24,2,3,4),2)`](../test/parity/toolbox065_cases.m#L58) | 2 × 1 × 4 double | 0 | 0 | 0 |
 | [sawtooth](https://www.mathworks.com/help/signal/ref/sawtooth.html) | [`sawtooth(4*t062,0.4)`](../test/parity/calcul062_cases.m#L46) | 1 × 17 double | 3.3307e-16 | 3.3307e-16 | 3.3307e-16 |
 | [sec](https://www.mathworks.com/help/matlab/ref/double.sec.html) | [`sec([-0.5 0.25 1])`](../test/parity/index062_cases.m#L68) | 1 × 3 double | 0 | 0 | 0 |
 | [secd](https://www.mathworks.com/help/matlab/ref/double.secd.html) | [`secd([-60 -30 30 45 60])`](../test/parity/index062_cases.m#L71) | 1 × 5 double | 2.2204e-16 | 2.2204e-16 | 2.2204e-16 |
 | [sech](https://www.mathworks.com/help/matlab/ref/double.sech.html) | [`sech([-0.5 0.25 1])`](../test/parity/index062_cases.m#L63) | 1 × 3 double | 1.1102e-16 | 0 | 0 |
-| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt([1 3 8 3 2 1 4 1 3],2,5)`](../test/parity/toolbox065_cases.m#L70) | 1 × 9 double | 7.9936e-15 | 7.9936e-15 | 7.9936e-15 |
+| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt([1 3 8 3 2 1 4 1 3],2,5)`](../test/parity/toolbox065_cases.m#L70) | 1 × 9 double | 8.4377e-15 | 8.4377e-15 | 8.4377e-15 |
 | [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt([1 3 8 3 2 1 4 1 3],2,5,[1 2 3 2 1])`](../test/parity/toolbox065_cases.m#L71) | 1 × 9 double | 4.4409e-15 | 4.4409e-15 | 4.4409e-15 |
-| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt(reshape(1:24,2,12),2,5,[],2)`](../test/parity/toolbox065_cases.m#L72) | 2 × 12 double | 2.8422e-14 | 2.8422e-14 | 2.8422e-14 |
+| [sgolayfilt](https://www.mathworks.com/help/signal/ref/sgolayfilt.html) | [`sgolayfilt(reshape(1:24,2,12),2,5,[],2)`](../test/parity/toolbox065_cases.m#L72) | 2 × 12 double | 2.4869e-14 | 2.4869e-14 | 2.4869e-14 |
 | [sign](https://www.mathworks.com/help/matlab/ref/double.sign.html) | [`sign([-3.4 0 2.8 2+3i])`](../test/parity/index062_cases.m#L2) | 1 × 4 double complexe | 0 | 0 | 0 |
 | [sign](https://www.mathworks.com/help/matlab/ref/double.sign.html) | [`sign(reshape(1:12,2,2,3))`](../test/parity/index062_cases.m#L74) | 2 × 2 × 3 double | 0 | 0 | 0 |
 | [sin](https://www.mathworks.com/help/matlab/ref/double.sin.html) | [`sin([-0.8 -0.1 0 0.125 0.75])`](../test/parity/index062_cases.m#L39) | 1 × 5 double | 0 | 0 | 0 |
