@@ -69,7 +69,7 @@ jobs:
       matrix:
         include:
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-arm64, runner: macos-26 }
           - { target: darwin-x64, runner: macos-15-intel }
     runs-on: ${{ inputs.cross_apple && matrix.target == 'darwin-arm64' && 'macos-15-intel' || matrix.runner }}
     defaults:

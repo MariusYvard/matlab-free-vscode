@@ -2,6 +2,13 @@ name: Qualification 0.66 on six VSIX targets
 on:
   workflow_dispatch:
     inputs:
+      apple_image:
+        type: choice
+        description: Apple Silicon image for both revisions
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
       reverse:
         type: boolean
         description: Reverse scenario order
@@ -21,7 +28,7 @@ jobs:
         include:
           - { target: linux-x64, runner: ubuntu-24.04 }
           - { target: linux-arm64, runner: ubuntu-24.04-arm }
-          - { target: darwin-arm64, runner: macos-15 }
+          - { target: darwin-arm64, runner: "${{ inputs.apple_image }}" }
           - { target: darwin-x64, runner: macos-15-intel }
           - { target: win32-x64, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
@@ -32,6 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -53,7 +61,12 @@ jobs:
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$id" = "$NEW" ]]; then
-              [[ "$sha" = "$GITHUB_SHA" && "$NEW" != "$OLD" ]]
+              [[ "$NEW" != "$OLD" ]]
+              if [[ "$sha" != "$GITHUB_SHA" ]]; then
+                # Allow the original R3 packages only on their direct CI-only child.
+                [[ "$sha" = 71ed8a30a7e46c353b81267025a2b7bca5551644 && "$sha" = "$(git rev-parse HEAD^)" ]]
+                git diff --quiet "$sha" HEAD -- . ':(exclude).github/workflows/build-vsix.yml' ':(exclude).github/workflows/qualify-066.yml'
+              fi
             else
               [[ "$sha" = 00662fed17c01abf829f7f07ab6535d1750cf586 ]]
             fi
