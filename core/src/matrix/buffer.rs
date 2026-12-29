@@ -3,21 +3,50 @@
 use super::Z;
 use std::{
     ops::{Deref, DerefMut},
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, OnceLock},
 };
 
-// Optional evidence for sparse indexed writes to a shared snapshot. A
-// weak reference prevents address reuse without retaining the old vector.
+// Optional evidence for sparse indexed writes to a shared snapshot.
 // Any write that exposes an unrestricted slice discards the evidence.
 pub(crate) const MAX_EDITS: usize = 64;
 
+// A Weak<Dense> forces Arc::make_mut to replace its header even if the
+// retired vector has a single owner. Keep only a tiny, lazily allocated
+// identity alive across a ping-pong of writes. A tag has no back-pointer
+// into the workspace. Its allocation cannot be reused while a trace exists.
+#[derive(Debug, Clone, Default)]
+struct Version {
+    tag: Arc<()>,
+    revision: usize,
+}
+
+impl Version {
+    fn matches(&self, parent: &Dense) -> bool {
+        parent
+            .version
+            .get()
+            .is_some_and(|v| self.revision == v.revision && Arc::ptr_eq(&self.tag, &v.tag))
+    }
+}
+
 #[derive(Debug)]
 struct Edits {
-    source: Weak<Dense>,
+    source: Version,
     indices: [u16; MAX_EDITS],
     count: usize,
     // Zero for individual indices, otherwise row indices repeated in every column.
     stride: usize,
+}
+
+impl Edits {
+    fn new(source: Version) -> Self {
+        Self {
+            source,
+            indices: [0; MAX_EDITS],
+            count: 0,
+            stride: 0,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -25,6 +54,27 @@ pub struct Dense {
     values: Vec<Z>,
     complex: OnceLock<bool>,
     edits: Option<Box<Edits>>,
+    version: OnceLock<Version>,
+}
+
+impl Dense {
+    fn version(&self) -> Version {
+        self.version.get_or_init(Version::default).clone()
+    }
+
+    // The single write boundary for shared coefficients and type metadata.
+    // Clones start untagged. Never wrap a revision back to a live value.
+    fn write(shared: &mut Arc<Self>) -> &mut Self {
+        let data = Arc::make_mut(shared);
+        if let Some(version) = data.version.get_mut() {
+            if let Some(next) = version.revision.checked_add(1) {
+                version.revision = next;
+            } else {
+                data.version.take();
+            }
+        }
+        data
+    }
 }
 
 impl Clone for Dense {
@@ -33,6 +83,7 @@ impl Clone for Dense {
             values: self.values.clone(),
             complex: self.complex.clone(),
             edits: None,
+            version: OnceLock::new(),
         }
     }
 }
@@ -75,8 +126,8 @@ impl Buffer {
         (2048..=65536).contains(&len) || (1024..2048).contains(&len) && len.is_multiple_of(8)
     }
 
-    // A trace proves the source is exactly the retired allocation plus
-    // these edits. Check identity BEFORE make_mut dissociates Weak pointers.
+    // A trace proves the source is exactly the retired version plus
+    // these edits. Check identity before advancing the destination version.
     // Different lineage, untracked writes and overflow require a full copy.
     pub(crate) fn detach_cached(&mut self, slot: &mut Option<Self>, limit: usize, trace: bool) {
         let Self::Dense(src) = self else {
@@ -93,11 +144,8 @@ impl Buffer {
         if dst.values.len() != n || Arc::strong_count(&dst) != 1 {
             return;
         }
-        let delta = src
-            .edits
-            .as_ref()
-            .filter(|e| e.source.as_ptr() == Arc::as_ptr(&dst));
-        let data = Arc::make_mut(&mut dst);
+        let delta = src.edits.as_ref().filter(|e| e.source.matches(&dst));
+        let data = Dense::write(&mut dst);
         if let Some(edits) = delta {
             let indices = &edits.indices[..edits.count];
             if edits.stride == 0 {
@@ -124,17 +172,14 @@ impl Buffer {
         // Even an odd FFT vector can reuse an existing allocation's trace.
         // Admission remains limited to the session's two retired slots.
         if trace || Self::traceable(n) {
-            let edits = data.edits.get_or_insert_with(|| {
-                Box::new(Edits {
-                    source: Weak::new(),
-                    indices: [0; MAX_EDITS],
-                    count: 0,
-                    stride: 0,
-                })
-            });
-            edits.source = Arc::downgrade(src);
-            edits.count = 0;
-            edits.stride = 0;
+            let source = src.version();
+            if let Some(edits) = &mut data.edits {
+                edits.source = source;
+                edits.count = 0;
+                edits.stride = 0;
+            } else {
+                data.edits = Some(Box::new(Edits::new(source)));
+            }
         } else {
             data.edits = None;
         }
@@ -199,12 +244,15 @@ impl Buffer {
                 values: vec![*z],
                 complex: OnceLock::new(),
                 edits: None,
+                version: OnceLock::new(),
             }));
         }
         let Self::Dense(data) = self else {
             unreachable!()
         };
-        Arc::make_mut(data).complex = OnceLock::from(true);
+        let data = Dense::write(data);
+        data.edits = None;
+        data.complex = OnceLock::from(true);
     }
     pub(crate) fn explicit_plane(&self) -> bool {
         matches!(self, Self::Dense(d) if d.complex.get()==Some(&true) && d.values.iter().all(|z| z.im==0.))
@@ -241,7 +289,7 @@ impl Buffer {
         let Self::Dense(shared) = self else {
             unreachable!()
         };
-        let data = Arc::make_mut(shared);
+        let data = Dense::write(shared);
         debug_assert_eq!(updates.len() * height, data.values.len() * panel);
         if let Some(trace) = &mut data.edits {
             if trace.count == 0 && rows.len() <= MAX_EDITS && height <= u16::MAX as usize {
@@ -272,7 +320,7 @@ impl Buffer {
         match self {
             Self::Scalar(z) => RealPanel(std::slice::from_mut(z)),
             Self::Dense(shared) => {
-                let data = Arc::make_mut(shared);
+                let data = Dense::write(shared);
                 data.edits = None;
                 if data.complex.get() == Some(&true) {
                     data.complex.take();
@@ -292,10 +340,7 @@ impl Buffer {
             return None;
         };
         let edits = new.edits.as_ref()?;
-        // Both allocations are live. Even an expired Weak owns its header
-        // until it is dropped, so no unrelated Arc can match this address.
-        (edits.stride == 0 && edits.source.as_ptr() == Arc::as_ptr(old))
-            .then_some(&edits.indices[..edits.count])
+        (edits.stride == 0 && edits.source.matches(old)).then_some(&edits.indices[..edits.count])
     }
 
     pub(crate) fn assign(&mut self, positions: &[usize], src: &[Z], logical: bool) {
@@ -309,8 +354,8 @@ impl Buffer {
                 // Small vectors also benefit from retaining the real flag.
                 // Their products still use the ordinary equality check.
                 let source = (Self::traceable(v.values.len()) && Arc::strong_count(v) > 1)
-                    .then(|| Arc::downgrade(v));
-                let data = Arc::make_mut(v);
+                    .then(|| v.version());
+                let data = Dense::write(v);
                 // A short real-to-real assignment preserves the previous
                 // classification used by workspace summaries. Removing a
                 // complex sample can change it, even with repeated indices.
@@ -320,12 +365,7 @@ impl Buffer {
                     data.complex.take();
                 }
                 if let Some(source) = source {
-                    data.edits = Some(Box::new(Edits {
-                        source,
-                        indices: [0; MAX_EDITS],
-                        count: 0,
-                        stride: 0,
-                    }));
+                    data.edits = Some(Box::new(Edits::new(source)));
                 }
                 if let Some(edits) = &mut data.edits {
                     if edits.stride == 0 && edits.count + positions.len() <= MAX_EDITS {
@@ -364,10 +404,11 @@ impl Buffer {
                 values: vec![*z],
                 complex: OnceLock::new(),
                 edits: None,
+                version: OnceLock::new(),
             }));
         }
         let Self::Dense(v) = self else { unreachable!() };
-        let data = Arc::make_mut(v);
+        let data = Dense::write(v);
         data.complex.take();
         data.edits = None;
         &mut data.values
@@ -397,6 +438,7 @@ impl From<Vec<Z>> for Buffer {
                 values,
                 complex: OnceLock::new(),
                 edits: None,
+                version: OnceLock::new(),
             }))
         }
     }
@@ -420,7 +462,7 @@ impl DerefMut for Buffer {
         match self {
             Self::Scalar(z) => std::slice::from_mut(z),
             Self::Dense(v) => {
-                let data = Arc::make_mut(v);
+                let data = Dense::write(v);
                 data.complex.take();
                 data.edits = None;
                 data.values.as_mut_slice()
@@ -457,6 +499,87 @@ impl<'a> IntoIterator for &'a mut Buffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn header(b: &Buffer) -> *const Dense {
+        let Buffer::Dense(data) = b else {
+            unreachable!()
+        };
+        Arc::as_ptr(data)
+    }
+
+    #[test]
+    fn retired_signal_reuses_both_headers_and_repairs_only_current_edits() {
+        for n in [997, 1025, 4096, 65536] {
+            let mut signal = Buffer::from(vec![Z::default(); n]);
+            let mut slot = None;
+            let mut headers = vec![header(&signal)];
+            let mut expected = signal.to_vec();
+            for pass in 1..=12 {
+                let snapshot = signal.clone();
+                signal.detach_cached(&mut slot, 65536, true);
+                let i = n - pass;
+                let value = Z::new(pass as f64, -(pass as f64));
+                signal.assign(&[i], &[value], false);
+                if pass >= 2 {
+                    assert_eq!(header(&signal), headers[pass - 2]);
+                    assert_eq!(signal.edits_since(&snapshot).unwrap(), [i as u16]);
+                }
+                headers.push(header(&signal));
+                assert_eq!(snapshot.as_slice(), expected);
+                expected[i] = value;
+                assert_eq!(signal.as_slice(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn writes_invalidate_parent_even_if_address_and_coefficients_are_unchanged() {
+        for route in 0..7 {
+            let mut parent = Buffer::from(vec![Z::from(2.); 4096]);
+            let mut child = parent.clone();
+            child.assign(&[7], &[Z::from(1.)], false);
+            let retired = header(&parent);
+            assert_eq!(child.edits_since(&parent).unwrap(), [7]);
+            let restored = Buffer::from(parent.to_vec());
+            assert!(child.edits_since(&restored).is_none());
+            match route {
+                0 => parent.real_panel().set(0, 2.),
+                1 => parent.scatter_rows(64, &[0], 1, &[2.; 64]),
+                2 => parent.assign(&[0], &[Z::from(2.)], false),
+                3 => parent.mark_complex(),
+                4 => parent[..].fill(Z::from(2.)),
+                5 => parent.resize(4097, Z::default()),
+                _ => parent.truncate(2048),
+            }
+            assert_eq!(header(&parent), retired);
+            assert!(child.edits_since(&parent).is_none());
+        }
+    }
+
+    #[test]
+    fn revision_exhaustion_replaces_the_tag() {
+        let mut parent = Buffer::from(vec![Z::default(); 4096]);
+        let Buffer::Dense(data) = &parent else {
+            unreachable!()
+        };
+        data.version
+            .set(Version {
+                revision: usize::MAX,
+                ..Version::default()
+            })
+            .unwrap();
+        let old = data.version();
+        let mut child = parent.clone();
+        child.assign(&[12], &[Z::from(1.)], false);
+        assert_eq!(child.edits_since(&parent).unwrap(), [12]);
+        parent[4].re = -1.;
+        let Buffer::Dense(data) = &parent else {
+            unreachable!()
+        };
+        assert!(!Arc::ptr_eq(&old.tag, &data.version().tag));
+        assert!(child.edits_since(&parent).is_none());
+    }
+
     #[test]
     fn real_panel_preserves_known_real_and_rechecks_complex_aliases() {
         let a = Buffer::from(vec![Z::from(2.); 4096]);

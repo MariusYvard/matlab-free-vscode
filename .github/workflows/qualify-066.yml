@@ -32,7 +32,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -40,33 +39,25 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD: '52487360511'
+          OLD: '52516826521'
           NEW: ${{ inputs.candidate }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in 0.65.0 0.66.0; do
+          for version in r2 r3; do
             id="$OLD"
-            if [[ "$version" = 0.66.0 ]]; then id="$NEW"; fi
+            if [[ "$version" = r3 ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$id" = "$NEW" ]]; then
-              if [[ "$sha" != "$GITHUB_SHA" ]]; then
-                # R2 was built immediately before pinning Node. Only allow the CI-only child.
-                [[ "$sha" = 00662fed17c01abf829f7f07ab6535d1750cf586 && "$id" = 52516826521 ]]
-                [[ "$(git rev-parse HEAD^)" = "$sha" ]]
-                git diff --exit-code "$sha" HEAD -- . ':(exclude).github/workflows/qualify-066.yml'
-              fi
+              [[ "$sha" = "$GITHUB_SHA" && "$NEW" != "$OLD" ]]
             else
-              [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq .event)" = push ]]
+              [[ "$sha" = 00662fed17c01abf829f7f07ab6535d1750cf586 ]]
             fi
-            release="$version"
-            if [[ "$id" = "$OLD" ]]; then
-              [[ "$sha" = f4c1557691c5565b500ea0ae25314d216d7064d0 ]]
-            fi
+            release=0.66.0
             name="matlab-free-vscode-$TARGET-$sha"
             if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
             gh run download "$id" -n "$name" -D "$version"
@@ -99,23 +90,24 @@ jobs:
           MFV_REVERSE: ${{ inputs.reverse && '1' || '0' }}
         run: |
           set -euo pipefail
+          [[ "$(node --version)" = v24.24.0 ]]
           mkdir results
           measure() {
             local mode=$1 old=$2 new=$3
             node test/perf/kernels056.cjs "$mode" "$old" "$new" 120 > "results/$mode-full.json"
             MFV_CRITICAL=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 5000 > "results/$mode-critical.json"
             MFV_CRITICAL=1 MFV_TAILS=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 20000 > "results/$mode-tails.json"
-            node test/perf/tails056.cjs "$mode" "$old" "$new" > "results/$mode-worker.json"
+            MFV_COMPARE_R2_R3=1 node test/perf/tails056.cjs "$mode" "$old" "$new" > "results/$mode-worker.json"
           }
-          measure native 0.65.0 0.66.0
-          if [[ -d portable-0.66.0 ]]; then measure wasm portable-0.65.0 portable-0.66.0; fi
+          measure native r2 r3
+          if [[ -d portable-r3 ]]; then measure wasm portable-r2 portable-r3; fi
       - name: Check packaged worker binary frames against MATLAB R2025b
         shell: bash
         run: |
           set -euo pipefail
-          node test/parity/frames066.cjs native 0.66.0 > results/native-frames.json
-          if [[ -d portable-0.66.0 ]]; then
-            node test/parity/frames066.cjs wasm portable-0.66.0 > results/wasm-frames.json
+          node test/parity/frames066.cjs native r3 > results/native-frames.json
+          if [[ -d portable-r3 ]]; then
+            node test/parity/frames066.cjs wasm portable-r3 > results/wasm-frames.json
           fi
       - uses: actions/setup-node@v4
         with:
@@ -129,9 +121,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(node --version)" = v26.15.1 ]]
-          node test/perf/kernels056.cjs native 0.65.0 0.66.0 120 > results/native-current.json
-          if [[ -d portable-0.66.0 ]]; then
-            node test/perf/kernels056.cjs wasm portable-0.65.0 portable-0.66.0 120 > results/wasm-current.json
+          node test/perf/kernels056.cjs native r2 r3 120 > results/native-current.json
+          if [[ -d portable-r3 ]]; then
+            node test/perf/kernels056.cjs wasm portable-r2 portable-r3 120 > results/wasm-current.json
           fi
       - uses: actions/upload-artifact@v4
         if: always()

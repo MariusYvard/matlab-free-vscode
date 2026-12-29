@@ -23,6 +23,28 @@ fn check_product(s: &Session) {
 }
 
 #[test]
+fn row_panels_do_not_survive_rhs_changes_or_combined_edits() {
+    let mut s = Session::default();
+    s.run("A=reshape(sin(1:2048),64,32); B=reshape(cos(1:1024),32,32); C=A*B;")
+        .unwrap();
+    for edit in ["B(2)=7;", "B(end)=3; A(3)=-2;"] {
+        for i in 1..=4 {
+            s.run(&format!("A(1)={i}; C=A*B;")).unwrap();
+            check_product(&s);
+        }
+        assert_eq!(
+            s.cache.row_panel.is_some(),
+            crate::matrix::RowPanel::supported()
+        );
+        s.run(&format!("{edit} C=A*B;")).unwrap();
+        assert!(s.cache.row_panel.is_none());
+        check_product(&s);
+    }
+    s.run("A(end)=5; C=A*B;").unwrap();
+    check_product(&s);
+}
+
+#[test]
 fn single_cell_edits_reuse_two_generations_and_keep_products_exact() {
     for (m, k, n) in [(32, 32, 32), (128, 128, 128), (384, 64, 32)] {
         let mut s = Session::default();

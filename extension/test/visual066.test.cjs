@@ -6,10 +6,46 @@ const code=buildSync({stdin:{resolveDir:process.cwd(),contents:`
     export {tracePath} from './src/SignalPath'
     export {intervalStats} from './src/ScopeInterval'
     export {differences} from './src/SurfaceDifference'
+    export {orderCells} from './src/Projection'
 `},bundle:true,platform:'node',write:false}).outputFiles[0].text
 new Function('module',code)(library)
-const {tracePath,intervalStats,differences}=library.exports
+const {tracePath,intervalStats,differences,orderCells}=library.exports
 const near=(x,y)=>assert.ok(Math.abs(x-y)<=Math.abs(y)*1e-13, x+' vs '+y)
+
+test('Camera ordering preserves exact painter depths and stable mesh ties as the view rotates',()=>{
+    for(const n of [24,511,512,1600,34002]){
+        let scratch
+        const cells=Array.from({length:n},(_,k)=>({k:k+Math.floor(k/40),depth:0}))
+        for(const yaw of [-.72,.24,1.5707963267948966,-2.36]){
+            for(const p of cells){
+                p.depth=Math.sin(yaw)*(p.k%41)+Math.cos(yaw)*Math.floor(p.k/41)
+                if(p.k%7===0)p.depth=1
+                if(p.k%9===0)p.depth=1+Number.EPSILON
+            }
+            const expected=cells.slice().sort((a,b)=>b.depth-a.depth||a.k-b.k)
+            const reuse=orderCells(cells,scratch)
+            if(scratch)assert.equal(reuse,scratch)
+            scratch=reuse
+            assert.deepEqual(cells.map(e=>e.k),expected.map(e=>e.k))
+        }
+    }
+})
+
+test('Near-flat and highly clustered surfaces retain every cell on sort fallback',()=>{
+    const cells=Array.from({length:1600},(_,i)=>({k:1599-i,depth:i?0.25:1}))
+    const compare=(a,b)=>b.depth-a.depth||a.k-b.k
+    let scratch
+    for(const spread of [0,Number.MIN_VALUE,Number.EPSILON,1]){
+        for(const cell of cells)cell.depth=cell.k===1599?1:cell.k*spread
+        const expected=cells.slice().sort(compare)
+        scratch=orderCells(cells,scratch)
+        assert.deepEqual(cells,expected)
+        cells.reverse()
+    }
+    for(const p of cells)p.depth=0
+    orderCells(cells,scratch)
+    assert.ok(cells.every((cell,i)=>cell.k===i))
+})
 
 test('Scope integrates a crossing on the actual time grid, including a repeated time',()=>{
     const t=[0,1,1,4],v=[-1,1,2,2]

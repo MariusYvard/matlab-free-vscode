@@ -1,5 +1,5 @@
 //! Single client, binary pipes only. No path, CLI or shell operations.
-use mfv_core::{handle, Session};
+use mfv_core::{Responses, Session};
 #[cfg(any(unix, test))]
 use std::io::IoSlice;
 use std::io::{self, Read, Write};
@@ -42,6 +42,7 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
     output.write_all(magic)?;
     output.flush()?;
     let mut session = Session::default();
+    let mut responses = Responses::default();
     let mut header = [0; 8];
     let mut buf = Vec::new();
     let mut previous_write = 0u64;
@@ -59,10 +60,8 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
         input.read_exact(&mut buf)?;
         // Signed response length mirrors the WASM ABI. Negative means a script error.
         let start = (mode != Mode::Standard).then(std::time::Instant::now);
-        let (sign, bytes) = match handle(&mut session, op, &buf) {
-            Ok(data) => (1, data),
-            Err(message) => (-1, message.into_bytes()),
-        };
+        let size = responses.process(&mut session, op, &buf);
+        let bytes = responses.bytes();
         // V2 is opt-in. Time only the dispatcher, never pipe writes.
         let writing = (mode != Mode::Standard).then(std::time::Instant::now);
         let mut header_bytes = [0; 36];
@@ -82,8 +81,7 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
                 }
             }
         }
-        let size = i32::try_from(bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
-        head.write_all(&(sign * size).to_le_bytes())?;
+        head.write_all(&size.to_le_bytes())?;
         let used = 36 - head.len();
         let header_bytes = &header_bytes[..used];
         #[cfg(unix)]
@@ -92,10 +90,10 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
         let grouped = false;
         if grouped {
             #[cfg(unix)]
-            send_parts(output.get_mut(), header_bytes, &bytes)?;
+            send_parts(output.get_mut(), header_bytes, bytes)?;
         } else {
             output.write_all(header_bytes)?;
-            output.write_all(&bytes)?;
+            output.write_all(bytes)?;
             output.flush()?;
         }
         if transport {

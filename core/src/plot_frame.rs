@@ -58,13 +58,22 @@ fn take(obj: &mut Value, names: &[&str], columns: &mut Vec<Vec<f64>>) {
     }
 }
 
-fn encode<T: serde::Serialize>(report: T, columns: Vec<Vec<f64>>) -> Result<Vec<u8>> {
+fn encode<T: serde::Serialize>(
+    report: T,
+    columns: Vec<Vec<f64>>,
+    mut out: Vec<u8>,
+) -> Result<Vec<u8>> {
+    out.clear();
     if columns.is_empty() {
-        return serde_json::to_vec(&report).map_err(|e| e.to_string());
+        if out.capacity() == 0 {
+            out.reserve(256);
+        }
+        serde_json::to_writer(&mut out, &report).map_err(|e| e.to_string())?;
+        return Ok(out);
     }
     let count: usize = columns.iter().map(Vec::len).sum();
     // Reserve the payload only after the actual metadata length is known.
-    let mut out = Vec::with_capacity(512);
+    out.reserve(512);
     out.extend_from_slice(b"MFP1\0\0\0\0");
     serde_json::to_writer(&mut out, &report).map_err(|e| e.to_string())?;
     let len = (out.len() - 8) as u32;
@@ -93,7 +102,7 @@ fn extract(plot: &mut Value, columns: &mut Vec<Vec<f64>>) {
     }
 }
 
-pub(super) fn project(mut reply: Reply<'_>) -> Result<Vec<u8>> {
+pub(super) fn project(mut reply: Reply<'_>, out: Vec<u8>) -> Result<Vec<u8>> {
     let mut columns = Vec::new();
     if let Reply::Complete { plots, .. } = &mut reply {
         for plot in plots {
@@ -104,7 +113,7 @@ pub(super) fn project(mut reply: Reply<'_>) -> Result<Vec<u8>> {
             }
         }
     }
-    encode(reply, columns)
+    encode(reply, columns, out)
 }
 
 pub(super) fn figure(mut reply: Value) -> Result<Vec<u8>> {
@@ -114,7 +123,7 @@ pub(super) fn figure(mut reply: Value) -> Result<Vec<u8>> {
             extract(plot, &mut columns);
         }
     }
-    encode(reply, columns)
+    encode(reply, columns, Vec::new())
 }
 
 #[cfg(test)]

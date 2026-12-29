@@ -3,6 +3,9 @@
 use super::tiles;
 use super::{Matrix, Z};
 
+mod stripes;
+pub(crate) use stripes::RowPanel;
+
 // Split only large products along complete columns. Each thread writes a
 // disjoint output view, with the original inner dimension and no reduction.
 pub(super) fn real_product(

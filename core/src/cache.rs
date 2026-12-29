@@ -20,6 +20,9 @@ pub(crate) struct Cache {
     // edits on large inputs stream A instead. Both live with dense.
     packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
+    // Alternate layout for repeated sparse row updates, at most 512 KiB.
+    // Invalidate it before replacing or patching the certified RHS.
+    row_panel: Option<crate::matrix::RowPanel>,
     // COW storage for the previous left operand (or FFT input), right
     // operand and product. Each slot checks capacity, not just length.
     retired_inputs: [Option<Buffer>; 2],
@@ -102,6 +105,7 @@ impl Cache {
     }
 
     fn release_dense(&mut self) {
+        self.row_panel = None;
         self.retired_product = None;
         self.retired_inputs = [None, None];
         self.packed_left = None;
@@ -247,13 +251,19 @@ impl Cache {
                                     RETIRED_CAPACITY,
                                     false,
                                 );
-                                if x.refresh_product(left, y, previous, &mut self.packed_right) {
+                                let refreshed = self.packed_right.as_ref().is_some_and(|rhs| {
+                                    x.refresh_traced(left, rhs, previous, &mut self.row_panel)
+                                });
+                                if refreshed
+                                    || x.refresh_product(left, y, previous, &mut self.packed_right)
+                                {
                                     *left = x.clone();
                                     self.packed_left = None;
                                     return Ok(result.clone());
                                 }
                             }
                         } else if kind == "*" && op == "*" {
+                            self.row_panel = None;
                             if let Data::Num(previous) = &mut *result {
                                 previous.data.detach_cached(
                                     &mut self.retired_product,

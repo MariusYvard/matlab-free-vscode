@@ -52,7 +52,7 @@ pub fn count(n: f64) -> Result<usize> {
 
 mod product;
 use product::real_product;
-pub(crate) use product::same_block;
+pub(crate) use product::{same_block, RowPanel};
 
 impl Matrix {
     pub fn new<T: Into<Z>>(

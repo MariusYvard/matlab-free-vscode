@@ -26,7 +26,7 @@ import { setupScope } from './Scope'
 import { signalExplorer } from './SignalPath'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
-import { packedEnd, clipCodes } from './Projection'
+import { packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
@@ -252,10 +252,9 @@ const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 let patchLayer:CanvasRenderingContext2D|null=null
 type Face={k:number;color:string;depth:number}
-const byDepth=(a:Face,b:Face)=>b.depth-a.depth||a.k-b.k
-type Geometry={edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
-function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[]) {
-    const canvas=c.canvas,w=canvas.clientWidth,h=canvas.clientHeight
+type Geometry={edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];order?:DepthBuffer<Face>;visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[],w:number,h:number) {
+    const canvas=c.canvas
     geometry.projectProbe=undefined
     if(!w||!h)return []
     const ratio=Math.min(Math.max(1,window.devicePixelRatio),4096/Math.max(w,h))
@@ -275,13 +274,9 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     const zScale=.78
     const unit=zoom*Math.min((room-16)/span,(h-24)/(Math.abs(sp)*span+Math.abs(cp)*zScale))
     const cx=room/2+tx*w,cy=h/2+ty*h
-    const project=(x:number,y:number,z:number,out?:Point)=>{
+    const project=(x:number,y:number,z:number)=>{
         const d=si*x+co*y
-        const p=out??{x:0,y:0,depth:0,z}
-        p.x=cx+(co*x-si*y)*unit
-        p.y=cy-(sp*d+cp*z*zScale)*unit
-        p.depth=cp*d-sp*z*zScale
-        return p
+        return {x:cx+(co*x-si*y)*unit,y:cy-(sp*d+cp*z*zScale)*unit,depth:cp*d-sp*z*zScale,z}
     }
     // Clipping the path itself can change edge antialiasing. Rasterize
     // unclipped in the same coordinate system, then copy integer pixels.
@@ -308,6 +303,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     c.lineWidth=.85
     // Draw only the three far faces of the bounding box.
     const far:number[]=[si*cp,co*cp,-sp].map(v=>v>=0?.5:-.5)
+    const drawGrid=canvas.dataset.grid!=='off'
     for(let i=0;i<3;i++){
         const point=(u:number,v:number)=>{
             const q=far.slice()
@@ -315,7 +311,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
             return project(q[0],q[1],q[2])
         }
         for(let j=0;j<=5;j++){
-            if(canvas.dataset.grid==='off'&&j>0&&j<5)continue
+            if(!drawGrid&&j>0&&j<5)continue
             const t=j/5-.5
             c.globalAlpha=(j===0||j===5) ? .18 : .105
             segment(point(t,-.5),point(t,.5))
@@ -338,7 +334,20 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     // when the pointer first requests a probe for this camera. Use the
     // original doubles for both the probe and the immediate Canvas fallback.
     const projectAll=()=>{
-        for(let i=0;i<xyz[0].length;i++)points[i]=project(xyz[0][i],xyz[1][i],xyz[2][i],points[i])
+        const [xs,ys,zs]=xyz,n=xs.length
+        if(points.length!==n){
+            for(let i=0;i<n;i++)points[i]=project(xs[i],ys[i],zs[i])
+            return
+        }
+        // Keep the vertex loop monomorphic during gestures. Preserve the
+        // order of floating-point operations used by project() and probes.
+        for(let i=0;i<n;i++){
+            const x=xs[i],y=ys[i],z=zs[i],d=si*x+co*y,p=points[i]
+            p.x=cx+(co*x-si*y)*unit
+            p.y=cy-(sp*d+cp*z*zScale)*unit
+            p.depth=cp*d-sp*z*zScale
+            p.z=z
+        }
     }
     if(rendered||model.kind==='plot3')geometry.projectProbe=projectAll
     else projectAll()
@@ -412,7 +421,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
                 const k=item.k
                 item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
             }
-            faces.sort(byDepth)
+            geometry.order=orderCells(faces,geometry.order)
             geometry.orientation=[yaw,pitch]
         }
         if(codes){
@@ -474,17 +483,22 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     return points
 }
 
-// Batch linked camera captions before querying layout for any canvas.
-// A second gesture in the same frame replaces the first camera state.
-const pending=new Map<()=>void,()=>void>()
+// Paint linked cameras together, then publish their DOM changes. Reading a
+// canvas after changing a sibling's caption would force a synchronous layout.
+// Swap the two queues so a request from a callback targets the next frame.
+type ViewUpdate=()=>void
+let pending=new Map<ViewUpdate,ViewUpdate>(),painting=new Map<ViewUpdate,ViewUpdate>()
 let animation=0
 function flush(){
     animation=0
-    const batch=Array.from(pending)
-    pending.clear()
     if(signal.aborted)return
-    for(const [,describe] of batch)describe()
-    for(const [paint] of batch)paint()
+    const batch=pending
+    pending=painting
+    painting=batch
+    try{
+        for(const paint of batch.keys())paint()
+        for(const publish of batch.values())publish()
+    }finally{batch.clear()}
 }
 signal.addEventListener('abort',()=>{cancelAnimationFrame(animation);pending.clear()},{once:true})
 
@@ -538,7 +552,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(!anchor.hidden){
             anchor.style.left=p.x+'px';anchor.style.top=p.y+'px'
         }
-        note.textContent='A  ·  '+coordinates(anchorIndex).map((v,i)=>'XYZ'[i]+' '+fmt(v,6)).join('    ')+(anchor.hidden?' · hors vue':'')
+        const text='A  ·  '+coordinates(anchorIndex).map((v,i)=>'XYZ'[i]+' '+fmt(v,6)).join('    ')+(anchor.hidden?' · hors vue':'')
+        if(note.textContent!==text)note.textContent=text
     }
     function pinPoint(){
         if(!model||!pin||!model.x.length)return
@@ -553,35 +568,37 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
     let probeGrid:ProbeGrid|undefined,probeCount=0,lastProbe=-1
     let drawnWidth=-1,drawnHeight=-1,drawnRatio=0
     function request(){
-        if(probe)probe.hidden=true
-        if(!pending.has(draw)&&!signal.aborted){
-            pending.set(draw,describeCamera??(()=>{}))
-            if(!animation)animation=requestAnimationFrame(flush)
-        }
+        if(probe&&!probe.hidden)probe.hidden=true
+        if(pending.has(draw)||signal.aborted)return
+        pending.set(draw,publish)
+        if(!animation)animation=requestAnimationFrame(flush)
     }
     function update(){
         request()
         if(!canvas)return
-        lastCamera={...camera}
+        Object.assign(lastCamera,camera)
         if(linked)cameras.forEach((apply,other)=>{if(host!==other)apply(camera)})
+    }
+    function publish(){
+        if(signal.aborted)return
+        const caption=Math.round(camera.zoom*100)+' %'
+        if(counter.value!==caption)counter.value=caption
+        describeCamera?.()
+        placeAnchor()
     }
     function draw(){
         if(signal.aborted)return
-        const {tx,ty,zoom}=camera
-        const caption=Math.round(zoom*100)+' %'
-        if(counter.value!==caption)counter.value=caption
         if(diagram && view){
+            const {tx,ty,zoom}=camera
             const x=view.x+view.width/2,y=view.y+view.height/2
             diagram.setAttribute('transform',`translate(${x+tx} ${y+ty}) scale(${zoom}) translate(${-x} ${-y})`)
         }else if(ctx&&model){
             probeCount=0
             lastProbe=-1
-            describeCamera?.()
-            points=render(ctx,model,coordinates3D(),camera,points,geometry,range)
             drawnWidth=ctx.canvas.clientWidth
             drawnHeight=ctx.canvas.clientHeight
             drawnRatio=window.devicePixelRatio
-            placeAnchor()
+            points=render(ctx,model,coordinates3D(),camera,points,geometry,range,drawnWidth,drawnHeight)
         }
     }
     if(canvas){
@@ -646,6 +663,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                 if(heights)geometry.recolor=true
                 if(smallEdit&&!moved&&!geometry.gpu&&drawnRatio===1&&window.devicePixelRatio===1&&
                     drawnWidth===canvas.clientWidth&&drawnHeight===canvas.clientHeight)geometry.edits=smallEdit
+                publish()
                 draw()
             })
         }
@@ -734,7 +752,12 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             }
             signal.addEventListener('abort',close,{once:true})
         }
-        cameras.set(host,next=>{camera={...next};request()})
+        cameras.set(host,next=>{
+            if(camera.yaw===next.yaw&&camera.pitch===next.pitch&&camera.zoom===next.zoom&&
+               camera.tx===next.tx&&camera.ty===next.ty)return
+            Object.assign(camera,next)
+            request()
+        })
         observe(new ResizeObserver(()=>{
             if(drawnWidth!==canvas.clientWidth||drawnHeight!==canvas.clientHeight||
                drawnRatio!==window.devicePixelRatio)request()
@@ -804,6 +827,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         if(!drag){inspect(e.offsetX,e.offsetY);return}
         if(drag.id!==e.pointerId)return
         const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+        if(!dx&&!dy)return
         drag.x=e.clientX;drag.y=e.clientY
         if(canvas&&!e.shiftKey){camera.yaw+=dx*.012;camera.pitch+=dy*.012}
         else pan(dx,dy)
@@ -844,6 +868,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         }else return
         e.preventDefault()
     }
+    publish()
     draw()
 }
 for(const svg of Array.from(document.querySelectorAll<SVGSVGElement>('svg[data-matrix]'))){

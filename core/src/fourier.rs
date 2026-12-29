@@ -56,6 +56,14 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
                 return f(last);
             }
         }
+        // The RefCell borrow serializes plan use on this thread. Only the
+        // active plan needs mutable staging space. RustFFT permits arbitrary
+        // scratch contents and we completely overwrite each gathered lane.
+        // Keep twiddles and scratch requirements with their original plans.
+        let (scratch, lane) = plans
+            .last_mut()
+            .map(|p| (std::mem::take(&mut p.scratch), std::mem::take(&mut p.lane)))
+            .unwrap_or_default();
         if let Some(i) = plans
             .iter()
             .position(|p| p.fft.len() == n && p.inverse == inverse)
@@ -73,7 +81,10 @@ fn with_plan(n: usize, inverse: bool, f: impl FnOnce(&mut Plan)) {
             }
             plans.push(Plan::new(n, inverse));
         }
-        f(plans.last_mut().unwrap());
+        let active = plans.last_mut().unwrap();
+        active.scratch = scratch;
+        active.lane = lane;
+        f(active);
     })
 }
 
@@ -173,9 +184,11 @@ pub(crate) fn axis(data: &mut [Z], stride: usize, n: usize, inverse: bool) {
             // reuses the same cache lines and one RustFFT batch call.
             // Bound additional storage to 3 * 4096 complex numbers.
             let grouped = n <= 4096 && stride >= 4;
-            plan.lane
-                .resize(if grouped { 4 * n } else { n }, Z::default());
-            let lane = &mut plan.lane;
+            let len = if grouped { 4 * n } else { n };
+            if plan.lane.len() < len {
+                plan.lane.resize(len, Z::default());
+            }
+            let lane = &mut plan.lane[..len];
             for page in data.chunks_exact_mut(stride * n) {
                 let end = if grouped { stride / 4 * 4 } else { 0 };
                 for j in (0..end).step_by(4) {
@@ -303,8 +316,8 @@ fn mirror_nd(data: &mut [Z], shape: &[usize]) {
     }
 }
 
-// RustFFT writes all output bins. A reusable plan owns its scratch even
-// when alternating real, complex and inverse transforms.
+// RustFFT writes all output bins. The calling thread reuses its scratch
+// even when alternating real, complex and inverse transforms.
 fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
     let mut out = vec![Z::default(); src.len()];
     with_plan(n, inverse, |plan| plan.read_into(src, &mut out));
@@ -370,18 +383,19 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
     out.rows = input.rows;
     out.cols = input.cols;
     out.logical = false;
+    // Detach and invalidate metadata exactly once, including a rejected
+    // pack followed by a complex transform or an inverse scaling pass.
+    let dst = out.data.as_mut_slice();
     // A large variable signal used to be classified before packing.
     // Fold that scan into the pack; a rejected partial write is private.
     if direct_even && n >= 1024 {
         let packed = if input.data.known_real() {
-            kernel::pack_known_real(&input.data, &mut out.data[..n / 2])
+            kernel::pack_known_real(&input.data, &mut dst[..n / 2])
         } else {
-            kernel::pack_real(&input.data, &mut out.data[..n / 2])
+            kernel::pack_real(&input.data, &mut dst[..n / 2])
         };
         if packed {
-            with_plan(n / 2, false, |plan| {
-                kernel::finish_real_fused(plan, &mut out.data)
-            });
+            with_plan(n / 2, false, |plan| kernel::finish_real_fused(plan, dst));
             return Some(out);
         }
         // A nonfinite real signal needs the ordinary transform. Complex
@@ -390,7 +404,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
             return None;
         }
     } else if direct_even && !input.complex() {
-        let (positive, negative) = out.data.split_at_mut(n / 2);
+        let (positive, negative) = dst.split_at_mut(n / 2);
         for (z, [a, b]) in positive.iter_mut().zip(input.data.as_chunks::<2>().0) {
             // Non-finite real inputs use the general complex plan.
             if !a.re.is_finite() || !b.re.is_finite() {
@@ -405,15 +419,15 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         return Some(out);
     }
     if immutable {
-        with_plan(n, inverse, |p| p.read_into(&input.data, &mut out.data));
+        with_plan(n, inverse, |p| p.read_into(&input.data, dst));
     } else {
         if !copied {
-            out.data.copy_from_slice(&input.data);
+            dst.copy_from_slice(&input.data);
         }
-        with_plan(n, inverse, |p| p.run(&mut out.data));
+        with_plan(n, inverse, |p| p.run(dst));
     }
     if inverse {
-        normalize_inverse(&mut out.data, n);
+        normalize_inverse(dst, n);
     }
     Some(out)
 }
@@ -979,28 +993,69 @@ mod tests {
         }
     }
     #[test]
-    fn alternating_spectra_reuse_all_six_plans_and_private_scratch() {
+    fn alternating_spectra_reuse_all_six_plans_and_one_thread_private_scratch() {
         PLANS.with_borrow_mut(Vec::clear);
         let mut saved = Vec::new();
+        let mut storage = None;
         for pass in 0..3 {
             for n in [997, 1025, 4096] {
                 for inverse in [false, true] {
+                    let input: Vec<_> = (0..n)
+                        .map(|k| Z::new((k % 17) as f64, (k % 29 + pass) as f64))
+                        .collect();
+                    let mut reference = input.clone();
+                    Plan::new(n, inverse).run(&mut reference);
                     with_plan(n, inverse, |plan| {
-                        let mut signal = vec![Z::new(1., -0.); n];
+                        let mut signal = input.clone();
                         plan.run(&mut signal);
+                        identical(&signal, &reference);
+                        Plan::new(n, inverse).read_into(&input, &mut reference);
+                        plan.read_into(&input, &mut signal);
+                        identical(&signal, &reference);
                         if pass == 0 {
-                            saved.push((plan.fft.clone(), plan.scratch.as_ptr()));
+                            saved.push(plan.fft.clone());
                         } else {
-                            let (fft, scratch) = &saved[0];
-                            assert!(std::sync::Arc::ptr_eq(fft, &plan.fft));
-                            assert_eq!(*scratch, plan.scratch.as_ptr());
+                            assert!(std::sync::Arc::ptr_eq(&saved[0], &plan.fft));
+                            let ptr = plan.scratch.as_ptr();
+                            assert_eq!(*storage.get_or_insert(ptr), ptr);
                             saved.rotate_left(1);
                         }
                     });
                 }
             }
         }
-        PLANS.with_borrow(|p| assert_eq!(p.len(), 6));
+        PLANS.with_borrow(|p| {
+            assert_eq!(p.len(), 6);
+            assert!(p[..5].iter().all(|plan| plan.scratch.capacity() == 0));
+        });
+    }
+
+    #[test]
+    fn shorter_strided_transforms_reuse_only_the_live_lane_prefix() {
+        PLANS.with_borrow_mut(Vec::clear);
+        let mut storage = None;
+        for (n, stride) in [(1025, 5), (11, 3), (997, 4), (7, 9), (1025, 5)] {
+            let mut input: Vec<_> = (0..n * stride)
+                .map(|k| Z::new((k % 17) as f64, (k % 29) as f64))
+                .collect();
+            let mut reference = input.clone();
+            let mut plan = Plan::new(n, false);
+            for offset in 0..stride {
+                let mut lane: Vec<_> = input[offset..].iter().step_by(stride).copied().collect();
+                plan.run(&mut lane);
+                for (to, value) in reference[offset..].iter_mut().step_by(stride).zip(lane) {
+                    *to = value;
+                }
+            }
+            axis(&mut input, stride, n, false);
+            identical(&input, &reference);
+            PLANS.with_borrow(|p| {
+                let (active, rest) = p.split_last().unwrap();
+                assert!(rest.iter().all(|plan| plan.lane.capacity() == 0));
+                let ptr = active.lane.as_ptr();
+                assert_eq!(*storage.get_or_insert(ptr), ptr);
+            });
+        }
     }
 
     #[test]

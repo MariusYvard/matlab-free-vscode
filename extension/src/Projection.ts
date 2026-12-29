@@ -1,5 +1,63 @@
 export interface Vertex { x:number; y:number }
 
+export interface Cell { k:number; depth:number }
+export interface DepthBuffer<T extends Cell>{
+    offsets:Uint32Array
+    cells:T[]
+}
+const compareDepth=(a:Cell,b:Cell)=>b.depth-a.depth||a.k-b.k
+
+// Keep painter order exact. On rotation, sorting all cells by comparison
+// repeatedly crosses the JS comparator boundary. Distribute by depth first,
+// then order adjacent cells using the original doubles and column-major ID.
+// The histogram never quantizes the actual depths or changes tie-breaking.
+export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>){
+    const n=cells.length
+    if(n<512){cells.sort(compareDepth);return scratch}
+    let min=Infinity,max=-Infinity
+    for(let i=0;i<n;i++){
+        const depth=cells[i].depth
+        if(!Number.isFinite(depth)){cells.sort(compareDepth);return scratch}
+        if(depth<min)min=depth
+        if(depth>max)max=depth
+    }
+    const bins=Math.min(32768,n)
+    const scale=(bins-1)/(max-min)
+    // Flat surfaces and exceptional ranges take the comparison path.
+    if(!Number.isFinite(scale)||!scale){cells.sort(compareDepth);return scratch}
+    if(!scratch||scratch.offsets.length!==bins||scratch.cells.length!==n){
+        scratch={offsets:new Uint32Array(bins),cells:new Array<T>(n)}
+    }
+    const {offsets,cells:ordered}=scratch
+    offsets.fill(0)
+    for(let i=0;i<n;i++)offsets[(max-cells[i].depth)*scale|0]++
+    let count=0
+    for(let i=0;i<bins;i++){
+        const size=offsets[i]
+        offsets[i]=count
+        count+=size
+    }
+    for(let i=0;i<n;i++){
+        const item=cells[i]
+        ordered[offsets[(max-item.depth)*scale|0]++]=item
+    }
+    // Bounded insertion sort handles tightly grouped depths. A near-flat
+    // sheet with a single outlier may put almost every cell in one bin.
+    let budget=n*3
+    for(let i=1;i<n;i++){
+        const item=ordered[i]
+        let j=i
+        while(j&&compareDepth(ordered[j-1],item)>0){
+            if(--budget<0){cells.sort(compareDepth);return scratch}
+            ordered[j]=ordered[j-1]
+            j--
+        }
+        ordered[j]=item
+    }
+    for(let i=0;i<n;i++)cells[i]=ordered[i]
+    return scratch
+}
+
 // Each bit denotes one half-plane outside the canvas. A shared bit for
 // all vertices rejects the entire primitive, even for non-convex cells.
 // Opposite sides must not reject an edge crossing the viewport.

@@ -103,7 +103,11 @@ pub fn put(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(b"true".to_vec())
 }
 
-pub fn get(session: &Session, name: &str) -> Result<Vec<u8>> {
+#[cfg(test)]
+fn get(session: &Session, name: &str) -> Result<Vec<u8>> {
+    get_into(session, name, Vec::new())
+}
+pub fn get_into(session: &Session, name: &str, mut out: Vec<u8>) -> Result<Vec<u8>> {
     identifier(name)?;
     let Some(Data::Num(m)) = session.vars.get(name) else {
         return Err("Matrice dense double attendue".into());
@@ -115,17 +119,16 @@ pub fn get(session: &Session, name: &str) -> Result<Vec<u8>> {
         return Err("Matrice double non vide attendue".into());
     }
     let planes = if m.complex() { 2u32 } else { 1 };
-    let mut out = Vec::with_capacity(80 + m.data.len() * 8 * planes as usize);
-    out.extend_from_slice(b"MFM1");
-    out.extend_from_slice(&(m.rows as u32).to_le_bytes());
-    out.extend_from_slice(&(m.cols as u32).to_le_bytes());
-    out.extend_from_slice(&planes.to_le_bytes());
-    out.extend_from_slice(name.as_bytes());
-    out.resize(80, 0);
-    // Fixed-size slices let LLVM pack adjacent coefficients without a
-    // reserve branch for every scalar. Preserve IEEE bits, including -0.
+    // Preserve the allocated planes when their size is unchanged. Every
+    // output byte is overwritten, including padding after shorter names.
     let values = m.data.as_slice();
     out.resize(80 + values.len() * 8 * planes as usize, 0);
+    out[..4].copy_from_slice(b"MFM1");
+    out[4..8].copy_from_slice(&(m.rows as u32).to_le_bytes());
+    out[8..12].copy_from_slice(&(m.cols as u32).to_le_bytes());
+    out[12..16].copy_from_slice(&planes.to_le_bytes());
+    out[16..80].fill(0);
+    out[16..16 + name.len()].copy_from_slice(name.as_bytes());
     let (real, imag) = out[80..].split_at_mut(values.len() * 8);
     for (dst, z) in real.as_chunks_mut::<8>().0.iter_mut().zip(values) {
         dst.copy_from_slice(&z.re.to_le_bytes());

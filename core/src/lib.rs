@@ -56,7 +56,7 @@ pub struct Session {
 #[derive(serde::Serialize)]
 struct Variable<'a> {
     name: &'a str,
-    size: std::borrow::Cow<'static, str>,
+    size: Shape<'a>,
     class: &'a str,
     bytes: usize,
 }
@@ -67,7 +67,7 @@ enum Reply<'a> {
     Complete {
         text: String,
         plots: Vec<plot_frame::Plot>,
-        vars: Vec<Variable<'a>>,
+        vars: Variables<'a>,
     },
     Missing {
         missing: String,
@@ -135,22 +135,49 @@ impl Session {
     }
 }
 
-fn variables(vars: &Workspace) -> Vec<Variable<'_>> {
-    vars.iter()
-        .map(|(name, v)| {
+// Borrow both the variable list and the dimension metadata. Streaming the
+// size string through serde avoids a temporary String for each matrix.
+enum Shape<'a> {
+    Matrix(usize, usize),
+    Tensor(&'a [usize]),
+}
+impl std::fmt::Display for Shape<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Matrix(r, c) => write!(out, "{r} × {c}"),
+            Self::Tensor(dims) => {
+                for (i, n) in dims.iter().enumerate() {
+                    if i != 0 {
+                        out.write_str(" × ")?;
+                    }
+                    write!(out, "{n}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+impl serde::Serialize for Shape<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        if let Shape::Matrix(1, 1) = self {
+            s.serialize_str("1 × 1")
+        } else {
+            s.collect_str(self)
+        }
+    }
+}
+struct Variables<'a>(&'a Workspace);
+fn variables(vars: &Workspace) -> Variables<'_> {
+    Variables(vars)
+}
+impl serde::Serialize for Variables<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.collect_seq(self.0.iter().map(|(name, v)| {
             let size = if let value::Data::Tensor(dims, _) = v {
-                dims.iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" × ")
-                    .into()
+                Shape::Tensor(dims)
             } else {
                 let (r, c) = v.shape();
-                if (r, c) == (1, 1) {
-                    "1 × 1".into()
-                } else {
-                    format!("{r} × {c}").into()
-                }
+                Shape::Matrix(r, c)
             };
             Variable {
                 name,
@@ -158,8 +185,8 @@ fn variables(vars: &Workspace) -> Vec<Variable<'_>> {
                 class: v.kind(),
                 bytes: v.bytes(),
             }
-        })
-        .collect()
+        }))
+    }
 }
 fn summary(vars: &Workspace) -> Value {
     json!(variables(vars))
@@ -315,6 +342,13 @@ fn sequence(session: &mut Session, mut frame: &[u8]) -> Result<Vec<u8>> {
 
 /// Path-free operations shared by the standalone worker and WebAssembly.
 pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
+    dispatch(session, op, bytes, Vec::new())
+}
+
+mod wire;
+pub use wire::Responses;
+
+fn dispatch(session: &mut Session, op: u32, bytes: &[u8], mut out: Vec<u8>) -> Result<Vec<u8>> {
     let text = || std::str::from_utf8(bytes).map_err(|e| e.to_string());
     let reply = match op {
         24 => project_simulation(bytes, None)?,
@@ -324,20 +358,25 @@ pub fn handle(session: &mut Session, op: u32, bytes: &[u8]) -> Result<Vec<u8>> {
             return binary::traces(report, columns);
         }
         29 => return binary::put(session, bytes),
-        30 => return binary::get(session, text()?),
+        30 => return binary::get_into(session, text()?, out),
         31 => session.import_binary(bytes)?,
-        32 => return plot_frame::project(session.execute(text()?, &BTreeMap::new(), true)?),
+        32 => return plot_frame::project(session.execute(text()?, &BTreeMap::new(), true)?, out),
         33 => {
             let (code, files): (String, BTreeMap<String, String>) =
                 serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            return plot_frame::project(session.execute(&code, &files, true)?);
+            return plot_frame::project(session.execute(&code, &files, true)?, out);
         }
         34 => return plot_frame::figure(figure(bytes)?),
         25 => return isolated_batch(bytes),
         26 => return sequence(session, bytes),
         0 | 23 => {
-            return serde_json::to_vec(&session.execute(text()?, &BTreeMap::new(), op == 23)?)
-                .map_err(|e| e.to_string())
+            let reply = session.execute(text()?, &BTreeMap::new(), op == 23)?;
+            out.clear();
+            if out.capacity() == 0 {
+                out.reserve(256);
+            }
+            serde_json::to_writer(&mut out, &reply).map_err(|e| e.to_string())?;
+            return Ok(out);
         }
         35 => session.restore_checkpoint(bytes)?,
         3 if bytes == b"checkpoint-v2" => return Ok(session.snapshot().unwrap_or_else(|| vec![0])),
@@ -399,31 +438,31 @@ mod wasm {
     use std::cell::RefCell;
     thread_local! {
         static ENGINE:RefCell<Session>=RefCell::default();
-        static BUFFER:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
+        static INPUT:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
+        static OUTPUT:RefCell<Responses>=RefCell::default();
     }
     // The host copies in/out between calls. No imports, host paths or raw pointer reads.
     #[no_mangle]
     pub extern "C" fn reserve(n: usize) -> *mut u8 {
-        BUFFER.with_borrow_mut(|b| {
+        INPUT.with_borrow_mut(|b| {
             b.resize(n, 0);
             b.as_mut_ptr()
         })
     }
     #[no_mangle]
     pub extern "C" fn output() -> *const u8 {
-        BUFFER.with_borrow(|b| b.as_ptr())
+        OUTPUT.with_borrow(|b| b.bytes().as_ptr())
     }
     #[no_mangle]
     pub extern "C" fn process(op: u32) -> i32 {
-        BUFFER.with_borrow_mut(|b| match ENGINE.with_borrow_mut(|s| handle(s, op, b)) {
-            Ok(result) => {
-                *b = result;
-                b.len() as i32
+        INPUT.with_borrow_mut(|input| {
+            let size = ENGINE.with_borrow_mut(|session| {
+                OUTPUT.with_borrow_mut(|out| out.process(session, op, input))
+            });
+            if input.capacity() > wire::MAX_REUSE {
+                *input = Vec::new();
             }
-            Err(e) => {
-                *b = e.into_bytes();
-                -(b.len() as i32)
-            }
+            size
         })
     }
 }

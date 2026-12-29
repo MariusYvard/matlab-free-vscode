@@ -2,6 +2,8 @@
 
 ## 0.66.0
 
+- R3 reuses FFT scratch space and binary responses, repacks unchanged right operands for incremental row updates and batches linked 3D view updates.
+
 - Preserve single precision across more operations, align scalar FFT padding and quantile endpoints, and support dense set operations and numeric membership.
 
 - Run scalar recurrences with a guarded register program and iterate over matrix columns and cells.
