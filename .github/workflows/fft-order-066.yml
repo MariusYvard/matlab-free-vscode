@@ -1,0 +1,68 @@
+name: Windows native FFT 4096 order diagnostic for 0.66 R2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  order:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 00662fed17c01abf829f7f07ab6535d1750cf586
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Verify the two original Windows packages before extraction
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Expand-VerifiedWorker($Destination, $RunId, $Revision, $Digest) {
+            gh run download $RunId -n "matlab-free-vscode-win32-x64-$Revision" -D $Destination
+            if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+            $archive = "$Destination/matlab-free-vscode-win32-x64-$Destination.vsix"
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $Digest) {
+              throw "Unexpected VSIX for $Destination"
+            }
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $Destination)
+          }
+          Expand-VerifiedWorker '0.65.0' '52487360511' 'f4c1557691c5565b500ea0ae25314d216d7064d0' 'd764a5856878f97e3e1b8ec791d5494dda29d6cd1c289b67a55ec1f6cc996155'
+          Expand-VerifiedWorker '0.66.0' '52516826521' '00662fed17c01abf829f7f07ab6535d1750cf586' '41fe4a444ef49342b6c13107329143e35f96b5eca4c2e1d3191df5226a4ede64'
+      - name: Alternate complete schedules and trace isolated FFT calls
+        shell: bash
+        env:
+          TRIAL: ${{ matrix.trial }}
+          MFV_BALANCED: '1'
+          MFV_TAILS: '1'
+          MFV_CRITICAL: '1'
+        run: |
+          set -euo pipefail
+          [[ "$(node --version)" = v24.24.0 ]]
+          mkdir samples
+          run=(node test/perf/kernels056.cjs native 0.65.0 0.66.0 20000)
+          for slot in 0 1 2 3; do
+            reverse=$(( (TRIAL + slot / 2 + slot) % 2 ))
+            MFV_REVERSE="$reverse" "${run[@]}" > "samples/schedule-$slot.json"
+          done
+          phases=(AB BA rotate)
+          for slot in 0 1 2; do
+            phase=${phases[$(((TRIAL-1+slot)%3))]}
+            "${run[@]}" "$phase" fft-4096-complex > "samples/$phase.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fft-order-${{ matrix.trial }}
+          path: samples/*.json
+          retention-days: 30
+          if-no-files-found: warn
