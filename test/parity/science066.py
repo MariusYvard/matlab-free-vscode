@@ -130,8 +130,8 @@ def local():
         [[2],[1],[.125]],  # r81
         r[:,None],  # r82
         signal.lfilter(b,a,np.ones(12))[:,None],  # r83
-        signal.lfiltic(b,a,[2,1])[:,None],  # r84
-        signal.lfiltic(b,a,[2,1],[3,4])[:,None],  # r85
+        signal.lfiltic(b,a,[2,1])[None,:],  # r84
+        signal.lfiltic(b,a,[2,1],[3,4])[None,:],  # r85
         signal.sosfilt(s,t),  # r86
         signal.sosfilt(s,x,axis=0),  # r87
         signal.sosfilt(s,x,axis=1),  # r88

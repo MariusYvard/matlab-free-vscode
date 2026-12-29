@@ -229,7 +229,8 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         let y = samples(&args[2])?;
         let x = args.get(3).map(samples).transpose()?.unwrap_or(&[]);
         budget(n, n)?;
-        return Ok(V::Num(M::new(n, 1, |i, _| {
+        // R2025b produces a row for row histories (science066 r84 and r85).
+        return Ok(V::Num(M::new(1, n, |_, i| {
             let past = |coeff: &[Z], v: &[Z]| {
                 coeff
                     .iter()

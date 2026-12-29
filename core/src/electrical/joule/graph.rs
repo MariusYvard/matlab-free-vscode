@@ -44,6 +44,7 @@ impl<'a> Graph<'a> {
         pins: &BTreeMap<String, usize>,
         masses: &[usize],
         air: usize,
+        occupied: &BTreeSet<usize>,
         bind: &Value,
     ) -> Result<Self> {
         if raw.is_empty() || raw.len() > MAX_PATHS {
@@ -62,6 +63,12 @@ impl<'a> Graph<'a> {
                 }
                 if let Some(i) = masses.iter().position(|m| m == net) {
                     return Ok(i);
+                }
+                // A reference, electrical terminal or command is not a floating thermal junction.
+                if occupied.contains(net) {
+                    return Err(format!(
+                        "Relier {id} entre la masse et le milieu ou entre deux masses"
+                    ));
                 }
                 if let Some(i) = junctions.iter().position(|m| m == net) {
                     return Ok(n + 1 + i);

@@ -79,19 +79,21 @@ def compare(cmd, refs, local):
     data, _ = run(cmd, vectors, '4', '0.125', [f'Y{i}' for i in range(1, 11)])
     np.testing.assert_array_equal(data, sampled_ref)
     print(f'{vectors.name}: {data.size} exact values including time')
-    names = [*joule065.NAMES, 'JunctionC', 'JunctionF', 'SpreadMK']
+    # The local MDL exercises a millikelvin extension. R2025b requires kelvin.
+    to_kelvin = 1e-3 if local else 1.
+    names = [*joule065.NAMES, 'JunctionC', 'JunctionF', 'SpreadMK' if local else 'SpreadK']
     actual, out = run(cmd, network, '0.05', '0.00005', names)
     if actual.shape != (1001, 35) or out['states'] != 10 or sorted(n['states'] for n in out['networks']) != [3, 7]:
         raise ValueError('Unexpected states, partition or grid')
     expected = thermal_ref[::10]
-    atol = [joule065.TOL[u] for u in ['s', *joule065.UNITS]] + [1e-4, 1.8e-4, .2]
+    atol = [joule065.TOL[u] for u in ['s', *joule065.UNITS]] + [1e-4, 1.8e-4, 2e-4/to_kelvin]
     for i, label in enumerate(['time', *names]):
         diff = abs(actual[:, i]-expected[:, i]).max()
         print(f'{network.name} {label}: maximum absolute difference {diff:.7g}')
         np.testing.assert_allclose(actual[:, i], expected[:, i], atol=atol[i], rtol=0., err_msg=label)
     a, b, p = actual[:, 25:28].T
     u, v = actual[:, 32]+273.15, (actual[:, 33]+459.67)/1.8
-    for residual in [a-u+(v-u)/2+(p-u)/2, b-v+(u-v)/2+(p-v)/4, u-v-actual[:, 34]*1e-3]:
+    for residual in [a-u+(v-u)/2+(p-u)/2, b-v+(u-v)/2+(p-v)/4, u-v-actual[:, 34]*to_kelvin]:
         np.testing.assert_allclose(residual, 0., rtol=0., atol=1e-9)
     obs, ref = joule065.energy(actual[:, :32]), joule065.energy(expected[:, :32])
     np.testing.assert_allclose(obs, ref, rtol=0., atol=3.2e-6)

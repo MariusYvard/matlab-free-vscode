@@ -123,3 +123,11 @@ fn invalid_filters_and_models() {
         assert!(Session::default().run(code).is_err(), "{code}");
     }
 }
+
+#[test]
+fn filter_history_from_matlab_r2025b() {
+    assert_eq!(
+        run("z=filtic([1 0.25 0.125],[1 -0.75 0.125],[2 1],[3 4]);disp(isequal(z,[2.625 0.125]));"),
+        "1"
+    );
+}

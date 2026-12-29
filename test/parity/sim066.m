@@ -91,8 +91,8 @@ simscape.addConnection(contacts(4),'A',contacts(1),'B');
 simscape.addConnection(contacts(5),'A',contacts(2),'B');
 simscape.addConnection(contacts(4),'B',handle('Plate'),'M');
 simscape.addConnection(contacts(5),'B',handle('Plate'),'M');
-names={'JunctionC','JunctionF','SpreadMK'};
-units={'degC','degF','mK'};
+names={'JunctionC','JunctionF','SpreadK'};
+units={'degC','degF','K'};
 for k=1:3
     sensor=add_block([base 'Thermal Sensors/Temperature Sensor'], ...
         [mdl '/Sensor' names{k}],'Position',[3740 130*k 3810 130*k+50]);
@@ -120,7 +120,7 @@ THERMAL066=[out.get('tout') out.get('yout')];
 assert(isequal(size(THERMAL066),[10001 35]) && all(isfinite(THERMAL066),'all'));
 j1=THERMAL066(:,33)+273.15;
 j2=(THERMAL066(:,34)+459.67)/1.8;
-assert(max(abs(j1-j2-1e-3*THERMAL066(:,35)))<1e-6);
+assert(max(abs(j1-j2-THERMAL066(:,35)))<1e-6);
 assert(max(abs(THERMAL066(:,26)-j1+(j2-j1)/2+(THERMAL066(:,28)-j1)/2))<1e-5);
 save('thermal_sim066.mat','THERMAL066','-v7');
 end

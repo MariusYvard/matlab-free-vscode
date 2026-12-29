@@ -244,7 +244,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         mass_nets.push(pin);
         storage.push(Mass::read(b, bind)?);
     }
-    let graph = Graph::compile(paths, pins, &mass_nets, air, bind)?;
+    let graph = Graph::compile(paths, pins, &mass_nets, air, &nets, bind)?;
     for &pin in &graph.junctions {
         if !nets.insert(pin) {
             return Err("Jonction thermique confondue avec un autre domaine".into());

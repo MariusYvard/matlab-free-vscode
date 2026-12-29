@@ -471,6 +471,23 @@ fn close(stack: &mut Vec<Node>) -> Result<()> {
         {
             parent.props.insert(key.into(), child.prop("value").into());
         }
+    } else if child.kind == "PortCounts" && parent.kind == "Block" {
+        // SLX may omit a parameter equal to the library default. Fall back
+        // to the declared port count without overwriting explicit widths.
+        let count = match parent.prop("BlockType") {
+            "Mux" | "MinMax" => Some(("Inputs", "in")),
+            "Demux" => Some(("Outputs", "out")),
+            "Concatenate" => Some(("NumInputs", "in")),
+            _ => None,
+        };
+        if let Some((field, side)) = count {
+            if let Some(value) = child.props.get(side) {
+                parent
+                    .props
+                    .entry(field.to_owned())
+                    .or_insert_with(|| value.clone());
+            }
+        }
     } else if child.kind == "InstanceData" && parent.kind == "Block" {
         parent.props.extend(child.props);
     } else if !child.children.is_empty()
