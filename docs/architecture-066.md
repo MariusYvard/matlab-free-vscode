@@ -29,3 +29,9 @@ Les familles scientifiques se répartissent dans les modules de construction de 
 - Les modules de dispatch et de classes restent volumineux. Extraire les déclarations, contraintes et résolutions dans des modules indépendants en conservant la transaction de session.
 - L'historique de 477 exemples est une photographie de la R3. Son chargement et son attribution à une révision font partie du coût du paquet. Une mise à jour nécessite de reproduire les contrôles des expressions.
 - Le contrôle local `node test/bundles.cjs` sur le premier candidat a relevé 61 modules et 121 dépendances, sans cycle dans les trois graphes groupés par esbuild. Il ne couvre ni les dépendances de compilation Rust ni le couplage logique entre opérations.
+
+## Non-régression des valeurs
+
+Les [contrats archivés](../test/parity/contracts066.py) proviennent du premier candidat et de ses données MATLAB. Les 6 441 cas constituent un test Rust d’ensemble. Le [contrôle binaire](../test/parity/frames066.cjs) se limite aux 2 749 réponses matricielles réelles double, en deux dimensions et non vides. Les échantillons par cible restent des rejeux de la même population.
+
+Pour les prochaines versions, séparer le type et la forme des buffers numériques pour les matrices vides, puis conserver ce contrat lors de la sérialisation des sessions. Une étape de comparaison des erreurs et des avertissements reste nécessaire. Les entrées rejetées des deux côtés ne valident pas la sémantique du diagnostic.

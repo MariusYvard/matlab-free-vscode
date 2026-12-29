@@ -1,6 +1,6 @@
 # MATLAB Free
 
-**0.66.0 en développement** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). La version de travail est distincte de la version publique du Marketplace.
+**0.66.0 R2 · six VSIX qualifiés, hors Marketplace** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). [Performances par édition](docs/performances-066.md) · [Grille de 13 827 appels](docs/signatures-066.md) · [Blocs des 25 modèles SLX](docs/blocs-066.md). Les limites et les mesures défavorables sont détaillées dans les rapports.
 
 
 **Run MATLAB scripts offline in VS Code with a built-in Rust engine.** [English guide](extension/README.md#english) · [Guide en français](#installation) · [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)

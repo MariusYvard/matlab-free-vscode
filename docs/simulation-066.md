@@ -65,10 +65,10 @@ Les deux modèles réunissent **176 instances et 27 types distincts**, avec Step
 
 | Modèle | Exécution locale | Référence indépendante locale | Référence MathWorks à distinguer |
 |---|---|---|---|
-| sim066.mdl | 13 types présents dans le modèle exécuté | NumPy, 363 valeurs exactes | SLX généré et VECTORS066 dans sim066.mat. Dix sorties et le temps à contrôler sur Simulink |
-| thermal_sim066.mdl | 14 types physiques et deux types Simulink | SciPy, 35 035 valeurs et 11 000 grandeurs dérivées | SLX généré et THERMAL066 dans thermal_sim066.mat. Trente-quatre sorties et le temps à contrôler sur Simscape |
+| sim066.mdl | 13 types présents dans le modèle exécuté | NumPy, 363 valeurs exactes | SLX généré et VECTORS066 dans sim066.mat. 363 valeurs exactes, dont les 33 instants, face à Simulink R2025b |
+| thermal_sim066.mdl | 14 types physiques et deux types Simulink | SciPy, 35 035 valeurs et 11 000 grandeurs dérivées | SLX généré et THERMAL066 dans thermal_sim066.mat. 35 035 valeurs et 11 000 grandeurs dérivées comparées à Simscape R2025b |
 
-Les comptes MathWorks de la 0.65 ne sont pas reportés sur les nouvelles topologies. Le tableau décrit le contenu des références à comparer. Le résultat externe dépend du journal de la campagne 0.66 sur la révision qualifiée. Une correspondance des sorties n’établit pas la compatibilité des autres paramétrages, bibliothèques ou solveurs.
+Les comptes MathWorks de la 0.65 ne sont pas reportés sur les nouvelles topologies. Le [workflow 52516826499](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52516826499) a contrôlé la révision 00662fe en CLI, en WASM et via les chemins natif et automatique. Les VSIX extraits sous Windows ont rejoué les deux SLX en WASM, natif et automatique. Sur le réseau thermique, le résidu énergétique maximal vaut 3,998155 × 10⁻⁸ J et l’écart maximal d’énergie vaut 4,073406 × 10⁻⁸ J. L’[inventaire croisé](blocs-066.md) donne les occurrences de chaque type dans les 25 modèles. Une correspondance des sorties n’établit pas la compatibilité des autres paramétrages, bibliothèques ou solveurs.
 
 ## Températures algébriques
 

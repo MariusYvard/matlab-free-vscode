@@ -45,3 +45,49 @@ Le [parcours graphique](../extension/test/inspection066.cjs) contrôle notamment
 ## Repères documentaires
 
 Les usages étudiés comprennent les [angles de vue](https://www.mathworks.com/help/matlab/ref/view.html), les [curseurs de mesure](https://www.mathworks.com/help/simulink/ug/cursor-measurements-panel.html), les [statistiques du Scope](https://www.mathworks.com/help/simulink/ug/signal-statistics-panel.html) et le [suivi des sources et destinations](https://www.mathworks.com/help/simulink/ug/displaying-signal-sources-and-destinations.html). Ces outils sont développés indépendamment dans le visualiseur local. Les calculs et limites indiqués ici décrivent MATLAB Free. Aucune parité générale des interfaces ou des méthodes de mesure avec MathWorks n’est établie.
+
+## Résultats de la qualification 0.66 R2
+
+Les parcours de VS Code 1.151.1 sur Windows ont utilisé des profils isolés. Le premier lot de chaque profil fait partie de l’échauffement. Le tableau donne sa médiane sur trois profils et la charge relevée pendant l’essai. Le [rapport](performances-066.html) permet de consulter les profils individuels. Les variations de charge empêchent d’attribuer les écarts à une modification précise du code.
+
+| Moteur | Version | Premier lot en ms | CPU médian en % | Mémoire libre min. en Mio |
+|---|---|---:|---:|---:|
+| native | 0.65.0 | 45,74 | 82,96 | 7733 |
+| native | 0.66.0 | 61,8 | 100 | 5363 |
+| wasm | 0.65.0 | 75,74 | 83,44 | 4806 |
+| wasm | 0.66.0 | 61,08 | 92,58 | 3644 |
+
+### Chromium 160.0.8195.19 isolé
+
+Cinq séries appariées avec inversion de l’ordre aux séries paires. Chaque page charge le viewer du VSIX extrait et le style de sa révision. Les données générées par le moteur demandé sont vérifiées par empreinte. Les mesures vont jusqu’au rappel de la première trame. Elles excluent la création du navigateur et ne se substituent pas aux résultats du processus VS Code. Le chargement initial et le premier geste ont une seule observation par série. Les autres cas en ont 36. Les colonnes donnent les médianes de cinq percentiles en millisecondes et les variations appariées de la R3 vers la R2. Le fichier surfaces066.json conserve aussi le temps synchrone et la deuxième trame.
+
+| Mode | Surfaces | Opération | P50 | Variation | P95 | Variation |
+|---|---:|---|---|---:|---|---:|
+| native | 1 | Initial | 72,8 → 48,5 | -18,2 % | — | — |
+| native | 1 | Premier geste | 18,5 → 19 | +2,2 % | — | — |
+| native | 1 | Rotation | 19,4 → 18,75 | 0,0 % | 20,5 → 20,15 | -1,3 % |
+| native | 1 | Identique | 16,5 → 16,4 | +0,9 % | 17,65 → 17,72 | +0,6 % |
+| native | 1 | Modifiée | 16,5 → 16,65 | +0,9 % | 17,93 → 17,8 | -0,6 % |
+| native | 1 | Création | 16,55 → 16,65 | -0,0 % | 17,72 → 17,55 | -1,1 % |
+| native | 1 | Autre grille | 16,55 → 16,6 | +0,6 % | 17,85 → 17,9 | -0,1 % |
+| native | 2 | Initial | 74,5 → 79,6 | +6,8 % | — | — |
+| native | 2 | Premier geste | 20,7 → 21 | -1,8 % | — | — |
+| native | 2 | Rotation | 20,5 → 20,9 | +2,0 % | 21,95 → 22,73 | +1,4 % |
+| native | 2 | Identique | 16,65 → 16,55 | -0,9 % | 17,92 → 17,77 | -0,4 % |
+| native | 2 | Modifiée | 16,6 → 16,6 | +0,3 % | 17,7 → 17,65 | -0,7 % |
+| native | 2 | Création | 16,55 → 16,55 | +0,9 % | 18 → 17,68 | -0,4 % |
+| native | 2 | Autre grille | 16,55 → 16,85 | +0,9 % | 17,63 → 17,95 | -0,0 % |
+| wasm | 1 | Initial | 62,5 → 68,2 | +8,2 % | — | — |
+| wasm | 1 | Premier geste | 18,7 → 19,9 | +2,1 % | — | — |
+| wasm | 1 | Rotation | 19,1 → 19,3 | -1,3 % | 20,7 → 20,52 | -1,7 % |
+| wasm | 1 | Identique | 16,6 → 16,6 | -0,0 % | 17,63 → 17,7 | -1,1 % |
+| wasm | 1 | Modifiée | 16,65 → 16,7 | +0,3 % | 17,95 → 17,72 | -0,8 % |
+| wasm | 1 | Création | 16,6 → 16,55 | -0,9 % | 17,65 → 17,68 | -0,4 % |
+| wasm | 1 | Autre grille | 16,85 → 16,75 | -0,6 % | 18 → 18 | -0,1 % |
+| wasm | 2 | Initial | 95,3 → 68,2 | -20,2 % | — | — |
+| wasm | 2 | Premier geste | 21,5 → 20,9 | -3,8 % | — | — |
+| wasm | 2 | Rotation | 21,45 → 20,7 | -1,9 % | 22,9 → 22,65 | -2,6 % |
+| wasm | 2 | Identique | 16,6 → 16,55 | -0,0 % | 17,6 → 17,93 | +1,1 % |
+| wasm | 2 | Modifiée | 16,55 → 16,7 | +0,6 % | 17,87 → 17,77 | 0,0 % |
+| wasm | 2 | Création | 16,6 → 16,7 | +0,6 % | 17,77 → 18 | +0,0 % |
+| wasm | 2 | Autre grille | 16,65 → 16,6 | -0,3 % | 18 → 17,93 | -1,2 % |
