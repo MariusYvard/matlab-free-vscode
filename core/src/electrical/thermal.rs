@@ -253,7 +253,7 @@ pub(super) fn radiation(
     }
     let area = area(p, bindings)?;
     let coefficient = match p["rad_tr_coeff_unit"].as_str() {
-        Some("W/(m^2*K^4)") => number(p, "rad_tr_coeff", "W/(m^2*K^4)", bindings)?,
+        Some(unit @ ("W/(m^2*K^4)" | "W/(K^4*m^2)")) => number(p, "rad_tr_coeff", unit, bindings)?,
         _ => number(p, "rad_tr_coeff", "W/m^2/K^4", bindings)?,
     };
     let gain = area * coefficient;

@@ -130,3 +130,15 @@ fn invalid_radiation_and_incomplete_contacts_fail_before_export() {
         .retain(|l| l["from"] != "162#rconn:1");
     assert!(simulate(&system, 0.001, 0.0001, 0.).is_err());
 }
+
+#[test]
+fn equivalent_si_factor_orders_exported_by_simscape() {
+    let mut system = model();
+    let reference = simulate(&system, 0.001, 0.0001, 0.).unwrap();
+    for unit in ["W/(K^4*m^2)", "W/(m^2*K^4)", "W/m^2/K^4"] {
+        params(&mut system, "160")["rad_tr_coeff_unit"] = json!(unit);
+        assert_eq!(simulate(&system, 0.001, 0.0001, 0.).unwrap(), reference);
+    }
+    params(&mut system, "160")["rad_tr_coeff_unit"] = json!("W/(K*m^2)");
+    assert!(simulate(&system, 0.001, 0.0001, 0.).is_err());
+}
