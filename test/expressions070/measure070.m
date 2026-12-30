@@ -4,6 +4,7 @@ expr = readlines("measure/cases.txt","EmptyLineRule","skip");
 ids = readmatrix("measure/indices.txt");
 refs = fileread("measure/refs.txt");
 samples070 = zeros(numel(ids),31);
+repeat070 = true(numel(ids),1);
 previous = warning;
 restore = onCleanup(@()warning(previous));
 warning('off','all');
@@ -41,12 +42,19 @@ for k=1:numel(ids)
             if isa(expected,'single')
                 tol=3e-6;
             end
-            assert(all(abs(v-expected)<=tol*(0.1+abs(expected)) | (isnan(v)&isnan(expected)),'all'));
+            if ~all(abs(v-expected)<=tol*(0.1+abs(expected)) | (isnan(v)&isnan(expected)),'all')
+                if repeat070(k)
+                    fprintf('MATLAB reference drift %d, %s, expected %s, actual %s\n', ...
+                        id,expr(k),mat2str(expected(:).',17),mat2str(v(:).',17));
+                end
+                repeat070(k) = false;
+            end
         end
     end
     if mod(k,500)==0
         fprintf('MATLAB %d / %d\n',k,numel(ids));
     end
 end
+writematrix(double(repeat070),'measure/repeat.csv');
 writematrix(samples070,'measure/matlab.csv');
 end

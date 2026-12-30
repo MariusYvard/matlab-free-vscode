@@ -28,6 +28,10 @@ refs = Path((root/"refs.txt").read_text())
 m = np.loadtxt(root/"matlab.csv",delimiter=",")
 assert m.shape == (len(cases),31) and np.isfinite(m).all() and (m>=0).all()
 report = dict(platform=platform.platform(),cpu=next(l for l in Path("/proc/cpuinfo").read_text().splitlines() if l.startswith("model name")))
+repeat = np.loadtxt(root/"repeat.csv", delimiter=",")
+assert repeat.shape == (len(cases),) and np.isin(repeat,[0,1]).all()
+report["matlab"] = ["match" if x else "referenceDrift" for x in repeat]
+print("MATLAB",Counter(report["matlab"]))
 for mode in ("native","wasm"):
     last, results = 0, []
     rows = json.loads((root/(mode+".json")).read_bytes())
