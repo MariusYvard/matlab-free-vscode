@@ -2,9 +2,9 @@
 
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
-**0.67.0** · Declare positional inputs and outputs with `arguments`, use defaults based on earlier inputs, branch with `switch`, and return extra values through `varargout`. [Try the examples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project067).
+**0.68.0** · [Calibrate a signal with named arguments](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options068.m), simulate a vector bus with delayed feedback and measure threshold crossings in Scope. Direct algebraic feedback is supported for small, nonsingular affine systems.
 
-**0.67.0** · Déclarez les entrées positionnelles et les sorties avec `arguments`, calculez les valeurs par défaut à partir des entrées précédentes, choisissez un traitement avec `switch` et renvoyez des sorties supplémentaires avec `varargout`.
+**0.68.0** · [Calibrez un signal avec des options nommées](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options068.m), simulez un bus vectoriel avec retour retardé et mesurez les franchissements de seuil dans le Scope. Le moteur résout les petites boucles algébriques affines non singulières.
 
 **Run and format MATLAB scripts in VS Code, even offline.** Open a `.m` file, run a section and inspect variables and plots in the editor. The built-in Rust engine runs a [subset of MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md) without a separate MATLAB, Python or Rust installation.
 

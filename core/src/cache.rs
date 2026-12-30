@@ -32,7 +32,11 @@ pub(crate) struct Cache {
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
     fft: Option<(bool, Matrix, Data)>,
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(
+        target_arch = "aarch64",
+        target_arch = "x86_64",
+        target_arch = "wasm32"
+    ))]
     fft_stages: crate::fourier::Stages,
     // At most two older FFT outputs, with a combined capacity <= 32768.
     // The workspace can still own the previous two during a transaction.
@@ -380,7 +384,11 @@ impl Cache {
                 let input = x.clone();
                 // The retired output may consume self.fft. Obtain the trace
                 // against the previous transform's exact input before that.
-                #[cfg(target_arch = "aarch64")]
+                #[cfg(any(
+                    target_arch = "aarch64",
+                    target_arch = "x86_64",
+                    target_arch = "wasm32"
+                ))]
                 let edits = self
                     .fft
                     .as_ref()
@@ -390,9 +398,17 @@ impl Cache {
                 } else {
                     None
                 };
-                #[cfg(target_arch = "aarch64")]
+                #[cfg(any(
+                    target_arch = "aarch64",
+                    target_arch = "x86_64",
+                    target_arch = "wasm32"
+                ))]
                 let output = self.fft_stages.vector(x, inverse, spare, edits);
-                #[cfg(not(target_arch = "aarch64"))]
+                #[cfg(not(any(
+                    target_arch = "aarch64",
+                    target_arch = "x86_64",
+                    target_arch = "wasm32"
+                )))]
                 let output = crate::fourier::vector(x, inverse, spare);
                 let result = if let Some(output) = output {
                     Data::Num(output)

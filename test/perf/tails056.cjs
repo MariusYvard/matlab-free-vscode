@@ -10,8 +10,9 @@ assert.ok(['native','wasm'].includes(engine)&&roots.length===2)
 const versions=roots.map(r=>require(resolve(r,'extension/package.json')).version)
 const patch=process.env.MFV_COMPARE_0661==='1'
 const next=process.env.MFV_COMPARE_067==='1'
-const revisions=next||patch||process.env.MFV_COMPARE_R2_R3==='1'
-assert.deepEqual(versions,next?['0.66.1','0.67.0']:patch?['0.66.0','0.66.1']:revisions?['0.66.0','0.66.0']:versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:versions[0]==='0.62.0'?['0.62.0','0.63.0']:versions[0]==='0.63.0'?['0.63.0','0.64.0']:versions[0]==='0.64.0'?['0.64.0','0.65.0']:['0.65.0','0.66.0'])
+const sim=process.env.MFV_COMPARE_068==='1'
+const revisions=sim||next||patch||process.env.MFV_COMPARE_R2_R3==='1'
+assert.deepEqual(versions,sim?['0.67.0','0.68.0']:next?['0.66.1','0.67.0']:patch?['0.66.0','0.66.1']:revisions?['0.66.0','0.66.0']:versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:versions[0]==='0.62.0'?['0.62.0','0.63.0']:versions[0]==='0.63.0'?['0.63.0','0.64.0']:versions[0]==='0.64.0'?['0.64.0','0.65.0']:['0.65.0','0.66.0'])
 const report={engine,versions,cpu:os.cpus()[0].model,os:os.platform(),arch:os.arch(),
     node:process.version,memory:os.totalmem(),cases:{}}
 if(revisions){

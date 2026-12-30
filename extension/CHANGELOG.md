@@ -1,5 +1,13 @@
 # Historique
 
+## 0.68.0
+
+- Accept a trailing options structure, name-value pairs and literal membership validators. Try the calibration script in examples/options068.m.
+- Compile small affine feedback components before integration. Route vector channels through virtual buses and allow feedback through vector Unit Delay blocks of known width.
+- Solve massless thermal junctions with nonlinear radiation and tabulated heat transport in the electrothermal solver.
+- Reuse stages of eligible sparse-edit FFTs after an exact check on admission. Share XY projection on linked surfaces and report interpolated threshold crossings and time above threshold in Scope.
+- Extend digital filter coefficient conversions. Scope and limitations are documented in the repository.
+
 ## 0.67.0
 
 - Parse positional input and output validation blocks for local functions, project files and class methods. Evaluate defaults in the callee and validate requested outputs on normal and early returns.

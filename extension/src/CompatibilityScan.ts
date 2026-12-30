@@ -108,7 +108,7 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
     const findings:Finding[]=[]
     let section:''|'properties'|'arguments'=''
     // Only skip known declaration syntax. Keep checking calls in defaults.
-    const bounds=new Set(['mustBeInRange','mustBeGreaterThan','mustBeGreaterThanOrEqual',
+    const bounds=new Set(['mustBeMember','mustBeInRange','mustBeGreaterThan','mustBeGreaterThanOrEqual',
         'mustBeLessThan','mustBeLessThanOrEqual'])
     const variables=new Set<string>(), known=new Map<string,Shape>()
     const addVars=(s:string)=>{for(const n of s.match(/[a-zA-Z]\w*/g)??[]){variables.add(n);known.delete(n)}}
@@ -133,12 +133,6 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
         if(/^properties(?:\s*\([^)]*\))?$/.test(s)){section='properties';continue}
         if(section&&s==='end'){section='';continue}
         const field=section?/^([a-zA-Z]\w*)(\.[a-zA-Z]\w*)?/.exec(s):null
-        if(section==='arguments'&&field?.[2]){
-            findings.push({start:offset,length:field[0].length,code:'MFV_UNSUPPORTED',message:select(
-                'Les arguments nom-valeur ne sont pas pris en charge. Utilisez une entrée positionnelle.',
-                'Name-value declarations are unsupported. Use a positional input.')})
-            if(findings.length>=limit)break
-        }
         if(flow.test(s))known.clear()
         if(/^classdef\b/.test(s))continue
         const loop=/^(?:par)?for\s+([a-zA-Z]\w*)\s*=/.exec(s)

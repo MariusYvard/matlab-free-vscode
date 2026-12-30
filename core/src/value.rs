@@ -444,11 +444,13 @@ mod prediction;
 mod probability;
 mod responses;
 mod scientific;
+mod sections;
 mod sets;
 mod sliding;
 mod special;
 mod waveforms;
 pub(crate) use geometry::geometry;
+pub(crate) use sections::sections;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
@@ -606,6 +608,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("aryule" | "arburg" | "lpc" | "rc2ac" | "poly2ac", 2)
         | ("levinson", 1 | 2)
         | ("rc2poly" | "poly2rc" | "ac2rc" | "ac2poly", 1) => prediction::evaluate(name, &args),
+        ("isstable", 1 | 2) => sections::stable(&args),
         ("filtic", 3 | 4)
         | ("stepz" | "freqs", 3)
         | ("sosfilt", 2 | 3)

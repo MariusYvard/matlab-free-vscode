@@ -1,9 +1,32 @@
 export interface Vertex { x:number; y:number }
 
+// For linked views on the same XY grid, yaw is the only camera setting
+// affecting the two horizontal projections. Keep the unscaled doubles so
+// each view can still have a different size, elevation, Z range and legend.
+export class HorizontalPlane {
+    private readonly xy:Float64Array
+    private yaw=NaN
+    constructor(size:number){
+        this.xy=new Float64Array(2*size)
+    }
+    rotate(x:ArrayLike<number>,y:ArrayLike<number>,yaw:number,co:number,si:number){
+        if(this.yaw!==yaw){
+            const xy=this.xy
+            for(let i=0;i<x.length;i++){
+                xy[2*i]=co*x[i]-si*y[i]
+                xy[2*i+1]=si*x[i]+co*y[i]
+            }
+            this.yaw=yaw
+        }
+        return this.xy
+    }
+}
+
 export interface Cell { k:number; depth:number }
 export interface DepthBuffer<T extends Cell>{
     offsets:Uint32Array
     cells:T[]
+    sorted?:T[]
 }
 const compareDepth=(a:Cell,b:Cell)=>b.depth-a.depth||a.k-b.k
 
@@ -11,7 +34,10 @@ const compareDepth=(a:Cell,b:Cell)=>b.depth-a.depth||a.k-b.k
 // repeatedly crosses the JS comparator boundary. Distribute by depth first,
 // then order adjacent cells using the original doubles and column-major ID.
 // The histogram never quantizes the actual depths or changes tie-breaking.
-export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>){
+export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>,borrow=false){
+    // On any fallback the source is sorted in place. Never return the
+    // partially distributed or previously sorted buffer as a valid order.
+    if(scratch)scratch.sorted=undefined
     const n=cells.length
     if(n<512){cells.sort(compareDepth);return scratch}
     let min=Infinity,max=-Infinity
@@ -54,7 +80,10 @@ export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>){
         }
         ordered[j]=item
     }
-    for(let i=0;i<n;i++)cells[i]=ordered[i]
+    // The painter can directly consume this order until the next sort.
+    // Keeping the source in grid order also makes the next depth pass local.
+    if(borrow)scratch.sorted=ordered
+    else for(let i=0;i<n;i++)cells[i]=ordered[i]
     return scratch
 }
 

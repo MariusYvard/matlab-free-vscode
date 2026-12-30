@@ -123,6 +123,44 @@ fn rollback_after_product_refresh_keeps_aliases_and_drops_stale_hints() {
 }
 
 #[test]
+fn complex_fft_restarts_after_rollback_rebinding_and_dropped_output() {
+    for n in [997, 1025, 4096] {
+        let mut s = Session::default();
+        s.run(&format!(
+            "t=0:{}; x=sin(t/31)+1i*cos(t/17); y=fft(x); kept=y;",
+            n - 1
+        ))
+        .unwrap();
+        let kept = matrix(&s, "kept");
+        let check = |s: &Session| {
+            let fresh = crate::fourier::transform("fft", vec![s.vars["x"].clone()])
+                .unwrap()
+                .matrix()
+                .unwrap();
+            assert!(same(&fresh, &matrix(s, "y")));
+            assert!(same(&kept, &matrix(s, "kept")));
+        };
+        for k in [1, 2, n, 17, 1] {
+            s.run(&format!("x({k})={k}+2i; y=fft(x);")).unwrap();
+            check(&s);
+        }
+        let stable = matrix(&s, "y");
+        assert!(s.run("x(1)=900; y=fft(x); assert(false);").is_err());
+        assert!(same(&stable, &matrix(&s, "y")));
+        for code in [
+            "x(end)=7; y=fft(x);",
+            "clear y; x(1)=5; y=fft(x);",
+            "x=cos(t/9)-2i*sin(t/7); y=fft(x);",
+            "x([1 8 8])=[-1 2 3]; y=fft(x);",
+            "x(3)=6; y=fft(x);",
+        ] {
+            s.run(code).unwrap();
+            check(&s);
+        }
+    }
+}
+
+#[test]
 fn odd_fft_inputs_recycle_without_changing_published_or_aliased_values() {
     for n in [997, 1025] {
         let mut s = Session::default();

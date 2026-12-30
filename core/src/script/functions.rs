@@ -356,6 +356,9 @@ impl<'a> Parser<'a> {
                     _ => Err("Seule la forme exist(nom,'var') est disponible".into()),
                 };
             }
+            if matches!(name, "sos2tf" | "sos2zp" | "zp2tf") {
+                return value::sections(name, args, nout);
+            }
             if matches!(
                 name,
                 "ss" | "ssdata"
@@ -595,13 +598,17 @@ impl<'a> Parser<'a> {
             return Err("Limite de récursion atteinte".into());
         }
         let variadic = f.inputs.last() == Some(&"varargin");
+        let options = f
+            .contracts
+            .as_ref()
+            .and_then(|s| s.options.map(|key| (s, key)));
         let grouped = f.contracts.as_ref().filter(|s| !s.repeating.is_empty());
         let variable_outputs = f.outputs.last() == Some(&"varargout");
         let fixed_outputs = f.outputs.len() - usize::from(variable_outputs);
         if f.outputs[..fixed_outputs].contains(&"varargout") {
             return Err(format!("{name} : varargout doit être la dernière sortie"));
         }
-        if (!variadic && grouped.is_none() && args.len() > f.inputs.len())
+        if (!variadic && options.is_none() && grouped.is_none() && args.len() > f.inputs.len())
             || nout > 64
             || (!variable_outputs && nout > fixed_outputs)
         {
@@ -613,15 +620,18 @@ impl<'a> Parser<'a> {
         frame.insert("nargin".into(), V::scalar(args.len() as f64));
         frame.insert("nargout".into(), V::scalar(nout as f64));
         let arity = (args.len(), nout);
-        let fixed =
-            f.inputs.len() - usize::from(variadic) - grouped.map_or(0, |s| s.repeating.len());
+        let fixed = f.inputs.len()
+            - usize::from(variadic || options.is_some())
+            - grouped.map_or(0, |s| s.repeating.len());
         let mut args = args.into_iter();
         for (key, val) in f.inputs[..fixed].iter().zip(&mut args) {
             if *key != "~" {
                 frame.insert(key.to_string(), val);
             }
         }
-        if let Some(signature) = grouped {
+        if let Some((sig, key)) = options {
+            frame.insert(key.into(), sig.collect_options(args)?);
+        } else if let Some(signature) = grouped {
             signature.group(&mut frame, args)?;
         } else if variadic {
             let cols = args.len();
@@ -644,6 +654,7 @@ impl<'a> Parser<'a> {
         let status = (|| {
             if let Some(signature) = &f.contracts {
                 self.bind_arguments(&signature.inputs)?;
+                self.bind_options(signature)?;
             }
             if let Some(object) = instance {
                 let initialized = self.initialize_parent(&f, object)?;

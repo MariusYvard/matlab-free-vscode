@@ -1,8 +1,10 @@
 //! Shared declarations for class properties and function arguments.
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Validator {
+    Members(Vec<f64>),
+    Labels(Vec<String>),
     Finite,
     Real,
     Nonempty,
@@ -46,9 +48,19 @@ impl Validator {
             }
         })
     }
-    fn accepts(self, v: &V) -> bool {
+    fn accepts(&self, v: &V) -> bool {
         let (r, c) = v.shape();
         match self {
+            Self::Labels(labels) => {
+                let accepts = |v: &V| {
+                    v.text()
+                        .is_ok_and(|s| labels.iter().any(|label| label == s))
+                };
+                return match v {
+                    V::Cells(_, _, values) | V::Strings(_, _, values) => values.iter().all(accepts),
+                    _ => accepts(v),
+                };
+            }
             Self::Nonempty => return r * c != 0,
             Self::ScalarOrEmpty => return r * c <= 1,
             Self::Vector => return !matches!(v, V::Tensor(..)) && (r == 1 || c == 1),
@@ -60,6 +72,7 @@ impl Validator {
             _ => return false,
         };
         m.data.iter().all(|z| match self {
+            Self::Members(values) => z.im == 0. && values.contains(&z.re),
             Self::Range {
                 lower,
                 upper,
@@ -67,15 +80,15 @@ impl Validator {
                 open_right,
             } => {
                 z.im == 0.
-                    && (if open_left {
-                        z.re > lower
+                    && (if *open_left {
+                        z.re > *lower
                     } else {
-                        z.re >= lower
+                        z.re >= *lower
                     })
-                    && (if open_right {
-                        z.re < upper
+                    && (if *open_right {
+                        z.re < *upper
                     } else {
-                        z.re <= upper
+                        z.re <= *upper
                     })
             }
             Self::Finite => z.is_finite(),
@@ -116,14 +129,59 @@ impl<'a> Parser<'a> {
         Ok(if negative { -bound } else { bound })
     }
 
-    fn property_validator(&mut self, key: &str, name: &str) -> Result<Validator> {
+    fn property_validator(
+        &mut self,
+        owner: Option<&str>,
+        key: &str,
+        name: &str,
+    ) -> Result<Validator> {
         if !self.take("(") {
             return Validator::parse(name);
+        }
+        if let Some(prefix) = owner {
+            if self.ident()? != prefix {
+                return Err("Nom de structure incorrect".into());
+            }
+            self.expect(".")?;
         }
         if self.ident()? != key {
             return Err(format!("Premier argument du validateur attendu · {key}"));
         }
         self.expect(",")?;
+        if name == "mustBeMember" {
+            let close = if self.take("{") {
+                "}"
+            } else {
+                self.expect("[")?;
+                "]"
+            };
+            let mut labels = vec![];
+            let mut numbers = vec![];
+            loop {
+                if labels.len() + numbers.len() >= 1024 {
+                    return Err("Liste de validation trop grande".into());
+                }
+                if self.peek().starts_with(['\'', '"']) && numbers.is_empty() {
+                    labels.push(V::quoted(self.next()).text()?.to_owned());
+                } else if labels.is_empty() && close == "]" {
+                    numbers.push(self.validator_bound()?);
+                } else {
+                    return Err("Liste homogène de littéraux attendue".into());
+                }
+                if self.take(close) {
+                    break;
+                }
+                if !self.take(",") {
+                    self.take(";");
+                }
+            }
+            self.expect(")")?;
+            return Ok(if labels.is_empty() {
+                Validator::Members(numbers)
+            } else {
+                Validator::Labels(labels)
+            });
+        }
         let limit = self.validator_bound()?;
         let (lower, upper, open_left, open_right) = match name {
             "mustBeGreaterThan" => (limit, f64::INFINITY, true, false),
@@ -156,6 +214,9 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn contract(&mut self, key: &str) -> Result<Contract> {
+        self.field_contract(None, key)
+    }
+    pub(super) fn field_contract(&mut self, owner: Option<&str>, key: &str) -> Result<Contract> {
         let dimensions = if self.take("(") {
             let mut shape = [None; 2];
             for (i, d) in shape.iter_mut().enumerate() {
@@ -186,7 +247,7 @@ impl<'a> Parser<'a> {
         if self.take("{") {
             loop {
                 let name = self.ident()?;
-                validators.push((name.to_owned(), self.property_validator(key, name)?));
+                validators.push((name.to_owned(), self.property_validator(owner, key, name)?));
                 if self.take("}") {
                     break;
                 }

@@ -1,6 +1,7 @@
 //! One dynamic node per heat capacity. Each two-terminal path is kept
 //! separate, including parallel paths, so that a probe sees only its branch.
 use super::*;
+mod junctions;
 
 pub(super) const MAX_MASSES: usize = 8;
 const MAX_PATHS: usize = 24;
@@ -26,8 +27,9 @@ pub(super) struct Graph<'a> {
     paths: Vec<Path<'a>>,
     n: usize,
     pub junctions: Vec<usize>,
-    // T_j = T_air + W (T_mass - T_air), computed once for the graph.
-    weights: nalgebra::DMatrix<f64>,
+    // Constant contacts: T_j = T_air + W (T_mass - T_air). When even
+    // one contact is nonlinear, solve all coupled balances at each stage.
+    weights: Option<nalgebra::DMatrix<f64>>,
 }
 pub(super) struct HeatRates {
     pub power: f64,
@@ -111,19 +113,22 @@ impl<'a> Graph<'a> {
         let mut lhs = nalgebra::DMatrix::<f64>::zeros(m, m);
         let mut rhs = nalgebra::DMatrix::<f64>::zeros(m, n);
         let mut degree = vec![0; m];
+        let mut nonlinear = false;
         for e in &paths {
             for (i, j) in [(e.a, e.b), (e.b, e.a)] {
                 if i <= n {
                     continue;
                 }
                 let row = i - n - 1;
-                let g = e.cooling.conductance + e.cooling.convection;
-                if !e.cooling.linear() || !g.is_finite() || g <= 0. {
-                    return Err(
-                        "Jonction sans masse limitée aux conductances constantes positives".into(),
-                    );
-                }
                 degree[row] += 1;
+                if !e.cooling.linear() {
+                    nonlinear = true;
+                    continue;
+                }
+                let g = e.cooling.conductance + e.cooling.convection;
+                if !g.is_finite() || g <= 0. {
+                    return Err("Conductance de jonction positive et finie attendue".into());
+                }
                 lhs[(row, row)] += g;
                 if j < n {
                     rhs[(row, j)] += g;
@@ -160,8 +165,10 @@ impl<'a> Graph<'a> {
         if !paths.iter().any(|e| e.a == n || e.b == n) {
             return Err("Relier au moins une masse au milieu ambiant".into());
         }
-        let weights = if m == 0 {
-            rhs
+        let weights = if nonlinear {
+            None
+        } else if m == 0 {
+            Some(rhs)
         } else {
             let w = lhs
                 .clone()
@@ -178,7 +185,7 @@ impl<'a> Graph<'a> {
                     return Err("Mauvais conditionnement des jonctions thermiques".into());
                 }
             }
-            w
+            Some(w)
         };
         Ok(Self {
             paths,
@@ -202,13 +209,17 @@ impl<'a> Graph<'a> {
             flux: [0.; MAX_PATHS],
             junctions: [0.; MAX_JUNCTIONS],
         };
-        for (i, weights) in self.weights.row_iter().enumerate() {
-            rates.junctions[i] = ambient
-                + weights
-                    .iter()
-                    .zip(y)
-                    .map(|(w, t)| w * (t - ambient))
-                    .sum::<f64>();
+        if let Some(weights) = &self.weights {
+            for (i, row) in weights.row_iter().enumerate() {
+                rates.junctions[i] = ambient
+                    + row
+                        .iter()
+                        .zip(y)
+                        .map(|(w, t)| w * (t - ambient))
+                        .sum::<f64>();
+            }
+        } else {
+            self.equilibrate(y, ambient, &mut rates.junctions)?;
         }
         let temp = |k: usize| {
             if k < self.n {
@@ -251,6 +262,7 @@ impl<'a> Graph<'a> {
         Ok(rates)
     }
     pub fn linear(&self, masses: &[Mass]) -> Option<crate::stiff::Linear> {
+        let weights = self.weights.as_ref()?;
         let mut matrix = nalgebra::DMatrix::<f64>::zeros(self.n, self.n);
         for path in &self.paths {
             if !path.cooling.linear() {
@@ -267,7 +279,7 @@ impl<'a> Graph<'a> {
                     matrix[(i, j)] += rate;
                 } else if j > self.n {
                     for k in 0..self.n {
-                        matrix[(i, k)] += rate * self.weights[(j - self.n - 1, k)];
+                        matrix[(i, k)] += rate * weights[(j - self.n - 1, k)];
                     }
                 }
             }

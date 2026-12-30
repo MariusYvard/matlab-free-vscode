@@ -1,5 +1,5 @@
 import {damageBounds,normalize,surfaceKey,updateSurface} from './SurfaceFrame'
-import {bindMatrix,extreme,gridLinks,surfaceSection} from './ScientificInspection'
+import {bindMatrix,extreme,gridLinks,sameXY,surfaceSection} from './ScientificInspection'
 import {differencePanel} from './SurfaceDifference'
 import {attachExport,measurements} from './Measurements'
 import {bindAxes,type AxesData} from './Axes'
@@ -26,7 +26,7 @@ import { setupScope } from './Scope'
 import { signalExplorer } from './SignalPath'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
-import { packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
+import { HorizontalPlane, packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
@@ -101,6 +101,20 @@ const observe=(observer:ResizeObserver|MutationObserver,target:Element,options?:
 const figures=document.querySelector<HTMLElement>('.figures')
 const cameras=new Map<HTMLElement,(camera:Camera)=>void>()
 const probes=gridLinks(figures?.querySelector<HTMLButtonElement>('[data-action=inspect]')??null)
+// At most one shared plane per gallery, scoped to a linked session. Match
+// against one anchor in linear time, never compare all pairs of surfaces.
+const planes=new Map<Chart,HorizontalPlane>()
+function linkGrid(){
+    planes.clear()
+    const anchor=probes.peers.keys().next().value
+    if(!anchor||anchor.x.length<256||anchor.x.length>262144)return
+    for(const peer of probes.peers.keys()){
+        if(peer===anchor||!sameXY(anchor,peer))continue
+        let plane=planes.get(anchor)
+        if(!plane)planes.set(anchor,plane=new HorizontalPlane(anchor.x.length))
+        planes.set(peer,plane)
+    }
+}
 let linked=false
 let lastCamera=home()
 if(figures){
@@ -170,7 +184,10 @@ if(figures){
     if(link)link.onclick=()=>{
         linked=!linked
         link.setAttribute('aria-pressed',String(linked))
-        if(linked) cameras.forEach(apply=>apply(lastCamera))
+        if(linked){
+            linkGrid()
+            cameras.forEach(apply=>apply(lastCamera))
+        }else planes.clear()
     }
     let previous:HTMLButtonElement|undefined,scroll=0
     const restore=()=>{
@@ -339,6 +356,18 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
             for(let i=0;i<n;i++)points[i]=project(xs[i],ys[i],zs[i])
             return
         }
+        const plane=planes.get(model)
+        if(plane){
+            const xy=plane.rotate(xs,ys,yaw,co,si)
+            for(let i=0;i<n;i++){
+                const d=xy[2*i+1],z=zs[i],p=points[i]
+                p.x=cx+xy[2*i]*unit
+                p.y=cy-(sp*d+cp*z*zScale)*unit
+                p.depth=cp*d-sp*z*zScale
+                p.z=z
+            }
+            return
+        }
         // Keep the vertex loop monomorphic during gestures. Preserve the
         // order of floating-point operations used by project() and probes.
         for(let i=0;i<n;i++){
@@ -421,17 +450,18 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
                 const k=item.k
                 item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
             }
-            geometry.order=orderCells(faces,geometry.order)
+            geometry.order=orderCells(faces,geometry.order,true)
             geometry.orientation=[yaw,pitch]
         }
+        const sorted=geometry.order?.sorted??faces
         if(codes){
             visible.length=0
-            for(const item of faces){
+            for(const item of sorted){
                 const k=item.k
                 if(!(codes[k]&codes[k+1]&codes[k+r+1]&codes[k+r]))visible.push(item)
             }
         }
-        const ordered=codes?visible:faces
+        const ordered=codes?visible:sorted
         c.lineWidth=mesh?1.05:.65
         if(mesh)c.fillStyle=paper
         else c.strokeStyle='rgba(12,40,78,.32)'
@@ -659,7 +689,10 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                 camera=reset;lastCamera={...reset}
                 const {changed,heights,smallEdit}=updateSurface(model,next,normalized,range,host)
                 if(!changed&&!moved)return
-                if(changed)geometry.orientation=undefined
+                if(changed){
+                    geometry.orientation=undefined
+                    planes.clear()
+                }
                 if(heights)geometry.recolor=true
                 if(smallEdit&&!moved&&!geometry.gpu&&drawnRatio===1&&window.devicePixelRatio===1&&
                     drawnWidth===canvas.clientWidth&&drawnHeight===canvas.clientHeight)geometry.edits=smallEdit

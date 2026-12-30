@@ -33,6 +33,8 @@ fn rejects_invalid_models_before_stepping() {
     assert!(simulate(&m, 1., 0.01, 0.).unwrap_err().contains("Gain"));
     m["blocks"][2]["params"]["Gain"] = json!("2");
     m["blocks"][3]["type"] = json!("Gain");
+    // Make the feedback singular: 1 + 2*(-0.5) = 0.
+    m["blocks"][3]["params"]["Gain"] = json!("-0.5");
     assert!(simulate(&m, 1., 0.01, 0.)
         .unwrap_err()
         .contains("algébrique"));

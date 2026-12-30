@@ -251,8 +251,19 @@ impl<'a> Parser<'a> {
         if self.take(")") {
             return Ok(args);
         }
+        let mut named = false;
         loop {
-            if let Some(value) = self.expression(0, false, false, Some((64, &mut args)))? {
+            if valid_name(self.peek()) && self.t[self.at + 1].s == "=" {
+                if args.len() > 62 {
+                    return Err("64 arguments maximum".into());
+                }
+                named = true;
+                args.push(V::Text(self.next().to_string()));
+                self.expect("=")?;
+                args.push(self.expr(0, false)?);
+            } else if named {
+                return Err("Option nom=valeur attendue après la première option nommée".into());
+            } else if let Some(value) = self.expression(0, false, false, Some((64, &mut args)))? {
                 if args.len() == 64 {
                     return Err("64 arguments maximum".into());
                 }

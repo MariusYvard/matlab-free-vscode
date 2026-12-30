@@ -19,7 +19,19 @@ fn width(b: &Value, key: &str) -> Result<usize> {
 }
 pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     let blocks = system["blocks"].as_array().ok_or("Blocs absents")?;
+    // Resolve named channels first. A selected leaf can itself carry lanes.
+    let mixed = blocks.iter().any(super::vectors::candidate)
+        && !blocks.iter().any(super::filter::is_filter)
+        && blocks.iter().any(|b| {
+            matches!(
+                b["type"].as_str(),
+                Some("BusCreator" | "BusSelector" | "From" | "Goto" | "GotoTagVisibility")
+            )
+        });
     let virtual_kind = |b: &Value| {
+        if mixed && matches!(b["type"].as_str(), Some("Mux" | "Concatenate" | "Demux")) {
+            return false;
+        }
         matches!(
             b["type"].as_str(),
             Some(
@@ -158,6 +170,9 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     }
     let mut groups = BTreeMap::new();
     for (&id, b) in &ids {
+        if mixed && b["type"] != "BusCreator" {
+            continue;
+        }
         if !matches!(
             b["type"].as_str(),
             Some("BusCreator" | "Mux" | "Concatenate")
@@ -249,7 +264,9 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     let groups = leaves;
     let mut redirect = BTreeMap::new();
     for (&id, b) in &ids {
-        if !matches!(b["type"].as_str(), Some("BusSelector" | "Demux")) {
+        if (mixed && b["type"] == "Demux")
+            || !matches!(b["type"].as_str(), Some("BusSelector" | "Demux"))
+        {
             continue;
         }
         let &((src, port), _) = inputs.get(&(id, 0)).ok_or("Signal groupé absent")?;
@@ -356,7 +373,8 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             flat.push(json!({"from":format!("{}#out:{}",port.0,port.1+1),"to":format!("{dst}#in:{}",start+i+1)}));
         }
     }
-    Ok(Some(
-        json!({"blocks":scalar,"links":flat,"bindings":system["bindings"],"solver":system["solver"]}),
-    ))
+    let mut result = system.clone();
+    result["blocks"] = Value::Array(scalar);
+    result["links"] = Value::Array(flat);
+    Ok(Some(result))
 }

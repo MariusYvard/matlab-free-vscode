@@ -114,11 +114,13 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     // reveal. Drain at 8 ms twice, then at 24 ms while output stays busy.
     private buffered=''
     private timer?:ReturnType<typeof setTimeout>
+    private due=Infinity
+    private firstDrain=false
     private lastWrite=-Infinity
     private lastReveal=-Infinity
     private reveal(){
         const now=performance.now()
-        if(now-this.lastReveal>=250){
+        if(now-this.lastReveal>=250 && (!this.timer || now-this.lastWrite>24)){
             this.output.show(true)
             this.lastReveal=now
         }
@@ -129,6 +131,20 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         if(this.buffered)this.output.append(this.buffered)
         this.buffered=''
     }
+    private scheduleDrain(delay:number){
+        this.due=performance.now()+delay
+        this.timer=setTimeout(this.drain,delay)
+    }
+    private readonly drain=()=>{
+        const text=this.buffered
+        this.buffered=''
+        if(!text){this.timer=undefined;return}
+        const start=latency.hasSubscribers?performance.now():undefined
+        this.output.append(text)
+        if(start!==undefined)latency.publish({drain:start,appended:performance.now(),length:text.length})
+        this.scheduleDrain(this.firstDrain?8:24)
+        this.firstDrain=false
+    }
     private write(text:string){
         if(this.disposed)return
         const now=performance.now()
@@ -138,22 +154,22 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         if(this.buffered.length+text.length>65536 ||
             (this.timer && !this.buffered && now-this.lastWrite>8))this.flush()
         this.lastWrite=now
-        if(this.timer){this.buffered+=text;return}
+        if(this.timer){
+            this.buffered+=text
+            // A sequence of resolved commands can monopolize the microtask
+            // queue past a timer deadline. Drain once in order, instead of
+            // waiting for an additional event-loop turn after the burst.
+            if(now>=this.due){
+                clearTimeout(this.timer)
+                this.drain()
+            }
+            return
+        }
         this.output.append(text)
         // A short batch should not pay the steady-state throttle. Retain
         // batching for sustained logs and only schedule while data arrives.
-        let first=true
-        const drain=()=>{
-            const text=this.buffered
-            this.buffered=''
-            if(!text){this.timer=undefined;return}
-            const start=latency.hasSubscribers?performance.now():undefined
-            this.output.append(text)
-            if(start!==undefined)latency.publish({drain:start,appended:performance.now(),length:text.length})
-            this.timer=setTimeout(drain,first?8:24)
-            first=false
-        }
-        this.timer=setTimeout(drain,8)
+        this.firstDrain=true
+        this.scheduleDrain(8)
     }
     private line(text:string){
         if(this.disposed)return

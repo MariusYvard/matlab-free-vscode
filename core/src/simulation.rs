@@ -44,6 +44,7 @@ mod frames;
 pub(crate) use frames::FrameCache;
 mod rk4;
 pub(crate) use rk4::advance;
+mod affine;
 mod events;
 mod filter;
 mod lookup;
@@ -124,6 +125,7 @@ enum Op {
     Saturate(f64, f64),
     DeadZone(f64, f64),
     Sum(Vec<f64>),
+    Affine(f64, Vec<f64>),
     Dynamic {
         sys: State,
         start: usize,
@@ -151,6 +153,7 @@ impl Block {
             | Op::Pwm(_)
             | Op::Converter(..)
             | Op::Gain(_)
+            | Op::Affine(..)
             | Op::Sum(_)
             | Op::Saturate(..)
             | Op::DeadZone(..)
@@ -806,10 +809,10 @@ impl Network {
             }
         }
         if order.len() != blocks.len() {
-            return Err(
-                "Boucle algébrique sans état. Ajoutez une dynamique ou corrigez les connexions."
-                    .into(),
-            );
+            if conditional.is_some() {
+                return Err("Boucle algébrique dans un modèle conditionnel".into());
+            }
+            order = affine::resolve(&mut blocks, &successors)?;
         }
         // Inherit rates from a directly connected sampled producer. For a
         // scalar expression with no explicit clock, use the base tick.
@@ -1024,6 +1027,10 @@ impl Network {
                 Op::Motor(motor) => motor.output(x),
                 Op::Converter(bus, min) => bus * v[inputs[0]].clamp(*min, 1.),
                 Op::Gain(g) => v[inputs[0]] * g,
+                Op::Affine(c, weights) => weights
+                    .iter()
+                    .zip(inputs)
+                    .fold(*c, |v0, (w, &j)| v0 + w * v[j]),
                 Op::Sum(weights) => weights.iter().zip(inputs).map(|(s, &j)| s * v[j]).sum(),
                 Op::Dynamic {
                     sys,

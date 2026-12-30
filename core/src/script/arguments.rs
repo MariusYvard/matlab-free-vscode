@@ -12,6 +12,8 @@ pub(super) struct Parameter<'a> {
 #[derive(Default)]
 pub(super) struct Signature<'a> {
     pub(super) inputs: Vec<Parameter<'a>>,
+    pub(super) options: Option<&'a str>,
+    named: Vec<Parameter<'a>>,
     pub(super) repeating: Vec<Parameter<'a>>,
     pub(super) outputs: Vec<Parameter<'a>>,
 }
@@ -67,6 +69,9 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(")")?;
             }
+            if repeating && sig.options.is_some() {
+                return Err("Options avec répétition non prises en charge".into());
+            }
             let index = if output { 2 } else { usize::from(repeating) };
             if seen[index..].contains(&true) {
                 return Err("Bloc arguments répété ou dans le désordre".into());
@@ -94,14 +99,34 @@ impl<'a> Parser<'a> {
                         "Déclaration incompatible avec la signature · {key}"
                     ));
                 }
-                let contract = self.contract(key)?;
+                let named = self.take(".");
+                if named && (output || repeating || params.len() + 1 != keys.len() || optional) {
+                    return Err("Options attendues après les entrées obligatoires".into());
+                }
+                let key = if named {
+                    sig.options = Some(key);
+                    let field = self.ident()?;
+                    if sig.named.len() >= 256
+                        || keys.contains(&field)
+                        || sig.named.iter().any(|p| p.key.eq_ignore_ascii_case(field))
+                    {
+                        return Err(format!("Champ d’option dupliqué ou invalide · {field}"));
+                    }
+                    field
+                } else {
+                    if !output && sig.options.is_some() {
+                        return Err("Option attendue".into());
+                    }
+                    key
+                };
+                let contract = self.field_contract(if named { sig.options } else { None }, key)?;
                 let default = if self.take("=") {
                     if output || repeating {
                         return Err(
                             "Valeur par défaut interdite en sortie ou pour un groupe répété".into(),
                         );
                     }
-                    optional = true;
+                    optional = !named;
                     Some(self.default_span()?)
                 } else if optional {
                     return Err(format!(
@@ -110,22 +135,58 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                params.push(Parameter {
+                let dest = if named { &mut sig.named } else { &mut *params };
+                dest.push(Parameter {
                     key,
                     contract,
                     default,
                 });
             }
-            if params.is_empty() || !matches!(self.peek(), ";" | "," | "\n") {
+            if (params.is_empty() && (output || sig.named.is_empty()))
+                || !matches!(self.peek(), ";" | "," | "\n")
+            {
                 return Err("Bloc arguments vide ou séparateur manquant".into());
             }
         }
-        if ((seen[0] || seen[1]) && sig.inputs.len() + sig.repeating.len() != inputs.len())
+        if ((seen[0] || seen[1])
+            && sig.inputs.len() + sig.repeating.len() + usize::from(sig.options.is_some())
+                != inputs.len())
             || (seen[2] && sig.outputs.len() != outputs.len())
         {
             return Err("Bloc arguments incomplet".into());
         }
         Ok(seen.contains(&true).then(|| Arc::new(sig)))
+    }
+
+    pub(super) fn bind_options(&mut self, sig: &Signature<'a>) -> Result<()> {
+        let Some(key) = sig.options else {
+            return Ok(());
+        };
+        let Some(V::Record(mut fields)) = self.vars.remove(key) else {
+            return Err("Structure d’options absente".into());
+        };
+        for param in &sig.named {
+            let value = if let Some(v) = fields.remove(param.key) {
+                v
+            } else if let Some((start, stop)) = param.default {
+                let resume = self.at;
+                self.at = start;
+                let v = self.expr(0, false)?;
+                if self.at != stop {
+                    return Err(format!("Défaut d’option incorrect · {}", param.key));
+                }
+                self.at = resume;
+                v
+            } else {
+                continue;
+            };
+            fields.insert(
+                param.key.into(),
+                param.contract.coerce(value, param.key, true)?,
+            );
+        }
+        self.vars.insert(key.into(), V::Record(fields));
+        check(self.vars)
     }
 
     pub(super) fn bind_arguments(&mut self, params: &[Parameter<'a>]) -> Result<()> {
@@ -154,6 +215,35 @@ impl<'a> Parser<'a> {
 }
 
 impl Signature<'_> {
+    pub(super) fn collect_options(&self, mut args: std::vec::IntoIter<V>) -> Result<V> {
+        let mut fields = Workspace::new();
+        while let Some(name) = args.next() {
+            let name = name.text()?;
+            if name.is_empty() {
+                return Err("Nom d’option vide".into());
+            }
+            let mut candidates = self.named.iter().filter(|p| {
+                p.key
+                    .get(..name.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(name))
+            });
+            let p =
+                if let Some(exact) = self.named.iter().find(|p| p.key.eq_ignore_ascii_case(name)) {
+                    exact
+                } else {
+                    let Some(p) = candidates.next() else {
+                        return Err(format!("Option inconnue · {name}"));
+                    };
+                    if candidates.next().is_some() {
+                        return Err(format!("Option ambiguë · {name}"));
+                    }
+                    p
+                };
+            fields.insert(p.key.into(), args.next().ok_or("Valeur d’option absente")?);
+        }
+        Ok(V::Record(fields))
+    }
+
     pub(super) fn group(&self, frame: &mut Workspace, args: std::vec::IntoIter<V>) -> Result<()> {
         let n = self.repeating.len();
         if !args.len().is_multiple_of(n) {

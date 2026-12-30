@@ -6,10 +6,14 @@ use crate::{
     Result,
 };
 mod cosine;
+#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
+mod incremental;
 mod kernel;
 mod lanes;
-#[cfg(any(test, target_arch = "aarch64"))]
+#[cfg(any(test, target_arch = "aarch64", target_arch = "wasm32"))]
 mod stages;
+#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
+pub(crate) use incremental::Stages;
 use kernel::{packed, Plan};
 #[cfg(target_arch = "aarch64")]
 pub(crate) use stages::Stages;

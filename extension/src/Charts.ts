@@ -472,7 +472,11 @@ export function diagrams(systems:System[],editing=false) {
     <div id="interval-panel" hidden>
     <div class="interval-scroll" tabindex="0" role="region" aria-label="Mesures pondérées par la durée">
     <table><caption></caption><thead><tr><th>Signal</th><th>Moyenne</th><th>RMS</th><th>Intégrale (y · s)</th><th>Pente (y/s)</th></tr></thead><tbody></tbody></table></div>
-    <div><small>Interpolation linéaire · Temps en secondes · M pour délimiter avec A et B</small>
+    <div class="interval-options">
+    <label>Mesure <select id="interval-mode"><option value="summary">Moyenne et RMS</option><option value="edges">Franchissements</option></select></label>
+    <label hidden>Seuil <input id="interval-threshold" type="number" step="any" value="0" required aria-describedby="interval-rule"></label>
+    <span id="interval-rule" hidden>Un front marque l’entrée ou la sortie de la zone strictement au-dessus du seuil.</span>
+    <small>Interpolation linéaire · Temps en secondes · M pour délimiter avec A et B</small>
     <button title="Exporter les échantillons de l’intervalle en secondes">CSV de l’intervalle</button></div></div>
     <div class="readings" role="status" aria-live="polite" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
     <span id="scope-repeat" role="status" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>

@@ -16,14 +16,7 @@ fn samples(v: &V) -> Result<&[Z]> {
     Ok(&vector(v)?.data)
 }
 fn sos(args: &[V]) -> Result<V> {
-    let s = dense(&args[0])?;
-    if s.cols != 6 || (0..s.rows).any(|i| s.get(i, 3) != Z::from(1.)) {
-        return Err("Sections [b0 b1 b2 1 a1 a2] attendues".into());
-    }
-    let mut x = match &args[1] {
-        V::Num(m) | V::Tensor(_, m) if !m.logical => m.clone(),
-        _ => return Err("Signal dense attendu".into()),
-    };
+    let s = super::sections::checked(&args[0])?;
     let d = args[1].dims();
     let axis = args
         .get(2)
@@ -31,24 +24,60 @@ fn sos(args: &[V]) -> Result<V> {
         .transpose()?
         .unwrap_or_else(|| d.iter().position(|&n| n > 1).unwrap_or(0));
     let n = *d.get(axis).ok_or("Dimension absente")?;
+    let mut x = match &args[1] {
+        V::Num(m) | V::Tensor(_, m) if !m.logical => m.clone(),
+        V::Empty | V::EmptyRow => return Ok(args[1].clone()),
+        _ => return Err("Signal dense attendu".into()),
+    };
     let stride = d[..axis].iter().product::<usize>();
     budget(x.data.len(), s.rows)?;
-    let v = x.data.as_mut_slice();
+    // Keep the state in the requested precision across every sample, not
+    // just at the final conversion to the matrix's widened storage.
+    if s.single || x.single {
+        use rustfft::num_complex::Complex32;
+        cascade(
+            s,
+            x.data.as_mut_slice(),
+            n,
+            stride,
+            |z| Complex32::new(z.re as f32, z.im as f32),
+            |z| Z::new(z.re.into(), z.im.into()),
+        );
+    } else {
+        cascade(s, x.data.as_mut_slice(), n, stride, |z| z, |z| z);
+    }
+    V::shaped(d, x)
+}
+
+fn cascade<T>(
+    s: &M,
+    v: &mut [Z],
+    n: usize,
+    stride: usize,
+    read: impl Fn(Z) -> T,
+    write: impl Fn(T) -> Z,
+) where
+    T: Copy
+        + Default
+        + std::ops::Add<Output = T>
+        + std::ops::Sub<Output = T>
+        + std::ops::Mul<Output = T>,
+{
     for row in 0..s.rows {
-        let [b0, b1, b2, _, a1, a2] = std::array::from_fn(|j| s.get(row, j));
+        let [b0, b1, b2, _, a1, a2] = std::array::from_fn(|j| read(s.get(row, j)));
         for page in v.chunks_exact_mut(n * stride) {
             for j in 0..stride {
-                let (mut d1, mut d2) = (Z::default(), Z::default());
+                let (mut d1, mut d2) = (T::default(), T::default());
                 for z in page[j..].iter_mut().step_by(stride) {
-                    let y = b0 * *z + d1;
-                    d1 = b1 * *z - a1 * y + d2;
-                    d2 = b2 * *z - a2 * y;
-                    *z = y
+                    let x = read(*z);
+                    let y = b0 * x + d1;
+                    d1 = b1 * x - a1 * y + d2;
+                    d2 = b2 * x - a2 * y;
+                    *z = write(y)
                 }
             }
         }
     }
-    V::shaped(d, x)
 }
 fn response(name: &str, a: &[Z], b: &[Z], args: &[V]) -> Result<V> {
     let mut whole = false;

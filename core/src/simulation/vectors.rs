@@ -294,6 +294,7 @@ impl Plan {
                     | "Sqrt"
                     | "Rounding"
                     | "Quantizer"
+                    | "RateTransition"
                     | "ZeroOrderHold"
                     | "DiscreteDerivative"
                     | "CompareToConstant"
@@ -361,6 +362,20 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     let mut nodes = vec![None::<Vec<Lanes>>; blocks.len()];
     let mut plan = Plan::default();
     let mut order = vec![];
+    // An explicit vector initial state fixes the output width before
+    // the feedback path has been lowered. Wire its input in a second pass.
+    let mut delayed = vec![];
+    for (i, b) in blocks.iter().enumerate() {
+        if kind(b) == "UnitDelay"
+            && candidate(b)
+            && vector(b["params"]["InitialCondition"].as_str().unwrap())?.len() > 1
+        {
+            let start = plan.blocks.len();
+            nodes[i] = Some(plan.lower(b, vec![], &system["bindings"])?);
+            order.extend((start..plan.blocks.len()).map(|_| i));
+            delayed.push(i);
+        }
+    }
     for _ in 0..blocks.len() {
         let mut progress = false;
         for (i, b) in blocks.iter().enumerate() {
@@ -393,6 +408,25 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     if nodes.iter().any(Option::is_none) {
         return Err("Rétroaction vectorielle de largeur non résolue".into());
     }
+    for i in delayed {
+        let &(src, port) = incoming[i].get(&0).ok_or("Entrée de retard absente")?;
+        let source = nodes[src]
+            .as_ref()
+            .unwrap()
+            .get(port)
+            .ok_or("Port source de retard absent")?;
+        let target = &nodes[i].as_ref().unwrap()[0];
+        if incoming[i].len() != 1
+            || source.len() != target.len()
+            || plan.links.len() + target.len() > 1024
+        {
+            return Err("Rétroaction vectorielle incompatible".into());
+        }
+        for (from, to) in source.iter().zip(target) {
+            plan.links
+                .push(json!({"from":format!("{from}#out:1"),"to":format!("{to}#in:1")}));
+        }
+    }
     let mut rows: Vec<_> = order.into_iter().zip(plan.blocks).collect();
     rows.sort_by_key(|r| r.0);
     let mut flat = system.clone();
@@ -404,6 +438,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
 pub(super) fn candidate(b: &Value) -> bool {
     let fields: &[&str] = match kind(b) {
         "DotProduct" | "Width" | "Mux" | "Concatenate" | "Demux" => return true,
+        "UnitDelay" => &["InitialCondition"],
         "Step" => &["After", "Before"],
         "Constant" => &["Value"],
         "Gain" => &["Gain"],

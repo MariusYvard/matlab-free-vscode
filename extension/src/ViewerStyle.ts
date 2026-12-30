@@ -437,6 +437,13 @@ div.units input{width:5.5em;color:var(--ink);background:var(--paper);border:1px 
 #sheet [data-trace=on] .body{border-color:var(--accent)}
 .interval-scroll{overflow:auto}
 #interval-panel{border-block:1px solid var(--line);background:var(--paper)}
+.interval-options{font-size:12px}
+.interval-options small{white-space:normal}
+.interval-options :is(input,select){background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:4px 6px;border-radius:4px}
+.interval-options input{width:min(24ch,50vw);font-variant-numeric:tabular-nums}
+.interval-options :is(input,select):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.interval-options input:invalid{border-color:var(--red,#cf4b39)}
+#interval-rule{color:var(--muted)}
 #interval-panel table{width:100%;border-collapse:collapse;font-size:12px;text-align:right}
 #interval-panel :is(th,td,caption){padding:6px 12px;white-space:nowrap;border-bottom:1px solid var(--line)}
 #interval-panel :is(th,td):first-child,#interval-panel caption{text-align:left}

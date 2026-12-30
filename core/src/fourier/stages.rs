@@ -2,8 +2,11 @@
 //! A branch is the FFT of x[4j+r], followed by multiplication by W^(rk).
 //! Recompute a changed branch from its samples, never by adding a spectral
 //! delta. This preserves the rounding of the full transform on every edit.
-use super::{vector, vector_using, with_plan, Matrix, Z};
+#[cfg(any(test, target_arch = "aarch64"))]
+use super::{vector, vector_using, Matrix};
+use super::{with_plan, Z};
 
+#[cfg(any(test, target_arch = "aarch64"))]
 #[derive(Default)]
 pub(crate) struct Stages {
     // At most one length per session. A box keeps idle sessions compact.
@@ -12,6 +15,7 @@ pub(crate) struct Stages {
     disabled: bool,
 }
 
+#[cfg(any(test, target_arch = "aarch64"))]
 impl Stages {
     // Called on every replacement of the session's cached FFT. The caller
     // certifies positions relative to that cache entry, not an array name.
@@ -63,13 +67,13 @@ impl Stages {
 
 // Seven quarters of n complex values, at most 224 KiB. No input, alias,
 // binding or user-visible output is retained by this session-local cache.
-struct Radix4 {
+pub(super) struct Radix4 {
     branches: [Box<[Z]>; 4],
     phases: [Box<[Z]>; 3],
 }
 
 impl Radix4 {
-    fn new(n: usize) -> Self {
+    pub(super) fn new(n: usize) -> Self {
         let q = n / 4;
         let phase = -std::f64::consts::TAU / n as f64;
         let phases = std::array::from_fn(|r| {
@@ -90,7 +94,7 @@ impl Radix4 {
         self.branches[0].len() * 4
     }
 
-    fn update(&mut self, src: &[Z], dst: &mut [Z], mask: u8) -> bool {
+    pub(super) fn update(&mut self, src: &[Z], dst: &mut [Z], mask: u8) -> bool {
         let q = self.len() / 4;
         // The output is still private. Use its first quarter for gathering.
         let lane = &mut dst[..q];
@@ -114,11 +118,17 @@ impl Radix4 {
                 plan.read_into(lane, spectrum);
                 if r > 0 {
                     for (z, w) in spectrum.iter_mut().zip(&self.phases[r - 1]) {
-                        // Match NEON's two products followed by two FMAs.
-                        *z = Z::new(
+                        // WebAssembly SIMD uses distinct multiplies and adds.
+                        // NEON uses two products followed by two FMAs.
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let product = Z::new(
                             (-z.im).mul_add(w.im, z.re * w.re),
                             z.re.mul_add(w.im, z.im * w.re),
                         );
+                        #[cfg(target_arch = "wasm32")]
+                        let product =
+                            Z::new(z.re * w.re + (-z.im) * w.im, z.im * w.re + z.re * w.im);
+                        *z = product;
                     }
                 }
             }
@@ -142,6 +152,7 @@ impl Radix4 {
             })
     }
 
+    #[cfg(any(test, target_arch = "aarch64"))]
     fn matches(&self, reference: &[Z]) -> bool {
         let q = self.len() / 4;
         self.bins().enumerate().all(|(k, bins)| {
@@ -152,7 +163,7 @@ impl Radix4 {
         })
     }
 
-    fn emit(&self, dst: &mut [Z]) {
+    pub(super) fn emit(&self, dst: &mut [Z]) {
         let q = self.len() / 4;
         let (first, last) = dst.split_at_mut(2 * q);
         let (a, b) = first.split_at_mut(q);
