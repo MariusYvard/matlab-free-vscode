@@ -49,6 +49,9 @@ jobs:
             local version=$1 run=$2 revision=$3 digest=$4 portable=$5
             local file="matlab-free-vscode-linux-$ARCH-$version.vsix"
             gh run download "$run" -n "matlab-free-vscode-$revision" -D "artifacts-$version"
+            if [[ "$ARCH" == arm64 ]]; then
+              gh run download "$run" -n "matlab-free-vscode-linux-arm64-$revision" -D "artifacts-$version/native"
+            fi
             local archive
             archive=$(find "artifacts-$version" -type f -name "$file")
             echo "$digest  $archive" | sha256sum --check
