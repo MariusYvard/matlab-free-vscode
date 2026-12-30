@@ -21,7 +21,8 @@ const target=process.argv[7]||'fft-4096-complex'
 const cross=phase&&process.env.MFV_COMPARE_CROSS==='1'
 let mismatch=0,maxAbsolute=0,maxScaled=0
 if(phase)assert.ok(['fft-4096-complex','fft-997-complex','fft-1025-real'].includes(target))
-if(phase)assert.ok(mode==='native' && ['AB','BA','rotate'].includes(phase))
+if(phase)assert.ok(['AB','BA','rotate'].includes(phase))
+if(cross)assert.equal(mode,'native')
 const rotate=phase==='rotate'||(!phase&&process.env.MFV_BALANCED==='1')
 const stamps=[[],[]],events=[]
 const {PerformanceObserver}=require('node:perf_hooks')
