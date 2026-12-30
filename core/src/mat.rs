@@ -367,13 +367,28 @@ fn decode(
         }
         _ => {
             if n == 0 {
-                return if rows == 0 && cols == 0 {
-                    Ok(Data::Empty)
-                } else if rows == 1 && cols == 0 && class == 6 && !complex {
-                    Ok(Data::EmptyRow)
-                } else {
-                    Err("Matrice vide non carrée".into())
-                };
+                if shape.len() == 2
+                    && !(complex && bits & 0x200 != 0)
+                    && matches!(class, 6 | 7 | 9)
+                    && (class != 9 || bits & 0x200 != 0)
+                {
+                    return Data::vacant(
+                        rows,
+                        cols,
+                        if complex && class == 7 {
+                            "complex single"
+                        } else if complex {
+                            "complex double"
+                        } else if bits & 0x200 != 0 {
+                            "logical"
+                        } else if class == 7 {
+                            "single"
+                        } else {
+                            "double"
+                        },
+                    );
+                }
+                return Err("Classe ou dimensions de la matrice vide non prises en charge".into());
             }
             let (kind, raw) = d.element()?;
             let re = raw.numbers(kind, n)?;
@@ -778,6 +793,10 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                     0
                 }
         }
+        Data::Vacant(..) if v.kind() == "complex single" => 7 | 0x800,
+        Data::Vacant(..) if v.kind() == "complex double" => 6 | 0x800,
+        Data::Vacant(..) if v.kind() == "single" => 7,
+        Data::Vacant(..) if v.kind() == "logical" => 9 | 0x200,
         Data::Cells(..) => 1,
         Data::Records(..) | Data::Record(_) => 2,
         Data::Text(_) => 4,
@@ -923,6 +942,17 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 "Export MAT des fonctions non pris en charge. Retirez la variable avec clear nom."
                     .into(),
             )
+        }
+        Data::Vacant(..) => {
+            let plane = match class & 255 {
+                7 => 7,
+                9 => 2,
+                _ => 9,
+            };
+            emit(&mut body, plane, &[]);
+            if class & 0x800 != 0 {
+                emit(&mut body, plane, &[]);
+            }
         }
         Data::Empty | Data::EmptyRow => emit(&mut body, 9, &[]),
     }

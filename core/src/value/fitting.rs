@@ -110,41 +110,43 @@ fn roots(x: &M) -> Result<V> {
     Ok(V::Num(M::new(n, 1, |k, _| z[k])?))
 }
 fn area(args: &[V]) -> Result<V> {
-    let a = dense(&args[0])?;
-    let b = dense(&args[1])?;
-    if a.complex() || b.complex() || a.rows != b.rows || a.cols != b.cols {
-        return Err("Matrices de coordonnées réelles de même forme attendues".into());
-    }
-    let rows = match args.get(2).map(|v| v.clone().number()).transpose()? {
-        Some(1.) => true,
-        Some(2.) => false,
-        None => a.rows != 1,
-        _ => return Err("Axe 1 ou 2 attendu".into()),
-    };
-    let (n, c) = if rows {
-        (a.rows, a.cols)
-    } else {
-        (a.cols, a.rows)
-    };
-    let sum = |k: usize| {
-        let pt = |i: usize| {
-            let j = if rows { k * n + i } else { i * c + k };
-            (a.data[j].re, b.data[j].re)
-        };
-        let (x, y) = pt(0);
-        let mut total = 0.;
-        for i in 2..n {
-            let (p, q) = pt(i - 1);
-            let (u, v) = pt(i);
-            total += (p - x) * (v - y) - (q - y) * (u - x)
+    let (a, b) = match (&args[0], &args[1]) {
+        (V::Num(a) | V::Tensor(_, a), V::Num(b) | V::Tensor(_, b))
+            if args[0].dims() == args[1].dims() =>
+        {
+            (a, b)
         }
-        0.5 * total.abs()
+        _ => return Err("Coordonnées de même forme attendues".into()),
     };
-    Ok(V::Num(M::new(
-        if rows { 1 } else { c },
-        if rows { c } else { 1 },
-        |i, j| sum(i + j),
-    )?))
+    let mut dims = args[0].dims();
+    let axis = match args.get(2) {
+        Some(dim) => crate::matrix::count(dim.clone().number()?)? - 1,
+        None => dims.iter().position(|&n| n != 1).unwrap_or(0),
+    };
+    if axis >= 16 {
+        return Err("Dimension supérieure à 16".into());
+    }
+    let width = dims.get(axis).copied().unwrap_or(1);
+    let stride: usize = dims.iter().take(axis).product();
+    if axis < dims.len() {
+        dims[axis] = 1;
+    }
+    // Fan triangulation about the first vertex avoids subtracting
+    // large absolute products for polygons far from the origin.
+    let mut out = M::new(a.data.len() / width, 1, |_, _| 0.)?;
+    for (lane, result) in out.data.iter_mut().enumerate() {
+        let offset = lane / stride * stride * width + lane % stride;
+        let x = a.data[offset];
+        let y = b.data[offset];
+        let mut sum = Z::default();
+        for j in 2..width {
+            let i = offset + j * stride;
+            sum += (a.data[i - stride] - x) * (b.data[i] - y)
+                - (b.data[i - stride] - y) * (a.data[i] - x);
+        }
+        *result = Z::from(0.5 * sum.norm());
+    }
+    V::shaped(dims, out)
 }
 pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
     match name {

@@ -92,6 +92,13 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
                     | "raylcdf"
                     | "wblpdf"
                     | "wblcdf"
+                    | "expinv"
+                    | "poisspdf"
+                    | "poisscdf"
+                    | "tpdf"
+                    | "chi2pdf"
+                    | "tinv"
+                    | "chi2inv"
             ) || i >= 2
             {
                 return Err("Argument réel attendu".into());
@@ -122,6 +129,11 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             "gammainc" => gamma(x, get(1).re, upper, scaled)?.into(),
             "psi" => psi(x, k)?.into(),
+            "expinv" | "poisspdf" | "poisscdf" | "tpdf" | "chi2pdf" | "tinv" | "chi2inv"
+                if complex_input =>
+            {
+                probability::complex_observation(name, get(0), get(1), upper)?
+            }
             "normcdf" if complex_input => {
                 let t = get(0) - get(1);
                 if t.im != 0. {

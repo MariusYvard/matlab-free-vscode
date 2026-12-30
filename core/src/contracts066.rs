@@ -27,7 +27,7 @@ fn archived_matlab_numeric_contracts() {
         assert_eq!(actual.kind(), ty, "{expr}");
         let values = match actual {
             Data::Num(m) | Data::Tensor(_, m) => m.data.as_slice(),
-            Data::Empty | Data::EmptyRow => &[],
+            Data::Empty | Data::EmptyRow | Data::Vacant(..) => &[],
             _ => panic!("{expr}"),
         };
         assert_eq!(values.len(), re.len(), "{expr}");

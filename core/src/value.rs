@@ -38,7 +38,12 @@ pub enum Data {
     // Preserve the shape of an empty row without introducing zero-width
     // dense buffers into the numerical kernels.
     EmptyRow,
+    // Preserve class and both axes without allocating a dense payload.
+    Vacant(usize, usize, EmptyKind),
 }
+
+pub(crate) mod empty;
+pub use empty::EmptyKind;
 
 impl Data {
     pub fn object(&self) -> bool {
@@ -106,12 +111,14 @@ impl Data {
             | Self::Record(_)
             | Self::Object(..)
             | Self::Reference(..) => (1, 1),
+            Self::Vacant(r, c, _) => (*r, *c),
             Self::Empty => (0, 0),
             Self::EmptyRow => (1, 0),
         }
     }
     pub fn kind(&self) -> &str {
         match self {
+            Self::Vacant(_, _, k) => k.name(),
             Self::Sparse(s) if s.logical => "logical",
             Self::Sparse(s) if s.val.iter().any(|v| v.im != 0.) => "complex double",
             Self::Sparse(_) => "double",
@@ -149,7 +156,7 @@ impl Data {
                 v.iter().map(Self::bytes).sum()
             }
             Self::Text(t) => t.encode_utf16().count() * 2,
-            Self::Missing | Self::Handle(_) | Self::Empty | Self::EmptyRow => 0,
+            Self::Missing | Self::Handle(_) | Self::Empty | Self::EmptyRow | Self::Vacant(..) => 0,
         }
     }
     pub fn weight(&self, depth: usize) -> Result<usize> {
@@ -178,7 +185,7 @@ impl Data {
                     captured.values().try_fold(body.len() + 1, add)
                 }
             },
-            Self::Missing | Self::Empty | Self::EmptyRow => Ok(1),
+            Self::Missing | Self::Empty | Self::EmptyRow | Self::Vacant(..) => Ok(1),
         }
     }
     fn brief(&self) -> String {
@@ -259,7 +266,7 @@ impl Data {
                 out
             }
             Self::Missing => "<missing>\n".into(),
-            Self::Empty | Self::EmptyRow => "[]\n".into(),
+            Self::Empty | Self::EmptyRow | Self::Vacant(..) => "[]\n".into(),
         }
     }
     pub fn field(&self, name: &str) -> Result<&Self> {
@@ -271,6 +278,9 @@ impl Data {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if self.is_vacant() || b.is_vacant() {
+            return empty::binary(&self, op, &b);
+        }
         if matches!(self, Self::Sparse(_)) || matches!(b, Self::Sparse(_)) {
             return crate::sparse::binary(&self, op, &b);
         }
@@ -458,6 +468,13 @@ pub(crate) use sections::sections;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
+    if args.iter().any(Data::is_vacant)
+        || matches!(name, "zeros" | "ones" | "eye" | "true" | "false")
+    {
+        if let Some(result) = empty::call(name, &args) {
+            return result;
+        }
+    }
     if matches!(name, "zeros" | "ones" | "eye")
         && args.len() >= 2
         && args.last().unwrap().text().is_ok()
@@ -538,10 +555,12 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
 // of two CSC inputs, and do not shortcut shared buffers containing NaNs.
 fn numeric_equal(args: &[Data]) -> Result<Data> {
     use Data::*;
-    if !args
-        .iter()
-        .all(|v| matches!(v, Num(_) | Tensor(..) | Sparse(_) | Empty | EmptyRow))
-    {
+    if !args.iter().all(|v| {
+        matches!(
+            v,
+            Num(_) | Tensor(..) | Sparse(_) | Empty | EmptyRow | Vacant(..)
+        )
+    }) {
         return Err("isequal attend ici des tableaux numériques".into());
     }
     let dims = args[0].dims();
@@ -555,7 +574,7 @@ fn numeric_equal(args: &[Data]) -> Result<Data> {
                 m.data.iter().enumerate().all(|(i, z)| *z == s.get(i))
             }
             (Num(a) | Tensor(_, a), Num(b) | Tensor(_, b)) => a.data.iter().eq(b.data.iter()),
-            (Empty | EmptyRow, _) | (_, Empty | EmptyRow) => true,
+            (Empty | EmptyRow | Vacant(..), _) | (_, Empty | EmptyRow | Vacant(..)) => true,
             _ => false,
         }
     })))
@@ -630,6 +649,14 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("levinson", 1 | 2)
         | ("rc2poly" | "poly2rc" | "ac2rc" | "ac2poly", 1) => prediction::evaluate(name, &args),
         ("isstable", 1 | 2) => sections::stable(&args),
+        ("xcorr", 1..=4) if matches!(args[0], Tensor(..)) => {
+            // MATLAB treats each column of each page as a signal.
+            let Tensor(_, m) = args.remove(0) else {
+                unreachable!()
+            };
+            args.insert(0, Num(m));
+            responses::evaluate(name, &args)
+        }
         ("filtic", 3 | 4)
         | ("stepz" | "freqs", 3)
         | ("sosfilt", 2 | 3)
@@ -643,6 +670,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         {
             responses::evaluate(name, &args)
         }
+        ("nchoosek", 2) => measurements::choose(args),
         ("pascal", 1..=3) => special::pascal(args),
         ("hilb", 1) => {
             let n = count(0)?;
@@ -766,6 +794,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         | ("flattopwin" | "nuttallwin" | "kaiser", 1 | 2)
         | ("barthannwin" | "bohmanwin" | "parzenwin" | "triang", 1)
         | ("diff", 1..=3)
+        | ("detrend", 1..=8)
         | ("movsum" | "movmean" | "movmin" | "movmax", 2..=6)
         | ("bartlett" | "rectwin", 1) => crate::signal::call(name, args),
         ("isobject", 1) => bool_value(args[0].object()),

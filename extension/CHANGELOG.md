@@ -2,6 +2,10 @@
 
 ## 0.70.0
 
+- Preserve empty two-dimensional floating-point and logical arrays through MAT files and session recovery.
+- Extend moving windows, detrend, hilbert, combinations, statistical moments and probability functions.
+- Keep the Linux x64 package on the same minimum GLIBC symbol version as 0.69.
+
 - Extend broadcasting and reductions on multidimensional arrays, complex scientific functions, sorting and statistical distributions.
 - Query inherited class properties and public methods with isprop and ismethod.
 - Solve supported loops with multiple saturation blocks and electrothermal circuits with stacked voltage sources.

@@ -248,12 +248,20 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
             _ => (),
         }
     }
-    let x = dense(&args[0])?;
+    // corrcoef(X,Y) compares the linearized samples, including across
+    // different page layouts. The single-argument form still uses columns.
+    let pair = name == "corrcoef" && args.len() == 2;
+    let input = |i: usize| match &args[i] {
+        V::Tensor(_, m) if pair => Ok(m),
+        v => dense(v),
+    };
+    let x = input(0)?;
     let cov = name == "cov";
     let mut tail = &args[1..];
-    let other = if matches!(tail.first(),Some(V::Num(m)) if !cov || m.data.len()!=1 || (x.data.len()==1 && (m.complex() || !matches!(m.data[0].re,0.|1.))))
+    let other = if pair
+        || matches!(tail.first(),Some(V::Num(m)) if !cov || m.data.len()!=1 || (x.data.len()==1 && (m.complex() || !matches!(m.data[0].re,0.|1.))))
     {
-        let y = dense(&tail[0])?;
+        let y = input(1)?;
         if name == "corrcoef" {
             if x.logical && y.logical {
                 return Err("Deux tableaux logiques incompatibles avec corrcoef".into());

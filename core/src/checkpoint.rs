@@ -63,8 +63,10 @@ impl Session {
             return None;
         }
         if self.vars.values().any(|v| {
-            matches!(v, Data::Sparse(_) | Data::Tensor(..) | Data::EmptyRow)
-                || matches!(v,Data::Num(m) if m.single)
+            matches!(
+                v,
+                Data::Sparse(_) | Data::Tensor(..) | Data::EmptyRow | Data::Vacant(..)
+            ) || matches!(v,Data::Num(m) if m.single)
         }) {
             return objects::encode(self);
         }

@@ -278,6 +278,13 @@ impl Op {
             }
             return Err("Même forme ou expansion scalaire attendue".into());
         }
+        if matches!(name, "mod" | "rem") {
+            for arg in &mut args {
+                if let Data::Num(m) | Data::Tensor(_, m) = arg {
+                    m.logical = false;
+                }
+            }
+        }
         let first = args.remove(0);
         if let Self::Operator(op) = self {
             return first.binary(op, args.remove(0));

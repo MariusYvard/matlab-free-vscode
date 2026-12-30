@@ -1,0 +1,373 @@
+//! Two-dimensional zero-volume arrays. Numerical kernels require nonempty
+//! buffers, so perform shape algebra and reductions before entering them.
+use super::{Data, Matrix, Result, MAX};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyKind {
+    Double,
+    Single,
+    Logical,
+    ComplexSingle,
+    ComplexDouble,
+}
+impl EmptyKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Double => "double",
+            Self::ComplexSingle => "complex single",
+            Self::ComplexDouble => "complex double",
+            Self::Single => "single",
+            Self::Logical => "logical",
+        }
+    }
+}
+impl Data {
+    pub(crate) fn vacant(rows: usize, cols: usize, kind: &str) -> Result<Self> {
+        if rows.max(cols) > MAX || rows.min(cols) != 0 {
+            return Err("Dimensions de matrice vide invalides".into());
+        }
+        let kind = match kind {
+            "single" => EmptyKind::Single,
+            "complex single" => EmptyKind::ComplexSingle,
+            "complex double" => EmptyKind::ComplexDouble,
+            "logical" => EmptyKind::Logical,
+            "double" => match (rows, cols) {
+                (0, 0) => return Ok(Self::Empty),
+                (1, 0) => return Ok(Self::EmptyRow),
+                _ => EmptyKind::Double,
+            },
+            _ => return Err("Classe de matrice vide invalide".into()),
+        };
+        Ok(Self::Vacant(rows, cols, kind))
+    }
+    pub(crate) fn is_vacant(&self) -> bool {
+        matches!(self, Self::Empty | Self::EmptyRow | Self::Vacant(..))
+    }
+}
+
+fn fill((r, c): (usize, usize), kind: &str, value: f64) -> Result<Data> {
+    if r.min(c) == 0 {
+        Data::vacant(r, c, kind)
+    } else {
+        Ok(Data::Num(
+            Matrix::new(r, c, |_, _| value)?
+                .typed(kind == "logical")
+                .precision(kind == "single"),
+        ))
+    }
+}
+fn float(a: &Data) -> &'static str {
+    if a.kind().ends_with("single") {
+        "single"
+    } else {
+        "double"
+    }
+}
+fn dimension(a: usize, b: usize) -> Result<usize> {
+    match (a, b) {
+        (1, n) | (n, 1) => Ok(n),
+        _ if a == b => Ok(a),
+        _ => Err("Dimensions incompatibles".into()),
+    }
+}
+pub(super) fn binary(a: &Data, op: &str, b: &Data) -> Result<Data> {
+    if ![a, b]
+        .iter()
+        .all(|v| v.is_vacant() || matches!(v, Data::Num(_)))
+    {
+        return Err("Tableaux numériques denses attendus".into());
+    }
+    let (r, k) = a.shape();
+    let (l, c) = b.shape();
+    let both = a.kind() == "logical" && b.kind() == "logical";
+    let kind = if matches!(
+        op,
+        "==" | "~=" | "<" | ">" | "<=" | ">=" | "&" | "|" | "xor" | "ismember"
+    ) || both && matches!(op, "min" | "max" | "blkdiag")
+    {
+        "logical"
+    } else if float(a) == "single" || float(b) == "single" {
+        "single"
+    } else {
+        "double"
+    };
+    let shape = match op {
+        "ismember" => (r, k),
+        "kron" => (
+            r.checked_mul(l).ok_or("Dimensions excessives")?,
+            k.checked_mul(c).ok_or("Dimensions excessives")?,
+        ),
+        "blkdiag" if a.is_vacant() && b.is_vacant() => (r + l, k + c),
+        "*" if (r, k) != (1, 1) && (l, c) != (1, 1) => {
+            if k != l {
+                return Err("Dimensions de produit incompatibles".into());
+            }
+            (r, c)
+        }
+        "/" if (l, c) != (1, 1) => {
+            if k != c {
+                return Err("Dimensions de division incompatibles".into());
+            }
+            (r, l)
+        }
+        "\\" if (r, k) != (1, 1) => {
+            if r != l {
+                return Err("Dimensions de division incompatibles".into());
+            }
+            (k, c)
+        }
+        "^" if (r != k || (l, c) != (1, 1)) => {
+            return Err("Puissance matricielle incompatible".into())
+        }
+        _ => (dimension(r, l)?, dimension(k, c)?),
+    };
+    let kind = if op == "complex"
+        || (kind != "logical"
+            && (a.kind().starts_with("complex") || b.kind().starts_with("complex")))
+    {
+        if kind == "single" {
+            "complex single"
+        } else {
+            "complex double"
+        }
+    } else {
+        kind
+    };
+    fill(shape, kind, 0.)
+}
+
+fn constructor(name: &str, args: &[Data]) -> Option<Result<Data>> {
+    let (dims, kind) = match args.last() {
+        Some(Data::Text(t))
+            if matches!(t.as_str(), "single" | "double") && !matches!(name, "true" | "false") =>
+        {
+            (&args[..args.len() - 1], t.as_str())
+        }
+        _ => (
+            args,
+            if matches!(name, "true" | "false") {
+                "logical"
+            } else {
+                "double"
+            },
+        ),
+    };
+    let axis = |v: &Data| -> Option<usize> {
+        let n = v.clone().number().ok()?;
+        (n >= 0. && n.fract() == 0. && n <= MAX as f64).then_some(n as usize)
+    };
+    let (r, c) = match dims {
+        [n] => (axis(n)?, axis(n)?),
+        [r, c] => (axis(r)?, axis(c)?),
+        _ => return None,
+    };
+    (r.min(c) == 0).then(|| Data::vacant(r, c, kind))
+}
+
+pub(crate) fn call(name: &str, args: &[Data]) -> Option<Result<Data>> {
+    if matches!(name, "zeros" | "ones" | "eye" | "true" | "false") {
+        return constructor(name, args);
+    }
+    let a = args.first()?;
+    let logical = a.kind() == "logical";
+    let original = a.kind();
+    if logical
+        && matches!(
+            name,
+            "std"
+                | "var"
+                | "skewness"
+                | "kurtosis"
+                | "geomean"
+                | "rssq"
+                | "vecnorm"
+                | "norm"
+                | "rank"
+                | "det"
+                | "cond"
+                | "rcond"
+                | "eig"
+                | "svd"
+                | "cov"
+                | "corrcoef"
+        )
+    {
+        return Some(Err("Données flottantes attendues".into()));
+    }
+    let numeric = float(a);
+    let (r, c) = a.shape();
+    if let [a, b] = args {
+        if matches!(name, "exppdf" | "expcdf" | "expinv") && b.kind() == "logical" {
+            return Some(Err("Échelle numérique attendue".into()));
+        }
+        let op = match name {
+            "plus" => "+",
+            "minus" => "-",
+            "times" => ".*",
+            "rdivide" => "./",
+            "ldivide" => ".\\",
+            "power" => ".^",
+            "mtimes" => "*",
+            "mrdivide" => "/",
+            "mldivide" => "\\",
+            "mpower" => "^",
+            "eq" => "==",
+            "ne" => "~=",
+            "lt" => "<",
+            "gt" => ">",
+            "le" => "<=",
+            "ge" => ">=",
+            "and" => "&",
+            "or" => "|",
+            "mod" | "rem" | "max" | "min" | "xor" | "complex" | "ismember" | "kron" => name,
+            "blkdiag" if b.is_vacant() && a.is_vacant() => name,
+            "atan2" | "atan2d" | "hypot" | "cart2pol" | "pol2cart" | "beta" | "betaln"
+            | "besseli" | "besselj" | "besselk" | "bessely" | "gammainc" | "gammaincinv"
+            | "norminv"
+                if !logical && b.kind() != "logical" =>
+            {
+                name
+            }
+            "exppdf" | "expcdf" | "expinv" | "normpdf" | "normcdf" | "poisspdf" | "raylpdf"
+            | "raylcdf" | "tpdf" | "tcdf" | "tinv" | "chi2cdf" | "chi2pdf" | "chi2inv" => name,
+            "wblpdf" | "wblcdf" | "poisscdf" if b.kind() != "logical" => name,
+            _ => "",
+        };
+        if !op.is_empty() {
+            return Some(binary(a, op, b));
+        }
+    }
+    if !a.is_vacant() {
+        return None;
+    }
+    if args.len() == 1
+        && (r, c) != (0, 0)
+        && matches!(
+            name,
+            "mean" | "sum" | "prod" | "median" | "trapz" | "any" | "all"
+        )
+    {
+        let axis = Data::scalar(if r == 1 { 2. } else { 1. });
+        return call(name, &[a.clone(), axis]);
+    }
+    let option = if let [_, n] = args {
+        Some(n.clone().number().ok()?)
+    } else {
+        None
+    };
+    let axis = option.filter(|n| n.fract() == 0. && *n >= 1. && *n <= MAX as f64);
+    let unary = args.len() == 1;
+    let blank = |kind: &str| Data::vacant(r, c, kind);
+    let scalar = |x| fill((1, 1), numeric, x);
+    let square = r == c;
+    let flag = |x| Ok(Data::boolean(x));
+    if unary {
+        return Some(match name {
+            "single" | "double" | "logical" => blank(name),
+            "isnumeric" | "isfloat" => flag(!logical),
+            "islogical" => flag(logical),
+            "isreal" => flag(!original.starts_with("complex")),
+            "ismatrix" | "isempty" => flag(true),
+            "isvector" => flag(r == 1 || c == 1),
+            "iscolumn" => flag(c == 1),
+            "isrow" => flag(r == 1),
+            "isscalar" | "isinteger" | "issparse" => flag(false),
+            "isdiag" => flag(true),
+            "issymmetric" | "ishermitian" => flag(square),
+            "isnan" | "isinf" | "isfinite" | "ismissing" | "not" => blank("logical"),
+            "transpose" | "ctranspose" | "rot90" => Data::vacant(c, r, original),
+            "nonzeros" | "unique" | "roots" | "svd" | "eig" if square => {
+                Data::vacant(0, 1, original)
+            }
+            "find" if square => Ok(Data::Empty),
+            "find" => Data::vacant(if r == 1 { 1 } else { 0 }, usize::from(r != 1), "double"),
+            "rank" | "nnz" => Ok(Data::scalar(0.)),
+            "trace" | "norm" | "rssq" | "vecnorm" => scalar(0.),
+            "cond" if square => scalar(0.),
+            "rcond" if square => scalar(f64::INFINITY),
+            "det" if square => scalar(1.),
+            "any" | "all" if square => flag(name == "all"),
+            "mean" | "std" | "var" | "geomean" | "harmmean" | "kurtosis" | "skewness" | "iqr"
+            | "cov" | "corrcoef" | "rms"
+                if square =>
+            {
+                scalar(f64::NAN)
+            }
+            "median" if square => fill((1, 1), original, if logical { 0. } else { f64::NAN }),
+            "sum" | "prod" | "trapz" if square => fill(
+                (1, 1),
+                if name == "trapz" { original } else { numeric },
+                f64::from(name == "prod"),
+            ),
+            "full" | "sort" | "squeeze" | "flip" | "fliplr" | "flipud" | "cummin" | "cummax"
+            | "cumtrapz" | "fftshift" | "ifftshift" | "tril" | "triu" | "min" | "max" => {
+                blank(original)
+            }
+            "diag" if square => blank(original),
+            "pinv" if !logical => Data::vacant(c, r, numeric),
+            "inv" | "expm" | "logm" | "sqrtm" | "chol" if square && !logical => blank(numeric),
+            "fft" | "ifft" | "fft2" | "ifft2" | "cumsum" | "cumprod" | "diff" | "uplus"
+            | "uminus" | "abs" | "real" | "imag" | "conj" => blank(numeric),
+            "deg2rad" | "rad2deg" | "angle" | "acos" | "acosd" | "acosh" | "acot" | "acotd"
+            | "acoth" | "acsc" | "acscd" | "acsch" | "asec" | "asecd" | "asech" | "asin"
+            | "asind" | "asinh" | "atan" | "atand" | "atanh" | "ceil" | "cos" | "cosd" | "cosh"
+            | "cot" | "cotd" | "coth" | "csc" | "cscd" | "csch" | "dct" | "detrend" | "eps"
+            | "erf" | "erfc" | "erfcinv" | "erfcx" | "erfinv" | "exp" | "expm1" | "factorial"
+            | "fix" | "floor" | "gamma" | "gammaln" | "hilbert" | "idct" | "log" | "log10"
+            | "log1p" | "log2" | "nextpow2" | "normcdf" | "norminv" | "normpdf" | "psi"
+            | "round" | "sec" | "secd" | "sech" | "sign" | "sin" | "sinc" | "sind" | "sinh"
+            | "sqrt" | "tan" | "tand" | "tanh" | "tiedrank" | "unwrap" | "zscore"
+                if !logical =>
+            {
+                blank(numeric)
+            }
+            "range" | "peak2peak" | "vander" | "hankel" if square && !logical => blank(numeric),
+            _ => return None,
+        });
+    }
+    let n = option?;
+    if n.fract() != 0. || n.abs() > MAX as f64 {
+        return None;
+    }
+    Some(match name {
+        "tril" | "triu" | "circshift" => blank(original),
+        "diag" if square => blank(original),
+        "rot90" if n % 2. != 0. => Data::vacant(c, r, original),
+        "rot90" => blank(original),
+        "movmin" | "movmax" | "flip" | "cummin" | "cummax" | "cumtrapz" | "fftshift"
+        | "ifftshift" | "sort"
+            if axis.is_some() =>
+        {
+            blank(original)
+        }
+        "movmean" | "movsum" | "movvar" | "movstd" | "movmedian" | "movprod" | "diff"
+        | "cumsum" | "cumprod"
+            if axis.is_some() =>
+        {
+            blank(numeric)
+        }
+        "dct" | "idct" if square && axis.is_some() && !logical => blank(numeric),
+        "fft" | "ifft" if square && n >= 0. => Data::vacant(n as usize, 0, numeric),
+        "sum" | "mean" | "prod" | "median" | "trapz" | "any" | "all" if axis.is_some() => {
+            let shape = if n == 1. {
+                (1, c)
+            } else if n == 2. {
+                (r, 1)
+            } else {
+                (r, c)
+            };
+            let kind = match name {
+                "any" | "all" => "logical",
+                "median" => original,
+                _ => numeric,
+            };
+            let identity = match name {
+                "mean" | "median" if kind != "logical" => f64::NAN,
+                "all" | "prod" => 1.,
+                _ => 0.,
+            };
+            fill(shape, kind, identity)
+        }
+        _ => return None,
+    })
+}

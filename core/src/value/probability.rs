@@ -242,3 +242,89 @@ pub(super) fn complex_scale(
         )
     })
 }
+
+// Densities extend analytically in the observation, except for the
+// discrete support of the Poisson law. A non-real quantile is deliberately
+// not forwarded to a real inverse solver.
+pub(super) fn complex_observation(
+    name: &str,
+    x: super::Z,
+    a: super::Z,
+    upper: bool,
+) -> Result<super::Z> {
+    use super::Z;
+    if x.im == 0. && a.im == 0. {
+        return evaluate(name, x.re, a.re, 0., upper).map(Z::from);
+    }
+    let nan = Z::from(f64::NAN);
+    if x.is_nan() || !a.is_finite() {
+        return Ok(nan);
+    }
+    match name {
+        "poisspdf" => {
+            if !(0. ..=1e7).contains(&a.re) {
+                return Ok(nan);
+            }
+            if x.im != 0. || x.re < 0. || x.re.fract() != 0. {
+                return Ok(Z::default());
+            }
+            if x.re > 1e7 {
+                return Err("Indice discret au-delà de dix millions".into());
+            }
+            Ok((a.ln() * x.re - a - libm::lgamma(x.re + 1.)).exp())
+        }
+        "poisscdf" => {
+            if a.im != 0. || x.im.floor() != 0. {
+                return Err("Poisson exige un paramètre et un seuil arrondi réels".into());
+            }
+            evaluate(name, x.re.floor(), a.re, 0., upper).map(Z::from)
+        }
+        "expinv" => {
+            if a.re <= 0. || !(0. ..=1.).contains(&x.re) {
+                return Ok(if a.im == 0. {
+                    nan
+                } else {
+                    Z::new(f64::NAN, f64::NAN)
+                });
+            }
+            // MATLAB uses strict real-part inequalities for the interior
+            // and equality of the full complex value at the upper endpoint.
+            if x.re == 0. || (x.re == 1. && x.im != 0.) {
+                return Ok(Z::default());
+            }
+            if x.im == 0. {
+                return Ok(-a * (-x.re).ln_1p());
+            }
+            let power = x.re * (x.re - 2.) + x.im * x.im;
+            let magnitude = if power.abs() < 0.5 {
+                0.5 * power.ln_1p()
+            } else {
+                (1. - x.re).hypot(x.im).ln()
+            };
+            Ok(-a * Z::new(magnitude, (-x.im).atan2(1. - x.re)))
+        }
+        "tinv" | "chi2inv" => {
+            if x.re <= 0. || x.re >= 1. || a.re <= 0. {
+                Ok(nan)
+            } else {
+                Err("Probabilité et degrés de liberté réels attendus".into())
+            }
+        }
+        _ if a.im != 0. => Err("Degrés de liberté réels attendus".into()),
+        _ if a.re <= 0. => Ok(nan),
+        "tpdf" => {
+            let v = a.re;
+            let normalizer = -super::special::betaln(0.5, v / 2.)? - 0.5 * v.ln();
+            Ok((normalizer - (v + 1.) / 2. * (1. + x * x / v).ln()).exp())
+        }
+        "chi2pdf" => {
+            if x.re < 0. {
+                return Ok(Z::default());
+            }
+            let k = a.re / 2.;
+            let z = x / 2.;
+            Ok(((k - 1.) * z.ln() - z - libm::lgamma(k) - std::f64::consts::LN_2).exp())
+        }
+        _ => Err("Densité complexe non prise en charge".into()),
+    }
+}

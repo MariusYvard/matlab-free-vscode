@@ -2,8 +2,10 @@
 mod axis;
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
+mod detrend;
 pub(crate) mod interpolation;
 pub(crate) mod library;
+mod moving;
 mod windows;
 use crate::{
     matrix::{count, Matrix as M, MAX, Z},
@@ -164,12 +166,15 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
     if matches!(name, "trapz" | "cumtrapz" | "rms" | "diff") {
         return axis::evaluate(name, args);
     }
+    if matches!(name, "movsum" | "movmean" | "movmin" | "movmax") {
+        return moving::evaluate(name, args);
+    }
+    if name == "detrend" {
+        return detrend::evaluate(args);
+    }
     let mut a = args.remove(0).matrix()?;
     a.logical = false;
     let n = a.data.len();
-    if matches!(name, "movsum" | "movmean" | "movmin" | "movmax") {
-        return moving(a, args, name);
-    }
     let m = match name {
         "kaiser" => windows::kaiser(
             count(a.number()?)?,
@@ -363,187 +368,6 @@ pub fn conv2(mut args: Vec<V>) -> Result<V> {
         }
         sum
     })?))
-}
-
-// A compensated sum avoids repeatedly losing small samples as a large
-// observation enters and leaves a window. Nonfinite samples expire too.
-#[derive(Default)]
-struct Rolling {
-    sum: f64,
-    correction: f64,
-    pos: i32,
-    neg: i32,
-}
-impl Rolling {
-    fn update(&mut self, value: f64, sign: i32) {
-        if value == f64::INFINITY {
-            self.pos += sign;
-            return;
-        }
-        if value == f64::NEG_INFINITY {
-            self.neg += sign;
-            return;
-        }
-        let x = value * f64::from(sign);
-        let y = self.sum + x;
-        self.correction += if self.sum.abs() >= x.abs() {
-            (self.sum - y) + x
-        } else {
-            (x - y) + self.sum
-        };
-        self.sum = y;
-    }
-    fn value(&self) -> f64 {
-        match (self.pos > 0, self.neg > 0) {
-            (true, true) => f64::NAN,
-            (true, false) => f64::INFINITY,
-            (false, true) => f64::NEG_INFINITY,
-            _ => self.sum + self.correction,
-        }
-    }
-}
-
-fn moving(a: M, mut args: Vec<V>, name: &str) -> Result<V> {
-    let mean = name == "movmean";
-    let extrema = matches!(name, "movmin" | "movmax");
-    if extrema && a.complex() {
-        return Err("Extrema glissants sur données réelles uniquement".into());
-    }
-    let win = args.remove(0).matrix()?;
-    let (left, right) = match win.real_data()?.as_slice() {
-        [k] => {
-            let k = count(*k)?;
-            (k / 2, (k - 1) / 2)
-        }
-        [l, r]
-            if *l >= 0.
-                && *r >= 0.
-                && l.fract() == 0.
-                && r.fract() == 0.
-                && *l <= MAX as f64
-                && *r <= MAX as f64 =>
-        {
-            (*l as usize, *r as usize)
-        }
-        _ => return Err("Fenêtre positive ou [avant après] attendue".into()),
-    };
-    let dim = if matches!(args.first(), Some(V::Num(_))) {
-        count(args.remove(0).number()?)?
-    } else if a.rows == 1 {
-        2
-    } else {
-        1
-    };
-    let (len, lanes, stride) = match dim {
-        1 => (a.rows, a.cols, 1),
-        2 => (a.cols, a.rows, a.rows),
-        _ => return Err("Dimension 1 ou 2 attendue".into()),
-    };
-    let mut omit = extrema;
-    let mut discard = false;
-    while !args.is_empty() {
-        match args.remove(0).text()?.to_ascii_lowercase().as_str() {
-            "omitnan" | "omitmissing" => omit = true,
-            "includenan" | "includemissing" => omit = false,
-            "endpoints" if !args.is_empty() => {
-                discard = match args.remove(0).text()?.to_ascii_lowercase().as_str() {
-                    "shrink" => false,
-                    "discard" => true,
-                    _ => return Err("Bords shrink ou discard attendus".into()),
-                }
-            }
-            _ => return Err("Option de fenêtre non prise en charge".into()),
-        }
-    }
-    let width = if discard {
-        len.saturating_sub(left + right)
-    } else {
-        len
-    };
-    if width == 0 {
-        return Ok(V::Empty);
-    }
-    let mut result = vec![Z::default(); width * lanes];
-    let mut deque = std::collections::VecDeque::<(usize, f64)>::new();
-    for lane in 0..lanes {
-        let base = if dim == 1 { lane * len } else { lane };
-        let dest = if dim == 1 { lane * width } else { lane };
-        let (mut re, mut im) = (Rolling::default(), Rolling::default());
-        let (mut start, mut end, mut missing) = (0, 0, 0i32);
-        if extrema {
-            // Monotone queue. Each index enters and leaves at most once.
-            deque.clear();
-            let mut last_nan = None;
-            let minimum = name == "movmin";
-            for j in 0..width {
-                let at = if discard { j + left } else { j };
-                let begin = at.saturating_sub(left);
-                while deque.front().is_some_and(|&(i, _)| i < begin) {
-                    deque.pop_front();
-                }
-                while end < (at + right + 1).min(len) {
-                    let value = a.data[base + end * stride].re;
-                    if value.is_nan() {
-                        last_nan = Some(end);
-                    } else {
-                        while deque
-                            .back()
-                            .is_some_and(|&(_, v)| if minimum { v > value } else { v < value })
-                        {
-                            deque.pop_back();
-                        }
-                        deque.push_back((end, value));
-                    }
-                    end += 1;
-                }
-                let missing = !omit && last_nan.is_some_and(|i| i >= begin);
-                result[dest + j * stride] = Z::from(if missing {
-                    f64::NAN
-                } else {
-                    deque.front().map_or(f64::NAN, |&(_, v)| v)
-                });
-            }
-            continue;
-        }
-        for j in 0..width {
-            let at = if discard { j + left } else { j };
-            let mut update = |idx: usize, sign: i32| {
-                let z = a.data[base + idx * stride];
-                if z.is_nan() {
-                    missing += sign;
-                } else {
-                    re.update(z.re, sign);
-                    im.update(z.im, sign);
-                }
-            };
-            while start < at.saturating_sub(left) {
-                update(start, -1);
-                start += 1;
-            }
-            while end < (at + right + 1).min(len) {
-                update(end, 1);
-                end += 1;
-            }
-            let n = end - start - missing as usize;
-            result[dest + j * stride] = if (!omit && missing != 0) || (mean && n == 0) {
-                Z::from(f64::NAN)
-            } else {
-                Z::new(re.value(), im.value()) / if mean { n as f64 } else { 1. }
-            };
-        }
-    }
-    let (rows, cols) = if dim == 1 {
-        (width, lanes)
-    } else {
-        (lanes, width)
-    };
-    Ok(V::Num(M {
-        rows,
-        cols,
-        single: false,
-        logical: false,
-        data: result.into(),
-    }))
 }
 
 /// Prewarp both edges. Substitute (s²+w0²)/(B*s) or its reciprocal

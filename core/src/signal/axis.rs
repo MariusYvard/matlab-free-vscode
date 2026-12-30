@@ -54,12 +54,18 @@ pub(super) fn evaluate(name: &str, mut args: Vec<V>) -> Result<V> {
     let page = stride * len;
     if name == "diff" {
         if order >= len {
-            // The legacy 0x0 sentinel cannot preserve the other axes or
-            // precision. Never silently flatten a newly supported rank.
-            if dims.len() > 2 {
+            // The empty representation carries both matrix axes and
+            // precision, but cannot preserve a third (possibly zero) axis.
+            if dims.len() > 2 || axis > 1 {
                 return Err("diff · forme vide multidimensionnelle non représentable".into());
             }
-            return Ok(V::Empty);
+            if !explicit && dims == [1, 1] {
+                dims[0] = 0;
+                dims[1] = 0;
+            } else {
+                dims[axis] = 0;
+            }
+            return V::vacant(dims[0], dims[1], if a.single { "single" } else { "double" });
         }
         if order > 50_000_000 / a.data.len() {
             return Err("Ordre de différence trop élevé".into());

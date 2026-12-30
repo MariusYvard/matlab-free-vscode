@@ -119,7 +119,11 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         V::Num(m) | V::Tensor(_, m) if name == "unwrap" && m.logical && axis < dims.len() => {
             return Ok(args[0].clone())
         }
-        V::Num(m) | V::Tensor(_, m) if name.starts_with("mov") || !m.logical && !m.complex() => m,
+        V::Num(m) | V::Tensor(_, m)
+            if name.starts_with("mov") || name == "unwrap" || !m.logical && !m.complex() =>
+        {
+            m
+        }
         _ => return Err("Échantillons denses incompatibles".into()),
     };
     let complex = x.complex();
@@ -142,6 +146,11 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         let at = lane / stride * stride * n + lane % stride;
         let base = lane / stride * stride * width + lane % stride;
         let val = |k: usize| x.data[at + k * stride];
+        // Constant imaginary offsets cancel in each first difference.
+        // A genuinely complex phase jump has no specified wrap direction.
+        if name == "unwrap" && complex && (1..n).any(|k| val(k).im != val(0).im) {
+            return Err("unwrap attend des écarts de phase réels".into());
+        }
         let mut correction = 0.;
         let mut previous = f64::NAN;
         for i in 0..width {
@@ -155,7 +164,7 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                     }
                     previous = value;
                 }
-                Z::from(value + correction)
+                Z::new(value + correction, val(i).im)
             } else {
                 let center = if discard { i + left } else { i };
                 let start = center.saturating_sub(left);

@@ -401,6 +401,11 @@ impl<'a> Parser<'a> {
             ) {
                 return crate::control::call(name, args, nout);
             }
+            if nout <= 1 && args.iter().any(|a| a.is_vacant()) {
+                if let Some(result) = value::empty::call(name, &args) {
+                    return result.map(|v| vec![v]);
+                }
+            }
             if matches!(name, "isequaln" | "ismember") {
                 return membership::call(name, &args, nout);
             }

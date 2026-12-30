@@ -114,6 +114,13 @@ impl Writer<'_> {
         self.nodes = self.nodes.checked_sub(1)?;
         match v {
             Data::Empty => self.bytes(b"E"),
+            Data::Vacant(r, c, kind) => {
+                self.extended();
+                self.bytes(b"J")?;
+                self.count(*r)?;
+                self.count(*c)?;
+                self.text(kind.name())
+            }
             Data::EmptyRow => {
                 self.extended();
                 self.bytes(b"W")
@@ -403,6 +410,12 @@ impl<'a> Reader<'a> {
         let tag = self.byte()?;
         match tag {
             b'E' => Some(Data::Empty),
+            b'J' => Data::vacant(
+                self.count(crate::matrix::MAX)?,
+                self.count(crate::matrix::MAX)?,
+                &self.text(14)?,
+            )
+            .ok(),
             b'W' => Some(Data::EmptyRow),
             b'M' => Some(Data::Missing),
             b'T' => Some(Data::Text(self.text(TEXT)?)),

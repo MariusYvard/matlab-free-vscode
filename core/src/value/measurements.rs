@@ -96,15 +96,91 @@ fn statistic(name: &str, x: &mut Vec<f64>, flag: i32) -> Result<f64> {
         }
     })
 }
+// Use a real scale even for complex moments, so the phase of each
+// difference survives normalization. NaNs are missing in range and moments.
+fn complex_statistic(name: &str, samples: &mut Vec<Z>, flag: i32) -> Result<Z> {
+    let nan = Z::from(f64::NAN);
+    if matches!(name, "range" | "skewness" | "kurtosis") {
+        samples.retain(|v| !v.is_nan());
+    }
+    if samples.is_empty() || samples.iter().any(|v| v.is_nan()) {
+        return Ok(nan);
+    }
+    let n = samples.len() as f64;
+    if matches!(name, "range" | "peak2peak") {
+        let rank = |z: Z| (z.norm(), z.arg());
+        let (mut lo, mut hi) = (samples[0], samples[0]);
+        for &v in &samples[1..] {
+            if rank(v) < rank(lo) {
+                lo = v;
+            }
+            if rank(v) > rank(hi) {
+                hi = v;
+            }
+        }
+        return Ok(hi - lo);
+    }
+    if name == "harmmean" {
+        if samples.contains(&Z::default()) {
+            return Ok(Z::default());
+        }
+        let sum = samples.iter().copied().map(Z::finv).sum::<Z>();
+        return Ok(Z::finv(sum) * n);
+    }
+    let center = samples.iter().sum::<Z>() / n;
+    let scale = samples
+        .iter()
+        .map(|z| (*z - center).norm())
+        .fold(0., f64::max);
+    if scale == 0. || !scale.is_finite() {
+        return Ok(nan);
+    }
+    let moment = |k| {
+        samples
+            .iter()
+            .map(|z| ((*z - center) / scale).powi(k))
+            .sum::<Z>()
+            / n
+    };
+    let v = moment(2);
+    if v == Z::default() {
+        return Ok(nan);
+    }
+    if name == "skewness" {
+        let g = moment(3) / (v * v.sqrt());
+        Ok(if flag == 1 {
+            g
+        } else if n <= 2. {
+            nan
+        } else {
+            g * ((n * (n - 1.)).sqrt() / (n - 2.))
+        })
+    } else {
+        let g = moment(4) / (v * v);
+        Ok(if flag == 1 {
+            g
+        } else if n <= 3. {
+            nan
+        } else {
+            3. + (n - 1.) * ((n + 1.) * g - 3. * (n - 1.)) / ((n - 2.) * (n - 3.))
+        })
+    }
+}
+
 pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let input = args.remove(0);
     let mut dims = input.dims();
+    let extends_complex = matches!(
+        name,
+        "range" | "peak2peak" | "skewness" | "kurtosis" | "harmmean" | "zscore"
+    );
     let m = match input {
-        Data::Num(m) | Data::Tensor(_, m) if !m.logical => m,
+        Data::Num(m) | Data::Tensor(_, m) if !m.logical || extends_complex || name == "iqr" => m,
         _ => return Err("Échantillons numériques denses non vides attendus".into()),
     };
-    let complex = matches!(name, "rssq" | "peak2rms");
-    if !complex && m.complex() {
+    let magnitude = matches!(name, "rssq" | "peak2rms");
+    let complex = m.complex();
+    if !magnitude && !extends_complex && complex {
         return Err("Échantillons réels attendus".into());
     }
     let flag = match name {
@@ -153,11 +229,12 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let normalize = name == "zscore";
     let len = if normalize { m.data.len() } else { lanes };
     let mut result = Matrix::new(len, 1, |_, _| 0.)?;
-    let mut x = Vec::with_capacity(width);
+    let mut x = Vec::new();
+    let mut z = Vec::new();
     for lane in 0..lanes {
         let at = lane / stride * stride * width + lane % stride;
         let values = m.data[at..].iter().step_by(stride).take(width);
-        if complex {
+        if magnitude {
             let mut norm = 0.0_f64;
             let mut peak = 0.0_f64;
             for z in values {
@@ -172,16 +249,26 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             });
             continue;
         }
-        x.clear();
-        x.extend(values.map(|v| v.re));
         if normalize {
-            let mu = x.iter().sum::<f64>() / width as f64;
-            let sd = x.iter().fold(0.0_f64, |acc, v| acc.hypot(*v - mu))
+            let mean = values.clone().sum::<Z>() / width as f64;
+            let sd = values
+                .clone()
+                .fold(0.0_f64, |norm, v| norm.hypot((*v - mean).norm()))
                 / ((width + flag as usize - 1).max(1) as f64).sqrt();
-            for (i, &v) in x.iter().enumerate() {
-                result.data[at + i * stride] = Z::from(if sd == 0. { 0. } else { (v - mu) / sd });
+            for (i, &v) in values.enumerate() {
+                result.data[at + i * stride] = if sd == 0. {
+                    Z::default()
+                } else {
+                    (v - mean) / sd
+                };
             }
+        } else if complex {
+            z.clear();
+            z.extend(values.copied());
+            result.data[lane] = complex_statistic(name, &mut z, flag)?;
         } else {
+            x.clear();
+            x.extend(values.map(|v| v.re));
             result.data[lane] = Z::from(statistic(name, &mut x, flag)?);
         }
     }
@@ -193,4 +280,78 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
         }
     }
     Data::shaped(dims, result)
+}
+
+// Integer n produces a binomial coefficient. Other numeric vectors produce
+// rows of combinations in source-index order, including repeated values.
+pub(super) fn choose(mut args: Vec<Data>) -> Result<Data> {
+    use crate::matrix::MAX;
+    let k = args.pop().unwrap().number()?;
+    if k.fract() != 0. || !(0. ..=MAX as f64).contains(&k) {
+        return Err("Ordre entier entre 0 et un million attendu".into());
+    }
+    let k = k as usize;
+    let m = args.remove(0).matrix()?;
+    if m.rows.min(m.cols) != 1 {
+        return Err("Vecteur ou entier attendu".into());
+    }
+    let n = m.data.len();
+    let first = m.data[0];
+    if n == 1 && !m.logical && first.im == 0. && first.re >= 0. && first.re.fract() == 0. {
+        let order = first.re;
+        if order < k as f64 {
+            return Ok(Data::scalar(0.));
+        }
+        // Preserve exact integer arithmetic whenever the result fits
+        // in a double's significand. Once exceeded the terms can only
+        // grow, so a rounded recurrence is sufficient for the rest.
+        let mut coefficient = 1.0_f64;
+        const EXACT: f64 = (1_u64 << 53) as f64;
+        for j in 1..=k.min((order - k as f64) as usize) {
+            let factor = order - (j - 1) as f64;
+            if order <= EXACT && coefficient <= EXACT {
+                coefficient = ((coefficient as u128 * factor as u128) / j as u128) as f64;
+            } else {
+                coefficient *= factor / (j as f64);
+            }
+            if !coefficient.is_finite() {
+                break;
+            }
+        }
+        return Ok(Data::scalar(coefficient));
+    }
+    if k == 0 || k > n {
+        let kind = if m.logical {
+            "logical"
+        } else if m.single {
+            "single"
+        } else {
+            "double"
+        };
+        return Data::vacant(usize::from(k == 0), k, kind);
+    }
+    // C(n,j) increases up to floor(n/2), so stop before any allocation
+    // when the final matrix cannot fit the engine's element budget.
+    let mut count = 1_u64;
+    for j in 1..=k.min(n - k) {
+        count = count * (n + 1 - j) as u64 / j as u64;
+        if count > (MAX / k) as u64 {
+            return Err("Trop de combinaisons".into());
+        }
+    }
+    let rows = count as usize;
+    let mut out = Matrix::new(rows, k, |_, _| 0.)?;
+    let mut ids: Vec<_> = (0..k).collect();
+    for row in 0..rows {
+        for (c, &id) in ids.iter().enumerate() {
+            out.data[row + c * rows] = m.data[id];
+        }
+        if let Some(j) = (0..k).rev().find(|&j| ids[j] < n - k + j) {
+            ids[j] += 1;
+            for h in j + 1..k {
+                ids[h] = ids[h - 1] + 1;
+            }
+        }
+    }
+    Ok(Data::Num(out.typed(m.logical).precision(m.single)))
 }

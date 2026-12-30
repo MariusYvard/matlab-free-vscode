@@ -253,22 +253,40 @@ fn resize(m: &mut Matrix, dims: &mut [usize], axis: usize, n: usize) -> Result<(
 
 // Form the analytic signal column by column. A row vector remains a row.
 pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
-    let mut m = args.remove(0).matrix()?;
-    if m.complex() {
-        return Err("hilbert attend un signal réel".into());
-    }
-    let row = m.rows == 1;
-    let mut dims = if row {
-        vec![m.cols, 1]
-    } else {
-        vec![m.rows, m.cols]
+    let input = args.remove(0);
+    let mut dims = input.dims();
+    let mut m = match input {
+        Data::Num(m) | Data::Tensor(_, m) => m.typed(false),
+        _ => return Err("hilbert attend un tableau numérique dense".into()),
     };
+    // Only the real component generates an analytic signal. Preserve the
+    // input's aliases and all independent pages, including singleton axes.
+    if m.complex() {
+        for sample in m.data.as_mut_slice() {
+            sample.im = 0.;
+        }
+    }
+    let row = dims.len() == 2 && dims[0] == 1;
+    if row {
+        dims.swap(0, 1)
+    }
     let n = if let Some(arg) = args.pop() {
         count(arg.number()?)?
     } else {
         dims[0]
     };
     resize(&mut m, &mut dims, 0, n)?;
+    // Constant channels have only a DC component. Avoid introducing a
+    // spurious imaginary component solely from FFT round-off.
+    if m.data
+        .chunks_exact(n)
+        .all(|lane| lane[0].is_finite() && lane[1..].iter().all(|v| *v == lane[0]))
+    {
+        if row {
+            dims.swap(0, 1)
+        }
+        return Data::shaped(dims, m);
+    }
     axis(&mut m.data, 1, n, false);
     for column in m.data.chunks_exact_mut(n) {
         for z in &mut column[1..n.div_ceil(2)] {
@@ -280,7 +298,7 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
     if row {
         dims.swap(0, 1);
     }
-    Data::shaped(dims, m.typed(false))
+    Data::shaped(dims, m)
 }
 
 fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
