@@ -1,5 +1,15 @@
 # Compatibilité de MATLAB Free
 
+## Ajouts de la 0.68.0
+
+| Domaine | Cas pris en charge | Limite principale |
+|---|---|---|
+| [MATLAB](objets-068.md) | Options nommées, paires, listes numériques et textuelles | Une structure finale après les entrées obligatoires |
+| [Signal](calcul-068.md) | sos2tf, sos2zp, zp2tf, isstable et calcul single dans sosfilt | Sections normalisées et signatures ciblées |
+| [Simulink](simulation-068.md) | Boucles affines directes, bus contenant des voies vectorielles, retard à état initial vectoriel | 32 inconnues par boucle, sans généralisation aux cycles non linéaires |
+| [Simscape](simulation-068.md) | Jonctions thermiques sans masse, radiation, conduction et résistance | Lois passives dans le solveur électrothermique |
+| Figures et Scope | Projection partagée, franchissements, temps au-dessus du seuil | Interpolation linéaire entre deux mesures |
+
 ## Fonctions et objets en 0.67.0
 
 | Domaine | Cas pris en charge | Limite principale |
