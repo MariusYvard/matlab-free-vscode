@@ -1,5 +1,15 @@
 # Compatibilité de MATLAB Free
 
+## Fonctions et objets en 0.67.0
+
+| Domaine | Cas pris en charge | Limite principale |
+| --- | --- | --- |
+| [Déclarations](moteur-067.md) | Entrées positionnelles, valeurs par défaut dépendantes, groupes répétés, sorties demandées | Un bloc par catégorie, sans options nom-valeur ni validateurs personnalisés |
+| Classes | Propriétés scalaires typées, conversion single, validation des paramètres des méthodes | Dimensions déclarées sur deux axes, conversion de classe limitée |
+| Aiguillage | switch, cellules de cas, otherwise, imbrication et premier cas compatible | Sélecteur scalaire ou texte |
+| Sorties | varargout, transfert des sorties et croissance des cellules par accolades | 64 sorties, cellules sur deux axes |
+| [Références et mesures](version-067.md) | Contrôles de types, valeurs, refus, reprise du worker et instantanés | Pas d’équivalence des messages ni de progression revendiquée sur les bibliothèques propriétaires |
+
 ## Correctif 0.66.1
 
 | Domaine | Cas pris en charge | Limite principale |

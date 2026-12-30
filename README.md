@@ -1,5 +1,7 @@
 # MATLAB Free
 
+**0.67.0 · fonctions et objets, hors Marketplace** · [Projet de calibration](examples/project067/main067.m) · [Guide du moteur](docs/moteur-067.md) · [Bilan et empreintes](docs/version-067.md) · [Mesures par édition](docs/performances-067.md) · [Rapport interactif hors ligne](docs/performances-067.html).
+
 **0.66.1 · correctif hors Marketplace** · [Bilan et empreintes](docs/version-0661.md) · [Temps et latences](docs/performances-0661.md) · [Rapport interactif hors ligne](docs/performances-0661.html) · [Bornes numériques des propriétés](examples/project066/Limits066.m).
 
 **0.66.0 R3 · six éditions publiées sur le [Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)** · [Publication vérifiée](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52712409542) · [Bilan et empreintes](docs/version-066-r3.md) · [Mesures sur les six éditions](docs/performances-066-r3.md) · [Rapport interactif à ouvrir localement](docs/performances-066-r3.html). Les cinq campagnes R2/R3 montrent une baisse du P95 de 23,5 % à 53,2 % sur le 256³ après modification d’une ligne. Les résultats FFT dépendent de la longueur et de la série. La mesure des rotations liées est désormais distincte de l’affichage du texte.
