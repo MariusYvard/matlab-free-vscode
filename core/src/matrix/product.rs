@@ -129,7 +129,11 @@ impl Columns {
     }
 
     fn scatter(&self, out: &mut Matrix, updates: &nalgebra::DMatrix<f64>) {
-        self.scatter_tile(out, 0, updates);
+        out.data.scatter_columns(
+            out.rows,
+            &self.indices[..self.count],
+            &updates.as_slice()[..self.count * out.rows],
+        );
     }
 
     fn scatter_tile(&self, out: &mut Matrix, offset: usize, updates: &nalgebra::DMatrix<f64>) {
@@ -181,12 +185,11 @@ impl Matrix {
         let mut cols = [0; MAX_COLUMNS];
         let mut used = 0;
         let limit = MAX_COLUMNS.min(b.cols / 4);
-        // The parent identity certifies that the list exhausts all writes.
+        // The shared history certifies that the list exhausts all writes.
         // Compare final values, including repetitions, restored values and
         // signed zeros. Callers still validate the old operand on cold paths.
-        if let Some(edits) = b.data.edits_since(&old.data) {
-            for &index in edits {
-                let i = usize::from(index);
+        if let Some(edits) = b.data.candidate_cells(&old.data) {
+            for i in edits {
                 let (x, y) = (b.data[i], old.data[i]);
                 if x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits() {
                     continue;
@@ -240,6 +243,7 @@ impl Matrix {
         b: &Self,
         out: &mut Self,
         packed: &mut Option<nalgebra::DMatrix<f64>>,
+        stripes: &mut Option<RowPanel>,
     ) -> bool {
         let Some(changes) = self.changed_columns(old, b, out) else {
             return false;
@@ -254,6 +258,11 @@ impl Matrix {
                 .any(|z| z.im != 0. || !z.re.is_finite())
         {
             return false;
+        }
+        if let Some(lhs) = packed {
+            if changes.refresh_striped(lhs, b, out, stripes) {
+                return true;
+            }
         }
         let panel = changes.panel(b, self.rows);
         let updates = real_product(packed.get_or_insert_with(|| self.packed()), &panel);
@@ -306,12 +315,11 @@ impl Matrix {
     // Called after the complete edit set has passed the finite/real checks.
     // The prepared matrix is an exact image of old, in the same column order.
     fn patch_traced(&self, old: &Self, packed: &mut nalgebra::DMatrix<f64>) -> bool {
-        let Some(indices) = self.data.edits_since(&old.data) else {
+        let Some(indices) = self.data.candidate_cells(&old.data) else {
             return false;
         };
         let dst = packed.as_mut_slice();
-        for &i in indices {
-            let i = usize::from(i);
+        for i in indices {
             dst[i] = self.data[i].re;
         }
         true
@@ -336,9 +344,8 @@ impl Matrix {
         // A certified input plus an exhaustive write list lets us visit
         // individual coefficients. Validate every edit, including later
         // columns of rows we already marked and repeated assignments.
-        if let Some(edits) = self.data.edits_since(&old.data).filter(|_| certified) {
-            for &index in edits {
-                let i = usize::from(index);
+        if let Some(edits) = self.data.candidate_cells(&old.data).filter(|_| certified) {
+            for i in edits {
                 let (x, y) = (self.data[i], old.data[i]);
                 if x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits() {
                     continue;

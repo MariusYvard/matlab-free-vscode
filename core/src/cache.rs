@@ -20,9 +20,10 @@ pub(crate) struct Cache {
     // edits on large inputs stream A instead. Both live with dense.
     packed_left: Option<nalgebra::DMatrix<f64>>,
     packed_right: Option<nalgebra::DMatrix<f64>>,
-    // Alternate layout for repeated sparse row updates, at most 512 KiB.
-    // Invalidate it before replacing or patching the certified RHS.
+    // At most one SIMD panel, up to 512 KiB. Keep a striped B while
+    // updating rows, or a striped A transpose while updating columns.
     row_panel: Option<crate::matrix::RowPanel>,
+    column_panel: Option<crate::matrix::RowPanel>,
     // COW storage for the previous left operand (or FFT input), right
     // operand and product. Each slot checks capacity, not just length.
     retired_inputs: [Option<Buffer>; 2],
@@ -31,6 +32,8 @@ pub(crate) struct Cache {
     product: Option<(Matrix, Matrix, Data)>,
     axis: Option<(Matrix, [u64; 2], Data)>,
     fft: Option<(bool, Matrix, Data)>,
+    #[cfg(target_arch = "aarch64")]
+    fft_stages: crate::fourier::Stages,
     // At most two older FFT outputs, with a combined capacity <= 32768.
     // The workspace can still own the previous two during a transaction.
     retired_fft: [Option<Matrix>; 2],
@@ -61,11 +64,8 @@ fn same(a: &Matrix, b: &Matrix) -> bool {
     let equal_bits = |x: &crate::matrix::Z, y: &crate::matrix::Z| {
         x.re.to_bits() == y.re.to_bits() && x.im.to_bits() == y.im.to_bits()
     };
-    if let Some(edits) = a.data.edits_since(&b.data) {
-        return edits.iter().all(|&index| {
-            let i = usize::from(index);
-            equal_bits(&a.data[i], &b.data[i])
-        });
+    if let Some(mut edits) = a.data.candidate_cells(&b.data) {
+        return edits.all(|i| equal_bits(&a.data[i], &b.data[i]));
     }
     let (x, xt) = a.data.as_chunks::<8>();
     let (y, yt) = b.data.as_chunks::<8>();
@@ -94,6 +94,13 @@ impl Cache {
             } else if is_target(b) {
                 1
             } else {
+                let slot = usize::from(a.data.edits_since(&target.data).is_none());
+                let previous = if slot == 0 { a } else { b };
+                target.data.detach_rebuilt(
+                    &previous.data,
+                    &mut self.retired_inputs[slot],
+                    RETIRED_CAPACITY,
+                );
                 return;
             }
         } else {
@@ -106,6 +113,7 @@ impl Cache {
 
     fn release_dense(&mut self) {
         self.row_panel = None;
+        self.column_panel = None;
         self.retired_product = None;
         self.retired_inputs = [None, None];
         self.packed_left = None;
@@ -246,6 +254,7 @@ impl Cache {
                                 return Ok(result.clone());
                             }
                             if let ("*", Data::Num(previous)) = (op, &mut *result) {
+                                self.column_panel = None;
                                 previous.data.detach_cached(
                                     &mut self.retired_product,
                                     RETIRED_CAPACITY,
@@ -271,8 +280,13 @@ impl Cache {
                                     false,
                                 );
                                 if same(x, left) {
-                                    if x.refresh_columns(right, y, previous, &mut self.packed_left)
-                                    {
+                                    if x.refresh_columns(
+                                        right,
+                                        y,
+                                        previous,
+                                        &mut self.packed_left,
+                                        &mut self.column_panel,
+                                    ) {
                                         *right = y.clone();
                                         self.packed_right = None;
                                         return Ok(result.clone());
@@ -287,6 +301,7 @@ impl Cache {
                                 ) {
                                     *left = x.clone();
                                     *right = y.clone();
+                                    self.column_panel = None;
                                     return Ok(result.clone());
                                 }
                             }
@@ -363,12 +378,23 @@ impl Cache {
                     }
                 }
                 let input = x.clone();
+                // The retired output may consume self.fft. Obtain the trace
+                // against the previous transform's exact input before that.
+                #[cfg(target_arch = "aarch64")]
+                let edits = self
+                    .fft
+                    .as_ref()
+                    .and_then(|(_, old, _)| x.data.edits_since(&old.data));
                 let spare = if x.rows.min(x.cols) == 1 && x.data.len() <= 32768 {
                     self.take_fft_output(x.data.len())
                 } else {
                     None
                 };
-                let result = if let Some(output) = crate::fourier::vector(x, inverse, spare) {
+                #[cfg(target_arch = "aarch64")]
+                let output = self.fft_stages.vector(x, inverse, spare, edits);
+                #[cfg(not(target_arch = "aarch64"))]
+                let output = crate::fourier::vector(x, inverse, spare);
+                let result = if let Some(output) = output {
                     Data::Num(output)
                 } else {
                     value::call(name, args)?
@@ -393,6 +419,8 @@ impl Cache {
     }
 }
 
+#[cfg(test)]
+mod rebuilt;
 #[cfg(test)]
 mod recycle064;
 
@@ -919,7 +947,7 @@ mod tests {
         for j in [0, 7, 9, 15, 21, 33, 54, 63] {
             y.data[72 * j + 71].re -= 0.75;
         }
-        assert!(x.refresh_columns(&old_y, &y, &mut partial, &mut None));
+        assert!(x.refresh_columns(&old_y, &y, &mut partial, &mut None, &mut None));
         assert!(same(&partial, &check(&x, &y)));
         x.data[95].re += 1.;
         check(&x, &y);
@@ -927,7 +955,7 @@ mod tests {
         let prev = y.clone();
         y.data[7].im = 0.125;
         let before = partial.clone();
-        assert!(!x.refresh_columns(&prev, &y, &mut partial, &mut None));
+        assert!(!x.refresh_columns(&prev, &y, &mut partial, &mut None, &mut None));
         assert!(same(&partial, &before));
         check(&x, &y);
     }

@@ -8,7 +8,11 @@ use crate::{
 mod cosine;
 mod kernel;
 mod lanes;
+#[cfg(any(test, target_arch = "aarch64"))]
+mod stages;
 use kernel::{packed, Plan};
+#[cfg(target_arch = "aarch64")]
+pub(crate) use stages::Stages;
 use std::cell::RefCell;
 
 impl Plan {
@@ -333,6 +337,17 @@ fn shared_odd(src: &[Z], n: usize, inverse: bool) -> Vec<Z> {
 // Reuse only a uniquely owned, bounded output from an earlier transform.
 // On even real vectors the packed real path retains its own arithmetic.
 pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Option<Matrix> {
+    vector_using(input, inverse, spare, |src, dst| {
+        with_plan(src.len(), inverse, |plan| plan.read_into(src, dst))
+    })
+}
+
+fn vector_using(
+    input: &Matrix,
+    inverse: bool,
+    spare: Option<Matrix>,
+    immutable_fft: impl FnOnce(&[Z], &mut [Z]),
+) -> Option<Matrix> {
     let n = input.data.len();
     if input.rows.min(input.cols) != 1 || !(256..=32768).contains(&n) {
         return None;
@@ -419,7 +434,7 @@ pub(crate) fn vector(input: &Matrix, inverse: bool, spare: Option<Matrix>) -> Op
         return Some(out);
     }
     if immutable {
-        with_plan(n, inverse, |p| p.read_into(&input.data, dst));
+        immutable_fft(&input.data, dst);
     } else {
         if !copied {
             dst.copy_from_slice(&input.data);

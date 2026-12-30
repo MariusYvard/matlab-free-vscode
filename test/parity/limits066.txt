@@ -1,0 +1,24 @@
+Gain 0
+Gain 10
+Gain 11
+Gain 1e-8
+Gain NaN
+Gain Inf
+Gain [1 2]
+Offset -1.5
+Offset -1.6
+Offset 2
+Offset 0
+Offset -Inf
+Samples [-2 0 2]
+Samples [1 3]
+Samples []
+Samples [1 NaN]
+Samples [-2;2]
+Phase [0 359]
+Phase 360
+Phase -1
+Ratio 0
+Ratio 1
+Ratio [0.25 0.75]
+Ratio [0.5 0]

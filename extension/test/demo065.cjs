@@ -68,7 +68,7 @@ async function main(){
   const inspect=slug==='coupes'?';window.addEventListener("message",e=>{if(e.data?.type==="figures"){document.querySelector("[data-action=link]").click();document.querySelector("[data-action=inspect]").click();document.querySelectorAll("[data-action=section]").forEach(b=>b.click())}});':''
   let html=panel.webview.html.replace('</head>','<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+title+' · MATLAB Free</title>'+style+'</head>').replace(/<body[^>]*>/,m=>m+nav).replace(/<script nonce="[^"]*">/,m=>m+pre).replace('</script></body>',()=>run+inspect+after+'</script></body>')
   if(extended){
-    html=html.replaceAll('-065.html','-066.html').replace('MATLAB Free · 0.65.0','MATLAB Free · 0.66.0')
+    html=html.replaceAll('-065.html','-066.html').replace('MATLAB Free · 0.65.0','MATLAB Free · 0.66.1')
     if(slug==='coupes'){
       const map=`;window.addEventListener('message',e=>{
         if(e.data?.type!=='figures')return

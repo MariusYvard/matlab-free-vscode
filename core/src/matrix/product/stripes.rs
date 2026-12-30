@@ -1,7 +1,7 @@
-//! Recompute only the changed rows against an unchanged, verified RHS.
-//! Each lane represents a separate output column. The inner dimension is
-//! never split, so each dot retains the order of the full product.
-use super::{Matrix, STRIP};
+//! Recompute changed rows against a verified RHS, or changed columns
+//! against a verified LHS. Each lane represents one independent output.
+//! The inner dimension is never split, preserving the full reduction.
+use super::{Columns, Matrix, STRIP};
 use nalgebra::DMatrix;
 
 const LANES: usize = 16;
@@ -11,6 +11,19 @@ const MAX_ROWS: usize = 4;
 pub(crate) struct RowPanel(Box<[[f64; LANES]]>);
 
 impl RowPanel {
+    // Columns of A are already contiguous. Group their 16-row slices in
+    // ascending k order to feed the same kernel as a row of B' * A'.
+    fn transposed(lhs: &DMatrix<f64>) -> Self {
+        let m = lhs.nrows();
+        let mut packed = Vec::with_capacity(lhs.len() / LANES);
+        for i in (0..m).step_by(LANES) {
+            for col in lhs.as_slice().chunks_exact(m) {
+                packed.push(col[i..i + LANES].try_into().unwrap());
+            }
+        }
+        Self(packed.into_boxed_slice())
+    }
+
     fn new(rhs: &DMatrix<f64>) -> Self {
         let k = rhs.nrows();
         let mut packed = vec![[0.; LANES]; rhs.len() / LANES];
@@ -110,6 +123,54 @@ impl RowPanel {
             ))
         }
     }
+
+    // GEMM epilogues differ for a negative zero or an overflow. Reject the
+    // entire update before any write to the product, even on the last dot.
+    fn valid(values: &[f64]) -> bool {
+        values
+            .iter()
+            .all(|v| v.is_finite() && v.to_bits() != (-0.0f64).to_bits())
+    }
+}
+
+impl Columns {
+    pub(super) fn refresh_striped(
+        &self,
+        lhs: &DMatrix<f64>,
+        rhs: &Matrix,
+        out: &mut Matrix,
+        panel: &mut Option<RowPanel>,
+    ) -> bool {
+        let (m, k) = lhs.shape();
+        if self.count > MAX_ROWS
+            || m > MAX_DIM
+            || !m.is_multiple_of(LANES)
+            || k > MAX_DIM
+            || !RowPanel::supported()
+        {
+            return false;
+        }
+        let packed = panel.get_or_insert_with(|| RowPanel::transposed(lhs));
+        let cols = &self.indices[..self.count];
+        let mut output = [0.; MAX_DIM * MAX_ROWS];
+        let updates = &mut output[..self.count * m];
+        let mut input = [0.; MAX_DIM];
+        for (&j, line) in cols.iter().zip(updates.chunks_exact_mut(m)) {
+            let column = &rhs.data[j * k..(j + 1) * k];
+            for (dst, x) in input[..k].iter_mut().zip(column) {
+                *dst = x.re;
+            }
+            // SAFETY: supported() checked the target's required features.
+            unsafe {
+                packed.row(&input[..k], line);
+            }
+            if !RowPanel::valid(line) {
+                return false;
+            }
+        }
+        out.data.scatter_columns(m, cols, updates);
+        true
+    }
 }
 
 impl Matrix {
@@ -131,7 +192,7 @@ impl Matrix {
             || k != rhs.nrows()
             || (m, k, self.logical) != (old.rows, old.cols, old.logical)
             || (out.rows, out.cols) != (m, n)
-            || self.data.edits_since(&old.data).is_none()
+            || self.data.candidate_cells(&old.data).is_none()
             || !RowPanel::supported()
         {
             return false;
@@ -165,10 +226,7 @@ impl Matrix {
             unsafe {
                 packed.row(&input[..k], line);
             }
-            // GEMM epilogues differ for a negative zero or an overflow.
-            // Fall back before mutating out, including on the last row.
-            line.iter()
-                .all(|v| v.is_finite() && v.to_bits() != (-0.0f64).to_bits())
+            RowPanel::valid(line)
         };
         let mut values = [0.; MAX_DIM];
         let line = &mut values[..n];
@@ -205,6 +263,79 @@ mod tests {
             assert_eq!(x.re.to_bits(), y.re.to_bits());
             assert_eq!(x.im.to_bits(), y.im.to_bits());
         }
+    }
+
+    #[test]
+    fn striped_columns_match_full_products_at_simd_and_reduction_boundaries() {
+        for (m, k, n) in [
+            (32, 32, 32),
+            (96, 128, 80),
+            (48, 248, 32),
+            (256, 256, 32),
+            (40, 64, 32),
+            (64, 264, 32),
+        ] {
+            let a = Matrix::new(m, k, |i, j| {
+                if j == 0 {
+                    1.
+                } else {
+                    ((i + m * j) as f64).sin()
+                }
+            })
+            .unwrap();
+            let old = Matrix::new(k, n, |i, j| {
+                if j == 0 {
+                    -0.
+                } else {
+                    ((i + k * j) as f64).cos()
+                }
+            })
+            .unwrap();
+            let base = a.clone().binary("*", old.clone()).unwrap();
+            let mut lhs = Some(a.packed());
+            for count in 1..=5 {
+                let mut b = old.clone();
+                let ids = [0, k * n - 1, k, 2 * k, 3 * k];
+                b.data.assign(
+                    &ids[..count],
+                    &[Z::from(f64::from_bits(1)), Z::from(-2.)],
+                    false,
+                );
+                let mut out = base.clone();
+                let mut panel = None;
+                assert!(a.refresh_columns(&old, &b, &mut out, &mut lhs, &mut panel));
+                assert_eq!(
+                    panel.is_some(),
+                    RowPanel::supported() && m.is_multiple_of(LANES) && k <= MAX_DIM && count <= 4
+                );
+                identical(&out, &a.clone().binary("*", b).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn restored_nonfinite_cells_and_overflows_never_partially_commit() {
+        let a = Matrix::new(32, 32, |_, _| 2.).unwrap();
+        let mut parent = Matrix::new(32, 32, |_, _| 1.).unwrap();
+        parent.data[1023] = Z::from(f64::INFINITY);
+        let mut old = parent.clone();
+        old.data.assign(&[1023], &[Z::from(1.)], false);
+        let base = a.clone().binary("*", old.clone()).unwrap();
+        let mut out = base.clone();
+        let mut lhs = Some(a.packed());
+        let mut panel = None;
+        // The current branch only writes the first entry. Its sibling's
+        // final entry must still be inspected, since it restores infinity.
+        let mut b = parent.clone();
+        b.data.assign(&[0], &[Z::from(5.)], false);
+        assert!(!a.refresh_columns(&old, &b, &mut out, &mut lhs, &mut panel));
+        identical(&out, &base);
+        b.data.assign(&[1023], &[Z::from(f64::MAX)], false);
+        let columns = a.changed_columns(&old, &b, &out).unwrap();
+        assert!(!columns.refresh_striped(lhs.as_ref().unwrap(), &b, &mut out, &mut panel));
+        identical(&out, &base);
+        assert!(a.refresh_columns(&old, &b, &mut out, &mut lhs, &mut panel));
+        identical(&out, &a.binary("*", b).unwrap());
     }
 
     #[test]

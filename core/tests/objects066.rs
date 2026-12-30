@@ -42,3 +42,53 @@ fn transactional_properties() {
             .unwrap();
     }
 }
+
+#[test]
+fn parameterized_limits_validate_every_element_and_rollback() {
+    let files = BTreeMap::from([(
+        "Limits066".into(),
+        include_str!("../../examples/project066/Limits066.m").into(),
+    )]);
+    let mut s = Session::default();
+    s.project(
+        include_str!("../../examples/project066/demoLimits066.m"),
+        &files,
+    )
+    .unwrap();
+    let expected = [
+        false, true, false, true, false, false, false, true, false, false, true, false, true,
+        false, true, false, true, true, false, false, false, false, true, false,
+    ];
+    let rows = include_str!("../../test/parity/limits066.txt").lines();
+    assert_eq!(expected.len(), rows.clone().count());
+    for (row, valid) in rows.zip(expected) {
+        let (key, value) = row.split_once(' ').unwrap();
+        let assignment = format!("alias.Gain=3; sensor.{key}={value};");
+        let result = s.project(&assignment, &files);
+        assert_eq!(result.is_ok(), valid, "{assignment}");
+        if !valid {
+            s.project("assert(sensor.Gain==10);", &files).unwrap();
+        }
+        s.project("sensor.Gain=10;", &files).unwrap();
+    }
+}
+
+#[test]
+fn parameterized_limits_reject_bad_declarations_without_evaluation() {
+    for decl in [
+        "mustBeInRange(x,-1,1)",
+        "mustBeGreaterThan(y,0)",
+        "mustBeLessThan(x,rand())",
+        "mustBeInRange(x,0,3,'invalid')",
+        "mustBeInRange(x,0,3,'exclude-lower','exclude-lower')",
+        "mustBePositive(x,0)",
+    ] {
+        let src = format!("classdef Sensor066\nproperties\nx {{{decl}}} = 2\nend\nend");
+        assert!(
+            Session::default()
+                .project("a=Sensor066();", &sensor(&src))
+                .is_err(),
+            "{decl}"
+        );
+    }
+}

@@ -274,21 +274,47 @@ if (!MFV_TARGET || workerData?.wasm) {
         }
     })
 } else {
-    let queue = Promise.resolve()
-    parentPort!.on('message', message => {
-        const trace=profile?[performance.now()]:undefined
-        queue = queue.then(async () => {
+    // RustSession normally has one request in flight. Start it directly
+    // instead of chaining a closure to a settled promise for every message.
+    // Only overlapping requests need queue entries. Keep their *arrival*
+    // timestamps, and release payloads as each item leaves the queue.
+    type Waiting={message:(Message & {snapshot?:Uint8Array})|string,trace?:number[],next?:Waiting}
+    let head:Waiting|undefined, tail:Waiting|undefined
+    let busy=false
+    parentPort!.on('message', async message => {
+        let trace=profile?[performance.now()]:undefined
+        if(busy){
+            const next={message,trace}
+            if(tail)tail.next=next
+            else head=next
+            tail=next
+            return
+        }
+        busy=true
+        for(let first=true;first||head;first=false){
+            if(!first && head){
+                message=head.message
+                trace=head.trace
+                head=head.next
+                if(!head)tail=undefined
+            }
             trace?.push(performance.now())
             try {
                 const request=unpack(message)
                 const cached=repeat(request,message.snapshot)
-                if(cached)return respond({...cached},trace)
+                if(cached){respond({...cached},trace);continue}
                 if(message.snapshot!==undefined){
                     const load={operation:'load' as const,data:message.snapshot}
                     try {
                         const reply=await (workerData?.auto ? automatic(load) : executeNative(load))
-                        if('error' in reply)return parentPort!.postMessage({error:reply.error,importFailed:true})
-                    } catch(e) {return parentPort!.postMessage({error:(e as Error).message,importFailed:true})}
+                        if('error' in reply){
+                            parentPort!.postMessage({error:reply.error,importFailed:true})
+                            continue
+                        }
+                    } catch(e) {
+                        parentPort!.postMessage({error:(e as Error).message,importFailed:true})
+                        continue
+                    }
                 }
                 const stages=detailed?trace:undefined
                 const reply=await (workerData?.auto ? automatic(request,stages) : executeNative(request,stages))
@@ -296,6 +322,7 @@ if (!MFV_TARGET || workerData?.wasm) {
                 respond(reply,trace)
             }
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
-        })
+        }
+        busy=false
     })
 }

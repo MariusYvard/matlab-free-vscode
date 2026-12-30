@@ -85,6 +85,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Verify incremental FFT against full NEON transforms
+        if: matrix.target == 'linux-arm64' || (matrix.target == 'darwin-arm64' && !inputs.cross_apple)
+        working-directory: core
+        run: cargo test --locked --lib fourier::stages
       - name: Cross-package and inspect Apple Silicon on Intel macOS
         if: inputs.cross_apple && matrix.target == 'darwin-arm64'
         run: |

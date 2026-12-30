@@ -114,6 +114,7 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     // reveal. Drain at 8 ms twice, then at 24 ms while output stays busy.
     private buffered=''
     private timer?:ReturnType<typeof setTimeout>
+    private lastWrite=-Infinity
     private lastReveal=-Infinity
     private reveal(){
         const now=performance.now()
@@ -130,7 +131,13 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     }
     private write(text:string){
         if(this.disposed)return
-        if(this.buffered.length+text.length>65536)this.flush()
+        const now=performance.now()
+        // A drain timer may still be armed although the previous batch is
+        // already visible. Do not park a new, isolated result behind the
+        // 24 ms throttle after an idle gap. Never overtake queued text.
+        if(this.buffered.length+text.length>65536 ||
+            (this.timer && !this.buffered && now-this.lastWrite>8))this.flush()
+        this.lastWrite=now
         if(this.timer){this.buffered+=text;return}
         this.output.append(text)
         // A short batch should not pay the steady-state throttle. Retain

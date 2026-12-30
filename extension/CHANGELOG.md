@@ -1,5 +1,12 @@
 # Historique
 
+## 0.66.1
+
+- Reuse unchanged branches of eligible ARM64 complex forward FFTs after an exact check against the full transform. Fall back on missing edit history.
+- Track edits to reconstructed operands and update small sets of rows or columns without overwriting aliases.
+- Reuse native request storage and dispatch queued worker calls in arrival order. Flush isolated text after a quiet interval.
+- Support literal numeric bounds on class properties with mustBeGreaterThan, mustBeGreaterThanOrEqual, mustBeLessThan, mustBeLessThanOrEqual and mustBeInRange.
+
 ## 0.66.0
 
 - R3 reuses FFT scratch space and binary responses, repacks unchanged right operands for incremental row updates and batches linked 3D view updates.

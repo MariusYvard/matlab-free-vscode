@@ -98,6 +98,31 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
+        if(version==='0661'){
+            root=new Uri(path.resolve(__dirname,'../../examples/project066'))
+            const file=Uri.joinPath(root,'demoLimits066.m')
+            const run=source=>session.project(source,projectResolver(file))
+            const cases=await fs.readFile(path.resolve(__dirname,'../../test/parity/limits066.txt'),'utf8')
+            const expected=(await fs.readFile(dest,'utf8')).trim().split(/\r?\n/)
+            const rows=cases.trim().split(/\r?\n/)
+            assert.equal(rows.length,expected.length)
+            await run(await fs.readFile(file.fsPath,'utf8'))
+            for(const [i,row] of rows.entries()){
+                const expr=row.replace(' ','=')
+                assert.match(expected[i],/^[01]$/)
+                if(expected[i]==='1')await run('alias.'+expr+';')
+                else {
+                    await assert.rejects(run('alias.Gain=3; sensor.'+expr+';'),/refusée|incompatible/)
+                    await run('assert(sensor.Gain==10);')
+                }
+                await run('sensor.Gain=10;')
+            }
+            await session.worker.terminate()
+            await run('assert(alias.Gain==10);')
+            assert.equal((await session.runtime()).engine,mode)
+            console.log('MATLAB property outcomes matched',rows.length,mode)
+            return
+        }
         if(['064','065'].includes(version))await checkpoint064(session,projectResolver,mode)
         for(const v of ['064','065'].includes(version)?[]:['062','063'].includes(version)?[version]:['059','060','061']){
             root=new Uri(path.resolve(__dirname,'../../examples/project'+v))

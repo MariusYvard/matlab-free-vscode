@@ -2,9 +2,9 @@
 
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
-**0.66.0 R3** · Reuse FFT buffers, update individual product rows and rotate linked surfaces together.
+**0.66.1** · Numeric bounds for class properties, incremental matrix and ARM64 FFT updates, and lower allocation overhead in the native worker.
 
-**0.66.0 R3** · Réutilisation des tampons FFT, actualisation ciblée des lignes de produits matriciels et rotation coordonnée des surfaces liées.
+**0.66.1** · Bornes numériques sur les propriétés de classes, mises à jour incrémentales des matrices et FFT ARM64, réutilisation des tampons du worker natif.
 
 **Run and format MATLAB scripts in VS Code, even offline.** Open a `.m` file, run a section and inspect variables and plots in the editor. The built-in Rust engine runs a [subset of MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md) without a separate MATLAB, Python or Rust installation.
 

@@ -21,12 +21,20 @@ struct Version {
 }
 
 impl Version {
-    fn matches(&self, parent: &Dense) -> bool {
-        parent
-            .version
-            .get()
-            .is_some_and(|v| self.revision == v.revision && Arc::ptr_eq(&self.tag, &v.tag))
+    fn same(&self, other: &Self) -> bool {
+        self.revision == other.revision && Arc::ptr_eq(&self.tag, &other.tag)
     }
+
+    fn matches(&self, parent: &Dense) -> bool {
+        parent.version.get().is_some_and(|v| self.same(v))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Cells,
+    Rows(usize),
+    Columns(usize),
 }
 
 #[derive(Debug)]
@@ -34,8 +42,8 @@ struct Edits {
     source: Version,
     indices: [u16; MAX_EDITS],
     count: usize,
-    // Zero for individual indices, otherwise row indices repeated in every column.
-    stride: usize,
+    // Row and column indices refer to the height at the time of writing.
+    layout: Layout,
 }
 
 impl Edits {
@@ -44,8 +52,12 @@ impl Edits {
             source,
             indices: [0; MAX_EDITS],
             count: 0,
-            stride: 0,
+            layout: Layout::Cells,
         }
+    }
+
+    fn indices(&self) -> &[u16] {
+        &self.indices[..self.count]
     }
 }
 
@@ -147,21 +159,30 @@ impl Buffer {
         let delta = src.edits.as_ref().filter(|e| e.source.matches(&dst));
         let data = Dense::write(&mut dst);
         if let Some(edits) = delta {
-            let indices = &edits.indices[..edits.count];
-            if edits.stride == 0 {
-                for &index in indices {
-                    let i = usize::from(index);
-                    data.values[i] = src.values[i];
-                }
-            } else {
-                for (to, from) in data
-                    .values
-                    .chunks_exact_mut(edits.stride)
-                    .zip(src.values.chunks_exact(edits.stride))
-                {
-                    for &index in indices {
+            match edits.layout {
+                Layout::Cells => {
+                    for &index in edits.indices() {
                         let i = usize::from(index);
-                        to[i] = from[i];
+                        data.values[i] = src.values[i];
+                    }
+                }
+                Layout::Rows(height) => {
+                    for (to, from) in data
+                        .values
+                        .chunks_exact_mut(height)
+                        .zip(src.values.chunks_exact(height))
+                    {
+                        for &index in edits.indices() {
+                            let i = usize::from(index);
+                            to[i] = from[i];
+                        }
+                    }
+                }
+                Layout::Columns(height) => {
+                    for &index in edits.indices() {
+                        let start = usize::from(index) * height;
+                        data.values[start..start + height]
+                            .copy_from_slice(&src.values[start..start + height]);
                     }
                 }
             }
@@ -176,7 +197,7 @@ impl Buffer {
             if let Some(edits) = &mut data.edits {
                 edits.source = source;
                 edits.count = 0;
-                edits.stride = 0;
+                edits.layout = Layout::Cells;
             } else {
                 data.edits = Some(Box::new(Edits::new(source)));
             }
@@ -184,6 +205,43 @@ impl Buffer {
             data.edits = None;
         }
         *src = dst;
+    }
+
+    // A caller can repeatedly start from the same immutable input. Keep the
+    // last edited child in the existing retirement slot, never the parent.
+    // Reuse a unique older child only if its complete trace points back to
+    // this exact parent revision. Restore its writes, including old positions
+    // absent from the next update. Any live alias forces normal COW.
+    pub(crate) fn detach_rebuilt(
+        &mut self,
+        previous: &Self,
+        slot: &mut Option<Self>,
+        limit: usize,
+    ) {
+        if previous.capacity() > limit || previous.edits_since(self).is_none() {
+            return;
+        }
+        let Some(mut retired) = slot.replace(previous.clone()) else {
+            return;
+        };
+        if retired.len() != self.len() || retired.shared() || retired.edits_since(self).is_none() {
+            return;
+        }
+        let Self::Dense(base) = self else {
+            unreachable!()
+        };
+        let Self::Dense(child) = &mut retired else {
+            unreachable!()
+        };
+        let data = Dense::write(child);
+        let edits = data.edits.as_mut().expect("verified scalar edit trace");
+        for &idx in edits.indices() {
+            let i = usize::from(idx);
+            data.values[i] = base.values[i];
+        }
+        edits.count = 0;
+        data.complex = base.complex.clone();
+        *self = retired;
     }
     pub(crate) fn shared(&self) -> bool {
         matches!(self, Self::Dense(values) if Arc::strong_count(values) > 1)
@@ -277,8 +335,8 @@ impl Buffer {
     pub fn as_mut_slice(&mut self) -> &mut [Z] {
         self
     }
-    // Confine the strided evidence to this complete scatter. Any subsequent
-    // unrestricted writer, including a column refresh, discards it.
+    // Both scatters record a complete overwrite of selected rows or
+    // columns. Mixing the two invalidates the first trace.
     pub(super) fn scatter_rows(
         &mut self,
         height: usize,
@@ -293,7 +351,7 @@ impl Buffer {
         debug_assert_eq!(updates.len() * height, data.values.len() * panel);
         if let Some(trace) = &mut data.edits {
             if trace.count == 0 && rows.len() <= MAX_EDITS && height <= u16::MAX as usize {
-                trace.stride = height;
+                trace.layout = Layout::Rows(height);
                 trace.count = rows.len();
                 for (idx, &row) in trace.indices.iter_mut().zip(rows) {
                     *idx = row as u16;
@@ -313,6 +371,32 @@ impl Buffer {
             for (&row, &value) in rows.iter().zip(values) {
                 dst[row] = Z::from(value);
             }
+        }
+    }
+
+    pub(super) fn scatter_columns(&mut self, height: usize, columns: &[usize], updates: &[f64]) {
+        let Self::Dense(shared) = self else {
+            unreachable!()
+        };
+        let data = Dense::write(shared);
+        debug_assert_eq!(updates.len(), columns.len() * height);
+        if let Some(trace) = &mut data.edits {
+            if trace.count == 0 && columns.len() <= MAX_EDITS && data.values.len() <= 65536 {
+                trace.layout = Layout::Columns(height);
+                trace.count = columns.len();
+                for (idx, &col) in trace.indices.iter_mut().zip(columns) {
+                    *idx = col as u16;
+                }
+            } else {
+                data.edits = None;
+            }
+        }
+        if data.complex.get() == Some(&true) {
+            data.complex.take();
+        }
+        let mut dst = RealPanel(&mut data.values);
+        for (&col, values) in columns.iter().zip(updates.chunks_exact(height)) {
+            dst.copy_at(col * height, values);
         }
     }
 
@@ -340,7 +424,35 @@ impl Buffer {
             return None;
         };
         let edits = new.edits.as_ref()?;
-        (edits.stride == 0 && edits.source.matches(old)).then_some(&edits.indices[..edits.count])
+        (edits.layout == Layout::Cells && edits.source.matches(old)).then_some(edits.indices())
+    }
+
+    // Only the union of both edit lists can differ across siblings.
+    // Repeated indices are harmless: callers compare final values and
+    // deduplicate rows/columns, or copy exactly the same new coefficient.
+    pub(crate) fn candidate_cells<'a>(
+        &'a self,
+        old: &'a Self,
+    ) -> Option<impl Iterator<Item = usize> + 'a> {
+        let (a, b) = if let Some(indices) = self.edits_since(old) {
+            (indices, &[][..])
+        } else if let Some(indices) = old.edits_since(self) {
+            (indices, &[][..])
+        } else {
+            let (Self::Dense(new), Self::Dense(old)) = (self, old) else {
+                return None;
+            };
+            let left = new.edits.as_ref()?;
+            let right = old.edits.as_ref()?;
+            if left.layout != Layout::Cells
+                || right.layout != Layout::Cells
+                || !left.source.same(&right.source)
+            {
+                return None;
+            }
+            (left.indices(), right.indices())
+        };
+        Some(a.iter().chain(b).map(|&i| usize::from(i)))
     }
 
     pub(crate) fn assign(&mut self, positions: &[usize], src: &[Z], logical: bool) {
@@ -368,7 +480,7 @@ impl Buffer {
                     data.edits = Some(Box::new(Edits::new(source)));
                 }
                 if let Some(edits) = &mut data.edits {
-                    if edits.stride == 0 && edits.count + positions.len() <= MAX_EDITS {
+                    if edits.layout == Layout::Cells && edits.count + positions.len() <= MAX_EDITS {
                         for &pos in positions {
                             edits.indices[edits.count] = pos as u16;
                             edits.count += 1;
@@ -530,6 +642,65 @@ mod tests {
                 assert_eq!(signal.as_slice(), expected);
             }
         }
+    }
+
+    #[test]
+    fn sibling_deltas_include_reverted_cells_and_require_an_exact_revision() {
+        let mut parent = Buffer::from(vec![Z::from(1.); 65536]);
+        let mut a = parent.clone();
+        let mut b = parent.clone();
+        a.assign(&[65535, 7], &[Z::from(-0.)], false);
+        b.assign(&[2, 2], &[Z::from(3.)], false);
+        assert_eq!(
+            b.candidate_cells(&a).unwrap().collect::<Vec<_>>(),
+            [2, 2, 65535, 7]
+        );
+        assert_eq!(
+            parent.candidate_cells(&b).unwrap().collect::<Vec<_>>(),
+            [2, 2]
+        );
+        let other = Buffer::from(parent.to_vec());
+        let mut c = other.clone();
+        c.assign(&[4], &[Z::from(1.)], false);
+        assert!(a.candidate_cells(&c).is_none());
+        // Same address, distinct revision. Neither trace may be used for
+        // the new parent. The two original children still share a version.
+        parent.scatter_columns(256, &[0], &[1.; 256]);
+        c = parent.clone();
+        c.assign(&[4], &[Z::from(1.)], false);
+        assert!(a.candidate_cells(&parent).is_none());
+        assert!(a.candidate_cells(&c).is_none());
+        assert!(a.candidate_cells(&b).is_some());
+        b.assign(&[3; MAX_EDITS], &[Z::from(0.)], false);
+        assert!(a.candidate_cells(&b).is_none());
+    }
+
+    #[test]
+    fn rebuilt_input_recovers_a_unique_child_without_mutating_live_aliases() {
+        let base = Buffer::from(vec![Z::from(-0.); 4096]);
+        assert!(!base.complex());
+        let mut prior = base.clone();
+        prior.assign(&[1, 21], &[Z::from(2.)], false);
+        let mut stale = base.clone();
+        stale.assign(&[4095], &[Z::new(1., 3.)], false);
+        assert!(stale.complex());
+        let id = header(&stale);
+        let mut slot = Some(stale);
+        let mut current = base.clone();
+        current.detach_rebuilt(&prior, &mut slot, 65536);
+        assert_eq!(header(&current), id);
+        assert!(!current.complex());
+        assert_eq!(current[4095].re.to_bits(), (-0.0f64).to_bits());
+        current.assign(&[4], &[Z::from(5.)], false);
+        assert_eq!(current.edits_since(&base).unwrap(), [4]);
+        // The retirement slot still aliases prior.
+        let mut next = base.clone();
+        next.detach_rebuilt(&current, &mut slot, 65536);
+        next.assign(&[2], &[Z::from(7.)], false);
+        assert_ne!(header(&next), header(&prior));
+        assert_eq!(prior[1].re, 2.);
+        assert_eq!(next[1].re.to_bits(), (-0.0f64).to_bits());
+        assert_eq!(base[2].re.to_bits(), (-0.0f64).to_bits());
     }
 
     #[test]

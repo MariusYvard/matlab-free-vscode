@@ -39,7 +39,7 @@ jobs:
       - run: python3 test/parity/sweep066.py
       - uses: matlab-actions/run-command@v3
         with:
-          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('examples/project066'); measure066; assert(sensor.Count==4 && energy==20); clear sensor; cd('../../test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure; cd('../parity'); fft060; interp060; filter060; joule060; joule061; filter061; calcul061; objects061; index062; calcul062; objects062; joule062; filter062; library063; objects063; joule063; filter063; library064; joule064; filter064; library065; joule065; diagonals065; toolbox065; events065; science066; differential066; sweep066; sim066
+          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('examples/project066'); measure066; assert(sensor.Count==4 && energy==20); clear sensor; cd('../../test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure; cd('../parity'); fft060; interp060; filter060; joule060; joule061; filter061; calcul061; objects061; index062; calcul062; objects062; joule062; filter062; library063; objects063; joule063; filter063; library064; joule064; filter064; library065; joule065; diagonals065; toolbox065; events065; science066; bounds_reference066; differential066; sweep066; sim066
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -199,8 +199,10 @@ jobs:
           unzip -q "$native" 'extension/out/*' -d "$RUNNER_TEMP/native"
           MFV_EXPECT=native node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" - 064
           MFV_EXPECT=native node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" - 065
+          MFV_EXPECT=native node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/limits066-status.txt 0661
           MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" - 064
           MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" - 065
+          MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/limits066-status.txt 0661
           unzip -q "$portable" extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
           node test/perf/worker.cjs "$RUNNER_TEMP/bench/extension/out/worker.js" test/perf test/parity/mfv_decay.slx
           node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx native
@@ -224,5 +226,6 @@ jobs:
             differential066-*.json
             sweep066-results.json
             test/parity/sweep066-status.txt
+            test/parity/limits066-status.txt
           if-no-files-found: warn
           retention-days: 30

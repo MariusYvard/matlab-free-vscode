@@ -14,7 +14,7 @@ on:
         description: Reverse scenario order
         default: false
       candidate:
-        description: Successful 0.66.0 main build ID
+        description: Successful 0.66.1 main build ID
         required: true
 permissions:
   contents: read
@@ -47,30 +47,26 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD: '52516826521'
+          OLD: '52556460662'
           NEW: ${{ inputs.candidate }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          for version in r2 r3; do
+          for version in published candidate; do
             id="$OLD"
-            if [[ "$version" = r3 ]]; then id="$NEW"; fi
+            if [[ "$version" = candidate ]]; then id="$NEW"; fi
             [[ "$id" =~ ^[0-9]+$ ]]
             sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '
               select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$id" = "$NEW" ]]; then
-              [[ "$NEW" != "$OLD" ]]
-              if [[ "$sha" != "$GITHUB_SHA" ]]; then
-                # Allow the original R3 packages only on their direct CI-only child.
-                [[ "$sha" = 71ed8a30a7e46c353b81267025a2b7bca5551644 && "$sha" = "$(git rev-parse HEAD^)" ]]
-                git diff --quiet "$sha" HEAD -- . ':(exclude).github/workflows/build-vsix.yml' ':(exclude).github/workflows/qualify-066.yml'
-              fi
+              [[ "$sha" = "$GITHUB_SHA" && "$NEW" != "$OLD" ]]
+              release=0.66.1
             else
-              [[ "$sha" = 00662fed17c01abf829f7f07ab6535d1750cf586 ]]
+              release=0.66.0
+              [[ "$sha" = d39ad432be3ac46dede6d3efc2bface13b6a3666 ]]
             fi
-            release=0.66.0
             name="matlab-free-vscode-$TARGET-$sha"
             if [[ "$TARGET" = linux-x64 ]]; then name="matlab-free-vscode-$sha"; fi
             gh run download "$id" -n "$name" -D "$version"
@@ -110,17 +106,17 @@ jobs:
             node test/perf/kernels056.cjs "$mode" "$old" "$new" 120 > "results/$mode-full.json"
             MFV_CRITICAL=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 5000 > "results/$mode-critical.json"
             MFV_CRITICAL=1 MFV_TAILS=1 node test/perf/kernels056.cjs "$mode" "$old" "$new" 20000 > "results/$mode-tails.json"
-            MFV_COMPARE_R2_R3=1 node test/perf/tails056.cjs "$mode" "$old" "$new" > "results/$mode-worker.json"
+            MFV_COMPARE_0661=1 node test/perf/tails056.cjs "$mode" "$old" "$new" > "results/$mode-worker.json"
           }
-          measure native r2 r3
-          if [[ -d portable-r3 ]]; then measure wasm portable-r2 portable-r3; fi
+          measure native published candidate
+          if [[ -d portable-candidate ]]; then measure wasm portable-published portable-candidate; fi
       - name: Check packaged worker binary frames against MATLAB R2025b
         shell: bash
         run: |
           set -euo pipefail
-          node test/parity/frames066.cjs native r3 > results/native-frames.json
-          if [[ -d portable-r3 ]]; then
-            node test/parity/frames066.cjs wasm portable-r3 > results/wasm-frames.json
+          node test/parity/frames066.cjs native candidate > results/native-frames.json
+          if [[ -d portable-candidate ]]; then
+            node test/parity/frames066.cjs wasm portable-candidate > results/wasm-frames.json
           fi
       - uses: actions/setup-node@v4
         with:
@@ -134,9 +130,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(node --version)" = v26.15.1 ]]
-          node test/perf/kernels056.cjs native r2 r3 120 > results/native-current.json
-          if [[ -d portable-r3 ]]; then
-            node test/perf/kernels056.cjs wasm portable-r2 portable-r3 120 > results/wasm-current.json
+          node test/perf/kernels056.cjs native published candidate 120 > results/native-current.json
+          if [[ -d portable-candidate ]]; then
+            node test/perf/kernels056.cjs wasm portable-published portable-candidate 120 > results/wasm-current.json
           fi
       - uses: actions/upload-artifact@v4
         if: always()

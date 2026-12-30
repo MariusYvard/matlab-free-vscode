@@ -39,6 +39,12 @@ enum Validator {
     Numeric,
     Vector,
     ScalarOrEmpty,
+    Range {
+        lower: f64,
+        upper: f64,
+        open_left: bool,
+        open_right: bool,
+    },
 }
 impl Validator {
     fn parse(name: &str) -> Result<Self> {
@@ -77,6 +83,24 @@ impl Validator {
             _ => return false,
         };
         m.data.iter().all(|z| match self {
+            Self::Range {
+                lower,
+                upper,
+                open_left,
+                open_right,
+            } => {
+                z.im == 0.
+                    && (if open_left {
+                        z.re > lower
+                    } else {
+                        z.re >= lower
+                    })
+                    && (if open_right {
+                        z.re < upper
+                    } else {
+                        z.re <= upper
+                    })
+            }
             Self::Finite => z.is_finite(),
             Self::NonNan => !z.is_nan(),
             Self::Real => z.im == 0.,
@@ -304,6 +328,60 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // Class registration never evaluates a bound or looks up a workspace variable.
+    fn validator_bound(&mut self) -> Result<f64> {
+        let negative = self.take("-");
+        if !negative {
+            self.take("+");
+        }
+        let bound = self
+            .next()
+            .parse::<f64>()
+            .ok()
+            .filter(|x| !x.is_nan())
+            .ok_or("Borne numérique littérale attendue")?;
+        Ok(if negative { -bound } else { bound })
+    }
+
+    fn property_validator(&mut self, key: &str, name: &str) -> Result<Validator> {
+        if !self.take("(") {
+            return Validator::parse(name);
+        }
+        if self.ident()? != key {
+            return Err(format!("Premier argument du validateur attendu · {key}"));
+        }
+        self.expect(",")?;
+        let limit = self.validator_bound()?;
+        let (lower, upper, open_left, open_right) = match name {
+            "mustBeGreaterThan" => (limit, f64::INFINITY, true, false),
+            "mustBeGreaterThanOrEqual" => (limit, f64::INFINITY, false, false),
+            "mustBeLessThan" => (f64::NEG_INFINITY, limit, false, true),
+            "mustBeLessThanOrEqual" => (f64::NEG_INFINITY, limit, false, false),
+            "mustBeInRange" => {
+                self.expect(",")?;
+                let upper = self.validator_bound()?;
+                let (mut left, mut right) = (false, false);
+                while self.take(",") {
+                    let flag = self.next();
+                    match flag {
+                        "'exclude-lower'" | "\"exclude-lower\"" if !left => left = true,
+                        "'exclude-upper'" | "\"exclude-upper\"" if !right => right = true,
+                        _ => return Err(format!("Option de borne incorrecte · {flag}")),
+                    }
+                }
+                (limit, upper, left, right)
+            }
+            _ => return Err(format!("Validateur paramétré non pris en charge · {name}")),
+        };
+        self.expect(")")?;
+        Ok(Validator::Range {
+            lower,
+            upper,
+            open_left,
+            open_right,
+        })
+    }
+
     pub(super) fn read_class(&mut self, expected: &'a str) -> Result<()> {
         let mut class = Class::default();
         if self.take("(") {
@@ -380,7 +458,7 @@ impl<'a> Parser<'a> {
                     if self.take("{") {
                         loop {
                             let name = self.ident()?;
-                            validators.push((name.to_owned(), Validator::parse(name)?));
+                            validators.push((name.to_owned(), self.property_validator(key, name)?));
                             if self.take("}") {
                                 break;
                             }

@@ -12,6 +12,8 @@ export class Native {
     private pending?: Pending
     private header = Buffer.alloc(4)
     private body?: Buffer
+    private inlineHeader?: Buffer
+    private sourceFrame?: Buffer
     private offset = 0
     private timer?: NodeJS.Timeout
     private closed = false
@@ -65,6 +67,17 @@ export class Native {
 
     private ready = false
     private read(chunk: Buffer) {
+        // A complete reply needs neither a header copy nor a separate
+        // allocation. Only accept the exact announced size. A fragmented
+        // header, a body in progress or an invalid size takes the slow path.
+        const prefix=this.header.length
+        if(this.ready && this.pending && !this.body && !this.offset && chunk.length>prefix &&
+            chunk.length-prefix<=256*1024*1024 && Math.abs(chunk.readInt32LE(prefix-4))===chunk.length-prefix){
+            this.inlineHeader=chunk
+            this.pending.resolve(chunk.subarray(prefix))
+            this.pending=undefined
+            return
+        }
         let start = 0
         while (start < chunk.length) {
             if (!this.pending) return this.close()
@@ -113,7 +126,16 @@ export class Native {
         const length=typeof input==='string'?Buffer.byteLength(input):input.length
         // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
         const separate = typeof input!=='string' && length >= 65536
-        const frame = Buffer.allocUnsafe(separate ? 8 : 8 + length)
+        // A reply acknowledges consumption of the entire request by Rust.
+        // There is only one operation in flight, so consecutive UTF-8 scripts
+        // of equal byte length can reuse an exact-sized frame. The journal
+        // retains the immutable source, never this transport buffer.
+        const size=separate ? 8 : 8+length
+        let frame:Buffer
+        if(typeof input==='string' && length<=4096){
+            if(this.sourceFrame?.length!==size)this.sourceFrame=Buffer.allocUnsafe(size)
+            frame=this.sourceFrame
+        }else frame=Buffer.allocUnsafe(size)
         frame.writeUInt32LE(index)
         frame.writeUInt32LE(length, 4)
         if (typeof input==='string') frame.write(input,8)
@@ -123,8 +145,10 @@ export class Native {
         this.pipe.stdin.write(frame)
         if (separate) this.pipe.stdin.write(input)
         const bytes = await reply
-        if(trace && this.profile)trace.push(performance.now(),Number(this.header.readBigUInt64LE())/1e6)
-        if (this.header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
+        const header=this.inlineHeader??this.header
+        this.inlineHeader=undefined
+        if(trace && this.profile)trace.push(performance.now(),Number(header.readBigUInt64LE())/1e6)
+        if (header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}
         if (compact&&scriptText(operation,bytes)) return {result:bytes.toString()}
         if (!binaryReply(operation,bytes)) {
