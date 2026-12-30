@@ -69,7 +69,8 @@ fn sibling_outputs_restore_old_positions_and_recover_after_rollback() {
             check(&s);
             let mut expected = start[usize::from(side == "B")].clone();
             expected.data[(j - 1) * 64 + i - 1] = crate::matrix::Z::from(i as f64);
-            expected.data[4095] = crate::matrix::Z::from(-(i as f64));
+            // Unary minus in the script negates both real and imaginary parts.
+            expected.data[4095] = -crate::matrix::Z::from(i as f64);
             identical(&expected, &get(&s, side));
         }
         let before = get(&s, "C");
