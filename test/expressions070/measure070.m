@@ -3,7 +3,7 @@ function measure070
 expr = readlines("measure/cases.txt","EmptyLineRule","skip");
 ids = readmatrix("measure/indices.txt");
 refs = fileread("measure/refs.txt");
-times = zeros(numel(ids),31);
+samples070 = zeros(numel(ids),31);
 previous = warning;
 restore = onCleanup(@()warning(previous));
 warning('off','all');
@@ -21,10 +21,15 @@ for k=1:numel(ids)
     for j=1:36
         command = commands{1+mod(j,2)};
         started = tic;
-        eval(command);
+        try
+            eval(command);
+        catch problem
+            fprintf('Case %d, %s\n', id, command);
+            rethrow(problem);
+        end
         elapsed = toc(started);
         if j>5
-            times(k,j-5) = elapsed*1e6;
+            samples070(k,j-5) = elapsed*1e6;
         end
     end
     for actual = {a070,b070}
@@ -43,5 +48,5 @@ for k=1:numel(ids)
         fprintf('MATLAB %d / %d\n',k,numel(ids));
     end
 end
-writematrix(times,'measure/matlab.csv');
+writematrix(samples070,'measure/matlab.csv');
 end
