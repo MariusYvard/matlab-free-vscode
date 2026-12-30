@@ -1,5 +1,7 @@
 # MATLAB Free
 
+**0.69.0 · calcul sur tableaux, rétroaction et mesures de cycles, hors Marketplace** · [Prise en main](docs/moteur-069.md) · [Bilan et empreintes](docs/version-069.md) · [Performances par édition](docs/performances-069.md) · [Signatures MATLAB](docs/signatures-069.md) · [Simulation](docs/simulation-069.md)
+
 **0.68.0 · simulation et signal, hors Marketplace** · [Exemples et prise en main](docs/moteur-068.md) · [Bilan et empreintes](docs/version-068.md) · [Mesures par édition](docs/performances-068.md) · [Rapport interactif hors ligne](docs/performances-068.html).
 
 **0.67.0 · fonctions et objets, hors Marketplace** · [Projet de calibration](examples/project067/main067.m) · [Guide du moteur](docs/moteur-067.md) · [Bilan et empreintes](docs/version-067.md) · [Mesures par édition](docs/performances-067.md) · [Rapport interactif hors ligne](docs/performances-067.html).
