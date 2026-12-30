@@ -1,5 +1,16 @@
 # Compatibilité de MATLAB Free
 
+## Ajouts de la 0.70.0
+
+| Domaine | Cas pris en charge | Limite principale |
+|---|---|---|
+| [Tableaux et entiers](calcul-070.md) | Expansion par axe, conversions 8 à 32 bits, formes vides, plans complexes MAT | Les calculs généraux sur entiers et les vides N-D ne sont pas tous couverts |
+| [Algèbre et signal](signatures-070.md) | QR rectangulaire, Cholesky, Padé, fonctions de Schur, fenêtres et retrait de tendance | Tailles et options bornées, refus des systèmes carrés singuliers |
+| [Classes](objets-070.md) | isprop, ismethod, visibilité des membres hérités | Classes de projet chargées dans le moteur |
+| [Simulink et Simscape](simulation-070.md) | Boucles affines à saturations multiples, sources en série et retours électriques déportés | Topologies et composants décrits dans la documentation du solveur |
+
+Voir le [catalogue des accords et divergences](couverture-070.md) et les [contrôles de la 0.69](version-069.md).
+
 ## Ajouts de la 0.68.0
 
 | Domaine | Cas pris en charge | Limite principale |

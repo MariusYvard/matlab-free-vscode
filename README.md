@@ -1,5 +1,7 @@
 # MATLAB Free
 
+**0.70.0 · calcul multidimensionnel, FFT et réseaux couplés, hors Marketplace** · [Prise en main](docs/moteur-070.md) · [Bilan et empreintes](docs/version-070.md) · [Mesures](docs/performances-070.md) · [Rapport interactif hors ligne](docs/performances-070.html) · [Temps face à MATLAB](docs/performances-070.md#temps-des-expressions-face-à-matlab-r2025b) · [Compatibilité](docs/couverture-070.md) · [Simulation](docs/simulation-070.md)
+
 **0.69.0 · calcul sur tableaux, rétroaction et mesures de cycles, hors Marketplace** · [Prise en main](docs/moteur-069.md) · [Bilan et empreintes](docs/version-069.md) · [Performances par édition](docs/performances-069.md) · [Signatures MATLAB](docs/signatures-069.md) · [Simulation](docs/simulation-069.md)
 
 **0.68.0 · simulation et signal, hors Marketplace** · [Exemples et prise en main](docs/moteur-068.md) · [Bilan et empreintes](docs/version-068.md) · [Mesures par édition](docs/performances-068.md) · [Rapport interactif hors ligne](docs/performances-068.html).
