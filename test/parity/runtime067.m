@@ -4,6 +4,14 @@ root = fileparts(fileparts(fileparts(mfilename('fullpath'))));
 previous = path;
 cleanup = onCleanup(@() path(previous));
 addpath(fullfile(root,'examples','project067'));
+% Scripts populate the caller workspace. Resolve these names as variables
+% before MATLAB parses indexing such as series(:) alongside toolbox APIs.
+series = [];
+groups = [];
+sensor = [];
+alias = [];
+adjusted = [];
+observed = [];
 main067;
 weights067;
 assert(isequal(size(series),[256 8]) && all(isfinite(series),'all'));
