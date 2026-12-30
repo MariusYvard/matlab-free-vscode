@@ -40,3 +40,23 @@ fn reject_ambiguous_grid_shapes_and_invalid_dimensions() {
         assert!(Session::default().run(code).is_err(), "{code}");
     }
 }
+
+#[test]
+fn empty_tensor_differences_never_collapse_to_double_zero_by_zero() {
+    for source in ["reshape(1:12,2,3,2)", "single(reshape(1:12,2,3,2))"] {
+        let error = Session::default()
+            .run(&format!("y=diff({source},2);"))
+            .unwrap_err();
+        assert!(error.contains("multidimensionnelle"), "{error}");
+    }
+}
+
+#[test]
+fn predicates_preserve_page_layout() {
+    let code = "y=reshape([0 1 1 2 0 4 5 Inf],2,2,2); a=logical(y);
+    assert(islogical(a));assert(isequal(size(a),[2 2 2]));assert(nnz(a(:))==6);
+    b=isinf(y);assert(b(2,2,2));assert(isequal(size(b),[2 2 2]));
+    c=isfinite(y);assert(nnz(c(:))==7);";
+    Session::default().run(code).unwrap();
+    assert!(Session::default().run(&code.replace("Inf", "NaN")).is_err());
+}

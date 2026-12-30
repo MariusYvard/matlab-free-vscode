@@ -54,6 +54,11 @@ pub(super) fn evaluate(name: &str, mut args: Vec<V>) -> Result<V> {
     let page = stride * len;
     if name == "diff" {
         if order >= len {
+            // The legacy 0x0 sentinel cannot preserve the other axes or
+            // precision. Never silently flatten a newly supported rank.
+            if dims.len() > 2 {
+                return Err("diff · forme vide multidimensionnelle non représentable".into());
+            }
             return Ok(V::Empty);
         }
         if order > 50_000_000 / a.data.len() {

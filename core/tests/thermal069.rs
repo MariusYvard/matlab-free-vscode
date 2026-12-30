@@ -106,6 +106,31 @@ fn physical_port_metadata_and_reversed_flow_sensor_preserve_orientation() {
 }
 
 #[test]
+fn fixed_source_direction_follows_simscape_port_ids_not_drawing_order() {
+    let mut system = model();
+    let expected = simulate(&system, 0.002, 0.00005, 0.).unwrap();
+    // The exported Foundation block puts B at Left(1) and A at Right(1).
+    block(&mut system, "180")["params"]["InternalSimscapePortConfiguration"] = json!(
+        r#"{"Bottom":[],"Left":[{"id":"B","label":"B","type":"foundation.thermal.thermal"}],"Right":[{"id":"A","label":"A","type":"foundation.thermal.thermal"}],"Top":[]}"#
+    );
+    for wire in system["links"].as_array_mut().unwrap() {
+        for field in ["from", "to"] {
+            wire[field] = match wire[field].as_str().unwrap() {
+                "180#lconn:1" => json!("180#rconn:1"),
+                "180#rconn:1" => json!("180#lconn:1"),
+                _ => continue,
+            };
+        }
+    }
+    let actual = simulate(&system, 0.002, 0.00005, 0.).unwrap();
+    assert_eq!(sample(&actual, "BiasW", 0), 0.25);
+    assert_eq!(actual["traces"], expected["traces"]);
+    block(&mut system, "180")["params"]["InternalSimscapePortConfiguration"] =
+        json!(r#"{"Left":[{"id":"B"}],"Right":[{"id":"B"}]}"#);
+    assert!(simulate(&system, 0.002, 0.00005, 0.).is_err());
+}
+
+#[test]
 fn negative_absolute_temperature_bad_units_and_disconnected_driver_fail() {
     for (id, key, value) in [
         ("170", "Before", "-1e9"),

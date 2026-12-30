@@ -230,6 +230,14 @@ impl<'a> Parser<'a> {
 }
 
 impl Signature<'_> {
+    pub(super) fn local_validators(&self) -> impl Iterator<Item = &str> {
+        self.inputs
+            .iter()
+            .chain(&self.outputs)
+            .chain(&self.named)
+            .flat_map(|p| p.contract.local_names())
+    }
+
     pub(super) fn collect_options(
         &self,
         frame: &mut Workspace,

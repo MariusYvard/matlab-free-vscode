@@ -51,3 +51,5 @@ r39 = exppdf(b,2);
 r40 = expcdf(b,2);
 r41 = wblpdf(b,2);
 r42 = wblcdf(b,2);
+
+r43 = double(logical(reshape(0:23,2,3,4)));

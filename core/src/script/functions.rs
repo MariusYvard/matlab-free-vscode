@@ -59,6 +59,18 @@ impl<'a> Parser<'a> {
         if self.peek() != "" {
             return Err("Les fonctions locales doivent terminer le script".into());
         }
+        // Resolve forward declarations only after parsing every local
+        // definition. An invalid contract must fail before any body runs.
+        for sig in self.functions.values().filter_map(|f| f.contracts.as_ref()) {
+            for name in sig.local_validators() {
+                let Some(f) = self.functions.get(name) else {
+                    return Err(format!("Validateur inconnu · {name}"));
+                };
+                if f.inputs.len() != 1 || !f.outputs.is_empty() {
+                    return Err(format!("Signature du validateur invalide · {name}"));
+                }
+            }
+        }
         self.at = 0;
         Ok(())
     }

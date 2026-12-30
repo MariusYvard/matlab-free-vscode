@@ -719,10 +719,17 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
             crate::signal::cumulative::call(name, args)
         }
         ("interp1", 2..=5) => crate::signal::interpolation::call(args),
-        ("mag2db" | "db2mag" | "pow2db" | "db2pow", 1) if matches!(args[0], Tensor(..)) => {
+        (
+            "mag2db" | "db2mag" | "pow2db" | "db2pow" | "logical" | "not" | "isnan" | "isinf"
+            | "isfinite",
+            1,
+        ) if matches!(args[0], Tensor(..)) => {
             let Tensor(dims, m) = args.remove(0) else {
                 unreachable!()
             };
+            if name == "logical" && m.data.iter().any(|z| z.is_nan() || z.im != 0.) {
+                return Err("logical · valeurs réelles sans NaN attendues".into());
+            }
             Data::shaped(dims, matrix::call(name, vec![m])?)
         }
         ("conv", 2 | 3)

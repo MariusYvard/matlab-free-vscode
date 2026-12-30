@@ -49,6 +49,7 @@ def local():
         stats.expon.pdf(b, scale=2), stats.expon.cdf(b, scale=2),
         stats.weibull_min.pdf(b, 1, scale=2), stats.weibull_min.cdf(b, 1, scale=2),
     ]
+    refs.append((np.arange(24).reshape((2, 3, 4), order="F") != 0).astype(float))
     return {f'r{i:02d}': np.atleast_2d(np.real_if_close(a)) for i, a in enumerate(refs, 1)}
 
 
@@ -58,7 +59,7 @@ def compare(tmp, refs, scipy):
     subprocess.run([*command(tmp), 'run', HERE / 'signal069_cases.m', '--save', dest],
                    check=True, timeout=90, stdout=subprocess.DEVNULL)
     observed = read(dest)
-    if set(expected) != set(observed) or set(observed) != {f'r{i:02d}' for i in range(1, 43)}:
+    if set(expected) != set(observed) or set(observed) != {f'r{i:02d}' for i in range(1, 44)}:
         raise ValueError('Missing or extra outputs')
     worst, count = 0., 0
     for key, a in sorted(observed.items()):

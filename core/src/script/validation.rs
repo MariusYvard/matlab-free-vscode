@@ -275,6 +275,11 @@ impl<'a> Parser<'a> {
 }
 
 impl Contract {
+    pub(super) fn local_names(&self) -> impl Iterator<Item = &str> {
+        self.validators
+            .iter()
+            .filter_map(|(name, test)| matches!(test, Validator::Local).then_some(name.as_str()))
+    }
     pub(super) fn initial(&self) -> V {
         if self.dimensions == Some([Some(1), Some(1)])
             && matches!(self.kind.as_deref(), Some("double" | "logical" | "single"))

@@ -56,6 +56,7 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                 | "Controlled Voltage Source"
                 | "Controlled Current Source"
                 | "Controlled Heat Flow Rate Source"
+                | "Heat Flow Rate Source"
         ) {
             continue;
         }
@@ -75,6 +76,13 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                     ("Thermal Resistor", "H") => "rconn:2",
                     ("Thermal Resistor", "n") => "rconn:1",
                     ("Thermal Mass", "M") => "lconn:1",
+                    // Fixed sources have no signal terminal. Simscape can
+                    // place outlet B on the left, while MDL uses A first.
+                    ("Heat Flow Rate Source", "A") => "lconn:1",
+                    ("Heat Flow Rate Source", "B") => "rconn:1",
+                    ("Heat Flow Rate Source", _) => {
+                        return Err(format!("Port de source thermique inconnu · {name}"))
+                    }
                     ("Controlled Voltage Source", "vT")
                     | ("Controlled Current Source", "iT")
                     | ("Controlled Heat Flow Rate Source", "S") => "rconn:1",
@@ -103,6 +111,7 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
         }
         let expected = match typ.as_str() {
             "Thermal Mass" => 1,
+            "Heat Flow Rate Source" => 2,
             "Temperature Sensor" if absolute_sensor(b)? => 2,
             _ => 3,
         };
