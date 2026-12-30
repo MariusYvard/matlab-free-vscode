@@ -43,11 +43,19 @@ fn reject_ambiguous_grid_shapes_and_invalid_dimensions() {
 
 #[test]
 fn empty_tensor_differences_never_collapse_to_double_zero_by_zero() {
-    for source in ["reshape(1:12,2,3,2)", "single(reshape(1:12,2,3,2))"] {
-        let error = Session::default()
-            .run(&format!("y=diff({source},2);"))
-            .unwrap_err();
-        assert!(error.contains("multidimensionnelle"), "{error}");
+    for (source, kind) in [
+        ("x", "double"),
+        ("single(x)", "single"),
+        ("logical(x)", "double"),
+        ("x+0.5i", "double"),
+        ("single(x+0.5i)", "single"),
+    ] {
+        Session::default()
+            .run(&format!(
+                "x=reshape(1:12,2,3,2); y=diff({source},2);
+            assert(isequal(size(y),[0 3 2]));assert(isa(y,'{kind}'));assert(isreal(y));"
+            ))
+            .unwrap();
     }
 }
 

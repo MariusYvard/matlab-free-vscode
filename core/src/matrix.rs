@@ -225,6 +225,12 @@ impl Matrix {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if op == "\\" && self.rows != self.cols {
+            return self.rectangular_division(b, false);
+        }
+        if op == "/" && b.rows != b.cols {
+            return b.rectangular_division(self, true);
+        }
         if self.single || b.single {
             // MATLAB evaluates the logarithm, product and exponential in
             // single precision for complex single powers.

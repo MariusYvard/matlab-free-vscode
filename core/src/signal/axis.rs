@@ -54,18 +54,19 @@ pub(super) fn evaluate(name: &str, mut args: Vec<V>) -> Result<V> {
     let page = stride * len;
     if name == "diff" {
         if order >= len {
-            // The empty representation carries both matrix axes and
-            // precision, but cannot preserve a third (possibly zero) axis.
-            if dims.len() > 2 || axis > 1 {
-                return Err("diff · forme vide multidimensionnelle non représentable".into());
+            // The differentiated axis alone becomes zero. An explicit
+            // singleton dimension can also lie beyond the stored rank.
+            if axis >= 16 {
+                return Err("Dimension de différence supérieure à 16".into());
             }
             if !explicit && dims == [1, 1] {
-                dims[0] = 0;
-                dims[1] = 0;
+                dims.fill(0);
             } else {
+                dims.resize(dims.len().max(axis + 1), 1);
                 dims[axis] = 0;
             }
-            return V::vacant(dims[0], dims[1], if a.single { "single" } else { "double" });
+            let kind = if a.single { "single" } else { "double" };
+            return V::vacant_nd(dims, kind);
         }
         if order > 50_000_000 / a.data.len() {
             return Err("Ordre de différence trop élevé".into());

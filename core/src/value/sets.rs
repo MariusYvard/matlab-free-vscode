@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 fn data(v: &V) -> Result<&[Z]> {
     match v {
         V::Num(m) | V::Tensor(_, m) => Ok(&m.data),
-        V::Empty | V::EmptyRow => Ok(&[]),
+        V::Empty | V::EmptyRow | V::Vacant(..) => Ok(&[]),
         _ => Err("Ensembles numériques denses attendus".into()),
     }
 }
@@ -52,12 +52,14 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
     } else {
         (x.len(), y.len(), 1)
     };
-    let row = |v: &V| matches!(v,V::Num(m) if m.rows==1) || matches!(v, V::EmptyRow);
+    let row = |v: &V| v.shape().0 == 1 && v.dims().len() == 2;
     let horizontal = !rows && row(a) && (name == "setdiff" || row(b));
-    let logical = |v: &V| matches!(v,V::Num(m)|V::Tensor(_,m) if m.logical);
-    let is_logical = logical(a) && (name == "setdiff" || logical(b));
-    let complex = |v: &V| matches!(v,V::Num(m)|V::Tensor(_,m) if m.complex());
-    let is_complex = complex(a) || complex(b);
+    let (left_kind, right_kind) = (a.kind(), b.kind());
+    let is_logical = left_kind == "logical" && (name == "setdiff" || right_kind == "logical");
+    let is_single =
+        left_kind.ends_with("single") || (name != "setdiff" && right_kind.ends_with("single"));
+    let is_complex = (!x.is_empty() && left_kind.starts_with("complex"))
+        || (!y.is_empty() && right_kind.starts_with("complex"));
     let at = |i: usize, j: usize| {
         if i < na {
             x[i + j * na]
@@ -101,8 +103,20 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         start = end;
     }
     if used == 0 {
-        // Empty columns and empty typed blocks are not yet representable.
-        return Ok(if horizontal { V::EmptyRow } else { V::Empty });
+        // Even an empty result retains direction and, in rows mode, the
+        // width of the records. There is no imaginary component to preserve.
+        let kind = if is_logical {
+            "logical"
+        } else if is_single {
+            "single"
+        } else {
+            "double"
+        };
+        return if horizontal {
+            V::vacant(1, 0, kind)
+        } else {
+            V::vacant(0, width, kind)
+        };
     }
     order.truncate(used);
     if stable.unwrap_or(false) {
@@ -113,5 +127,9 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
     } else {
         M::new(used, width, |i, j| at(order[i], j))?
     };
-    Ok(V::Num(result.typed(is_logical)))
+    // Non-empty single arguments are already handled by value::call.
+    // Here a typed empty can be the sole source of single precision.
+    let empty_single = (x.is_empty() && left_kind.ends_with("single"))
+        || (name != "setdiff" && y.is_empty() && right_kind.ends_with("single"));
+    Ok(V::Num(result.typed(is_logical).precision(empty_single)))
 }

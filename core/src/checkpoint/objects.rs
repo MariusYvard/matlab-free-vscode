@@ -114,7 +114,21 @@ impl Writer<'_> {
         self.nodes = self.nodes.checked_sub(1)?;
         match v {
             Data::Empty => self.bytes(b"E"),
-            Data::Vacant(r, c, kind) => {
+            Data::Integer(k, v) => {
+                self.extended();
+                self.bytes(&[b'I', *k as u8])?;
+                self.value(v, depth + 1)
+            }
+            Data::Vacant(_, _, kind, Some(dims)) => {
+                self.extended();
+                self.bytes(b"K")?;
+                self.count(dims.len())?;
+                for &n in dims.iter() {
+                    self.count(n)?;
+                }
+                self.text(kind.name())
+            }
+            Data::Vacant(r, c, kind, None) => {
                 self.extended();
                 self.bytes(b"J")?;
                 self.count(*r)?;
@@ -410,6 +424,17 @@ impl<'a> Reader<'a> {
         let tag = self.byte()?;
         match tag {
             b'E' => Some(Data::Empty),
+            b'I' => {
+                let k = crate::value::IntegerKind::from_id(self.byte()? as usize)?;
+                let v = self.value(depth + 1)?;
+                k.valid(&v).then(|| Data::Integer(k, Box::new(v)))
+            }
+            b'K' => {
+                let dims = (0..self.count(16)?)
+                    .map(|_| self.count(crate::matrix::MAX))
+                    .collect::<Option<Vec<_>>>()?;
+                Data::vacant_nd(dims, &self.text(14)?).ok()
+            }
             b'J' => Data::vacant(
                 self.count(crate::matrix::MAX)?,
                 self.count(crate::matrix::MAX)?,

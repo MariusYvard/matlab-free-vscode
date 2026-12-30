@@ -2,7 +2,8 @@
 
 ## 0.70.0
 
-- Preserve empty two-dimensional floating-point and logical arrays through MAT files and session recovery.
+- Add signed and unsigned 8-, 16- and 32-bit conversions, rectangular solves, matrix functions and page-wise reductions.
+- Preserve empty floating-point and logical arrays through MAT files and session recovery.
 - Extend moving windows, detrend, hilbert, combinations, statistical moments and probability functions.
 - Keep the Linux x64 package on the same minimum GLIBC symbol version as 0.69.
 

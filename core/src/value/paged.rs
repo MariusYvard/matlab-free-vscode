@@ -15,6 +15,9 @@ pub(super) fn binary(x: V, op: &str, y: V) -> Result<V> {
     let mut b = y.dims();
     let x = dense(x)?;
     let y = dense(y)?;
+    if op == "\\" && y.data.len() == 1 {
+        return V::shaped(a, x.binary(".\\", y)?);
+    }
     if (op == "*" && x.data.len() != 1 && y.data.len() != 1)
         || (op == "/" && y.data.len() != 1)
         || (op == "\\" && x.data.len() != 1)
@@ -88,7 +91,17 @@ pub(super) fn diag(mut args: Vec<V>) -> Result<V> {
     } else {
         let n = m.rows.saturating_sub(row).min(m.cols.saturating_sub(col));
         if n == 0 {
-            return Ok(V::Empty);
+            return V::vacant(
+                0,
+                1,
+                if m.logical {
+                    "logical"
+                } else if m.single {
+                    "single"
+                } else {
+                    "double"
+                },
+            );
         }
         M::new(n, 1, |i, _| m.get(i + row, i + col))?
     };

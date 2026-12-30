@@ -113,3 +113,133 @@ impl Matrix {
         })
     }
 }
+
+// Column-pivoted Householder QR for a basic least-squares solution.
+// Free coordinates are zero in pivot order, unlike the minimum-norm
+// solution returned by lsqminnorm. No normal equations or dense Q.
+impl Matrix {
+    pub(super) fn rectangular_division(self, rhs: Self, right: bool) -> Result<Self> {
+        let single = self.single || rhs.single;
+        let complex = self.complex() || rhs.complex();
+        let (mut a, mut b) = if right {
+            (self.transpose()?, rhs.transpose()?)
+        } else {
+            (self, rhs)
+        };
+        let (m, n, p) = (a.rows, a.cols, b.cols);
+        if m == 0
+            || n == 0
+            || p == 0
+            || m != b.rows
+            || n > super::MAX / p
+            || m.max(n) > 512
+            || m * n > 50_000_000 / (m.min(n) + p)
+        {
+            return Err("Dimensions incompatibles ou système rectangulaire trop grand".into());
+        }
+        if a.data.iter().chain(&b.data).any(|z| !z.is_finite()) {
+            return Err("Système rectangulaire non fini".into());
+        }
+        let scale = a
+            .data
+            .iter()
+            .map(|z| z.re.abs().max(z.im.abs()))
+            .fold(0., f64::max);
+        if scale == 0. {
+            return Err("Système rectangulaire de rang nul".into());
+        }
+        let a = a.data.as_mut_slice();
+        let b = b.data.as_mut_slice();
+        for v in a.iter_mut().chain(b.iter_mut()) {
+            *v /= scale;
+        }
+        let mut perm: Vec<_> = (0..n).collect();
+        let mut reflector = Vec::with_capacity(m);
+        let mut rank = 0;
+        let mut cutoff = 0.;
+        let eps = if single {
+            f32::EPSILON as f64
+        } else {
+            f64::EPSILON
+        };
+        for k in 0..m.min(n) {
+            // Recompute trailing norms. Subtracting squares of previously
+            // eliminated entries loses precision for nearly parallel columns.
+            let (mut pivot, mut largest) = (k, 0.);
+            for j in k..n {
+                let norm = a[j * m + k..(j + 1) * m]
+                    .iter()
+                    .map(|z| z.norm_sqr())
+                    .sum::<f64>()
+                    .sqrt();
+                if norm > largest {
+                    largest = norm;
+                    pivot = j;
+                }
+            }
+            if k == 0 {
+                cutoff = eps * (m.max(n) as f64) * largest;
+            }
+            if largest <= cutoff {
+                break;
+            }
+            if pivot != k {
+                perm.swap(k, pivot);
+                for i in 0..m {
+                    a.swap(k * m + i, pivot * m + i);
+                }
+            }
+            reflector.clear();
+            reflector.extend_from_slice(&a[k * m + k..(k + 1) * m]);
+            let first = reflector[0];
+            let phase = if first == Z::default() {
+                Z::from(1.)
+            } else {
+                first / first.norm()
+            };
+            let diagonal = phase * (-largest);
+            reflector[0] -= diagonal;
+            let norm = reflector.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+            for z in &mut reflector {
+                *z /= norm;
+            }
+            for col in a[(k + 1) * m..]
+                .chunks_exact_mut(m)
+                .chain(b.chunks_exact_mut(m))
+            {
+                let tail = &mut col[k..];
+                let weight = 2.
+                    * reflector
+                        .iter()
+                        .zip(tail.iter())
+                        .map(|(q, z)| q.conj() * z)
+                        .sum::<Z>();
+                for (v, q) in tail.iter_mut().zip(&reflector) {
+                    *v -= weight * q;
+                }
+            }
+            a[k * m + k] = diagonal;
+            rank = k + 1;
+        }
+        let mut out = Self::new(n, p, |_, _| 0.)?;
+        for (src, dst) in b.chunks_exact(m).zip(out.data.chunks_exact_mut(n)) {
+            for i in (0..rank).rev() {
+                let tail = (i + 1..rank)
+                    .map(|j| a[j * m + i] * dst[perm[j]])
+                    .sum::<Z>();
+                dst[perm[i]] = divide(src[i] - tail, a[i * m + i]);
+            }
+        }
+        if right {
+            out = out.transpose()?;
+        }
+        out = out.precision(single);
+        if out.data.iter().any(|z| !z.is_finite()) {
+            return Err("Solution rectangulaire non finie".into());
+        }
+        if complex {
+            out.data.mark_complex();
+        }
+        Ok(out)
+    }
+}

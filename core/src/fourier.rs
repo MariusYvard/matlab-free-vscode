@@ -699,8 +699,14 @@ pub fn transform(name: &str, mut args: Vec<Data>) -> Result<Data> {
             kind
         };
         let real = !m.complex();
+        let row_output = axes.start == 0 && args.len() == 1 && dims.len() > 2 && dims[0] == 1;
         for d in axes {
             cosine::transform(&mut m.data, dims[..d].iter().product(), dims[d], kind, real)?;
+        }
+        // A one-point DCT along the leading axis returns the row of
+        // retained samples in column-major order, even for paged inputs.
+        if row_output {
+            dims = vec![1, m.data.len()];
         }
         return Data::shaped(dims, m.typed(false));
     }

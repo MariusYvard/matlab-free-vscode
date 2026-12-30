@@ -82,17 +82,71 @@ fn fit(args: &[V]) -> Result<V> {
         Z::new(re[i], im.as_ref().map_or(0., |v| v[i]))
     })?))
 }
-fn roots(x: &M) -> Result<V> {
+fn roots(input: &V) -> Result<V> {
+    let x = vector(input)?;
     let p = &x.data;
     let Some(i) = p.iter().position(|&z| z != Z::default()) else {
-        return Ok(V::Empty);
+        return V::vacant(0, 1, input.kind());
     };
     let n = p.len() - i - 1;
     if n == 0 {
-        return Ok(V::Empty);
+        return V::vacant(0, 1, input.kind());
     }
-    if n > 128 || x.logical || x.complex() || p.iter().any(|z| !z.is_finite()) {
-        return Err("Coefficients réels finis de degré ≤ 128 attendus".into());
+    if n > 128 || x.logical || p.iter().any(|z| !z.is_finite()) {
+        return Err("Coefficients finis de degré ≤ 128 attendus".into());
+    }
+    if x.complex() {
+        let c = DMatrix::from_fn(n, n, |r, j| {
+            if r == 0 {
+                (-p[i + j + 1]).fdiv(p[i])
+            } else {
+                Z::from(f64::from(r == j + 1))
+            }
+        });
+        if c.iter().any(|v| !v.is_finite()) {
+            return Err("Coefficient non représentable".into());
+        }
+        // In the quadratic case obtain the smaller root from the product.
+        // This avoids cancellation when one root is close to zero.
+        let z = if n == 1 {
+            DVector::from_element(1, c[(0, 0)])
+        } else if n == 2 {
+            let half = c[(0, 0)] * 0.5;
+            let constant = c[(0, 1)];
+            let scale = half.norm().max(constant.norm().sqrt());
+            let delta = if scale == 0. {
+                Z::default()
+            } else {
+                let h = half / scale;
+                (h * h + constant / scale / scale).sqrt() * scale
+            };
+            let (a, b) = (half + delta, half - delta);
+            let large = if a.norm() >= b.norm() { a } else { b };
+            let small = if large == Z::default() {
+                large
+            } else {
+                (-c[(0, 1)]).fdiv(large)
+            };
+            DVector::from_vec(vec![large, small])
+        } else if p[i + 1..i + n].iter().all(|&x| x == Z::default()) {
+            // A pure binomial gives a cyclic companion matrix whose
+            // trailing QR shifts can stay zero indefinitely.
+            let ratio = c[(0, n - 1)];
+            let radius = ratio.norm().powf(1. / n as f64);
+            DVector::from_fn(n, |j, _| {
+                let angle = (ratio.arg() + std::f64::consts::TAU * j as f64) / n as f64;
+                Z::from_polar(radius, angle)
+            })
+        } else {
+            let (_, t) = Schur::try_new(c, f64::EPSILON, 10000)
+                .ok_or("Calcul des racines non convergent")?
+                .unpack();
+            t.diagonal()
+        };
+        if z.iter().any(|v| !v.is_finite()) {
+            return Err("Racine non représentable".into());
+        }
+        return Ok(V::Num(M::new(n, 1, |k, _| z[k])?));
     }
     let c = DMatrix::from_fn(n, n, |r, j| {
         if r == 0 {
@@ -153,7 +207,7 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
         "polyfit" => fit(args),
         "poly" => polynomial(dense(&args[0])?),
         "polyarea" => area(args),
-        "roots" => roots(vector(&args[0])?),
+        "roots" => roots(&args[0]),
         _ => {
             let y = vector(&args[0])?;
             let h = &vector(&args[1])?.data;

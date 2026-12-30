@@ -1,6 +1,42 @@
 //! Reductions over dense MATLAB array slices in column-major order.
 use super::{matrix, value, Result, M, V, Z};
 
+/// Pack only non-contiguous lanes. Reuse the matrix comparison code for
+/// phase ties and NaNs, and retain MATLAB's one-based positions per lane.
+pub(super) fn extrema(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
+    let V::Tensor(mut dims, mut m) = args.remove(0) else {
+        return Err("Tableau multidimensionnel attendu".into());
+    };
+    let axis = match args.pop() {
+        Some(dim) => matrix::count(dim.number()?)? - 1,
+        None => dims.iter().position(|&n| n != 1).unwrap_or(0),
+    };
+    let width = dims.get(axis).copied().unwrap_or(1);
+    let stride: usize = dims.iter().take(axis).product();
+    let lanes = m.data.len() / width;
+    let (single, logical) = (m.single, m.logical);
+    if let Some(size) = dims.get_mut(axis) {
+        *size = 1;
+    }
+    if stride == 1 || width == 1 {
+        m.rows = width;
+        m.cols = lanes;
+    } else {
+        m = M::new(width, lanes, |j, lane| {
+            let start = lane % stride + lane / stride * width * stride;
+            m.data[start + j * stride]
+        })?;
+    }
+    let mut result = matrix::extrema(name, m, 1)?;
+    result[0].single = single;
+    result[0].logical = logical;
+    result
+        .into_iter()
+        .take(nout)
+        .map(|a| V::shaped(dims.clone(), a))
+        .collect()
+}
+
 fn shape(dims: &[usize], axes: &[V]) -> Result<Vec<usize>> {
     let mut out = dims.to_vec();
     match axes {

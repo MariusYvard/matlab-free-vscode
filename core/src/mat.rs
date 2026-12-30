@@ -220,7 +220,12 @@ fn decode(
         if !(6..=15).contains(&(bits & 255)) {
             return Err("Seuls les tableaux numériques N-D sont pris en charge".into());
         }
-        crate::arrays::volume(shape)? / rows
+        if shape.contains(&0) {
+            crate::arrays::volume(&shape.iter().map(|&n| n.max(1)).collect::<Vec<_>>())?;
+            shape[1..].iter().product()
+        } else {
+            crate::arrays::volume(shape)? / rows
+        }
     } else {
         shape[1]
     };
@@ -366,15 +371,20 @@ fn decode(
             Ok(Data::Text(text))
         }
         _ => {
+            let integer = crate::value::IntegerKind::from_id(class).filter(|_| bits & 0x200 == 0);
             if n == 0 {
-                if shape.len() == 2
-                    && !(complex && bits & 0x200 != 0)
+                if let Some(k) = integer {
+                    return k.wrap(Data::vacant_nd(
+                        shape.to_vec(),
+                        if complex { "complex double" } else { "double" },
+                    )?);
+                }
+                if !(complex && bits & 0x200 != 0)
                     && matches!(class, 6 | 7 | 9)
                     && (class != 9 || bits & 0x200 != 0)
                 {
-                    return Data::vacant(
-                        rows,
-                        cols,
+                    return Data::vacant_nd(
+                        shape.to_vec(),
                         if complex && class == 7 {
                             "complex single"
                         } else if complex {
@@ -402,7 +412,7 @@ fn decode(
             if complex {
                 data.mark_complex();
             }
-            Data::shaped(
+            let v = Data::shaped(
                 shape.to_vec(),
                 Matrix {
                     single: bits & 0x2ff == 7,
@@ -411,7 +421,15 @@ fn decode(
                     cols,
                     data,
                 },
-            )
+            )?;
+            if let Some(k) = integer {
+                if !k.valid(&v) {
+                    return Err("Entier MAT hors domaine".into());
+                }
+                Ok(Data::Integer(k, Box::new(v)))
+            } else {
+                Ok(v)
+            }
         }
     }
 }
@@ -793,6 +811,14 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                     0
                 }
         }
+        Data::Integer(k, v) => {
+            *k as u64
+                | if v.kind().starts_with("complex") {
+                    0x800
+                } else {
+                    0
+                }
+        }
         Data::Vacant(..) if v.kind() == "complex single" => 7 | 0x800,
         Data::Vacant(..) if v.kind() == "complex double" => 6 | 0x800,
         Data::Vacant(..) if v.kind() == "single" => 7,
@@ -942,6 +968,25 @@ fn write_value(out: &mut Vec<u8>, name: &str, v: &Data) -> Result<()> {
                 "Export MAT des fonctions non pris en charge. Retirez la variable avec clear nom."
                     .into(),
             )
+        }
+        Data::Integer(k, v) => {
+            let values: &[crate::matrix::Z] = match v.as_ref() {
+                Data::Num(m) | Data::Tensor(_, m) => &m.data,
+                _ => &[],
+            };
+            let width = k.width();
+            let mut plane = Vec::with_capacity(width * values.len());
+            for im in [false, true] {
+                if im && class & 0x800 == 0 {
+                    break;
+                }
+                plane.clear();
+                for z in values {
+                    let n = if im { z.im } else { z.re };
+                    plane.extend_from_slice(&(n as i64).to_le_bytes()[..width]);
+                }
+                emit(&mut body, *k as u32 - 7, &plane);
+            }
         }
         Data::Vacant(..) => {
             let plane = match class & 255 {

@@ -6,6 +6,12 @@ use crate::{
 
 impl V {
     pub fn dims(&self) -> Vec<usize> {
+        if let V::Vacant(_, _, _, Some(dims)) = self {
+            return dims.to_vec();
+        }
+        if let V::Integer(_, v) = self {
+            return v.dims();
+        }
         if let V::Tensor(d, _) = self {
             return d.clone();
         }

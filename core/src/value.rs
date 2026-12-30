@@ -39,11 +39,14 @@ pub enum Data {
     // dense buffers into the numerical kernels.
     EmptyRow,
     // Preserve class and both axes without allocating a dense payload.
-    Vacant(usize, usize, EmptyKind),
+    Vacant(usize, usize, EmptyKind, Option<Box<[usize]>>),
+    Integer(IntegerKind, Box<Data>),
 }
 
 pub(crate) mod empty;
 pub use empty::EmptyKind;
+mod integer;
+pub use integer::IntegerKind;
 
 impl Data {
     pub fn object(&self) -> bool {
@@ -111,14 +114,16 @@ impl Data {
             | Self::Record(_)
             | Self::Object(..)
             | Self::Reference(..) => (1, 1),
-            Self::Vacant(r, c, _) => (*r, *c),
+            Self::Integer(_, v) => v.shape(),
+            Self::Vacant(r, c, ..) => (*r, *c),
             Self::Empty => (0, 0),
             Self::EmptyRow => (1, 0),
         }
     }
     pub fn kind(&self) -> &str {
         match self {
-            Self::Vacant(_, _, k) => k.name(),
+            Self::Integer(k, _) => k.name(),
+            Self::Vacant(_, _, k, _) => k.name(),
             Self::Sparse(s) if s.logical => "logical",
             Self::Sparse(s) if s.val.iter().any(|v| v.im != 0.) => "complex double",
             Self::Sparse(_) => "double",
@@ -144,6 +149,7 @@ impl Data {
     }
     pub fn bytes(&self) -> usize {
         match self {
+            Self::Integer(k, v) => v.bytes() / 8 * k.width(),
             Self::Sparse(s) => 8 * s.ptr.len() + 24 * s.val.len(),
             Self::Tensor(_, m) | Self::Num(m) if m.logical => m.data.len(),
             Self::Records(_, _, rows) => {
@@ -170,6 +176,7 @@ impl Data {
             Self::Records(_, _, rows) => rows.iter().try_fold(1, |n, rec| {
                 rec.values().try_fold(n + 1 + 8 * rec.len(), add)
             }),
+            Self::Integer(_, v) => v.weight(depth + 1),
             Self::Sparse(s) => Ok(s.ptr.len() + 2 * s.val.len()),
             Self::Tensor(_, m) | Self::Num(m) => Ok(m.data.len()),
             Self::Record(v) if v.len() > 256 => Err("Trop de champs".into()),
@@ -200,6 +207,7 @@ impl Data {
     }
     pub fn display(&self) -> String {
         match self {
+            Self::Integer(_, v) => v.display(),
             Self::Handle(h) => match h.as_ref() {
                 Handle::Named(name) => format!("@{name}\n"),
                 Handle::Anonymous { inputs, body, .. } => {
@@ -278,6 +286,9 @@ impl Data {
         }
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
+        if matches!(self, Self::Integer(..)) || matches!(b, Self::Integer(..)) {
+            return integer::binary(self, op, b);
+        }
         if self.is_vacant() || b.is_vacant() {
             return empty::binary(&self, op, &b);
         }
@@ -468,6 +479,19 @@ pub(crate) use sections::sections;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
+    if let Some(k) = IntegerKind::from_name(name) {
+        if args.len() != 1 {
+            return Err("Un argument numérique attendu".into());
+        }
+        return k.wrap(args.remove(0));
+    }
+    if matches!(name, "intmin" | "intmax") && args.len() <= 1 {
+        return integer::limits(name, &args);
+    }
+    if args.iter().any(|a| matches!(a, Integer(..))) {
+        return integer::call(name, args);
+    }
+
     if args.iter().any(Data::is_vacant)
         || matches!(name, "zeros" | "ones" | "eye" | "true" | "false")
     {
@@ -528,6 +552,8 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
         && !matches!(
             name,
             "numel"
+                | "mldivide"
+                | "mrdivide"
                 | "size"
                 | "length"
                 | "nnz"
@@ -580,6 +606,14 @@ fn numeric_equal(args: &[Data]) -> Result<Data> {
     })))
 }
 fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
+    if name == "logical"
+        && matches!(args.first(),Some(Data::Num(m)) if m.data.iter().any(|z|z.is_nan()||z.im!=0.))
+    {
+        return Err("logical · valeurs réelles sans NaN attendues".into());
+    }
+    if name == "inv" && matches!(args.first(),Some(Data::Num(m)) if m.logical) {
+        return Err("inv attend une matrice flottante".into());
+    }
     if matches!(
         name,
         "exp" | "cos" | "sin" | "tan" | "log" | "log10" | "sqrt"
@@ -669,6 +703,9 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 || matches!(args.get(1),Some(Num(m)) if m.data.len()==1) =>
         {
             responses::evaluate(name, &args)
+        }
+        ("expm" | "logm" | "sqrtm" | "rcond", 1) | ("chol", 1 | 2) => {
+            crate::linalg::functions::evaluate(name, args)
         }
         ("nchoosek", 2) => measurements::choose(args),
         ("pascal", 1..=3) => special::pascal(args),
@@ -931,19 +968,19 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
             let missing = |k: usize| match input {
                 Missing => true,
                 Strings(_, _, v) => matches!(v[k], Missing),
-                Num(m) => m.data[k].re.is_nan() || m.data[k].im.is_nan(),
+                Num(m) | Tensor(_, m) => m.data[k].re.is_nan() || m.data[k].im.is_nan(),
                 _ => false,
             };
-            if !matches!(input, Missing | Strings(..) | Num(_)) || r == 0 || c == 0 {
+            if !matches!(input, Missing | Strings(..) | Num(_) | Tensor(..)) || r == 0 || c == 0 {
                 return Err("Chaînes ou matrice numérique dense non vide attendues".into());
             }
             if name == "anymissing" {
                 return bool_value((0..r * c).any(missing));
             }
-            Ok(Num(Matrix::new(r, c, |i, j| {
-                f64::from(missing(i + j * r))
-            })?
-            .typed(true)))
+            Data::shaped(
+                input.dims(),
+                Matrix::new(r, c, |i, j| f64::from(missing(i + j * r)))?.typed(true),
+            )
         }
         ("fillmissing", 3) if args[1].text()? == "constant" => {
             let replacement = args.pop().unwrap();

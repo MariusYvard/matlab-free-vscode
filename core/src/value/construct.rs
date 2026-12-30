@@ -266,6 +266,19 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                     }
                 })?,
                 "compan" => {
+                    if n == 1 && x[0] != Z::default() {
+                        return V::vacant(
+                            0,
+                            0,
+                            if a.logical {
+                                "logical"
+                            } else if a.single {
+                                "single"
+                            } else {
+                                "double"
+                            },
+                        );
+                    }
                     if n < 2 || x[0] == Z::default() {
                         return Err(
                             "Polynôme non constant et coefficient dominant non nul attendus".into(),

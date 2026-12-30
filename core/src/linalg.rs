@@ -8,6 +8,7 @@ use nalgebra::{
     DMatrix,
 };
 
+pub(crate) mod functions;
 mod real;
 pub(crate) mod systems;
 

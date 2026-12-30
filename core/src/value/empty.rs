@@ -38,7 +38,26 @@ impl Data {
             },
             _ => return Err("Classe de matrice vide invalide".into()),
         };
-        Ok(Self::Vacant(rows, cols, kind))
+        Ok(Self::Vacant(rows, cols, kind, None))
+    }
+    pub(crate) fn vacant_nd(mut dims: Vec<usize>, kind: &str) -> Result<Self> {
+        if !(2..=16).contains(&dims.len()) || !dims.contains(&0) {
+            return Err("Axes vides attendus".into());
+        }
+        while dims.len() > 2 && dims.last() == Some(&1) {
+            dims.pop();
+        }
+        if dims.len() == 2 {
+            return Self::vacant(dims[0], dims[1], kind);
+        }
+        crate::arrays::volume(&dims.iter().map(|&n| n.max(1)).collect::<Vec<_>>())?;
+        let rows = dims[0];
+        let cols = dims[1..].iter().product();
+        let k = match Self::vacant(0, 0, kind)? {
+            Self::Vacant(_, _, k, _) => k,
+            _ => EmptyKind::Double,
+        };
+        Ok(Self::Vacant(rows, cols, k, Some(dims.into_boxed_slice())))
     }
     pub(crate) fn is_vacant(&self) -> bool {
         matches!(self, Self::Empty | Self::EmptyRow | Self::Vacant(..))
@@ -76,6 +95,9 @@ pub(super) fn binary(a: &Data, op: &str, b: &Data) -> Result<Data> {
         .all(|v| v.is_vacant() || matches!(v, Data::Num(_)))
     {
         return Err("Tableaux numériques denses attendus".into());
+    }
+    if a.dims().len() > 2 || b.dims().len() > 2 {
+        return Err("Opération vide N-D indisponible".into());
     }
     let (r, k) = a.shape();
     let (l, c) = b.shape();
@@ -169,6 +191,19 @@ pub(crate) fn call(name: &str, args: &[Data]) -> Option<Result<Data>> {
         return constructor(name, args);
     }
     let a = args.first()?;
+    if let Data::Vacant(_, _, _, Some(dims)) = a {
+        return match (name, args.len()) {
+            ("double" | "logical" | "single", 1) => Some(Data::vacant_nd(dims.to_vec(), name)),
+            ("isreal", 1) => Some(Ok(Data::boolean(!a.kind().starts_with("complex")))),
+            ("isnumeric" | "isfloat", 1) => Some(Ok(Data::boolean(a.kind() != "logical"))),
+            ("islogical", 1) => Some(Ok(Data::boolean(a.kind() == "logical"))),
+            ("isempty", 1) => Some(Ok(Data::boolean(true))),
+            ("ismatrix" | "isvector" | "isrow" | "iscolumn" | "isscalar", 1) => {
+                Some(Ok(Data::boolean(false)))
+            }
+            _ => None,
+        };
+    }
     let logical = a.kind() == "logical";
     let original = a.kind();
     if logical
@@ -193,6 +228,58 @@ pub(crate) fn call(name: &str, args: &[Data]) -> Option<Result<Data>> {
         )
     {
         return Some(Err("Données flottantes attendues".into()));
+    }
+    if a.is_vacant() && a.shape() == (0, 0) {
+        let kind = float(a);
+        let x = |v| fill((1, 1), kind, v);
+        match args {
+            [_] => match name {
+                "poly" if !logical => return Some(x(1.)),
+                "angle" | "ceil" | "fix" | "floor" | "round" | "sign" | "nextpow2" | "sinc"
+                | "normcdf" | "normpdf" | "range" | "hilbert" | "peak2peak"
+                    if logical =>
+                {
+                    return Some(Ok(Data::Empty))
+                }
+                "unwrap" | "vander" | "hankel" | "tiedrank" | "zscore" if logical => {
+                    return Some(Ok(a.clone()))
+                }
+                _ => {}
+            },
+            [_, b] if b.is_vacant() && b.shape() == (0, 0) => {
+                let k = if float(b) == "single" { "single" } else { kind };
+                match name {
+                    "cov" | "corrcoef" => return Some(fill((2, 2), k, f64::NAN)),
+                    "conv2" | "pdist2" => return Some(Data::vacant(0, 0, k)),
+                    "polyarea" | "dot" => return Some(fill((1, 1), k, 0.)),
+                    _ => {}
+                }
+            }
+            [_, Data::Num(m)] => {
+                if name == "blkdiag" {
+                    return Some(Ok(Data::Num(
+                        m.clone().precision(m.single || kind == "single"),
+                    )));
+                }
+                if let Ok(n) = m.number() {
+                    match name {
+                        "deconv" if n != 0. => return Some(x(0.)),
+                        "conv2" => return Some(x(0.)),
+                        "vecnorm" if n > 0. => return Some(x(0.)),
+                        "std" | "var" if n == 0. || n == 1. => return Some(x(f64::NAN)),
+                        "quantile" if n.fract() == 0. && n > 0. && n <= MAX as f64 => {
+                            return Some(fill((1, n as usize), kind, f64::NAN))
+                        }
+                        "prctile" if (0. ..=100.).contains(&n) => return Some(x(f64::NAN)),
+                        "xcorr" if n >= 0. && n.fract() == 0. && n <= (MAX / 2) as f64 => {
+                            return Some(Data::vacant(2 * n as usize + 1, 0, kind))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
     }
     let numeric = float(a);
     let (r, c) = a.shape();

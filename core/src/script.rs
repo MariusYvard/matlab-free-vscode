@@ -344,6 +344,9 @@ impl<'a> Parser<'a> {
     }
 
     fn index(&mut self, a: V, brace: bool) -> Result<V> {
+        if let V::Integer(k, v) = a {
+            return k.wrap(self.index(*v, brace)?);
+        }
         if let V::Tensor(d, m) = a {
             if brace {
                 return Err("Accolades réservées aux cellules".into());
@@ -1792,7 +1795,7 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     let rows = m.shape().0;
     let mut ids: Vec<_> = match &m {
         V::Sparse(s) => s.entries().map(|(i, j, _)| i + j * rows).collect(),
-        V::Num(m) => m
+        V::Num(m) | V::Tensor(_, m) => m
             .data
             .iter()
             .enumerate()
@@ -1809,7 +1812,7 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     if ids.is_empty() {
         return Ok(vec![V::Empty; nout]);
     }
-    let (r, c) = if rows == 1 {
+    let (r, c) = if rows == 1 && !matches!(m, V::Tensor(..)) {
         (1, ids.len())
     } else {
         (ids.len(), 1)
@@ -1824,7 +1827,7 @@ fn find(mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
                     1 => Z::from((idx / rows + 1) as f64),
                     _ => match &m {
                         V::Sparse(s) => s.get(idx),
-                        V::Num(m) => m.data[idx],
+                        V::Num(m) | V::Tensor(_, m) => m.data[idx],
                         _ => unreachable!(),
                     },
                 }

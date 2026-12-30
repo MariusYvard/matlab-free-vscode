@@ -150,9 +150,6 @@ pub(super) fn evaluate(name: &str, mut args: Vec<V>) -> Result<V> {
         len
     };
     if width == 0 {
-        if dims.len() > 2 {
-            return Err("Fenêtre vide multidimensionnelle non représentable".into());
-        }
         dims[axis] = 0;
         let kind = if extrema && a.logical {
             "logical"
@@ -161,7 +158,7 @@ pub(super) fn evaluate(name: &str, mut args: Vec<V>) -> Result<V> {
         } else {
             "double"
         };
-        return V::vacant(dims[0], dims[1], kind);
+        return V::vacant_nd(dims, kind);
     }
     // Compare complex samples by absolute value, then phase, retaining
     // the first sample on ties. The queue only stores original indices.

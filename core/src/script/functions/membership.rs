@@ -7,7 +7,7 @@ pub(super) fn call(name: &str, args: &[V], nout: usize) -> Result<Vec<V>> {
     if !args.iter().all(|v| {
         matches!(
             v,
-            V::Num(_) | V::Tensor(..) | V::Sparse(_) | V::Empty | V::EmptyRow
+            V::Num(_) | V::Tensor(..) | V::Sparse(_) | V::Empty | V::EmptyRow | V::Vacant(..)
         )
     }) {
         return Err(format!(
@@ -42,7 +42,8 @@ fn equal_values(a: &V, b: &V) -> bool {
         (V::Num(x) | V::Tensor(_, x), V::Num(y) | V::Tensor(_, y)) => {
             x.data.iter().zip(y.data.iter()).all(|(&u, &v)| same(u, v))
         }
-        (V::Empty | V::EmptyRow, _) | (_, V::Empty | V::EmptyRow) => true,
+        (V::Empty | V::EmptyRow | V::Vacant(..), _)
+        | (_, V::Empty | V::EmptyRow | V::Vacant(..)) => true,
         _ => false,
     }
 }
@@ -88,13 +89,12 @@ fn first_positions(b: &V) -> HashMap<(u64, u64), usize> {
 fn membership(a: &V, b: &V, nout: usize) -> Result<Vec<V>> {
     let shape = a.dims();
     if shape.contains(&0) {
-        // The engine represents empty dense arrays by untyped sentinels.
-        let empty = if shape == [1, 0] {
-            V::EmptyRow
-        } else {
-            V::Empty
-        };
-        return Ok(vec![empty; nout]);
+        let empty = |kind: &str| V::vacant_nd(shape.clone(), kind);
+        let mut result = vec![empty("logical")?];
+        if nout == 2 {
+            result.push(empty("double")?);
+        }
+        return Ok(result);
     }
     let rows = shape[0];
     let cols = crate::arrays::volume(&shape)? / rows;

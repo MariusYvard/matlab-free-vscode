@@ -401,6 +401,13 @@ impl<'a> Parser<'a> {
             ) {
                 return crate::control::call(name, args, nout);
             }
+            if matches!(
+                name,
+                "norm" | "eig" | "svd" | "pinv" | "det" | "rank" | "cond" | "inv"
+            ) && matches!(args.first(),Some(V::Num(m)|V::Tensor(_,m)) if m.logical)
+            {
+                return Err(format!("{name} attend une matrice flottante"));
+            }
             if nout <= 1 && args.iter().any(|a| a.is_vacant()) {
                 if let Some(result) = value::empty::call(name, &args) {
                     return result.map(|v| vec![v]);
@@ -558,6 +565,9 @@ impl<'a> Parser<'a> {
                 && (args.len() == 1 || (args.len() == 3 && matches!(args[1], V::Empty)))
                 && (1..=2).contains(&nout)
             {
+                if matches!(&args[0], V::Tensor(..)) {
+                    return super::reductions::extrema(name, args, nout);
+                }
                 let dim = if args.len() == 3 {
                     matrix::count(args[2].clone().number()?)?
                 } else if args[0].shape().0 == 1 {
