@@ -45,3 +45,19 @@ Pour les prochaines versions, séparer le type et la forme des buffers numériqu
 - **Rendu.** Le tri des faces répartit les profondeurs puis conserve l’ordre des égalités, avec retour au tri général si nécessaire. Les vues liées dessinent avant la synchronisation des contrôles. Les rappels d’animation s’observent dans la webview. Le temps de mise à jour du texte en sortie de commande appartient à un autre parcours.
 
 Les hypothèses d’arrondi numérique dépendent des noyaux de produit et des tailles de bloc de la dépendance actuelle. Une évolution de ces noyaux impose de reprendre les contrôles différentiels sur chaque architecture. Le rendu matériel, les modèles physiques hors périmètre et la restitution avec un lecteur d’écran ne peuvent être qualifiés par des comparaisons de pixels.
+
+## Correctif 0.66.1
+
+### Transformées ARM64
+
+La [décomposition radix 4](../core/src/fourier/stages.rs) s’applique aux vecteurs complexes de longueur 1 024, 2 048, 4 096 et 8 192 en transformée directe sur ARM64. Les quatre branches contiennent les spectres des échantillons de même indice modulo quatre. Une trace de cellules relative au dernier signal identifie les branches touchées. Le moteur repart toujours de leurs échantillons courants, sans accumuler de corrections spectrales. Il combine ensuite les quatre spectres pour produire toutes les fréquences.
+
+La première admission calcule aussi la transformée complète et vérifie tous les bits des deux composantes. Un écart désactive le cache pour la session. Une trace absente, plus de deux branches touchées, une transformée inverse, un trajet réel compact ou un risque de dépassement invalident la réutilisation. La limite de données numériques supplémentaires est de 224 Kio par session pour une seule taille. L’admission est plus coûteuse et les mises à jour denses peuvent ne rien gagner. L’égalité initiale reste une vérification sur un signal donné. Les tests continus sur les deux plateformes ARM et les comparaisons de trames protègent aussi les changements de plan ou de compilateur.
+
+### Opérandes reconstruites
+
+Le [tampon matriciel](../core/src/matrix/buffer.rs) conserve une identité et une révision. Deux descendants du même état peuvent être comparés sur l’union des indices modifiés, y compris les valeurs rétablies. La restauration d’un tampon retiré exige sa propriété exclusive et la preuve de son ascendance. En l’absence de preuve, le chemin général demeure disponible. Le panneau SIMD de 512 Kio au maximum sert à une seule orientation à la fois. Une modification de l’opérande opposée invalide le panneau. Les [tests du cache](../core/src/cache/rebuilt.rs) contrôlent le signe des zéros, les références conservées et les retours arrière.
+
+### Worker et affichage
+
+La file du [worker natif](../extension/src/worker.ts) démarre directement la première commande et enregistre les arrivées concurrentes dans l’ordre. Le [transport](../extension/src/Native.ts) conserve au plus une trame de source courte pour sa prochaine requête de même longueur après acquittement. Les trames entières sont lues par vue. Les trames incomplètes traversent encore la voie de réassemblage, et les trames signées de profilage restent distinctes. Les transferts de tampons partagés restent interdits. La sortie texte reprend après plus de 8 ms d’inactivité lorsque le tampon est vide. VS Code reste responsable du rafraîchissement du canal et du rendu. Le [rapport](performances-0661.md) sépare les appels du worker de l’observation des commandes et du texte.

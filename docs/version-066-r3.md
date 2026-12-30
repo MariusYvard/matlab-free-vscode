@@ -1,5 +1,7 @@
 # MATLAB Free 0.66.0 R3 · livraison locale du 30 décembre 2026
 
+> Actualisation du 30 décembre 2026 · La [publication de la R3](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52712409542) a été autorisée après cette livraison. Les six paquets publics ont été téléchargés et leurs empreintes sont identiques au tableau de cette page. Le [correctif 0.66.1](version-0661.md) reste hors Marketplace.
+
 [Temps et latences](performances-066-r3.md) · [Rapport interactif](performances-066-r3.html) · [Moteurs et séries](benchmark-066-r3.json) · [Historique R2](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/version-066.md)
 
 Aucune publication Marketplace. La R3 partage le numéro 0.66.0 de la R2. Pour identifier la révision installée, comparer le SHA-256 du VSIX sélectionné au tableau ci-dessous. Dans VS Code, installer un seul VSIX adapté à la machine. Un profil de test séparé permet de conserver la R2.

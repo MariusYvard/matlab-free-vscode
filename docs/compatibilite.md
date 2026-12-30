@@ -1,4 +1,15 @@
-# Compatibilité de MATLAB Free 0.62.0
+# Compatibilité de MATLAB Free
+
+## Correctif 0.66.1
+
+| Domaine | Cas pris en charge | Limite principale |
+| --- | --- | --- |
+| [Classes et propriétés](objets-066.md) | Comparaisons à une borne numérique et intervalles sur des propriétés de classes | Premier argument égal au nom de la propriété, bornes littérales |
+| [FFT complexes](architecture-066.md) | Chemin incrémental pour quatre longueurs de vecteurs sur ARM64 | Dépend de la trace d’édition, repli sur la FFT générale |
+| [Produits denses](performances-0661.md) | Réemploi des matrices reconstruites depuis une même révision | Les recalculs denses et à froid restent distincts |
+| [Simulink et Simscape](simulation-066.md) | Rejeu du périmètre de la 0.66 | Pas de nouvelle famille physique dans le correctif |
+
+Le [catalogue](benchmark-signatures-0661.json.gz) enregistre des expressions, leur exécution et la décision de comparaison. Les validateurs des déclarations de propriétés sont suivis séparément. Les [résultats du correctif](version-0661.md) distinguent les mesures des objectifs de compatibilité. Les sections historiques qui suivent se rapportent aux versions indiquées.
 
 ## Extension du périmètre en 0.65.0
 

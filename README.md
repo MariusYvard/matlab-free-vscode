@@ -1,6 +1,8 @@
 # MATLAB Free
 
-**0.66.0 R3 · six VSIX qualifiés, hors Marketplace** · [Bilan et empreintes](docs/version-066-r3.md) · [Mesures sur les six éditions](docs/performances-066-r3.md) · [Rapport interactif à ouvrir localement](docs/performances-066-r3.html). Les cinq campagnes R2/R3 montrent une baisse du P95 de 23,5 % à 53,2 % sur le 256³ après modification d’une ligne. Les résultats FFT dépendent de la longueur et de la série. La mesure des rotations liées est désormais distincte de l’affichage du texte.
+**0.66.1 · correctif hors Marketplace** · [Bilan et empreintes](docs/version-0661.md) · [Temps et latences](docs/performances-0661.md) · [Rapport interactif hors ligne](docs/performances-0661.html) · [Bornes numériques des propriétés](examples/project066/Limits066.m).
+
+**0.66.0 R3 · six éditions publiées sur le [Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)** · [Publication vérifiée](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52712409542) · [Bilan et empreintes](docs/version-066-r3.md) · [Mesures sur les six éditions](docs/performances-066-r3.md) · [Rapport interactif à ouvrir localement](docs/performances-066-r3.html). Les cinq campagnes R2/R3 montrent une baisse du P95 de 23,5 % à 53,2 % sur le 256³ après modification d’une ligne. Les résultats FFT dépendent de la longueur et de la série. La mesure des rotations liées est désormais distincte de l’affichage du texte.
 
 **Historique 0.66.0 R2** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). [Performances par édition](docs/performances-066.md) · [Grille de 13 827 appels](docs/signatures-066.md) · [Blocs des 25 modèles SLX](docs/blocs-066.md). Les limites et les mesures défavorables sont détaillées dans les rapports.
 
