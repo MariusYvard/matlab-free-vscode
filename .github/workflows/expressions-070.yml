@@ -1,0 +1,57 @@
+name: Expression timings vs MATLAB R2025b on Linux x64
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52809439043
+          name: matlab-free-vscode-5900de82709be968a095b0781fa481e0cae72bf4
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52809439042
+          name: reference-5900de82709be968a095b0781fa481e0cae72bf4
+          path: oracle
+      - name: Pin both extension packages and regenerate the corpus
+        run: |
+          python -m pip install numpy scipy
+          python test/parity/sweep066.py
+          python test/expressions070/prepare.py
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2025b
+          products: Signal_Processing_Toolbox Statistics_and_Machine_Learning_Toolbox DSP_System_Toolbox Control_System_Toolbox Optimization_Toolbox Image_Processing_Toolbox
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: addpath('test/expressions070'); measure070
+      - name: Alternate native and portable sessions and verify each output
+        run: |
+          node test/expressions070/workers.cjs
+          python test/expressions070/validate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expressions-070
+          path: |
+            measure/*.json
+            measure/*.csv
+          retention-days: 14
