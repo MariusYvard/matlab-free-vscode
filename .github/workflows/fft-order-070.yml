@@ -1,12 +1,16 @@
-name: Linux x64 and portable FFT order diagnostic for 0.70.0
+name: Linux and portable FFT order diagnostic for 0.70.0
 on:
   workflow_dispatch:
     inputs:
+      arm:
+        type: boolean
+        description: Replay 5000 calls on ARM64 for the qualified 0.70.0 build
+        default: false
       candidate:
-        description: Successful build on the current main revision
+        description: Successful main build (pinned 0.70.0 for ARM64)
         required: true
       native:
-        description: SHA256 of the qualified Linux x64 VSIX
+        description: SHA256 of the qualified Linux VSIX
         required: true
       portable:
         description: SHA256 of the qualified portable VSIX
@@ -21,7 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         trial: [1, 2, 3]
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    env:
+      ARCH: ${{ inputs.arm && 'arm64' || 'x64' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.24.0'
-      - name: Verify the two qualified Linux x64 packages before extraction
+      - name: Verify the two qualified Linux packages before extraction
         shell: bash
         env:
           RUN_ID: ${{ inputs.candidate }}
@@ -41,7 +47,7 @@ jobs:
           set -euo pipefail
           extract_worker() {
             local version=$1 run=$2 revision=$3 digest=$4 portable=$5
-            local file="matlab-free-vscode-linux-x64-$version.vsix"
+            local file="matlab-free-vscode-linux-$ARCH-$version.vsix"
             gh run download "$run" -n "matlab-free-vscode-$revision" -D "artifacts-$version"
             local archive
             archive=$(find "artifacts-$version" -type f -name "$file")
@@ -52,28 +58,37 @@ jobs:
             echo "$portable  $archive" | sha256sum --check
             unzip -q "$archive" extension/out/mfv_core.wasm -d "$version"
           }
-          extract_worker 0.69.0 52762436557 d09c01f1e40e42985b480ba065c812c40b6471b1 c6b1b496daac21b6c49ac6eef73b7647cb84b62284b5df492771c2e92b29d7b9 c26324a050ab6fd6e4022a19fcb4fafe55265209a22b4e584a9c9e95e9b562e9
+          prior=c6b1b496daac21b6c49ac6eef73b7647cb84b62284b5df492771c2e92b29d7b9
+          expected="$GITHUB_SHA"
+          if [[ "$ARCH" == arm64 ]]; then
+            prior=07f410776857afb7550dbf1a6a44d8f5c3675b749e8a8b510ee7b78f799efd27
+            expected=5900de82709be968a095b0781fa481e0cae72bf4
+          fi
+          [[ "$(node -p process.arch)" == "$ARCH" ]]
+          extract_worker 0.69.0 52762436557 d09c01f1e40e42985b480ba065c812c40b6471b1 "$prior" c26324a050ab6fd6e4022a19fcb4fafe55265209a22b4e584a9c9e95e9b562e9
           [[ "$RUN_ID" =~ ^[0-9]+$ && "$NATIVE" =~ ^[0-9a-f]{64}$ && "$PORTABLE" =~ ^[0-9a-f]{64}$ ]]
           sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '
             select(.head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"
                    and .path==".github/workflows/build-vsix.yml") | .head_sha')
-          [[ "$sha" = "$GITHUB_SHA" ]]
+          [[ "$sha" = "$expected" ]]
           extract_worker 0.70.0 "$RUN_ID" "$sha" "$NATIVE" "$PORTABLE"
       - name: Alternate complete schedules and trace isolated FFT calls
         shell: bash
         env:
           TRIAL: ${{ matrix.trial }}
           MFV_BALANCED: '1'
-          MFV_TAILS: '1'
+          MFV_TAILS: ${{ inputs.arm && '0' || '1' }}
           MFV_CRITICAL: '1'
         run: |
           set -euo pipefail
           [[ "$(node --version)" = v24.24.0 ]]
+          count=20000
+          if [[ "$ARCH" == arm64 ]]; then count=5000; fi
           mkdir samples
           modes=(native wasm)
           for pass in 0 1; do
             mode=${modes[$(((pass+TRIAL)%2))]}
-            run=(node test/perf/kernels056.cjs "$mode" 0.69.0 0.70.0 20000)
+            run=(node test/perf/kernels056.cjs "$mode" 0.69.0 0.70.0 "$count")
             for slot in 0 1 2 3; do
               reverse=$(( (TRIAL + slot / 2 + slot) % 2 ))
               MFV_REVERSE="$reverse" "${run[@]}" > "samples/$mode-schedule-$slot.json"
