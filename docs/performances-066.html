@@ -12,7 +12,7 @@
 <div class="scroll"><table><thead><tr><th>Édition</th><th>Scénario</th><th class="num">Appels</th><th class="num">0.65 R3</th><th class="num">0.66</th><th class="num">Variation</th><th>Hausses</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p class="hint">Cliquez sur le nom d’un scénario pour voir ses cinq mesures. Le P99,9 interpolé des séries courtes se rapproche du maximum. Les séries directes incluent l’échange avec le processus natif et excluent la relecture de contrôle. Les temps de worker sont mesurés séparément. Les sous-étapes arrondies à zéro ne donnent pas de ratio.</p>
 <footer><a href="benchmark-066.json">Données de synthèse et machines</a> · <a href="performances-066.md">Analyse</a></footer>
-<details id="windows"><summary>VS Code sur Windows · commandes et rotations de deux surfaces liées</summary>
+<details id="windows"><summary>VS Code sur Windows · commandes et affichage du texte de disp</summary>
 <p>Durées en millisecondes. Trois profils par moteur et par version. Le premier lot figure à part, avant échauffement. Les lignes suivantes donnent la médiane des trois percentiles, après cinq lots d’échauffement. Le rappel d’affichage de la webview reste une approximation du rendu.</p>
 <div class="scroll"><table><thead><tr><th>Mode</th><th>Mesure</th><th>0.65 R3</th><th>0.66 R2</th><th>Variation</th></tr></thead><tbody id="hostRows"></tbody></table></div>
 <p class="hint">Les différences de charge entre profils peuvent masquer ou amplifier les variations de latence. L’activation est chronométrée sur une extension qui peut déjà être active.</p>
@@ -70,7 +70,7 @@ const hostDraw=()=>{
     }
     const first=v=>profiles.filter(p=>p.mode===mode&&p.version===v).map(p=>p.firstBatchMs).sort((a,b)=>a-b)[1]
     row('Premier lot · médiane',first('0.65.0'),first('0.66.0'))
-    for(let [metric,label] of Object.entries({'fixed':'Commande fixe','recalc':'Recalcul','paint-last':'Rotation · 120 lots','late-paint-last':'Rotation · 40 derniers lots','paint-startSerial':'Lot complet'})){
+    for(let [metric,label] of Object.entries({'fixed':'Commande fixe','recalc':'Recalcul','paint-last':'Sortie texte · 120 lots','late-paint-last':'Sortie texte · 40 derniers lots','paint-startSerial':'Lot complet'})){
       const s=stats[metric]
       row(label+' · '+k.toUpperCase(),s.referenceMs[k],s.candidateMs[k])
     }

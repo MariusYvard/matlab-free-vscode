@@ -1,5 +1,7 @@
 # Figures, oscilloscope et diagrammes en 0.66
 
+> Rectificatif R2 · La durée `paint-last` mesure la sortie texte de `disp` après `runSection`. Les écarts de +36,3 % et +4,6 % ne renseignent pas sur la rotation. Les rotations R2 dans Chromium sont une série distincte. Voir les [mesures corrigées et le comparatif R3](performances-066-r3.md).
+
 ## Comparer deux champs de hauteurs
 
 Exécuter [coupes065.m](../examples/coupes065.m) en une section. Ouvrir **Carte ΔZ**, choisir le champ de référence pour A et la perturbation gaussienne pour B. Une tolérance de 0,1 isole les 193 points sur 1 681 pour lesquels la valeur absolue de B − A dépasse strictement 0,1. La commande **Hors tolérance** grise les autres points. Le bouton **Pic |ΔZ|** ou la touche H place la sonde au centre de la bosse, ligne 21 et colonne 21, à X = Y = 0. La différence vaut 0,4. Permuter les surfaces donne −0,4.
@@ -48,7 +50,7 @@ Les usages étudiés comprennent les [angles de vue](https://www.mathworks.com/h
 
 ## Résultats de la qualification 0.66 R2
 
-Les parcours de VS Code 1.151.1 sur Windows ont utilisé des profils isolés. Le premier lot de chaque profil fait partie de l’échauffement. Le tableau donne sa médiane sur trois profils et la charge relevée pendant l’essai. Le [rapport](performances-066.html) permet de consulter les profils individuels. Les variations de charge empêchent d’attribuer les écarts à une modification précise du code.
+Les parcours de VS Code 1.151.1 sur Windows ont utilisé des profils isolés. Le premier lot de sorties texte de chaque profil fait partie de l’échauffement. Le tableau donne sa médiane sur trois profils et la charge relevée pendant l’essai. Le [rapport](performances-066.html) permet de consulter les profils individuels. Les variations de charge empêchent d’attribuer les écarts à une modification précise du code.
 
 | Moteur | Version | Premier lot en ms | CPU médian en % | Mémoire libre min. en Mio |
 |---|---|---:|---:|---:|

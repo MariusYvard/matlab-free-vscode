@@ -1,5 +1,7 @@
 # MATLAB Free 0.66.0 · deuxième candidat
 
+> Rectificatif R2 · La durée `paint-last` mesure la sortie texte de `disp` après `runSection`. Les écarts de +36,3 % et +4,6 % ne renseignent pas sur la rotation. Les rotations R2 dans Chromium sont une série distincte. Voir les [mesures corrigées et le comparatif R3](performances-066-r3.md).
+
 Révision fonctionnelle [00662fe](https://github.com/MariusYvard/matlab-free-vscode/commit/00662fed17c01abf829f7f07ab6535d1750cf586) issue de la 0.65 R3. [Compilation des six VSIX](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52516826521) et [références MATLAB, Simulink et Simscape](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52516826499). Aucune publication Marketplace. La compatibilité reste partielle.
 
 ## Essayer la version
@@ -31,7 +33,7 @@ La part de résultats reproduits parmi les 11 116 tentatives ayant donné une va
 | 30 familles de bibliothèques | Contrôles par appel. Aucun décompte de familles entièrement compatibles. Les composants propriétaires ne sont pas redistribués. |
 | 5 campagnes sur 6 éditions | Atteint. 5 000 appels par série critique et 20 000 sur les séries longues. |
 
-La récurrence scalaire gagne de 93,9 à 97,6 % au P95 sous Node 24.24.0. Sur les 108 autres combinaisons critiques, longues ou worker hors profil, 41 P95 augmentent. Le scénario de rotation de deux surfaces dans VS Code subit des hausses de 36,3 % en natif et de 4,6 % en portable sur un poste chargé. Les contrôles Chromium isolés et les essais d’ordre de la FFT Windows restent documentés à part. La correction globale des régressions reste ouverte.
+La récurrence scalaire gagne de 93,9 à 97,6 % au P95 sous Node 24.24.0. Sur les 108 autres combinaisons critiques, longues ou worker hors profil, 41 P95 augmentent. L’affichage du texte de disp dans VS Code subit des hausses de 36,3 % en natif et de 4,6 % en portable sur un poste chargé. Les contrôles Chromium isolés et les essais d’ordre de la FFT Windows restent documentés à part. La correction globale des régressions reste ouverte.
 
 ### Six priorités proposées pour la suite
 

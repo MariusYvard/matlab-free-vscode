@@ -1,5 +1,7 @@
 # Performances 0.66.0 R2 face à la 0.65.0 R3
 
+> Rectificatif R2 · La durée `paint-last` mesure la sortie texte de `disp` après `runSection`. Les écarts de +36,3 % et +4,6 % ne renseignent pas sur la rotation. Les rotations R2 dans Chromium sont une série distincte. Voir les [mesures corrigées et le comparatif R3](performances-066-r3.md).
+
 [Rapport interactif](performances-066.html) · [Données par campagne](benchmark-066.json) · [VSIX contrôlés](version-066.md) · [Historique 0.65](performances-065.md)
 
 ## Variations du P95 par édition
@@ -87,7 +89,7 @@ La mémoire résidente (RSS) du processus Node est commune aux deux workers. Les
 
 ## VS Code 1.151.1 sur le poste Windows
 
-Trois passages par paire et par moteur dans des profils isolés. Durées en millisecondes, médianes des trois percentiles, y compris pour P100. Les 12 profils chronométrés couvrent 24 000 commandes et 1 980 lots de gestes, dont 60 d’échauffement. Deux profils supplémentaires couvrent les parcours scientifiques. Les mesures de la webview jusqu’au rappel d’affichage constituent une approximation du rendu et ne mesurent pas la dalle physique. Les profils et temps individuels sont conservés dans la livraison.
+Trois passages par paire et par moteur dans des profils isolés. Durées en millisecondes, médianes des trois percentiles, y compris pour P100. Les 12 profils chronométrés couvrent 24 000 commandes et 1 980 lots de sorties texte, dont 60 d’échauffement. Deux profils supplémentaires couvrent les parcours scientifiques. Les mesures de la webview jusqu’au rappel d’affichage constituent une approximation du rendu et ne mesurent pas la dalle physique. Les profils et temps individuels sont conservés dans la livraison.
 
 | Mode et mesure | P50 | P90 | P95 | P99 | P100 | Δ P95 |
 |---|---|---|---|---|---|---:|

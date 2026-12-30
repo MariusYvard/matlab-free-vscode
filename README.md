@@ -1,8 +1,8 @@
 # MATLAB Free
 
-**0.66.0 R3 en qualification** · Le moteur réutilise les espaces de calcul FFT et les réponses binaires. Il recalcule jusqu’à quatre lignes modifiées dans les produits admissibles. Les vues 3D liées partagent la mise à jour des contrôles.
+**0.66.0 R3 · six VSIX qualifiés, hors Marketplace** · [Bilan et empreintes](docs/version-066-r3.md) · [Mesures sur les six éditions](docs/performances-066-r3.md) · [Rapport interactif à ouvrir localement](docs/performances-066-r3.html). Les cinq campagnes R2/R3 montrent une baisse du P95 de 23,5 % à 53,2 % sur le 256³ après modification d’une ligne. Les résultats FFT dépendent de la longueur et de la série. La mesure des rotations liées est désormais distincte de l’affichage du texte.
 
-**0.66.0 R2 · six VSIX qualifiés, hors Marketplace** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). [Performances par édition](docs/performances-066.md) · [Grille de 13 827 appels](docs/signatures-066.md) · [Blocs des 25 modèles SLX](docs/blocs-066.md). Les limites et les mesures défavorables sont détaillées dans les rapports.
+**Historique 0.66.0 R2** · [Nouveautés et limites](docs/version-066.md) · [Exemple de projet](examples/project066/measure066.m) · [Simulation](docs/simulation-066.md) · [Figures](docs/figures-066.md). [Performances par édition](docs/performances-066.md) · [Grille de 13 827 appels](docs/signatures-066.md) · [Blocs des 25 modèles SLX](docs/blocs-066.md). Les limites et les mesures défavorables sont détaillées dans les rapports.
 
 
 **Run MATLAB scripts offline in VS Code with a built-in Rust engine.** [English guide](extension/README.md#english) · [Guide en français](#installation) · [Install from the Marketplace](https://marketplace.visualstudio.com/items?itemName=MariusYvard.matlab-free-vscode)
