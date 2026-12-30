@@ -1,5 +1,13 @@
 # Historique
 
+## 0.70.0
+
+- Extend broadcasting and reductions on multidimensional arrays, complex scientific functions, sorting and statistical distributions.
+- Query inherited class properties and public methods with isprop and ismethod.
+- Solve supported loops with multiple saturation blocks and electrothermal circuits with stacked voltage sources.
+- Reuse FFT stages, group large native replies on Unix and compress repeated JSON over the negotiated worker channel.
+- Collect surface depth bounds in the projection pipeline and preserve exact painter order.
+
 ## 0.69.0
 
 - Integrate arrays along a selected dimension, including nonuniform grids and complex signals. Extend Weibull calls and support logical observations in selected probability distributions.

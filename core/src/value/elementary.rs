@@ -1,5 +1,5 @@
 //! Dense elementary operations. Domain checks precede conversion to a real result.
-//! Functions with complex branches outside the stated domain reject those inputs.
+//! Principal complex branches extend the real path on selected domains.
 use super::{Data, Matrix, Result, Z};
 
 pub(super) enum Op {
@@ -36,6 +36,80 @@ fn remainder(x: f64, y: f64) -> f64 {
         }
     }
     r
+}
+
+// Keep real inputs on libm for numerical stability. Explicit branch cuts
+// agree with MATLAB's convention on the real axis.
+fn reciprocal(z: Z) -> Z {
+    if z.im == 0. {
+        Z::from(1. / z.re)
+    } else if z.re.abs() >= z.im.abs() {
+        let r = z.im / z.re;
+        let f = (1. / (1. + r * r)) / z.re;
+        Z::new(f, -r * f)
+    } else {
+        let r = z.re / z.im;
+        let f = (1. / (1. + r * r)) / z.im;
+        Z::new(r * f, -f)
+    }
+}
+fn hyperbolic_cos_inverse(z: Z) -> Z {
+    if z.im != 0. {
+        z.acosh()
+    } else if z.re >= 1. {
+        Z::from(z.re.acosh())
+    } else if z.re < -1. {
+        Z::new((-z.re).acosh(), std::f64::consts::PI)
+    } else {
+        Z::new(0., z.re.acos())
+    }
+}
+fn hyperbolic_tan_inverse(z: Z) -> Z {
+    if z.im != 0. {
+        z.atanh()
+    } else if z.re.abs() > 1. {
+        Z::new(
+            (1. / z.re).atanh(),
+            std::f64::consts::FRAC_PI_2.copysign(z.re),
+        )
+    } else {
+        Z::from(z.re.atanh())
+    }
+}
+fn continuation(name: &str, z: Z) -> Option<Z> {
+    use crate::matrix::angles::{inverse_cosine, inverse_sine};
+    let d = std::f64::consts::PI / 180.;
+    Some(match name {
+        "sinh" => z.sinh(),
+        "cosh" => z.cosh(),
+        "tanh" => z.tanh(),
+        "sech" => reciprocal(z.cosh()),
+        "csch" => reciprocal(z.sinh()),
+        "coth" => reciprocal(z.tanh()),
+        "asinh" => z.asinh(),
+        "acsch" => reciprocal(z).asinh(),
+        "acosh" => hyperbolic_cos_inverse(z),
+        "asech" => hyperbolic_cos_inverse(reciprocal(z)),
+        "atanh" => hyperbolic_tan_inverse(z),
+        "acoth" => hyperbolic_tan_inverse(reciprocal(z)),
+        "sec" => reciprocal(z.cos()),
+        "csc" => reciprocal(z.sin()),
+        "cot" => reciprocal(z.tan()),
+        "secd" => reciprocal((z * d).cos()),
+        "cscd" => reciprocal((z * d).sin()),
+        "cotd" => reciprocal((z * d).tan()),
+        "asec" => inverse_cosine(reciprocal(z)),
+        "acsc" => inverse_sine(reciprocal(z)),
+        "acot" => reciprocal(z).atan(),
+        "asecd" => inverse_cosine(reciprocal(z)) / d,
+        "acscd" => inverse_sine(reciprocal(z)) / d,
+        "acotd" => reciprocal(z).atan() / d,
+        "expm1" => Z::new(
+            z.re.exp_m1() * z.im.cos() - 2. * (z.im / 2.).sin().powi(2),
+            z.re.exp() * z.im.sin(),
+        ),
+        _ => return None,
+    })
 }
 
 pub(super) fn operation(name: &str) -> Option<Op> {
@@ -209,16 +283,26 @@ impl Op {
             return first.binary(op, args.remove(0));
         }
         let mut shape = first.dims();
-        let mut a = dense(first)?;
+        let mut a = match first {
+            Data::Num(m) | Data::Tensor(_, m)
+                if matches!(name, "fix" | "sign" | "uminus" | "uplus") =>
+            {
+                m.typed(false)
+            }
+            x => dense(x)?,
+        };
         match self {
             Self::Real(f) => {
-                if a.complex() {
-                    return Err(format!("{name} attend des valeurs réelles"));
-                }
                 for z in a.data.iter_mut() {
                     let v = f(z.re);
-                    if v.is_nan() && z.re.is_finite() {
-                        return Err(format!("Hors domaine réel de {name}"));
+                    if z.im != 0. || (v.is_nan() && !z.re.is_nan()) {
+                        if let Some(result) = continuation(name, *z) {
+                            *z = result;
+                            continue;
+                        }
+                        if z.im != 0. || z.re.is_finite() {
+                            return Err(format!("Hors domaine réel de {name}"));
+                        }
                     }
                     *z = v.into();
                 }

@@ -30,14 +30,16 @@ fn send_parts(out: &mut impl Write, header: &[u8], data: &[u8]) -> io::Result<()
 }
 
 fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()> {
+    let normal = if cfg!(unix) { 8 } else { 66 };
     let (magic, capacity) = match mode {
-        Mode::Standard => (b"MFV1", 66),
-        Mode::Profile => (b"MFV2", 66),
+        Mode::Standard => (b"MFV1", normal),
+        Mode::Profile => (b"MFV2", normal),
         Mode::Transport(kib) => (b"MFV3", kib),
     };
     let transport = matches!(mode, Mode::Transport(_));
-    // Keep the frame header and a 4096-element complex vector (including
-    // metadata) in one flush. Larger responses still bypass this buffer.
+    // Unix can send the header and borrowed payload together with writev.
+    // Keep only small replies in the 8 KiB buffer. On Windows retain enough
+    // space for a 4096-element complex frame, avoiding two separate writes.
     let mut output = io::BufWriter::with_capacity(capacity * 1024, output);
     output.write_all(magic)?;
     output.flush()?;
@@ -85,7 +87,7 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
         let used = 36 - head.len();
         let header_bytes = &header_bytes[..used];
         #[cfg(unix)]
-        let grouped = capacity == 66 && bytes.len() + used > output.capacity();
+        let grouped = (!transport || capacity == 66) && bytes.len() + used > output.capacity();
         #[cfg(not(unix))]
         let grouped = false;
         if grouped {
@@ -168,6 +170,34 @@ mod tests {
         let mut out = Short::default();
         send_parts(&mut out, b"head", b"body with newline\n").unwrap();
         assert_eq!(out.0, b"headbody with newline\n");
+    }
+    #[test]
+    fn large_matrix_followed_by_scalar_preserves_frame_boundaries() {
+        let mut input = Vec::new();
+        for (op, code) in [(0u32, "x=ones(1,4096);"), (30, "x"), (0, "disp(x(1))")] {
+            input.extend(op.to_le_bytes());
+            input.extend((code.len() as u32).to_le_bytes());
+            input.extend(code.as_bytes());
+        }
+        let mut output = Vec::new();
+        serve(&input[..], &mut output, Mode::Standard).unwrap();
+        let mut rest = &output[4..];
+        for i in 0..3 {
+            let n = i32::from_le_bytes(rest[..4].try_into().unwrap());
+            assert!(n > 0);
+            let end = n as usize + 4;
+            if i == 1 {
+                assert_eq!(&rest[4..8], b"MFM1");
+                assert_eq!(n, 80 + 4096 * 8);
+                assert!(rest[84..end]
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .all(|x| *x == 1f64.to_le_bytes()));
+            }
+            rest = &rest[end..];
+        }
+        assert!(rest.is_empty());
     }
     #[test]
     fn errors_preserve_state_and_framing() {

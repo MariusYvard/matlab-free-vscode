@@ -6,7 +6,11 @@ use crate::{
     Result,
 };
 mod cosine;
-#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
+#[cfg(any(
+    target_arch = "x86_64",
+    target_arch = "wasm32",
+    target_arch = "aarch64"
+))]
 mod incremental;
 mod kernel;
 mod lanes;

@@ -192,3 +192,53 @@ pub(super) fn evaluate(name: &str, x: f64, a: f64, b: f64, upper: bool) -> Resul
         _ => Err("Loi inconnue".into()),
     }
 }
+
+// Analytic continuation for scale distributions. Support follows the
+// real part of x, while the density and survival use complex arithmetic.
+pub(super) fn complex_scale(
+    name: &str,
+    x: super::Z,
+    scale: super::Z,
+    k: f64,
+    upper: bool,
+) -> Result<super::Z> {
+    use super::Z;
+    if !x.is_finite() || !scale.is_finite() || !k.is_finite() {
+        return Err("Arguments complexes finis attendus".into());
+    }
+    if scale.re <= 0. || k <= 0. {
+        return Ok(f64::NAN.into());
+    }
+    if x.re < 0. {
+        return Ok(Z::from(if upper { 1. } else { 0. }));
+    }
+    let z = x / scale;
+    let (power, rate) = if name.starts_with("rayl") {
+        (z * z * 0.5, z / scale)
+    } else if k == 1. {
+        (z, Z::from(1.) / scale)
+    } else if x == Z::default() {
+        return Ok(if name.ends_with("cdf") {
+            Z::from(if upper { 1. } else { 0. })
+        } else if k < 1. {
+            Z::from(f64::INFINITY)
+        } else {
+            Z::default()
+        });
+    } else {
+        (z.powf(k), k * z.powf(k - 1.) / scale)
+    };
+    let tail = (-power).exp();
+    Ok(if name.ends_with("pdf") {
+        rate * tail
+    } else if upper {
+        tail
+    } else {
+        // 1 - exp(-power) without cancellation near the origin.
+        let (s, c) = power.im.sin_cos();
+        Z::new(
+            -(-power.re).exp_m1() * c + 2. * (power.im / 2.).sin().powi(2),
+            (-power.re).exp() * s,
+        )
+    })
+}

@@ -53,19 +53,26 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    // Open the loop at one limiter and treat its output z as independent.
+    // Open the loop at each limiter and treat the outputs z as independent.
     // Elimination then gives its input u = bias + B*x + g*z.
-    let mut limiter = None;
+    let mut limits = Vec::new();
+    let count = group
+        .iter()
+        .filter(|&&id| matches!(blocks[id].op, Op::Saturate(..)))
+        .count();
+    if count > MAX_LIMITS {
+        return Err("Quatre saturations au maximum par boucle algébrique".into());
+    }
     let last = n + 1 + ext.len();
-    let mut a = vec![vec![0.; last + 1]; n];
+    let mut a = vec![vec![0.; last + count]; n];
     // [I - G | bias | B], accumulating repeated wires.
     for (r, &i) in group.iter().enumerate() {
         let b = &blocks[i];
         let weights: &[f64] = match &b.op {
-            Op::Saturate(lo, hi) if limiter.is_none() => {
-                limiter = Some((i, b.inputs[0], *lo, *hi));
+            Op::Saturate(lo, hi) => {
+                a[r][last + limits.len()] = 1.;
+                limits.push((i, b.inputs[0], *lo, *hi));
                 a[r][r] = 1.;
-                a[r][last] = 1.;
                 continue;
             }
             Op::Gain(k) => std::slice::from_ref(k),
@@ -119,7 +126,35 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
     if a.iter().flatten().any(|v| !v.is_finite()) {
         return Err("Boucle algébrique non finie".into());
     }
-    if let Some((id, input, lo, hi)) = limiter {
+    if count > 1 {
+        let mut rows = Vec::with_capacity(count);
+        for &(_, input, lo, hi) in &limits {
+            let k = group
+                .binary_search(&input)
+                .map_err(|_| "Entrée de saturation hors boucle")?;
+            rows.push(Row {
+                bias: a[k][n],
+                external: a[k][n + 1..last].to_vec(),
+                internal: a[k][last..].to_vec(),
+                lo,
+                hi,
+            });
+        }
+        let solver = std::sync::Arc::new(Bounded::compile(rows)?);
+        let mut wires = ext.clone();
+        wires.extend(limits.iter().map(|l| l.0));
+        for (&i, r) in group.iter().zip(&a) {
+            if let Some(slot) = limits.iter().position(|l| l.0 == i) {
+                blocks[i].op = Op::BoundedLoop(solver.clone(), slot);
+                blocks[i].inputs = ext.clone();
+            } else {
+                blocks[i].op = Op::Affine(r[n], r[n + 1..].to_vec());
+                blocks[i].inputs = wires.clone();
+            }
+        }
+        return Ok(());
+    }
+    if let Some((id, input, lo, hi)) = limits.pop() {
         let row = &a[group
             .binary_search(&input)
             .map_err(|_| "Entrée de saturation hors boucle")?];
@@ -148,4 +183,114 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
         blocks[i].inputs = ext.clone();
     }
     Ok(())
+}
+
+// z = clamp(b + G z). For a free subset S, solve rows of I-G on S
+// and pin remaining rows to their bounds. Positive pivots without row
+// exchanges for every S certify positive principal minors (P-matrix),
+// hence uniqueness of the box complementarity problem.
+const MAX_LIMITS: usize = 4;
+type Coefficients = [f64; MAX_LIMITS];
+type Inverse = [Coefficients; MAX_LIMITS];
+struct Row {
+    bias: f64,
+    external: Vec<f64>,
+    internal: Vec<f64>,
+    lo: f64,
+    hi: f64,
+}
+pub(super) struct Bounded {
+    rows: Vec<Row>,
+    inverses: Vec<Inverse>,
+}
+
+impl Bounded {
+    fn compile(rows: Vec<Row>) -> Result<Self> {
+        let n = rows.len();
+        let mut inverses = Vec::with_capacity(1 << n);
+        for free in 0..1 << n {
+            let mut a = [[0.; MAX_LIMITS]; MAX_LIMITS];
+            let mut inv = a;
+            for (i, r) in rows.iter().enumerate() {
+                a[i][i] = 1.;
+                inv[i][i] = 1.;
+                if free & (1 << i) != 0 {
+                    for (dst, &g) in a[i].iter_mut().zip(&r.internal) {
+                        *dst -= g;
+                    }
+                }
+            }
+            let scale = a.iter().flatten().fold(1_f64, |m, v| m.max(v.abs()));
+            for k in 0..n {
+                let pivot = a[k][k];
+                if !pivot.is_finite() || pivot <= 256. * f64::EPSILON * scale {
+                    return Err(
+                        "Boucle à saturations multiples non monotone ou mal conditionnée".into(),
+                    );
+                }
+                for j in 0..n {
+                    a[k][j] /= pivot;
+                    inv[k][j] /= pivot;
+                }
+                for i in 0..n {
+                    if i == k {
+                        continue;
+                    }
+                    let factor = a[i][k];
+                    for j in 0..n {
+                        a[i][j] -= factor * a[k][j];
+                        inv[i][j] -= factor * inv[k][j];
+                    }
+                }
+            }
+            let norm = inv.iter().flatten().fold(0_f64, |m, v| m.max(v.abs()));
+            if inv.iter().flatten().any(|v| !v.is_finite()) || scale * norm > 1e10 {
+                return Err("Boucle à saturations multiples mal conditionnée".into());
+            }
+            inverses.push(inv);
+        }
+        Ok(Self { rows, inverses })
+    }
+
+    pub(super) fn eval(&self, slot: usize, inputs: &[usize], v: &[f64]) -> f64 {
+        let mut bias = [0.; MAX_LIMITS];
+        for (i, row) in self.rows.iter().enumerate() {
+            bias[i] = row
+                .external
+                .iter()
+                .zip(inputs)
+                .fold(row.bias, |a, (w, &j)| a + w * v[j]);
+        }
+        let n = self.rows.len();
+        // 0 = free, 1 = lower, 2 = upper. Test the interior first.
+        for mut code in 0..3_usize.pow(n as u32) {
+            let mut rhs = bias;
+            let mut free = 0;
+            for (i, row) in self.rows.iter().enumerate() {
+                match code % 3 {
+                    0 => free |= 1 << i,
+                    1 => rhs[i] = row.lo,
+                    _ => rhs[i] = row.hi,
+                }
+                code /= 3;
+            }
+            let z = self.inverses[free].map(|r| r.iter().zip(rhs).map(|(w, x)| w * x).sum::<f64>());
+            let valid = self.rows.iter().enumerate().all(|(i, row)| {
+                let u = row
+                    .internal
+                    .iter()
+                    .zip(z)
+                    .fold(bias[i], |a, (w, x)| a + w * x);
+                u.is_finite()
+                    && z[i].is_finite()
+                    && (u.clamp(row.lo, row.hi) - z[i]).abs()
+                        <= 512. * f64::EPSILON * z[i].abs().max(1.)
+            });
+            if valid {
+                return z[slot].clamp(self.rows[slot].lo, self.rows[slot].hi);
+            }
+        }
+        // The simulation's non-finite output guard must abort the run.
+        f64::NAN
+    }
 }

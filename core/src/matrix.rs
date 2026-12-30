@@ -6,6 +6,23 @@ use crate::Result;
 pub(crate) use buffer::{Buffer, MAX_EDITS};
 pub use rustfft::num_complex::Complex64 as Z;
 
+fn complex_extreme(x: Z, y: Z, maximum: bool) -> Z {
+    if x.is_nan() {
+        return y;
+    }
+    if y.is_nan() {
+        return x;
+    }
+    let ord = (x.norm(), x.arg())
+        .partial_cmp(&(y.norm(), y.arg()))
+        .unwrap();
+    if (maximum && ord.is_lt()) || (!maximum && ord.is_gt()) {
+        y
+    } else {
+        x
+    }
+}
+
 fn divide(x: Z, y: Z) -> Z {
     if y.im == 0. {
         if x.im == 0. {
@@ -209,6 +226,28 @@ impl Matrix {
     }
     pub fn binary(self, op: &str, b: Self) -> Result<Self> {
         if self.single || b.single {
+            // MATLAB evaluates the logarithm, product and exponential in
+            // single precision for complex single powers.
+            if op == ".^" && b.complex() && self.single && b.single {
+                use rustfft::num_complex::Complex32;
+                if (self.rows != b.rows && self.rows.min(b.rows) != 1)
+                    || (self.cols != b.cols && self.cols.min(b.cols) != 1)
+                {
+                    return Err("Dimensions incompatibles".into());
+                }
+                return Self::new(self.rows.max(b.rows), self.cols.max(b.cols), |r, c| {
+                    let x = self.get(r % self.rows, c % self.cols);
+                    let y = b.get(r % b.rows, c % b.cols);
+                    if y.im == 0. || x == Z::default() {
+                        return power(x, y);
+                    }
+                    let a = Complex32::new(x.re as f32, x.im as f32);
+                    let v = Complex32::new(y.re as f32, y.im as f32);
+                    let z = (a.ln() * v).exp();
+                    Z::new(z.re as f64, z.im as f64)
+                })
+                .map(|m| m.precision(true));
+            }
             let mut a = self;
             let mut b = b;
             a.single = false;
@@ -338,9 +377,7 @@ impl Matrix {
         {
             return Err("Dimensions incompatibles".into());
         }
-        if matches!(op, "min" | "max" | "<" | ">" | "<=" | ">=" | "complex")
-            && (a.complex() || b.complex())
-        {
+        if op == "complex" && (a.complex() || b.complex()) {
             return Err(format!("Arguments réels attendus pour {op}"));
         }
         let logical = matches!(
@@ -355,6 +392,13 @@ impl Matrix {
             "\\" | ".\\" => |x, y| divide(y, x),
             "^" | ".^" => power,
             "complex" => |x, y| Z::new(x.re, y.re),
+            "min" | "max" if a.complex() || b.complex() => {
+                if op == "min" {
+                    |x, y| complex_extreme(x, y, false)
+                } else {
+                    |x, y| complex_extreme(x, y, true)
+                }
+            }
             "min" => |x, y| Z::from(x.re.min(y.re)),
             "max" => |x, y| Z::from(x.re.max(y.re)),
             "&" => |x, y| Z::from((x != Z::default() && y != Z::default()) as u8 as f64),
@@ -623,7 +667,7 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
     ) {
         a.logical = false;
     }
-    if matches!(name, "min" | "max") && a.complex() {
+    if arity == 1 && matches!(name, "min" | "max") && a.complex() {
         return Err(format!("Argument réel attendu pour {name}"));
     }
     let scalar = |x: f64| Matrix::scalar(x);

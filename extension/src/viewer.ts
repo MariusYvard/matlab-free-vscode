@@ -421,11 +421,13 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         // without sorting again. Break ties by cell index across rotations.
         const last=geometry.orientation
         if(!last||last[0]!==yaw||last[1]!==pitch){
-            for(const item of faces){
-                const k=item.k
-                item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
+            let lo=Infinity,hi=-Infinity
+            for(let i=0;i<faces.length;i++){
+                const item=faces[i],k=item.k
+                const depth=item.depth=points[k].depth+points[k+1].depth+points[k+r+1].depth+points[k+r].depth
+                lo=Math.min(lo,depth);hi=Math.max(hi,depth)
             }
-            geometry.order=orderCells(faces,geometry.order,true)
+            geometry.order=orderCells(faces,geometry.order,true,lo,hi)
             geometry.orientation=[yaw,pitch]
         }
         const sorted=geometry.order?.sorted??faces

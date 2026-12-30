@@ -1,4 +1,4 @@
-//! Odd lengths on the SIMD worker. A small coprime factor gives independent
+//! Odd lengths on the SIMD worker and NEON. A small coprime factor gives independent
 //! first-pass transforms. For primes, use a cached, zero-padded chirp
 //! convolution only when RustFFT uses a power-of-two Bluestein plan.
 use super::super::stages::Radix4;
@@ -119,8 +119,9 @@ impl Mixed {
                 }
             }
         });
-        self.work.copy_from_slice(&self.columns);
-        with_plan(width, false, |p| p.run(&mut self.work));
+        // The intermediate layout is immutable between edits. RustFFT can
+        // read these lanes directly without copying the entire n-point slab.
+        with_plan(width, false, |p| p.read_into(&self.columns, &mut self.work));
         for (r, lane) in dst.chunks_exact_mut(height).enumerate() {
             for (to, &from) in lane.iter_mut().zip(self.work[r..].iter().step_by(width)) {
                 *to = from;
@@ -180,10 +181,7 @@ impl Chirp {
         if !self.first.update(&self.modulated, &mut self.work, mask) {
             return false;
         }
-        self.first.emit(&mut self.work);
-        for (z, &w) in self.work.iter_mut().zip(&self.kernel) {
-            *z = (*z * w).conj();
-        }
+        self.first.emit_convolution(&mut self.work, &self.kernel);
         with_plan(self.work.len(), false, |p| p.run(&mut self.work));
         for ((to, &z), &w) in dst.iter_mut().zip(&self.work).zip(&self.phase) {
             *to = z.conj() * w;

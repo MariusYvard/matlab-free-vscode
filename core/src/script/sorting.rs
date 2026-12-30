@@ -1,4 +1,4 @@
-//! Stable sorts over dense real arrays. Ties retain their source order even
+//! Stable sorts over dense arrays. Ties retain their source order even
 //! for descending sorts, including repeated NaNs and signed zeros.
 use super::{matrix, Result, M, V};
 use std::cmp::Ordering;
@@ -69,7 +69,8 @@ pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> 
         V::Tensor(_, m) if name == "sort" => m,
         _ => return Err(format!("Tableau numérique dense attendu pour {name}")),
     };
-    if m.complex() {
+    let complex = m.complex();
+    if complex && name == "sortrows" {
         return Err("Tri complexe non pris en charge".into());
     }
     if name == "sortrows" {
@@ -97,12 +98,14 @@ pub(super) fn call(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> 
                 order.clear();
                 order.extend(0..width);
                 order.sort_by(|&a, &b| {
-                    compare(
-                        m.data[at(a)].re,
-                        m.data[at(b)].re,
-                        descending.unwrap_or(false),
-                        missing,
-                    )
+                    let (x, y) = (m.data[at(a)], m.data[at(b)]);
+                    let desc = descending.unwrap_or(false);
+                    if complex {
+                        compare(x.norm(), y.norm(), desc, missing)
+                            .then_with(|| compare(x.arg(), y.arg(), desc, missing))
+                    } else {
+                        compare(x.re, y.re, desc, missing)
+                    }
                 });
                 for (i, &j) in order.iter().enumerate() {
                     dst[at(i)] = m.data[at(j)];

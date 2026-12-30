@@ -2,6 +2,10 @@
 
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
+**0.70.0** · [Inspect inherited members](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project070), calculate on multidimensional arrays and [simulate two interacting limiters](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop070.mdl). The electrical network solver accepts series voltage sources in supported thermal circuits.
+
+**0.70.0** · [Inspectez les membres hérités](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project070), calculez sur plusieurs dimensions et [simulez deux limiteurs en interaction](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop070.mdl). Le solveur électrique accepte des sources de tension en série dans les circuits thermiques pris en charge.
+
 **0.69.0** · [Validate several option groups](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options069.m), simulate delayed vector feedback and [explore a saturated control loop](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop069.mdl). The physical network solver now accepts fixed and commanded heat flow sources.
 
 **0.69.0** · [Validez plusieurs groupes d’options](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options069.m), simulez une rétroaction vectorielle retardée et [explorez une boucle avec saturation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop069.mdl). Le solveur physique accepte désormais des sources de flux thermique fixes et commandées.

@@ -33,13 +33,13 @@ fn dense_real_policy_and_transaction_rollback() {
         "realsqrt(-1)",
         "nthroot(-1,2)",
         "factorial(2.5)",
-        "acosh(0)",
+        "acosh(0,1)",
         "realpow(-1,0.5)",
         "fix('a')",
         "mod([1 2],[1 2 3])",
         "factorial(-1)",
         "plus(2)",
-        "cosh(2i)",
+        "cosh(logical(1))",
         "sind(1,2)",
     ] {
         assert!(s.run(&format!("A(1)=99; z={bad};")).is_err(), "{bad}");

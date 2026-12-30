@@ -4,13 +4,17 @@
 //! one immutable call. At m=512 retain two extra levels to write the
 //! final bins directly, with at most 320 KiB of coefficients per session.
 use super::{phase, with_plan, Z};
+pub(super) use chirp::Layout;
 mod cascade;
+mod chirp;
+mod quinary;
 
 pub(super) struct Columns {
     rotated: Box<[Z]>,
     work: Box<[Z]>,
     phases: Box<[[Z; 7]]>,
-    cascade: Option<Box<cascade::Cascade>>,
+    cascade: Option<Box<cascade::Cascade<512, 128>>>,
+    small: Option<Box<cascade::Cascade<256, 64>>>,
 }
 
 impl Columns {
@@ -30,6 +34,7 @@ impl Columns {
             work: vec![Z::default(); n].into_boxed_slice(),
             phases,
             cascade: (n == 4096).then(|| Box::new(cascade::Cascade::new())),
+            small: (n == 2048).then(|| Box::new(cascade::Cascade::new())),
         })
     }
 
@@ -40,24 +45,14 @@ impl Columns {
         &mut self.work
     }
 
+    #[inline(always)]
     fn column(&mut self, src: &[Z], k: usize) {
         let m = self.phases.len();
         let at = |r: usize| src[k + r * m];
-        let even = four(at(0), at(2), at(4), at(6));
-        let mut odd = four(at(1), at(3), at(5), at(7));
-        // W8^r for r=1,2,3. Group additions before multiplication to
-        // reproduce the arithmetic of the AVX mixed-radix dispatch.
-        let s = std::f64::consts::FRAC_1_SQRT_2;
-        odd[1] = Z::new((odd[1].im + odd[1].re) * s, (odd[1].im - odd[1].re) * s);
-        odd[2] = Z::new(odd[2].im, -odd[2].re);
-        odd[3] = Z::new((odd[3].im - odd[3].re) * s, (-odd[3].re - odd[3].im) * s);
-        self.rotated[k] = even[0] + odd[0];
+        let column = eight(at);
+        self.rotated[k] = column[0];
         for (r, w) in (1..8).zip(self.phases[k]) {
-            let z = if r < 4 {
-                even[r] + odd[r]
-            } else {
-                even[r - 4] - odd[r - 4]
-            };
+            let z = column[r];
             self.rotated[k + r * m] = Z::new(
                 w.re.mul_add(z.re, -(w.im * z.im)),
                 w.re.mul_add(z.im, w.im * z.re),
@@ -65,7 +60,9 @@ impl Columns {
         }
     }
 
-    pub(super) fn refresh(&mut self, src: &[Z], dst: &mut [Z], changes: Option<&[u16]>) -> bool {
+    // SAFETY: this layout is constructed only on CPUs supporting AVX and FMA.
+    #[target_feature(enable = "avx,fma")]
+    unsafe fn prepare(&mut self, src: &[Z], changes: Option<&[u16]>) {
         let m = self.phases.len();
         if let Some(changes) = changes {
             for &index in changes {
@@ -76,9 +73,20 @@ impl Columns {
                 self.column(src, k);
             }
         }
+    }
+
+    pub(super) fn refresh(&mut self, src: &[Z], dst: &mut [Z], changes: Option<&[u16]>) -> bool {
+        // SAFETY: Columns::new requires both AVX and FMA.
+        unsafe { self.prepare(src, changes) };
+        let m = self.phases.len();
         if let Some(cascade) = &mut self.cascade {
             // SAFETY: Columns::new requires both AVX and FMA.
             unsafe { cascade.refresh(&self.rotated, dst, changes) };
+            return true;
+        }
+        if let Some(small) = &mut self.small {
+            // SAFETY: Columns::new requires both AVX and FMA.
+            unsafe { small.refresh(&self.rotated, dst, changes) };
             return true;
         }
         with_plan(m, false, |p| p.read_into(&self.rotated, &mut self.work));
@@ -102,4 +110,21 @@ fn four(a: Z, b: Z, c: Z, d: Z) -> [Z; 4] {
     let delta = b - d;
     let turn = Z::new(delta.im, -delta.re);
     [plus + sum, minus + turn, plus - sum, minus - turn]
+}
+
+#[inline(always)]
+fn eight(at: impl Fn(usize) -> Z) -> [Z; 8] {
+    let even = four(at(0), at(2), at(4), at(6));
+    let mut odd = four(at(1), at(3), at(5), at(7));
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    odd[1] = Z::new((odd[1].im + odd[1].re) * s, (odd[1].im - odd[1].re) * s);
+    odd[2] = Z::new(odd[2].im, -odd[2].re);
+    odd[3] = Z::new((odd[3].im - odd[3].re) * s, (-odd[3].re - odd[3].im) * s);
+    std::array::from_fn(|r| {
+        if r < 4 {
+            even[r] + odd[r]
+        } else {
+            even[r - 4] - odd[r - 4]
+        }
+    })
 }

@@ -12,7 +12,7 @@ pub(crate) struct Stages {
     // On repeated writes to one branch retain the next level of just
     // that branch. The other three do not need additional storage.
     inner: Option<(usize, Box<Radix4>)>,
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(target_arch = "wasm32", target_arch = "aarch64"))]
     odd: Option<Box<super::incremental::Stages>>,
     ready: bool,
     disabled: bool,
@@ -32,7 +32,7 @@ impl Stages {
         // or missing trace. Only a completed complex refresh rearms it.
         let valid = std::mem::take(&mut self.ready);
         let n = input.data.len();
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(target_arch = "wasm32", target_arch = "aarch64"))]
         {
             if !n.is_multiple_of(2) {
                 self.radix = None;
@@ -43,7 +43,7 @@ impl Stages {
                     .vector(input, inverse, spare, edits);
             }
             self.odd = None;
-            if !cfg!(target_feature = "simd128") {
+            if cfg!(target_arch = "wasm32") && !cfg!(target_feature = "simd128") {
                 return vector(input, inverse, spare);
             }
         }
@@ -237,6 +237,24 @@ impl Radix4 {
         })
     }
 
+    // Fuse the first FFT's last radix with the pointwise product, keeping
+    // the same multiplication and conjugation order as an in-place pass.
+    pub(super) fn emit_convolution(&self, dst: &mut [Z], kernel: &[Z]) {
+        let q = self.len() / 4;
+        let (first, last) = dst.split_at_mut(2 * q);
+        let (a, b) = first.split_at_mut(q);
+        let (c, d) = last.split_at_mut(q);
+        let (first, last) = kernel.split_at(2 * q);
+        let (wa, wb) = first.split_at(q);
+        let (wc, wd) = last.split_at(q);
+        for (k, [x, y, z, t]) in self.bins().enumerate() {
+            a[k] = (x * wa[k]).conj();
+            b[k] = (y * wb[k]).conj();
+            c[k] = (z * wc[k]).conj();
+            d[k] = (t * wd[k]).conj();
+        }
+    }
+
     pub(super) fn emit(&self, dst: &mut [Z]) {
         let q = self.len() / 4;
         let (first, last) = dst.split_at_mut(2 * q);
@@ -350,6 +368,34 @@ mod tests {
                     ))]
                     identical(&actual, &full.data);
                 }
+            }
+        }
+    }
+
+    #[cfg(any(
+        target_arch = "aarch64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    ))]
+    #[test]
+    fn changing_odd_real_complex_and_even_lengths_never_reuses_an_unrelated_stage() {
+        let mut stages = Stages::default();
+        let mut spare = None;
+        for n in [1025, 997, 4096, 997, 1025] {
+            let mut x = input(n);
+            if n == 1025 {
+                for sample in x.data.as_mut_slice() {
+                    sample.im = 0.;
+                }
+            }
+            for pass in 0..12 {
+                let k = (pass * 193 + 7) % n;
+                let old = x.clone();
+                let imag = if n == 1025 { -0. } else { 0.25 };
+                x.data.assign(&[k], &[Z::new(pass as f64, imag)], false);
+                let edits = x.data.edits_since(&old.data).unwrap();
+                let got = stages.vector(&x, false, spare, Some(edits)).unwrap();
+                identical(&got.data, &vector(&x, false, None).unwrap().data);
+                spare = Some(got);
             }
         }
     }

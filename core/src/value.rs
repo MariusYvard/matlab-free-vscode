@@ -274,6 +274,9 @@ impl Data {
         if matches!(self, Self::Sparse(_)) || matches!(b, Self::Sparse(_)) {
             return crate::sparse::binary(&self, op, &b);
         }
+        if matches!(&self, Self::Tensor(..)) || matches!(&b, Self::Tensor(..)) {
+            return paged::binary(self, op, b);
+        }
         Ok(Self::Num(self.matrix()?.binary(op, b.matrix()?)?))
     }
 }
@@ -440,6 +443,7 @@ mod geometry;
 mod integrals;
 mod measurements;
 mod observations;
+mod paged;
 mod prediction;
 mod probability;
 mod responses;
@@ -489,7 +493,9 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     // For pairwise extrema both operands determine the output class.
     // A window width, dimension or endpoint policy is not a data operand.
     let logical_extrema = match name {
-        "min" | "max" => args.iter().all(|v| matches!(v, Num(m) if m.logical)),
+        "min" | "max" => args
+            .iter()
+            .all(|v| matches!(v, Num(m)|Tensor(_,m) if m.logical)),
         "movmin" | "movmax" => matches!(args.first(), Some(Num(m)) if m.logical),
         _ => false,
     };
@@ -497,6 +503,7 @@ pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     if logical_extrema {
         return Ok(match value {
             Num(m) => Num(m.typed(true)),
+            Tensor(d, m) => Tensor(d, m.typed(true)),
             other => other,
         });
     }
@@ -554,6 +561,20 @@ fn numeric_equal(args: &[Data]) -> Result<Data> {
     })))
 }
 fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
+    if matches!(
+        name,
+        "exp" | "cos" | "sin" | "tan" | "log" | "log10" | "sqrt"
+    ) && matches!(args.first(),Some(Data::Num(m)|Data::Tensor(_,m)) if m.logical)
+    {
+        return Err("Argument flottant attendu".into());
+    }
+    if matches!(name, "and" | "or" | "xor" | "not")
+        && args
+            .iter()
+            .any(|a| matches!(a,Data::Num(m)|Data::Tensor(_,m) if m.complex()))
+    {
+        return Err("Valeurs réelles attendues pour une opération logique".into());
+    }
     if let Some(op) = elementary::operation(name).or_else(|| special::operation(name)) {
         return op.apply(name, args);
     }
@@ -711,6 +732,9 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
             crate::signal::library::call(name, args)
         }
         ("hilbert", 1 | 2) => crate::fourier::hilbert(args),
+        ("dct" | "idct", 1..=5) if matches!(&args[0],Num(m)|Tensor(_,m) if m.logical) => {
+            Err("Entrée flottante attendue pour la transformée cosinus".into())
+        }
         ("dct" | "idct", 1..=5)
         | ("dct2" | "idct2", 1..=3)
         | ("dctmtx" | "dftmtx", 1)
@@ -721,7 +745,8 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
         ("interp1", 2..=5) => crate::signal::interpolation::call(args),
         (
             "mag2db" | "db2mag" | "pow2db" | "db2pow" | "logical" | "not" | "isnan" | "isinf"
-            | "isfinite",
+            | "isfinite" | "abs" | "real" | "imag" | "angle" | "conj" | "sqrt" | "log" | "log10"
+            | "ceil" | "floor" | "round" | "exp" | "sin" | "cos" | "tan" | "sinc" | "nextpow2",
             1,
         ) if matches!(args[0], Tensor(..)) => {
             let Tensor(dims, m) = args.remove(0) else {
@@ -761,22 +786,32 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 m.data.iter().fold(0.0_f64, |acc, z| acc.hypot(z.norm())),
             ))
         }
-        ("diag", 1) => {
-            let m = args.remove(0).matrix()?;
-            if m.rows.min(m.cols) == 1 {
-                Ok(Num(Matrix::new(m.data.len(), m.data.len(), |i, j| {
-                    if i == j {
-                        m.data[i]
-                    } else {
-                        Z::default()
-                    }
-                })?
-                .typed(m.logical)))
-            } else {
-                Ok(Num(
-                    Matrix::new(m.rows.min(m.cols), 1, |i, _| m.get(i, i))?.typed(m.logical)
-                ))
-            }
+        ("diag", 1 | 2) => paged::diag(args),
+        ("isfloat", 1) => bool_value(matches!(
+            args[0].kind(),
+            "single" | "double" | "complex double" | "complex single"
+        )),
+        ("isinteger", 1) => bool_value(matches!(
+            args[0].kind(),
+            "uint8" | "uint16" | "uint32" | "uint64" | "int8" | "int16" | "int32" | "int64"
+        )),
+        ("nonzeros" | "unique" | "eps", 1) => paged::inspect(name, args.remove(0)),
+        ("std" | "var", 1..=3) | ("dot", 2 | 3) => paged::reduce(name, args),
+        ("and" | "or" | "xor" | "min" | "max" | "complex", 2)
+            if args.iter().any(|a| matches!(a, Tensor(..))) =>
+        {
+            let op = match name {
+                "and" => "&",
+                "or" => "|",
+                n => n,
+            };
+            args.remove(0).binary(op, args.remove(0))
+        }
+        ("isreal" | "nnz", 1) if matches!(args[0], Tensor(..)) => {
+            let Tensor(_, m) = args.remove(0) else {
+                unreachable!()
+            };
+            Ok(Num(matrix::call(name, vec![m])?))
         }
         ("struct", n) if n % 2 == 0 => crate::arrays::records(args),
         ("reshape", n) if n >= 2 => crate::arrays::shape_call(name, args),

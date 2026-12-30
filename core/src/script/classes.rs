@@ -773,6 +773,31 @@ impl<'a> Parser<'a> {
         self.execute_function(key, f, args, nout, None)
     }
 
+    // Metadata queries must not invoke a dependent getter or acquire access
+    // to the property value. Method lookup respects shadowing and visibility.
+    pub(super) fn member_query(&mut self, obj: &V, key: &str, method: bool) -> Result<V> {
+        let class = obj.kind();
+        let chain = self.lineage(class)?;
+        if method {
+            for owner in chain {
+                if owner != class && owner.rsplit('.').next() == Some(key) {
+                    continue;
+                }
+                if let Some(m) = self.classes[owner].methods.get(key) {
+                    return Ok(V::boolean(
+                        m.attributes.read == Access::Public && !m.attributes.hidden,
+                    ));
+                }
+            }
+            return Ok(V::boolean(false));
+        }
+        let exists = chain
+            .iter()
+            .any(|owner| self.classes[owner].fields.contains_key(key));
+        let (r, c) = obj.shape();
+        Ok(V::Num(M::new(r, c, |_, _| f64::from(exists))?.typed(true)))
+    }
+
     pub(super) fn public_methods(&mut self, class: &str) -> Result<V> {
         let mut names = BTreeSet::new();
         let mut seen = BTreeSet::new();

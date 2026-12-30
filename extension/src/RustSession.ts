@@ -53,6 +53,8 @@ export class RustSession {
         if(!this.splitFigures||!this.journal.replayable)throw Error('Session too large for safe interruption')
         const worker=this.worker,task=this.pending
         this.pending=undefined
+        clearTimeout(this.watchdog)
+        this.watchdog=undefined
         this.worker=undefined
         this.literals=undefined
         clearTimeout(task.timer)
@@ -72,6 +74,8 @@ export class RustSession {
             this.restore=false
         }catch(e){
             void this.worker?.terminate()
+            clearTimeout(this.watchdog)
+            this.watchdog=undefined
             this.worker=undefined
             throw e
         }finally{this.restoring=false}
@@ -251,6 +255,8 @@ export class RustSession {
     private fail(worker:Worker,error:Error){
         if(this.worker!==worker)return
         this.literals=undefined
+        clearTimeout(this.watchdog)
+        this.watchdog=undefined
         this.worker=undefined
         if(!this.restoring && this.splitFigures && !this.local && !this.disposed){
             this.lost=!this.journal.replayable
@@ -267,7 +273,7 @@ export class RustSession {
 
     private start(){
         const worker=new Worker(join(__dirname,'worker.js'),{
-            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true,compactSequence:true}
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true,compactSequence:true,deltaText:true}
         })
         worker.on('error',error=>this.fail(worker,error))
         worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))
@@ -277,12 +283,20 @@ export class RustSession {
             clearTimeout(request.timer)
             request.timer=this.timeout(worker,false)
         })
+        // Scope the dictionary to the worker, including after recovery.
+        // Store immutable JSON only. Clients can mutate every decoded reply.
+        let receivedText:string|undefined
         worker.on('message',message=>{
+            if(this.worker!==worker||!this.pending)return
+            if(message===''){
+                if(receivedText===undefined)return this.fail(worker,Error('Réponse différentielle sans référence'))
+                message=receivedText
+            }else if(typeof message==='string'&&message.length<=8192)receivedText=message
             const {result,error}=typeof message==='string'?{result:message,error:undefined}:message
             const request=this.pending
             if(this.worker!==worker||!request)return
             this.pending=undefined
-            clearTimeout(request.timer)
+            if(request.timer!==this.watchdog)clearTimeout(request.timer)
             // A script can fail after a successful import. The worker then
             // owns the last committed workspace, including the scalar values.
             if(request.handoff && !message?.importFailed){
@@ -303,9 +317,19 @@ export class RustSession {
         return worker
     }
 
+    private watchdog?:NodeJS.Timeout
     private timeout(worker:Worker,starting:boolean){
-        return setTimeout(()=>this.fail(worker,Error(starting?
-            'Délai de démarrage dépassé (30 s)':'Délai de calcul dépassé (10 s)')),starting?30000:10000)
+        // Keep the 30 s handshake independent of the 10 s operation budget.
+        // refresh() on a still-live watchdog reuses its timer and callback.
+        if(!starting){
+            if(this.watchdog)return this.watchdog.refresh()
+            const timer=setTimeout(()=>{
+                this.watchdog=undefined
+                if(this.pending?.timer===timer)this.fail(worker,Error('Délai de calcul dépassé (10 s)'))
+            },10000).unref()
+            return this.watchdog=timer
+        }
+        return setTimeout(()=>this.fail(worker,Error('Délai de démarrage dépassé (30 s)')),30000)
     }
 
     private retireScalars(){
@@ -428,7 +452,7 @@ export class RustSession {
                     worker.postMessage({operation,data},[data.buffer])
                 else worker.postMessage({operation,data})
             }catch(e){
-                clearTimeout(this.pending.timer)
+                if(this.pending.timer!==this.watchdog)clearTimeout(this.pending.timer)
                 this.pending=undefined
                 reject(e)
             }

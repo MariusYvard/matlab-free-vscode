@@ -9,6 +9,11 @@ const profile=workerData?.profile===true
 const detailed=profile && workerData?.detail===2
 const compact=workerData?.scriptText===true
 const shortSource=workerData?.shortSource===true
+// Private to one FIFO port. The empty string is not a valid JSON document.
+// Only the negotiated compact channel uses it to reference the most recent
+// bounded string. This is reply compression, never command deduplication.
+const deltaText=workerData?.deltaText===true && shortSource && compact
+let sentText:string|undefined
 const compactSequence=workerData?.compactSequence===true
 type Message=Request|{operation:'runtime',data?:string}
 function unpack(message:Message|string):Message{
@@ -213,7 +218,11 @@ function respond(reply: { result?: unknown, error?: string },trace?:number[]) {
     }
     const data = reply.result
     if(!trace && shortSource && typeof data==='string'){
-        parentPort!.postMessage(data)
+        if(deltaText && data.length>0 && data.length<=8192){
+            if(data===sentText)return parentPort!.postMessage('')
+            parentPort!.postMessage(data)
+            sentText=data
+        }else parentPort!.postMessage(data)
     }else if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
         typeof data.figureHeader==='string' && 'values' in data && data.values instanceof ArrayBuffer) {
         parentPort!.postMessage(reply,[data.values])
@@ -258,6 +267,12 @@ if (!MFV_TARGET || workerData?.wasm) {
     parentPort!.on('message', message => {
         try {
             const trace=profile?[performance.now()]:undefined
+            if(!trace && previous?.eligible && message.snapshot===undefined &&
+                (typeof message==='string' ? shortSource && message[0]==='r' && message.slice(1)===previous.source :
+                    message.operation==='run' && message.data===previous.source)){
+                respond(previous.reply)
+                return
+            }
             const request=unpack(message)
             const cached=repeat(request,message.snapshot)
             if(cached)return respond(trace?{...cached}:cached,trace)

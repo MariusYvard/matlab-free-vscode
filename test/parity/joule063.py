@@ -18,13 +18,15 @@ def electrical(body, b, common, left, right):
     return (left-mid)*g1, (right-mid)*g2, mid*g3, mid
 
 
-def local_network():
+def local_network(stacked=False):
     """Eliminate the common potential analytically and integrate five masses."""
     t = np.arange(10001)*5e-6
     states = np.empty((5, len(t)))
     state = np.full(5, 300.)
     for start, stop, left, right in [(0, 2505, 2., 6.), (2505, 6205, 8., 6.),
                                        (6205, 10000, 8., 3.)]:
+        if stacked:
+            right += left
         def rhs(_, y):
             body, case, sink, b, common = y
             i1, i2, i3, mid = electrical(body, b, common, left, right)
@@ -47,6 +49,8 @@ def local_network():
     body, case, sink, b, common = states
     left = np.where(t < t[2505], 2., 8.)
     right = np.where(t < t[6205], 6., 3.)
+    if stacked:
+        right += left
     i1, i2, i3, mid = electrical(body, b, common, left, right)
     return np.column_stack((t, body, i1, .25*(case-293.15), case,
                             sink, .5*(sink-293.15), (sink-case)/3., body-sink,
@@ -54,15 +58,17 @@ def local_network():
                             right-mid, mid*1000.))
 
 
-def energy(data):
+def energy(data, stacked=False):
     t, body, i1, loss, case, sink, fins, _, _, u1, _, b, common, ma, i3, u2, mv = data.T
     i2, mid = ma*1e-3, mv*1e-3
     np.testing.assert_allclose(i1+i2, i3, rtol=0., atol=1e-7)
     left, right = u1+mid, u2+mid
     np.testing.assert_allclose(left, np.where(t < .012525, 2., 8.), rtol=0., atol=1e-7)
-    np.testing.assert_allclose(right, np.where(t < .031025, 6., 3.), rtol=0., atol=1e-7)
+    np.testing.assert_allclose(right-left if stacked else right, np.where(t < .031025, 6., 3.), rtol=0., atol=1e-7)
     thermal = .01*(body+b+common-900.) + .02*(case-300.) + .03*(sink-300.)
-    powers = np.column_stack((left*i1, right*i2, u1*i1+u2*i2+mid*i3))
+    def source_power(l, r, a, b):
+        return (l*(a+b), (r-l)*b) if stacked else (l*a, r*b)
+    powers = np.column_stack((*source_power(left, right, i1, i2), u1*i1+u2*i2+mid*i3))
     work = np.diff(t)[:, None]*(powers[:-1]+powers[1:])/2
     # Both steps occur halfway between observations. Recover conductances
     # from measured V and I and interpolate them at the edge, never the power.
@@ -71,7 +77,7 @@ def energy(data):
                       for i, u in [(i1, u1), (i2, u2), (i3, mid)]]
         def power_at(l, r):
             v = (l*g1+r*g2)/(g1+g2+g3)
-            return np.array([l*(l-v)*g1, r*(r-v)*g2,
+            return np.array([*source_power(l, r, (l-v)*g1, (r-v)*g2),
                              (l-v)**2*g1+(r-v)**2*g2+v*v*g3])
         work[k] = (t[k+1]-t[k])/4*(powers[k]+power_at(left[k], right[k])
                                    + power_at(left[k+1], right[k+1])+powers[k+1])
@@ -82,9 +88,10 @@ def energy(data):
                             thermal[1:]+exchanged-first-second))
 
 
-def compare(cmd, refs, local):
-    slx = EXAMPLES / 'joule063.mdl' if local else refs / 'mfv_joule063.slx'
-    data = local_network() if local else loadmat(refs / 'joule063.mat')['MESH063']
+def compare(cmd, refs, local, stacked=False):
+    tag = "070" if stacked else "063"
+    slx = EXAMPLES / f'joule{tag}.mdl' if local else refs / f'mfv_joule{tag}.slx'
+    data = local_network(stacked) if local else loadmat(refs / f'joule{tag}.mat')[f'MESH{tag}']
     names = ['Temperature', 'Current', 'Loss', 'Case', 'Sink', 'SinkLoss', 'Between', 'Difference']
     names += ['AppliedVoltage', 'Branch', 'Temp2', 'Temp3', 'Current2', 'Current3', 'Voltage2', 'Voltage3']
     units = ['K', 'A', 'W', 'K', 'K', 'W', 'W', 'K', 'V', 'W', 'K', 'K', 'mA', 'A', 'V', 'mV']
@@ -109,7 +116,7 @@ def compare(cmd, refs, local):
         print(f'{slx.name} {label} max error {diff.max():.7g} at {actual[diff.argmax(), 0]:.6g} s')
         np.testing.assert_allclose(actual[:, i], expected[:, i], rtol=0., atol=tolerances[i],
                                    err_msg=f'{slx} {label}')
-    observed, reference = energy(actual), energy(expected)
+    observed, reference = energy(actual, stacked), energy(expected, stacked)
     # Internal flows cancel. Both electrical commutations are resolved.
     np.testing.assert_allclose(observed, reference, rtol=0., atol=3.2e-6)
     np.testing.assert_allclose(observed[:, -1], 0., rtol=0., atol=3.2e-6)
@@ -118,13 +125,13 @@ def compare(cmd, refs, local):
     return actual.size, observed.size
 
 
-def main():
+def main(stacked=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--refs', type=Path, default=HERE)
     parser.add_argument('--scipy', action='store_true', help='Local MDL and DOP853 only')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        count, energies = compare(command(Path(folder)), args.refs, args.scipy)
+        count, energies = compare(command(Path(folder)), args.refs, args.scipy, stacked)
     source = 'Local MDL and SciPy' if args.scipy else 'Instrumented Simscape SLX'
     print(f'{source}: {count} compared values, {energies} derived energy values')
 

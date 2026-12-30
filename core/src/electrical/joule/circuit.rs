@@ -1,4 +1,4 @@
-//! Ground-referenced sources and resistors coupled through their temperature.
+//! Ground-referenced or floating sources and resistors coupled through their temperature.
 //! Rebuild the electrical conductance equations at BOTH implicit stages.
 use super::*;
 use graph::MAX_MASSES;
@@ -25,6 +25,7 @@ pub(super) struct Heat<'a> {
 struct Source<'a> {
     label: &'a str,
     node: usize,
+    negative: usize,
     voltage: bool,
     drive: Drive,
     scale: f64,
@@ -50,6 +51,7 @@ pub(super) struct Circuit<'a> {
     pub terminals: usize,
     pub signals: Vec<usize>,
     first_free: usize,
+    floating: bool,
 }
 #[derive(Default)]
 pub(super) struct Sample {
@@ -116,7 +118,7 @@ impl<'a> Circuit<'a> {
         let mut loads = Vec::new();
         let mut generators = BTreeMap::new();
         let mut converters = BTreeMap::new();
-        let mut nodes = vec![ground];
+        let mut nodes = Vec::new();
         let mut signals = BTreeMap::new();
         let mut used_generators = BTreeSet::new();
         let mut controlled_count = 0;
@@ -212,16 +214,14 @@ impl<'a> Circuit<'a> {
                 });
                 continue;
             }
-            if to != ground || net == ground || nodes.contains(&net) {
-                return Err(
-                    "Sources sur des nœuds distincts avec retour commun à la masse attendues"
-                        .into(),
-                );
+            if net == to {
+                return Err("Source électrique court-circuitée".into());
             }
-            nodes.push(net);
+            nodes.push((net, to));
             sources.push(Source {
                 label: b["name"].as_str().unwrap_or(id),
                 node: nodes.len() - 1,
+                negative: 0,
                 voltage,
                 drive,
                 scale,
@@ -238,10 +238,21 @@ impl<'a> Circuit<'a> {
         // into the unknowns, just like internal junctions between resistors.
         let original = nodes;
         let mut nodes = vec![ground];
+        let mut floating = false;
         for voltage in [true, false] {
             for src in sources.iter_mut().filter(|s| s.voltage == voltage) {
-                nodes.push(original[src.node]);
-                src.node = nodes.len() - 1;
+                let (positive, negative) = original[src.node];
+                floating |= negative != ground || nodes.contains(&positive);
+                let mut index = |pin| {
+                    if let Some(i) = nodes.iter().position(|&id| id == pin) {
+                        i
+                    } else {
+                        nodes.push(pin);
+                        nodes.len() - 1
+                    }
+                };
+                src.node = index(positive);
+                src.negative = index(negative);
             }
         }
         let first_free = 1 + sources.iter().filter(|s| s.voltage).count();
@@ -297,26 +308,47 @@ impl<'a> Circuit<'a> {
                 reference,
             });
         }
-        if degree[1..=sources.len()].contains(&0)
-            || degree[sources.len() + 1..nodes.len()]
-                .iter()
-                .any(|&d| d < 2)
-        {
+        for src in &sources {
+            degree[src.node] += 1;
+            degree[src.negative] += 1;
+        }
+        if degree[1..nodes.len()].iter().any(|&d| d < 2) {
             return Err("Source sans charge ou branche électrique ouverte".into());
         }
-        // Reject floating components before numerical factorization.
+        // A current injection fixes no potential. Every node needs a DC
+        // path to ground through conductors or prescribed voltage drops.
         let mut reachable = [false; MAX_NODES];
-        reachable[..first_free].fill(true);
-        for _ in first_free..nodes.len() {
-            for h in &heaters {
-                if reachable[h.a] || reachable[h.b] {
-                    reachable[h.a] = true;
-                    reachable[h.b] = true;
+        reachable[0] = true;
+        for _ in 1..nodes.len() {
+            for (a, b) in heaters.iter().map(|h| (h.a, h.b)).chain(
+                sources
+                    .iter()
+                    .filter(|s| s.voltage)
+                    .map(|s| (s.node, s.negative)),
+            ) {
+                if reachable[a] || reachable[b] {
+                    reachable[a] = true;
+                    reachable[b] = true;
                 }
             }
         }
         if reachable[..nodes.len()].contains(&false) {
             return Err("Îlot électrique flottant".into());
+        }
+        // Each ideal voltage source introduces one Lagrange multiplier.
+        // A cycle would leave that current indeterminate even if all the
+        // imposed potential drops happen to agree at the first instant.
+        let mut group: [usize; MAX_NODES] = std::array::from_fn(|i| i);
+        for src in sources.iter().filter(|s| s.voltage) {
+            let (a, b) = (group[src.node], group[src.negative]);
+            if a == b {
+                return Err("Cycle de sources de tension idéales".into());
+            }
+            for id in &mut group {
+                if *id == b {
+                    *id = a;
+                }
+            }
         }
         let terminals =
             2 * (sources.len() + heat.len()) + commands + controlled_count + 3 * heaters.len();
@@ -331,6 +363,7 @@ impl<'a> Circuit<'a> {
             terminals,
             signals: signals.into_keys().collect(),
             first_free,
+            floating,
         })
     }
 
@@ -398,36 +431,40 @@ impl<'a> Circuit<'a> {
             }
             g[i] = resistance.recip();
         }
-        let free = self.first_free;
-        let count = self.nodes.len() - free;
-        let mut rhs = DVector::zeros(count);
-        for (src, level) in self.sources.iter().zip(levels) {
-            if src.voltage {
-                v[src.node] = level;
-            } else {
-                rhs[src.node - free] = level;
-            }
-        }
-        if count > 0 {
-            let mut matrix = DMatrix::<f64>::zeros(count, count);
-            for (h, conductance) in self.heaters.iter().zip(g) {
-                for (i, j) in [(h.a, h.b), (h.b, h.a)] {
-                    if i < free {
-                        continue;
-                    }
-                    matrix[(i - free, i - free)] += conductance;
-                    if j < free {
-                        rhs[i - free] += conductance * v[j];
-                    } else {
-                        matrix[(i - free, j - free)] -= conductance;
-                    }
+        if self.floating {
+            result.supplied = self.constrained(&g, levels, v)?;
+        } else {
+            let free = self.first_free;
+            let count = self.nodes.len() - free;
+            let mut rhs = DVector::zeros(count);
+            for (src, level) in self.sources.iter().zip(levels) {
+                if src.voltage {
+                    v[src.node] = level;
+                } else {
+                    rhs[src.node - free] = level;
                 }
             }
-            matrix
-                .cholesky()
-                .ok_or("Réseau de conductances singulier")?
-                .solve_mut(&mut rhs);
-            v[free..self.nodes.len()].copy_from_slice(rhs.as_slice());
+            if count > 0 {
+                let mut matrix = DMatrix::<f64>::zeros(count, count);
+                for (h, conductance) in self.heaters.iter().zip(g) {
+                    for (i, j) in [(h.a, h.b), (h.b, h.a)] {
+                        if i < free {
+                            continue;
+                        }
+                        matrix[(i - free, i - free)] += conductance;
+                        if j < free {
+                            rhs[i - free] += conductance * v[j];
+                        } else {
+                            matrix[(i - free, j - free)] -= conductance;
+                        }
+                    }
+                }
+                matrix
+                    .cholesky()
+                    .ok_or("Réseau de conductances singulier")?
+                    .solve_mut(&mut rhs);
+                v[free..self.nodes.len()].copy_from_slice(rhs.as_slice());
+            }
         }
         let mut outgoing = [0.; MAX_NODES];
         for (i, h) in self.heaters.iter().enumerate() {
@@ -438,13 +475,15 @@ impl<'a> Circuit<'a> {
             outgoing[h.b] -= current;
             result.power[i] = delta * current;
         }
-        for (i, src) in self.sources.iter().enumerate() {
-            result.supplied[i] = v[src.node]
-                * if src.voltage {
-                    outgoing[src.node]
-                } else {
-                    levels[i]
-                };
+        if !self.floating {
+            for (i, src) in self.sources.iter().enumerate() {
+                result.supplied[i] = v[src.node]
+                    * if src.voltage {
+                        outgoing[src.node]
+                    } else {
+                        levels[i]
+                    };
+            }
         }
         if !result
             .supplied
@@ -457,5 +496,84 @@ impl<'a> Circuit<'a> {
             return Err("Puissance électrothermique non finie".into());
         }
         Ok(result)
+    }
+}
+
+impl Circuit<'_> {
+    // Modified nodal analysis, excluding the reference row.
+    // [ G B ][V] = [I]  with positive source current flowing from n to p
+    // [ B'0 ][j]   [E]  and voltage multiplier j flowing from p to n.
+    fn constrained(
+        &self,
+        g: &[f64; MAX_MASSES],
+        levels: Levels,
+        v: &mut [f64; MAX_NODES],
+    ) -> Result<Levels> {
+        let nodes = self.nodes.len() - 1;
+        let size = nodes + self.sources.iter().filter(|s| s.voltage).count();
+        let mut a = DMatrix::<f64>::zeros(size, size);
+        let mut rhs = DVector::zeros(size);
+        for (h, &conductance) in self.heaters.iter().zip(g) {
+            for (i, j) in [(h.a, h.b), (h.b, h.a)] {
+                if i != 0 {
+                    a[(i - 1, i - 1)] += conductance;
+                    if j != 0 {
+                        a[(i - 1, j - 1)] -= conductance;
+                    }
+                }
+            }
+        }
+        let mut k = nodes;
+        for (src, level) in self.sources.iter().zip(levels) {
+            for (i, sign) in [(src.node, 1.), (src.negative, -1.)] {
+                if i == 0 {
+                    continue;
+                }
+                if src.voltage {
+                    a[(i - 1, k)] = sign;
+                    a[(k, i - 1)] = sign;
+                } else {
+                    rhs[i - 1] += level * sign;
+                }
+            }
+            if src.voltage {
+                rhs[k] = level;
+                k += 1;
+            }
+        }
+        // Pivoting is required because the voltage rows have a zero diagonal.
+        let solution = a
+            .clone()
+            .full_piv_lu()
+            .solve(&rhs)
+            .ok_or("Contraintes électriques singulières")?;
+        for i in 0..size {
+            let mut residual = -rhs[i];
+            let mut scale = rhs[i].abs();
+            for j in 0..size {
+                let t = a[(i, j)] * solution[j];
+                residual += t;
+                scale += t.abs();
+            }
+            if !residual.is_finite()
+                || !scale.is_finite()
+                || residual.abs() > 512. * f64::EPSILON * scale.max(1.)
+            {
+                return Err("Résidu de la contrainte électrique trop élevé".into());
+            }
+        }
+        v[1..=nodes].copy_from_slice(&solution.as_slice()[..nodes]);
+        let mut supplied = [0.; MAX_SOURCES];
+        k = nodes;
+        for (i, src) in self.sources.iter().enumerate() {
+            let amps = if src.voltage {
+                k += 1;
+                -solution[k - 1]
+            } else {
+                levels[i]
+            };
+            supplied[i] = (v[src.node] - v[src.negative]) * amps;
+        }
+        Ok(supplied)
     }
 }

@@ -58,7 +58,7 @@ fn unsupported_options_and_invalid_keys_do_not_commit_changes() {
     for expr in [
         "sort(1,0)",
         "sort(1,1.5)",
-        "sort(1+i)",
+        "sortrows(1+i)",
         "sort(1,'back')",
         "sort(1,'MissingPlacement','high')",
         "sortrows([1 2],[1 -1])",

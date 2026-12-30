@@ -17,7 +17,7 @@ fn sin_cos_deg(x: f64) -> (f64, f64) {
     }
 }
 
-fn inverse_sine(z: Z) -> Z {
+pub(crate) fn inverse_sine(z: Z) -> Z {
     if z.im != 0. {
         z.asin()
     } else if z.re.abs() > 1. {
@@ -27,7 +27,7 @@ fn inverse_sine(z: Z) -> Z {
     }
 }
 
-fn inverse_cosine(z: Z) -> Z {
+pub(crate) fn inverse_cosine(z: Z) -> Z {
     if z.im != 0. {
         z.acos()
     } else if z.re.abs() > 1. {
@@ -140,7 +140,11 @@ pub(crate) fn coordinates(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V
     let mut inputs: [&[Z]; 3] = [&zero; 3];
     for (i, input) in args.iter().enumerate() {
         let m = match input {
-            V::Num(m) | V::Tensor(_, m) if !m.logical && (name == "hypot" || !m.complex()) => m,
+            V::Num(m) | V::Tensor(_, m)
+                if !m.logical && (matches!(name, "hypot" | "pol2cart") || !m.complex()) =>
+            {
+                m
+            }
             _ => return Err(format!("Type de coordonnées incompatible avec {name}")),
         };
         single |= m.single;
@@ -189,13 +193,16 @@ pub(crate) fn coordinates(name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V
     let mut offsets = [0; 3];
     let mut index = vec![0; dims.len()];
     for _ in 0..size {
-        let values = transform(
-            inputs[0][offsets[0]],
-            inputs[1][offsets[1]],
-            inputs[2][offsets[2]].re,
-        );
+        let a = inputs[0][offsets[0]];
+        let b = inputs[1][offsets[1]];
+        let c = inputs[2][offsets[2]];
+        let values = if name == "pol2cart" && (a.im != 0. || b.im != 0. || c.im != 0.) {
+            [b * a.cos(), b * a.sin(), c]
+        } else {
+            transform(a, b, c.re).map(Z::from)
+        };
         for (out, val) in outputs.iter_mut().zip(values) {
-            out.push(Z::from(val));
+            out.push(val);
         }
         for axis in 0..dims.len() {
             index[axis] += 1;

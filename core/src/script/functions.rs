@@ -289,6 +289,13 @@ impl<'a> Parser<'a> {
             if nout == 1 && name == "methods" && args.len() == 1 {
                 return Ok(vec![self.public_methods(class)?]);
             }
+            if nout == 1 && matches!(name, "ismethod" | "isprop") && args.len() == 2 {
+                return Ok(vec![self.member_query(
+                    obj,
+                    args[1].text()?,
+                    name == "ismethod",
+                )?]);
+            }
             if nout == 1 && name == "isa" && args.len() == 2 && controlled {
                 let target = args[1].text()?;
                 if target == "handle" || class == target {

@@ -1,21 +1,22 @@
-//! The 512-point rows of the 8 x 512 decomposition use radix 16, 4
+//! The 256- and 512-point rows use radix 8 or 16, followed by 4
 //! and 8. Store intermediates grouped by input residue. A write to j
 //! invalidates one strip j mod 32, then one strip j mod 8. The last
 //! eight-way pass writes the final frequency order without a transpose.
 use super::{four, phase, Z};
 use std::arch::x86_64::*;
 
-pub(super) struct Cascade {
-    columns: Box<[[Z; 128]]>,
-    lanes: Box<[[Z; 512]]>,
+pub(super) struct Cascade<const M: usize, const L: usize> {
+    columns: Box<[[Z; L]]>,
+    lanes: Box<[[Z; M]]>,
     roots: Box<[Z]>,
 }
 
-impl Cascade {
+impl<const M: usize, const L: usize> Cascade<M, L> {
     pub(super) fn new() -> Self {
+        assert!(matches!((M, L), (256, 64) | (512, 128)));
         Self {
-            columns: vec![[Z::default(); 128]; 32].into_boxed_slice(),
-            lanes: vec![[Z::default(); 512]; 8].into_boxed_slice(),
+            columns: vec![[Z::default(); L]; 32].into_boxed_slice(),
+            lanes: vec![[Z::default(); M]; 8].into_boxed_slice(),
             roots: (0..512).map(|k| phase(k, 512)).collect(),
         }
     }
@@ -33,7 +34,15 @@ impl Cascade {
             dirty &= dirty - 1;
             rows |= 1 << (c % 8);
             let strip = &mut self.columns[c];
-            for (r, input) in src.as_chunks::<512>().0.iter().enumerate() {
+            for (r, input) in src.as_chunks::<M>().0.iter().enumerate() {
+                if M == 256 {
+                    let band = super::eight(|k| input[c + 32 * k]);
+                    strip[r] = band[0];
+                    for (q, z) in band.into_iter().enumerate().skip(1) {
+                        strip[8 * q + r] = product(z, self.roots[2 * c * q]);
+                    }
+                    continue;
+                }
                 let mut mid = [[Z::default(); 4]; 4];
                 for (j, group) in mid.iter_mut().enumerate() {
                     let k = c + 32 * j;
@@ -60,10 +69,22 @@ impl Cascade {
             rows &= rows - 1;
             let col = &self.columns;
             let target = &mut self.lanes[r];
-            for k in 0..128 {
+            // The zero-residue strip has no phase multipliers. Keep
+            // this contiguous pass independent of the rotation dispatch.
+            if r == 0 {
+                for k in 0..L {
+                    let [p, q, s, t] = four(col[0][k], col[8][k], col[16][k], col[24][k]);
+                    target[k] = p;
+                    target[k + L] = q;
+                    target[k + 2 * L] = s;
+                    target[k + 3 * L] = t;
+                }
+                continue;
+            }
+            for k in 0..L {
                 let b = four(col[r][k], col[r + 8][k], col[r + 16][k], col[r + 24][k]);
                 for (j, z) in b.into_iter().enumerate() {
-                    target[k + 128 * j] = rotate(z, j * r, &self.roots);
+                    target[k + L * j] = rotate(z, j * r, &self.roots);
                 }
             }
         }
@@ -72,7 +93,7 @@ impl Cascade {
 
     #[target_feature(enable = "avx")]
     unsafe fn emit(&self, dst: &mut [Z]) {
-        let output = dst.as_chunks_mut::<512>().0;
+        let output = dst.as_chunks_mut::<M>().0;
         let sign = _mm256_set_pd(-0., 0., -0., 0.);
         let scale = _mm256_set1_pd(std::f64::consts::FRAC_1_SQRT_2);
         let turn = |v| _mm256_xor_pd(_mm256_permute_pd::<5>(v), sign);
@@ -88,7 +109,7 @@ impl Cascade {
                 _mm256_sub_pd(diff, cross),
             ]
         };
-        for k in 0..256 {
+        for k in 0..M / 2 {
             let load = |i: usize| {
                 let pair = &self.lanes[i].as_chunks::<2>().0[k];
                 // Complex64 has C layout [re, im]. Load exactly four f64s.

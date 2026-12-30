@@ -127,6 +127,7 @@ enum Op {
     Sum(Vec<f64>),
     Affine(f64, Vec<f64>),
     LimitedAffine(f64, Vec<f64>, f64, f64, f64),
+    BoundedLoop(std::sync::Arc<affine::Bounded>, usize),
     Dynamic {
         sys: State,
         start: usize,
@@ -156,6 +157,7 @@ impl Block {
             | Op::Gain(_)
             | Op::Affine(..)
             | Op::LimitedAffine(..)
+            | Op::BoundedLoop(..)
             | Op::Sum(_)
             | Op::Saturate(..)
             | Op::DeadZone(..)
@@ -1029,6 +1031,7 @@ impl Network {
                 Op::Motor(motor) => motor.output(x),
                 Op::Converter(bus, min) => bus * v[inputs[0]].clamp(*min, 1.),
                 Op::Gain(g) => v[inputs[0]] * g,
+                Op::BoundedLoop(solver, slot) => solver.eval(*slot, inputs, v),
                 Op::LimitedAffine(c, weights, divisor, lo, hi) => {
                     let u = weights
                         .iter()

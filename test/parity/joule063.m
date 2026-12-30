@@ -1,7 +1,9 @@
-function joule063
+function joule063(stacked)
+if nargin<1, stacked=false; end
 % Build and run the reference directly from Simscape Foundation components.
 % No MATLAB Free model, solver, temperature law or energy output is loaded.
 mdl = 'mfv_joule063';
+if stacked, mdl='mfv_joule070'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','5e-6', ...
@@ -82,7 +84,11 @@ ps = get_param(step2,'PortHandles');
 pc = get_param(input2,'PortHandles');
 add_line(mdl,ps.Outport(1),pc.Inport(1),'autorouting','on');
 simscape.addConnection(input2,singlePort(input2),supply2,'vT');
-simscape.addConnection(supply2,'n',supply,'n');
+if stacked
+    simscape.addConnection(supply2,'n',supply,'p');
+else
+    simscape.addConnection(supply2,'n',supply,'n');
+end
 simscape.addConnection(supply2,'p',amp2,'p');
 simscape.addConnection(amp2,'n',heater2,'p');
 simscape.addConnection(heater,'n',heater2,'n');
@@ -159,17 +165,23 @@ MESH063 = [out.get('tout') out.get('yout')];
 assert(isequal(size(MESH063),[10001 17]) && all(isfinite(MESH063),'all'));
 assert(max(abs(MESH063(:,1)-(0:10000)'*5e-6)) < 1e-12);
 assert(max(abs(MESH063(1,[2 5 6 12 13])-300))<1e-6 && MESH063(1,3)<0);
-assert(MESH063(end,3)>4 && MESH063(end,2)>MESH063(end,5));
+if ~stacked, assert(MESH063(end,3)>4 && MESH063(end,2)>MESH063(end,5)); end
 assert(max(abs(MESH063(:,9)-(MESH063(:,2)-MESH063(:,6))))<1e-6);
 assert(max(abs(MESH063(:,8)-(MESH063(:,6)-MESH063(:,5))/3))<1e-6);
 assert(max(abs(MESH063(:,11)-(MESH063(:,2)-MESH063(:,5))/4))<1e-6);
 assert(max(abs(MESH063(:,3)+MESH063(:,14)*1e-3-MESH063(:,15)))<1e-6);
-assert(MESH063(1,14)>0 && MESH063(end,14)<0);
+if ~stacked, assert(MESH063(1,14)>0 && MESH063(end,14)<0); end
 v1 = MESH063(:,10)+MESH063(:,17)*1e-3;
 v2 = MESH063(:,16)+MESH063(:,17)*1e-3;
 assert(abs(v1(1)-2)<1e-6 && abs(v1(end)-8)<1e-6);
+if stacked, v2=v2-v1; end
 assert(abs(v2(1)-6)<1e-6 && abs(v2(end)-3)<1e-6);
-save('joule063.mat','MESH063','-v7');
+if stacked
+    MESH070=MESH063;
+    save('joule070.mat','MESH070','-v7');
+else
+    save('joule063.mat','MESH063','-v7');
+end
 end
 
 function name = singlePort(block)

@@ -4,12 +4,12 @@ use super::{vector, vector_using, with_plan, Matrix, Z};
 
 #[cfg(target_arch = "x86_64")]
 mod avx;
-#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg(any(test, target_arch = "wasm32", target_arch = "aarch64"))]
 mod odd;
 
 #[cfg(target_arch = "x86_64")]
-use avx::Columns as Layout;
-#[cfg(target_arch = "wasm32")]
+use avx::Layout;
+#[cfg(any(target_arch = "wasm32", target_arch = "aarch64"))]
 use odd::Odd as Layout;
 
 #[derive(Default)]
@@ -175,12 +175,55 @@ mod tests {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn odd_avx_bands_cover_residues_and_the_single_bin_tail() {
+        if !is_x86_feature_detected!("avx2") || !is_x86_feature_detected!("fma") {
+            return;
+        }
+        for n in (973..=1023).chain((825..=2025).step_by(25)) {
+            let Some(mut plan) = Layout::new(n) else {
+                continue;
+            };
+            let mut x = signal(n);
+            let mut dst = vec![Z::default(); n];
+            let mut expected = dst.clone();
+            for turn in 0..=32 {
+                let k = turn * 29 % n;
+                let offsets = [k, (k + 1) % n, n - 1, k];
+                x.data.assign(
+                    &offsets,
+                    &[
+                        Z::new(0., -0.),
+                        Z::new(-1., 0.25),
+                        Z::new(0.3, -1.7),
+                        Z::from(turn as f64),
+                    ],
+                    false,
+                );
+                let edits = offsets.map(|i| i as u16);
+                plan.work().fill(Z::new(f64::NAN, f64::INFINITY));
+                assert!(plan.refresh(
+                    &x.data,
+                    &mut dst,
+                    if turn == 0 { None } else { Some(&edits) }
+                ));
+                with_plan(n, false, |p| p.read_into(&x.data, &mut expected));
+                assert!(
+                    equal_bits(&dst, &expected),
+                    "n={n} pass={turn} mismatch {:?}",
+                    dst.iter().zip(&expected).position(|(z, w)| z != w)
+                );
+            }
+        }
+    }
+
     #[test]
     fn sparse_fft_matches_dispatcher_and_reuses_work_after_admission() {
         let mut stages = Stages::default();
         #[cfg(target_arch = "x86_64")]
-        let sizes = [1024, 2048, 4096];
-        #[cfg(target_arch = "wasm32")]
+        let sizes = [997, 1024, 1025, 1075, 2048, 4096];
+        #[cfg(any(target_arch = "wasm32", target_arch = "aarch64"))]
         let sizes = [997, 1025, 1075];
         for n in sizes {
             let mut input = signal(n);
@@ -202,10 +245,11 @@ mod tests {
                 assert!(equal_bits(&result.data, &full.data), "n={n} pass={j}");
                 if j > 0 {
                     #[cfg(target_arch = "x86_64")]
-                    let enabled =
-                        is_x86_feature_detected!("avx") && is_x86_feature_detected!("fma");
-                    #[cfg(target_arch = "wasm32")]
-                    let enabled = cfg!(target_feature = "simd128");
+                    let enabled = is_x86_feature_detected!("avx")
+                        && is_x86_feature_detected!("fma")
+                        && (!n.is_multiple_of(25) || is_x86_feature_detected!("avx2"));
+                    #[cfg(any(target_arch = "wasm32", target_arch = "aarch64"))]
+                    let enabled = cfg!(target_feature = "simd128") || cfg!(target_arch = "aarch64");
                     if enabled {
                         assert!(stages.ready, "not admitted for n={n} at pass {j}");
                         let ptr = stages.layout.as_mut().unwrap().work().as_ptr();

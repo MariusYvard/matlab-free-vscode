@@ -54,7 +54,7 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let mut dims = vec![1, 1];
     let mut shape = (1, 1);
     let mut inputs = Vec::new();
-    let mut complex_normal = false;
+    let mut complex_input = false;
     for (i, arg) in args.into_iter().enumerate() {
         // Logical variates are observations 0 and 1. Only a subset of
         // distribution families accepts logical parameters as well.
@@ -82,10 +82,21 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             _ => return Err("Tableau dense attendu".into()),
         };
         if m.complex() && !(i == 1 && is_bessel) {
-            if name != "normpdf" || i >= 2 {
+            if !matches!(
+                name,
+                "normpdf"
+                    | "normcdf"
+                    | "exppdf"
+                    | "expcdf"
+                    | "raylpdf"
+                    | "raylcdf"
+                    | "wblpdf"
+                    | "wblcdf"
+            ) || i >= 2
+            {
                 return Err("Argument réel attendu".into());
             }
-            complex_normal = true;
+            complex_input = true;
         }
         if m.data.len() != 1 {
             shape = (m.rows, m.cols)
@@ -111,7 +122,18 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             "gammainc" => gamma(x, get(1).re, upper, scaled)?.into(),
             "psi" => psi(x, k)?.into(),
-            "normpdf" if complex_normal => {
+            "normcdf" if complex_input => {
+                let t = get(0) - get(1);
+                if t.im != 0. {
+                    return Err("Écart réel attendu pour normcdf".into());
+                }
+                probability::evaluate(name, t.re, 0., get(2).re, upper)?.into()
+            }
+            "exppdf" | "expcdf" | "raylpdf" | "raylcdf" | "wblpdf" | "wblcdf" if complex_input => {
+                let k = if arity == 3 { get(2).re } else { 1. };
+                probability::complex_scale(name, get(0), get(1), k, upper)?
+            }
+            "normpdf" if complex_input => {
                 let sigma = get(2).re;
                 if sigma <= 0. || !sigma.is_finite() {
                     f64::NAN.into()
