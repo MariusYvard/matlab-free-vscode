@@ -55,6 +55,7 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                 | "Heat Flow Rate Sensor"
                 | "Controlled Voltage Source"
                 | "Controlled Current Source"
+                | "Controlled Heat Flow Rate Source"
         ) {
             continue;
         }
@@ -74,20 +75,21 @@ pub(super) fn normalize(raw: &[Value], pins: &Pins) -> Result<Pins> {
                     ("Thermal Resistor", "H") => "rconn:2",
                     ("Thermal Resistor", "n") => "rconn:1",
                     ("Thermal Mass", "M") => "lconn:1",
-                    ("Controlled Voltage Source", "vT") | ("Controlled Current Source", "iT") => {
-                        "rconn:1"
-                    }
+                    ("Controlled Voltage Source", "vT")
+                    | ("Controlled Current Source", "iT")
+                    | ("Controlled Heat Flow Rate Source", "S") => "rconn:1",
                     (_, "p" | "A") => "lconn:1",
                     (_, "n" | "B") => "rconn:2",
                     ("Temperature Sensor", "T")
                     | ("Voltage Sensor", "V")
                     | ("Current Sensor", "I")
                     | ("Heat Flow Rate Sensor", "H") => "rconn:1",
-                    ("Controlled Voltage Source" | "Controlled Current Source", _)
-                        if p["type"] == "input" =>
-                    {
-                        "rconn:1"
-                    }
+                    (
+                        "Controlled Voltage Source"
+                        | "Controlled Current Source"
+                        | "Controlled Heat Flow Rate Source",
+                        _,
+                    ) if p["type"] == "input" => "rconn:1",
                     _ => return Err(format!("Port Simscape non reconnu · {typ} {name}")),
                 };
                 let original = endpoint(id, &format!("{prefix}:{}", i + 1));
@@ -196,10 +198,17 @@ pub(super) fn collapse(
             if let [(other, port, typ)] = ends.as_slice() {
                 let valid = if current {
                     matches!(typ.as_str(), "Thermal Resistor" | "Resistor")
+                } else if circuit::heat_source(typ) {
+                    let outlet = if typ.starts_with("Controlled") {
+                        "rconn:2"
+                    } else {
+                        "rconn:1"
+                    };
+                    *port == "lconn:1" || *port == outlet
                 } else {
                     graph::path_kind(typ)
                 };
-                if valid && *port != "rconn:2" {
+                if valid && (*port != "rconn:2" || circuit::heat_source(typ)) {
                     isolated = Some(((*other).to_owned(), (*port).to_owned(), sign));
                     break;
                 }

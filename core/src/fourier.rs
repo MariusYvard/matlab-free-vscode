@@ -12,10 +12,10 @@ mod kernel;
 mod lanes;
 #[cfg(any(test, target_arch = "aarch64", target_arch = "wasm32"))]
 mod stages;
-#[cfg(any(target_arch = "x86_64", target_arch = "wasm32"))]
+#[cfg(target_arch = "x86_64")]
 pub(crate) use incremental::Stages;
 use kernel::{packed, Plan};
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "wasm32"))]
 pub(crate) use stages::Stages;
 use std::cell::RefCell;
 

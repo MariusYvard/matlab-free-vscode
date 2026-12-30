@@ -1,5 +1,14 @@
 # Historique
 
+## 0.69.0
+
+- Integrate arrays along a selected dimension, including nonuniform grids and complex signals. Extend Weibull calls and support logical observations in selected probability distributions.
+- Validate named options in multiple structures and call unary local validators on inputs and outputs.
+- Infer vector feedback widths from connected lanes and solve small affine loops with one saturation and a unique monotone solution.
+- Add fixed and controlled heat flow sources to the electrothermal solver. See examples/thermal069.mdl.
+- Reuse small IPC frames and avoid creating strings for unchanged variable reports. Reuse FFT stages on supported sparse changes, with a full transform fallback.
+- Measure full cycles and duty in Scope. Use J/K for crossings, Shift+J/K for complete cycles and R to read the 3D view angles.
+
 ## 0.68.0
 
 - Accept a trailing options structure, name-value pairs and literal membership validators. Try the calibration script in examples/options068.m.

@@ -12,6 +12,9 @@ pub(super) fn options(name: &str, args: &mut Vec<Data>, upper: &mut bool) -> Res
         *upper = true;
     }
     if let Some(n) = super::distributions::arity(name) {
+        if matches!(name, "wblpdf" | "wblcdf") && (1..=2).contains(&args.len()) {
+            args.resize_with(3, || Data::scalar(1.));
+        }
         if matches!(
             name,
             "evpdf" | "evcdf" | "evinv" | "unifpdf" | "unifcdf" | "unifinv"

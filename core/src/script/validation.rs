@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone)]
 enum Validator {
+    Local,
     Members(Vec<f64>),
     Labels(Vec<String>),
     Finite,
@@ -51,6 +52,7 @@ impl Validator {
     fn accepts(&self, v: &V) -> bool {
         let (r, c) = v.shape();
         match self {
+            Self::Local => return false,
             Self::Labels(labels) => {
                 let accepts = |v: &V| {
                     v.text()
@@ -214,9 +216,14 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn contract(&mut self, key: &str) -> Result<Contract> {
-        self.field_contract(None, key)
+        self.field_contract(None, key, false)
     }
-    pub(super) fn field_contract(&mut self, owner: Option<&str>, key: &str) -> Result<Contract> {
+    pub(super) fn field_contract(
+        &mut self,
+        owner: Option<&str>,
+        key: &str,
+        local: bool,
+    ) -> Result<Contract> {
         let dimensions = if self.take("(") {
             let mut shape = [None; 2];
             for (i, d) in shape.iter_mut().enumerate() {
@@ -247,7 +254,12 @@ impl<'a> Parser<'a> {
         if self.take("{") {
             loop {
                 let name = self.ident()?;
-                validators.push((name.to_owned(), self.property_validator(owner, key, name)?));
+                let test = if local && self.peek() != "(" && Validator::parse(name).is_err() {
+                    Validator::Local
+                } else {
+                    self.property_validator(owner, key, name)?
+                };
+                validators.push((name.to_owned(), test));
                 if self.take("}") {
                     break;
                 }
@@ -275,7 +287,19 @@ impl Contract {
     pub(super) fn is_empty(&self) -> bool {
         self.dimensions.is_none() && self.validators.is_empty() && self.kind.is_none()
     }
-    pub(super) fn coerce(&self, mut value: V, key: &str, argument: bool) -> Result<V> {
+    pub(super) fn coerce(&self, value: V, key: &str, argument: bool) -> Result<V> {
+        self.checked(value, key, argument, None)
+    }
+    pub(super) fn check_argument(&self, parser: &mut Parser<'_>, value: V, key: &str) -> Result<V> {
+        self.checked(value, key, true, Some(parser))
+    }
+    fn checked(
+        &self,
+        mut value: V,
+        key: &str,
+        argument: bool,
+        mut parser: Option<&mut Parser<'_>>,
+    ) -> Result<V> {
         let incompatible = || format!("Valeur incompatible avec la déclaration de {key}");
         if let Some(kind) = self.kind.as_deref() {
             let same = match (&value, kind) {
@@ -332,7 +356,21 @@ impl Contract {
             }
         }
         for (name, test) in &self.validators {
-            if !test.accepts(&value) {
+            if matches!(test, Validator::Local) {
+                let p = parser
+                    .as_deref_mut()
+                    .ok_or("Validateur local hors contexte")?;
+                let f = p
+                    .functions
+                    .get(name.as_str())
+                    .cloned()
+                    .ok_or_else(|| format!("Validateur inconnu · {name}"))?;
+                if f.inputs.len() != 1 || !f.outputs.is_empty() {
+                    return Err(format!("Signature du validateur invalide · {name}"));
+                }
+                p.execute_function(name, f, vec![value.clone()], 0, None)
+                    .map_err(|e| format!("{key} · {name} · {e}"))?;
+            } else if !test.accepts(&value) {
                 return Err(format!("Valeur de {key} refusée par {name}"));
             }
         }

@@ -26,7 +26,7 @@ import { setupScope } from './Scope'
 import { signalExplorer } from './SignalPath'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
-import { HorizontalPlane, packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
+import { drawBox, HorizontalPlane, packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
@@ -269,7 +269,8 @@ const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 
 let patchLayer:CanvasRenderingContext2D|null=null
 type Face={k:number;color:string;depth:number}
-type Geometry={edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];order?:DepthBuffer<Face>;visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+type Legend={height:number;lo:number;hi:number;tone:ReturnType<typeof surfaceTone>;gradient:CanvasGradient;labels:string[]}
+type Geometry={legend?:Legend;edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];order?:DepthBuffer<Face>;visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[],w:number,h:number) {
     const canvas=c.canvas
     geometry.projectProbe=undefined
@@ -312,30 +313,11 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         }
     }
     c.clearRect(0,0,w,h)
-    const segment=(a:Point,b:Point)=>{
-        c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke()
-    }
     c.lineJoin=c.lineCap='round'
     c.strokeStyle=style.color
     c.lineWidth=.85
-    // Draw only the three far faces of the bounding box.
-    const far:number[]=[si*cp,co*cp,-sp].map(v=>v>=0?.5:-.5)
-    const drawGrid=canvas.dataset.grid!=='off'
-    for(let i=0;i<3;i++){
-        const point=(u:number,v:number)=>{
-            const q=far.slice()
-            q[(i+1)%3]=u;q[(i+2)%3]=v
-            return project(q[0],q[1],q[2])
-        }
-        for(let j=0;j<=5;j++){
-            if(!drawGrid&&j>0&&j<5)continue
-            const t=j/5-.5
-            c.globalAlpha=(j===0||j===5) ? .18 : .105
-            segment(point(t,-.5),point(t,.5))
-            segment(point(-.5,t),point(.5,t))
-        }
-    }
-    c.globalAlpha=1
+    const view={co,si,cp,sp,cx,cy,unit,zScale}
+    drawBox(c,view,canvas.dataset.grid!=='off')
     // At home the whole bounding box fits. While zoomed/panned allow for
     // the largest marker radius (4 CSS px) and a rasterization fringe.
     // Keep continuous paths intact: even offscreen joins can affect the
@@ -358,14 +340,7 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         }
         const plane=planes.get(model)
         if(plane){
-            const xy=plane.rotate(xs,ys,yaw,co,si)
-            for(let i=0;i<n;i++){
-                const d=xy[2*i+1],z=zs[i],p=points[i]
-                p.x=cx+xy[2*i]*unit
-                p.y=cy-(sp*d+cp*z*zScale)*unit
-                p.depth=cp*d-sp*z*zScale
-                p.z=z
-            }
+            plane.rotate(xs,ys,yaw,co,si,{view,z:zs,points})
             return
         }
         // Keep the vertex loop monomorphic during gestures. Preserve the
@@ -498,11 +473,16 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
     if(legend){
         const [lo,hi]=range
         const x=w-68,len=Math.min(160,h*.46),top=(h-len)/2
-        const gradient=c.createLinearGradient(0,top+len,0,top)
-        tone.steps.forEach((color,i)=>gradient.addColorStop(i/(tone.steps.length-1),color))
-        c.fillStyle=gradient;c.beginPath();c.roundRect(x,top,8,len,4);c.fill()
+        let key=geometry.legend
+        if(!key||key.height!==h||key.lo!==lo||key.hi!==hi||key.tone!==tone){
+            const gradient=c.createLinearGradient(0,top+len,0,top)
+            tone.steps.forEach((color,i)=>gradient.addColorStop(i/(tone.steps.length-1),color))
+            const labels=Array.from({length:5},(_,i)=>fmt(hi-(hi-lo)*i/4,3))
+            geometry.legend=key={height:h,lo,hi,tone,gradient,labels}
+        }
+        c.fillStyle=key.gradient;c.beginPath();c.roundRect(x,top,8,len,4);c.fill()
         c.fillStyle=style.color;c.textAlign='left';c.font='11px system-ui'
-        for(let i=0;i<=4;i++)c.fillText(fmt(hi-(hi-lo)*i/4,3),x+14,top+len*i/4,50)
+        for(let i=0;i<=4;i++)c.fillText(key.labels[i],x+14,top+len*i/4,50)
     }
     if(damaged){
         const {left,top,right,bottom}=damaged
@@ -711,6 +691,8 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
             }
         }
         const angles=host.querySelector<HTMLElement>('.angles')!
+        const angleText=document.createTextNode('')
+        angles.replaceChildren(angleText)
         const orient=host.querySelector<HTMLButtonElement>('[data-action=orientation]')!
         const drawer=host.querySelector<HTMLElement>('.camera-settings')!
         const sliders=Array.from(drawer.querySelectorAll('input'))
@@ -747,7 +729,7 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
                 }
             })
             const caption=`Az ${Math.round(yaw*180/Math.PI)}° · Él ${Math.round(pitch*180/Math.PI)}°`
-            if(angles.textContent!==caption)angles.textContent=caption
+            if(angleText.data!==caption)angleText.data=caption
             for(const btn of viewButtons){
                 const [a,b]=presets[btn.dataset.view!]
                 const active=String(Math.abs(yaw-a)+Math.abs(pitch-b)<1e-6)
@@ -878,7 +860,25 @@ for (const host of Array.from(document.querySelectorAll<HTMLElement>('.interacti
         e.preventDefault();action(e.deltaY<0?'in':'out')
     },{passive:false})
     el.ondblclick=()=>action('reset')
+    let readings=0
+    const linkControl=canvas&&figures?.querySelector<HTMLButtonElement>('[data-action=link]')
+    if(canvas&&linkControl){
+        canvas.setAttribute('aria-keyshortcuts',canvas.getAttribute('aria-keyshortcuts')+' L')
+        canvas.setAttribute('aria-label',canvas.getAttribute('aria-label')+' L pour lier ou délier les vues.')
+    }
     el.onkeydown=e=>{
+        if(canvas&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&
+            (e.key.toLowerCase()==='r'||(linkControl&&e.key.toLowerCase()==='l'))){
+            e.preventDefault()
+            if(e.repeat)return
+            if(e.key.toLowerCase()==='l')linkControl?.click()
+            const degrees=(a:number)=>Math.round(Math.atan2(Math.sin(a),Math.cos(a))*180/Math.PI)
+            const status=host.querySelector<HTMLElement>('.camera-reading')!
+            status.textContent=(++readings%2?'Vue. ':'Lecture. ')+
+                'Azimut '+degrees(camera.yaw)+' degrés. Élévation '+degrees(camera.pitch)+' degrés. Zoom '+
+                Math.round(camera.zoom*100)+' %.'+(linkControl?(linked?' Vues liées.':' Vues indépendantes.'):'')
+            return
+        }
         const d:Record<string,string>={'+':'in','=':'in','-':'out','0':'reset','Home':'reset'}
         if(canvas&&model&&['[',']','{','}','PageUp','PageDown','End','h','b','H','B'].includes(e.key)){
             geometry.projectProbe?.()

@@ -13,7 +13,9 @@ export class Native {
     private header = Buffer.alloc(4)
     private body?: Buffer
     private inlineHeader?: Buffer
-    private sourceFrame?: Buffer
+    // Tiny, bounded direct-mapped cache. Adjacent script lengths (e.g.
+    // 99 -> 100) and alternating requests do not evict each other.
+    private frames: (Buffer | undefined)[] = new Array(16)
     private offset = 0
     private timer?: NodeJS.Timeout
     private closed = false
@@ -115,7 +117,7 @@ export class Native {
 
     // Private to this worker. postMessage clones the report, and the engine
     // still runs every changing script, even when variable metadata is equal.
-    private summary?:{json:string,report:unknown}
+    private summary?:{bytes:Buffer,report:unknown}
 
     async request(operation: Operation, input: Uint8Array|string, compact=false, compactSequence=false, trace?:number[]) {
         if (this.closed) throw Error('Moteur arrêté')
@@ -132,9 +134,10 @@ export class Native {
         // retains the immutable source, never this transport buffer.
         const size=separate ? 8 : 8+length
         let frame:Buffer
-        if(typeof input==='string' && length<=4096){
-            if(this.sourceFrame?.length!==size)this.sourceFrame=Buffer.allocUnsafe(size)
-            frame=this.sourceFrame
+        if(size<=4104){
+            const slot=size&15
+            const prior=this.frames[slot]
+            frame=prior?.length===size ? prior : (this.frames[slot]=Buffer.allocUnsafe(size))
         }else frame=Buffer.allocUnsafe(size)
         frame.writeUInt32LE(index)
         frame.writeUInt32LE(length, 4)
@@ -152,11 +155,13 @@ export class Native {
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}
         if (compact&&scriptText(operation,bytes)) return {result:bytes.toString()}
         if (!binaryReply(operation,bytes)) {
+            // Compare exact UTF-8 before allocating a JS string. The saved
+            // copy has its own backing store, never a retained pipe chunk.
+            if(operation==='run' && this.summary?.bytes.equals(bytes))return {result:this.summary.report}
             const json=bytes.toString()
             if(operation==='run' && bytes.length<=8192 && json.startsWith('{"text":"","plots":[],"vars":[')){
-                if(this.summary?.json===json)return {result:this.summary.report}
                 const report=JSON.parse(json)
-                this.summary={json,report}
+                this.summary={bytes:Buffer.from(bytes),report}
                 return {result:report}
             }
             this.summary=undefined

@@ -1,4 +1,5 @@
 import { sampleKey } from './ScopeKeys'
+import { findEdge } from './ScopeThreshold'
 import { intervalInspector } from './ScopeInterval'
 import {timeAxis,amplitudeAxis} from './ScopeGeometry'
 import {attachExport,measurements} from './Measurements'
@@ -31,7 +32,7 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
         measure.setAttribute('aria-pressed',String(active))
         pin.hidden=!active
         help.textContent=active
-            ? 'Clic ou flèches ← → pour B · Avec Maj pour A · R pour relire · Écarts B − A · Échap pour quitter'
+            ? 'Flèches pour B · J et K pour les fronts · Avec Maj pour A · R pour relire · Écarts B − A · Échap pour quitter'
             : normalHelp
     }
     measure.onclick=()=>{
@@ -473,6 +474,26 @@ export function setupScope(select:HTMLSelectElement,api:{postMessage(msg:Record<
             const trace=traces.find((_,i)=>!hidden.has(i))
             if(!trace)return
             const moveA=e.shiftKey&&anchor!==undefined
+            if(key==='j'||key==='k'){
+                e.preventDefault()
+                const active=!byId('interval-panel').hidden &&
+                    (byId('interval-mode') as HTMLSelectElement).value!=='summary'
+                const threshold=active?(byId('interval-threshold') as HTMLInputElement).valueAsNumber:0
+                const edge=findEdge(result.time,trace.values,moveA?anchor!:cursor,moveA?0:lo,
+                    moveA?result.time.length-1:hi,key==='k'?1:-1,threshold)
+                if(edge){
+                    fixed=true
+                    if(moveA)anchor=edge.index
+                    else cursor=edge.index
+                }
+                draw()
+                const message=!Number.isFinite(threshold)?'Saisissez un seuil fini':!edge?
+                    (key==='j'?'Aucun front précédent':'Aucun front suivant'):
+                    (edge.rising?'Front montant':'Front descendant')+' à '+seconds(edge.time)+' · '+trace.source+
+                        ' · seuil '+precise(threshold)
+                byId('time').append(' · '+message)
+                return
+            }
             const next=sampleKey(key,moveA?anchor!:cursor,moveA?0:lo,moveA?result.time.length-1:hi,trace.values)
             if(next===undefined)return
             fixed=true

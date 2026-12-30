@@ -96,7 +96,9 @@ const LABELS: [&str; 8] = [
 #[derive(Default)]
 struct Balance {
     traces: [Vec<f64>; LABELS.len()],
-    previous: Option<(f64, f64, f64)>,
+    previous: Option<(f64, f64, f64, f64)>,
+    imposed: f64,
+    injection: [Vec<f64>; 2],
     supplied: f64,
     transferred: f64,
 }
@@ -105,24 +107,27 @@ impl Balance {
     fn record(
         &mut self,
         time: f64,
-        power: f64,
-        losses: [f64; 3],
+        rates: &graph::HeatRates,
         stored: f64,
         output: bool,
     ) -> Result<()> {
+        let (power, losses, imposed) = (rates.power, rates.external, rates.imposed);
         let total = losses.iter().sum::<f64>();
-        if let Some((t, p, q)) = self.previous.replace((time, power, total)) {
+        if let Some((t, p, q, i)) = self.previous.replace((time, power, total, imposed)) {
             let half = 0.5 * (time - t);
             self.supplied += half * (p + power);
             self.transferred += half * (q + total);
+            self.imposed += half * (i + imposed);
         }
-        let residual = stored + self.transferred - self.supplied;
+        let residual = stored + self.transferred - self.supplied - self.imposed;
         if !residual.is_finite() {
             return Err("Bilan électrothermique non fini".into());
         }
         if !output {
             return Ok(());
         }
+        self.injection[0].push(imposed);
+        self.injection[1].push(self.imposed);
         let values = [
             power,
             losses[0],
@@ -244,7 +249,15 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         mass_nets.push(pin);
         storage.push(Mass::read(b, bind)?);
     }
-    let graph = Graph::compile(paths, pins, &mass_nets, air, &nets, bind)?;
+    let graph = Graph::compile(
+        paths,
+        pins,
+        &mass_nets,
+        [air, zero],
+        &nets,
+        bind,
+        &circuit.heat,
+    )?;
     for &pin in &graph.junctions {
         if !nets.insert(pin) {
             return Err("Jonction thermique confondue avec un autre domaine".into());
@@ -291,10 +304,10 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     } else {
         None
     };
-    let mut evolve = |state: &mut [f64], a, b, drive| {
+    let mut evolve = |state: &mut [f64], a, b, (drive, heat)| {
         let mut rhs = |_: f64, y: &[f64], dx: &mut [f64]| {
             let sample = circuit.sample(y, drive)?;
-            let q = graph.rates(y, ambient, sample.power)?;
+            let q = graph.rates(y, ambient, sample.power, &heat)?;
             for (i, mass) in storage.iter().enumerate() {
                 dx[i] = q.net[i] / mass.capacity;
             }
@@ -312,9 +325,9 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut transfers = Vec::new();
     let labels = circuit.labels();
     let mut branch_values = vec![Vec::<f64>::new(); labels.len()];
-    let mut record = |t: f64, y: &[f64], drive, output: bool| -> Result<()> {
+    let mut record = |t: f64, y: &[f64], (drive, heat), output: bool| -> Result<()> {
         let sample = circuit.sample(y, drive)?;
-        let q = graph.rates(y, ambient, sample.power)?;
+        let q = graph.rates(y, ambient, sample.power, &heat)?;
         if let Some(observer) = &mut balance {
             let stored = storage
                 .iter()
@@ -329,7 +342,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                     trace.push(value);
                 }
             }
-            observer.record(t, q.power, q.external, stored, output)?;
+            observer.record(t, &q, stored, output)?;
         }
         if !output {
             return Ok(());
@@ -385,6 +398,19 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         }
         if housing.is_some() {
             traces.push(json!({"scope":"Bilan électrothermique","port":LABELS.len()+1,"source":"Flux vers le boîtier (W)","values":transfers}));
+        }
+        if !circuit.heat.is_empty() {
+            let start = LABELS.len() + 1 + usize::from(housing.is_some());
+            for (i, (name, series)) in [
+                "Puissance thermique imposée (W)",
+                "Énergie thermique imposée (J)",
+            ]
+            .into_iter()
+            .zip(observer.injection)
+            .enumerate()
+            {
+                traces.push(json!({"scope":"Bilan électrothermique","port":start+i,"source":name,"values":series}));
+            }
         }
     }
     Ok(

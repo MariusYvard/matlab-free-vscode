@@ -109,6 +109,7 @@ small {font-size:12px;white-space:nowrap;color:var(--muted)}
     transform:translate(-50%,-50%);background:var(--accent);border:2px solid white;box-shadow:0 0 0 1px #192945;width:10px;height:10px}
 .probe[hidden]+.marker {display:none}
 .stage {overflow:hidden}
+.camera-reading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .zoom {border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--muted);box-shadow:0 1px 4px #122e5308}
 .stage .zoom {position:absolute;right:14px;bottom:12px}
 .zoom button {height:27px;min-width:28px}

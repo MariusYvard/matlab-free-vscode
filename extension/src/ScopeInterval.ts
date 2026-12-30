@@ -1,5 +1,5 @@
 import { measurements } from './Measurements'
-import { thresholdStats } from './ScopeThreshold'
+import { cycleStats,thresholdStats } from './ScopeThreshold'
 
 type Vector=ArrayLike<number>
 type Channel={source:string;scope:string;port:number;values:Vector}
@@ -42,10 +42,16 @@ export function intervalInspector(root:HTMLElement,redraw:()=>void){
     const headers=Array.from(root.querySelectorAll('th')).slice(1)
     const summary=headers.map(h=>h.textContent)
     const edges=['Montées','Descentes','Premier front (s)','Temps au-dessus (s)']
+    const cycles=['Cycles complets','Période moyenne (s)','Fréquence (Hz)','Rapport cyclique (%)']
+    const edgeRule=rule.textContent
     mode.onchange=()=>{
-        const active=mode.value==='edges'
+        const active=mode.value!=='summary'
         threshold.parentElement!.hidden=rule.hidden=!active
-        headers.forEach((h,i)=>h.textContent=(active?edges:summary)[i])
+        const labels=mode.value==='cycles'?cycles:active?edges:summary
+        rule.textContent=mode.value==='cycles'
+            ?'Entre deux fronts montants. Le rapport cyclique mesure la part du temps au-dessus du seuil.'
+            :edgeRule
+        headers.forEach((h,i)=>h.textContent=labels[i])
         redraw()
     }
     threshold.oninput=redraw
@@ -61,7 +67,7 @@ export function intervalInspector(root:HTMLElement,redraw:()=>void){
         if(!time.length){previous=undefined;save.onclick=null;body.replaceChildren();return}
         if(root.hidden)return
         const left=a??lo,right=a===undefined?hi:b
-        const crossings=mode.value==='edges'
+        const crossings=mode.value!=='summary'
         const level=crossings?threshold.valueAsNumber:0
         const current=[left,right,a!==undefined,delta,mode.value,level,...hidden].join(':')
         if(previous===traces&&key===current)return
@@ -81,13 +87,21 @@ export function intervalInspector(root:HTMLElement,redraw:()=>void){
             if(hidden.has(j))return
             const row=body.insertRow(),name=s.scope+' / '+s.source+' · '+s.port
             row.insertCell().textContent=name
-            const stats=crossings?thresholdStats(time,s.values,left,right,level):intervalStats(time,s.values,left,right)
+            const stats=mode.value==='cycles'?cycleStats(time,s.values,left,right,level):
+                crossings?thresholdStats(time,s.values,left,right,level):intervalStats(time,s.values,left,right)
             if(!stats){
                 const cell=row.insertCell()
                 cell.colSpan=4;cell.textContent='Durée nulle ou données invalides'
                 return
             }
-            const values='up' in stats?[stats.up,stats.down,stats.firstEdge,stats.above]:
+            if('count' in stats&&!stats.count){
+                row.insertCell().textContent='0'
+                const cell=row.insertCell()
+                cell.colSpan=3;cell.textContent='Deux fronts montants distincts requis'
+                return
+            }
+            const values='count' in stats?[stats.count,stats.period,stats.frequency,stats.duty]:
+                'up' in stats?[stats.up,stats.down,stats.firstEdge,stats.above]:
                 [stats.average,stats.rms,stats.integral,stats.slope]
             for(const value of values)row.insertCell().textContent=value===undefined?'Aucun':show(value)
         })

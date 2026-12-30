@@ -260,7 +260,7 @@ if (!MFV_TARGET || workerData?.wasm) {
             const trace=profile?[performance.now()]:undefined
             const request=unpack(message)
             const cached=repeat(request,message.snapshot)
-            if(cached)return respond({...cached},trace)
+            if(cached)return respond(trace?{...cached}:cached,trace)
             const {operation,data}=request
             if(message.snapshot!==undefined){
                 try { core.call('load',message.snapshot) }
@@ -281,8 +281,8 @@ if (!MFV_TARGET || workerData?.wasm) {
     type Waiting={message:(Message & {snapshot?:Uint8Array})|string,trace?:number[],next?:Waiting}
     let head:Waiting|undefined, tail:Waiting|undefined
     let busy=false
-    parentPort!.on('message', async message => {
-        let trace=profile?[performance.now()]:undefined
+    parentPort!.on('message', message => {
+        const trace=profile?[performance.now()]:undefined
         if(busy){
             const next={message,trace}
             if(tail)tail.next=next
@@ -290,6 +290,18 @@ if (!MFV_TARGET || workerData?.wasm) {
             tail=next
             return
         }
+        // An idle, validated cache hit does not need an async frame.
+        // Never bypass older queued work or a session import.
+        if(!trace && previous?.eligible && !native?.stopped && message.snapshot===undefined &&
+            (typeof message==='string' ? shortSource && message[0]==='r' && message.slice(1)===previous.source :
+                message.operation==='run' && message.data===previous.source)){
+            respond(previous.reply)
+            return
+        }
+        void drain(message,trace)
+    })
+    async function drain(message:Waiting['message'],trace?:number[]){
+        let snapshot:Uint8Array|undefined
         busy=true
         for(let first=true;first||head;first=false){
             if(!first && head){
@@ -300,11 +312,12 @@ if (!MFV_TARGET || workerData?.wasm) {
             }
             trace?.push(performance.now())
             try {
+                snapshot=typeof message==='string'?undefined:message.snapshot
                 const request=unpack(message)
-                const cached=repeat(request,message.snapshot)
+                const cached=repeat(request,snapshot)
                 if(cached){respond({...cached},trace);continue}
-                if(message.snapshot!==undefined){
-                    const load={operation:'load' as const,data:message.snapshot}
+                if(snapshot!==undefined){
+                    const load={operation:'load' as const,data:snapshot}
                     try {
                         const reply=await (workerData?.auto ? automatic(load) : executeNative(load))
                         if('error' in reply){
@@ -324,5 +337,5 @@ if (!MFV_TARGET || workerData?.wasm) {
             catch (e) { parentPort!.postMessage({ error: (e as Error).message }) }
         }
         busy=false
-    })
+    }
 }

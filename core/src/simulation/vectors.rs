@@ -81,7 +81,13 @@ impl Plan {
         Ok(id)
     }
 
-    fn lower(&mut self, b: &Value, inputs: Vec<Lanes>, bindings: &Value) -> Result<Vec<Lanes>> {
+    fn lower(
+        &mut self,
+        b: &Value,
+        inputs: Vec<Lanes>,
+        bindings: &Value,
+        initial_width: usize,
+    ) -> Result<Vec<Lanes>> {
         let k = kind(b);
         let p = &b["params"];
         let name = b["name"].as_str().unwrap_or("");
@@ -221,7 +227,7 @@ impl Plan {
             }
             _ => {}
         }
-        let mut lanes = width;
+        let mut lanes = width.max(initial_width);
         let mut columns = vec![];
         let fields: &[&str] = match k {
             "Constant" => &["Value"],
@@ -371,7 +377,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             && vector(b["params"]["InitialCondition"].as_str().unwrap())?.len() > 1
         {
             let start = plan.blocks.len();
-            nodes[i] = Some(plan.lower(b, vec![], &system["bindings"])?);
+            nodes[i] = Some(plan.lower(b, vec![], &system["bindings"], 1)?);
             order.extend((start..plan.blocks.len()).map(|_| i));
             delayed.push(i);
         }
@@ -397,11 +403,51 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
                 );
             }
             let n = plan.blocks.len();
-            nodes[i] = Some(plan.lower(b, inputs, &system["bindings"])?);
+            nodes[i] = Some(plan.lower(b, inputs, &system["bindings"], 1)?);
             order.extend((n..plan.blocks.len()).map(|_| i));
             progress = true;
         }
-        if !progress || nodes.iter().all(Option::is_some) {
+        if nodes.iter().all(Option::is_some) {
+            break;
+        }
+        if progress {
+            continue;
+        }
+        // Infer a scalar-initialised delay only from an already compiled
+        // vector on a width-preserving path. A single-input Sum reduces
+        // lanes, so it must never transport a width constraint upstream.
+        for (i, b) in blocks.iter().enumerate() {
+            if nodes[i].is_some() || kind(b) != "UnitDelay" {
+                continue;
+            }
+            let mut seen = vec![false; blocks.len()];
+            let mut stack: Vec<_> = incoming[i].values().copied().collect();
+            let mut width = 1;
+            while let Some((j, pin)) = stack.pop() {
+                if let Some(outputs) = &nodes[j] {
+                    width = width.max(outputs.get(pin).ok_or("Sortie vectorielle absente")?.len());
+                } else if !seen[j] && pin == 0 {
+                    seen[j] = true;
+                    let k = kind(&blocks[j]);
+                    if matches!(
+                        k,
+                        "Gain" | "Bias" | "Saturate" | "UnitDelay" | "Abs" | "UnaryMinus"
+                    ) || (incoming[j].len() > 1
+                        && matches!(k, "Sum" | "Add" | "Product" | "MinMax"))
+                    {
+                        stack.extend(incoming[j].values().copied());
+                    }
+                }
+            }
+            if width > 1 {
+                let start = plan.blocks.len();
+                nodes[i] = Some(plan.lower(b, vec![], &system["bindings"], width)?);
+                order.extend((start..plan.blocks.len()).map(|_| i));
+                delayed.push(i);
+                progress = true;
+            }
+        }
+        if !progress {
             break;
         }
     }

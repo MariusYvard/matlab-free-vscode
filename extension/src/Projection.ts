@@ -1,4 +1,50 @@
 export interface Vertex { x:number; y:number }
+export interface ProjectionView {
+    co:number;si:number;cp:number;sp:number;cx:number;cy:number;unit:number;zScale:number
+}
+type SurfaceVertex=Vertex & {depth:number;z:number}
+
+// Each octant has three far faces. Cache 72 world-space endpoints instead
+// of rebuilding a coordinate array and a vertex object for each one on
+// every gesture. Retain the original path order and per-segment alpha.
+const boxes:Float64Array[]=[]
+function box(octant:number){
+    const far=[1,2,4].map(bit=>(octant&bit) ? .5 : -.5)
+    const data=new Float64Array(216)
+    let at=0
+    for(let i=0;i<3;i++){
+        const push=(u:number,v:number)=>{
+            data[at+i]=far[i]
+            data[at+(i+1)%3]=u
+            data[at+(i+2)%3]=v
+            at+=3
+        }
+        for(let j=0;j<=5;j++){
+            const t=j/5-.5
+            push(t,-.5);push(t,.5)
+            push(-.5,t);push(.5,t)
+        }
+    }
+    return data
+}
+export function drawBox(c:CanvasRenderingContext2D,v:ProjectionView,grid:boolean){
+    const {co,si,cp,sp,cx,cy,unit,zScale}=v
+    const index=(si*cp>=0?1:0)|(co*cp>=0?2:0)|(-sp>=0?4:0)
+    const p=boxes[index]??=box(index)
+    for(let i=0;i<p.length;i+=12){
+        const tick=(i/12)%6,outer=tick===0||tick===5
+        if(!grid&&!outer)continue
+        c.globalAlpha=outer ? .18 : .105
+        for(let j=i;j<i+12;j+=6){
+            const x=p[j],y=p[j+1],u=p[j+3],w=p[j+4]
+            c.beginPath()
+            c.moveTo(cx+(co*x-si*y)*unit,cy-(sp*(si*x+co*y)+cp*p[j+2]*zScale)*unit)
+            c.lineTo(cx+(co*u-si*w)*unit,cy-(sp*(si*u+co*w)+cp*p[j+5]*zScale)*unit)
+            c.stroke()
+        }
+    }
+    c.globalAlpha=1
+}
 
 // For linked views on the same XY grid, yaw is the only camera setting
 // affecting the two horizontal projections. Keep the unscaled doubles so
@@ -9,16 +55,36 @@ export class HorizontalPlane {
     constructor(size:number){
         this.xy=new Float64Array(2*size)
     }
-    rotate(x:ArrayLike<number>,y:ArrayLike<number>,yaw:number,co:number,si:number){
+    rotate(x:ArrayLike<number>,y:ArrayLike<number>,yaw:number,co:number,si:number,
+        surface?:{view:ProjectionView;z:ArrayLike<number>;points:SurfaceVertex[]}){
+        const xy=this.xy
         if(this.yaw!==yaw){
-            const xy=this.xy
+            // Fuse projection of the first surface with the shared XY pass.
+            // The other views only consume the horizontal coordinates.
             for(let i=0;i<x.length;i++){
-                xy[2*i]=co*x[i]-si*y[i]
-                xy[2*i+1]=si*x[i]+co*y[i]
+                const u=co*x[i]-si*y[i],d=si*x[i]+co*y[i]
+                xy[2*i]=u
+                xy[2*i+1]=d
+                if(surface){
+                    const v=surface.view,p=surface.points[i],z=surface.z[i]
+                    p.x=v.cx+u*v.unit
+                    p.y=v.cy-(v.sp*d+v.cp*z*v.zScale)*v.unit
+                    p.depth=v.cp*d-v.sp*z*v.zScale
+                    p.z=z
+                }
             }
             this.yaw=yaw
+        }else if(surface){
+            const {view:v,points,z}=surface
+            for(let i=0;i<x.length;i++){
+                const p=points[i],d=xy[2*i+1],height=z[i]
+                p.x=v.cx+xy[2*i]*v.unit
+                p.y=v.cy-(v.sp*d+v.cp*height*v.zScale)*v.unit
+                p.depth=v.cp*d-v.sp*height*v.zScale
+                p.z=height
+            }
         }
-        return this.xy
+        return xy
     }
 }
 

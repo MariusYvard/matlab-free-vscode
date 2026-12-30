@@ -135,7 +135,8 @@ function interactive(p:Chart,refs?:unknown[]) {
         const [min,max]=limits(v).map(label)
         return `<span data-axis="${'xyz'[i]}"><b title="${name}">${name}</b> <data>${min}</data> <i>→</i> <data>${max}</data></span>`
     })
-    return `<div class="stage"><canvas tabindex="0" aria-keyshortcuts="H B Enter Escape" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z." data-plot="${bind(p,refs)}"></canvas>
+    return `<div class="stage"><canvas tabindex="0" aria-keyshortcuts="H B R Enter Escape" aria-label="Vue 3D. Flèches pour tourner, plus ou moins pour zoomer, zéro pour réinitialiser. Crochets pour parcourir les points, Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z. R pour relire les angles et le zoom." data-plot="${bind(p,refs)}"></canvas>
+    <span class="camera-reading" role="status" aria-atomic="true"></span>
     <div class="probe" role="status" aria-atomic="true" hidden></div><i class="marker"></i>${zoomTools()}</div><footer>${axes.join('')}</footer>`
 }
 function grid(p:Chart,refs?:unknown[]) {
@@ -466,20 +467,20 @@ export function diagrams(systems:System[],editing=false) {
     <div id="scope-info"><span id="step-counts" hidden></span><span id="peak-reading" hidden></span>
     <button id="interval-toggle" aria-expanded="false" aria-controls="interval-panel">Bilan temporel</button>
     <button id="scope-csv" title="Exporter les signaux visibles, la référence et les écarts en CSV">${icon('exportData')} Exporter CSV</button></div>
-    <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour les extrema de Z. Touches H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
+    <div id="signals"></div><canvas id="wave" tabindex="0" aria-keyshortcuts="M R J K Shift+J Shift+K ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight" aria-label="Signaux simulés. Flèches pour déplacer le curseur. Page précédente ou suivante pour avancer par dixième, Fin pour le dernier point. H et B pour le maximum et le minimum de la première voie visible. N et P pour les pics suivant et précédent. J et K pour les fronts précédent et suivant au seuil du bilan temporel, zéro par défaut. Plus et moins pour zoomer." aria-describedby="scope-help"></canvas>
     <div id="statistics" hidden tabindex="0"><table><caption>Échantillons visibles</caption>
     <thead><tr><th>Signal</th><th>Min</th><th>Max</th><th>Crête à crête</th><th>Moyenne</th><th>RMS</th></tr></thead><tbody></tbody></table></div>
     <div id="interval-panel" hidden>
     <div class="interval-scroll" tabindex="0" role="region" aria-label="Mesures pondérées par la durée">
     <table><caption></caption><thead><tr><th>Signal</th><th>Moyenne</th><th>RMS</th><th>Intégrale (y · s)</th><th>Pente (y/s)</th></tr></thead><tbody></tbody></table></div>
     <div class="interval-options">
-    <label>Mesure <select id="interval-mode"><option value="summary">Moyenne et RMS</option><option value="edges">Franchissements</option></select></label>
+    <label>Mesure <select id="interval-mode"><option value="summary">Moyenne et RMS</option><option value="edges">Franchissements</option><option value="cycles">Cycles et fréquence</option></select></label>
     <label hidden>Seuil <input id="interval-threshold" type="number" step="any" value="0" required aria-describedby="interval-rule"></label>
     <span id="interval-rule" hidden>Un front marque l’entrée ou la sortie de la zone strictement au-dessus du seuil.</span>
     <small>Interpolation linéaire · Temps en secondes · M pour délimiter avec A et B</small>
     <button title="Exporter les échantillons de l’intervalle en secondes">CSV de l’intervalle</button></div></div>
     <div class="readings" role="status" aria-live="polite" aria-atomic="true"><strong id="time"></strong><div id="samples"></div></div>
     <span id="scope-repeat" role="status" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></span>
-    <p id="scope-help">R pour relire les valeurs · Cliquez pour fixer le curseur · M pour mesurer · N et P pour les pics · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
+    <p id="scope-help">R pour relire les valeurs · Cliquez pour fixer le curseur · M pour mesurer · J et K pour les fronts · N et P pour les pics · Glissez pour zoomer · Double-clic pour réinitialiser</p></section>
     ${systems.map((s,i)=>systemGraph(s,i,systems)).join('')}</main>`
 }

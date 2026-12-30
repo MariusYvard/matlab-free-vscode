@@ -22,3 +22,5 @@ Thumbs.db
 core/target/
 extension/runtime/
 extension/LICENSE
+
+__pycache__/

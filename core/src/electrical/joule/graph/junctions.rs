@@ -1,4 +1,4 @@
-//! Algebraic elimination for passive, massless thermal contacts.
+//! Algebraic elimination for massless thermal contacts with imposed flows.
 //! Inputs are trial temperatures, including rejected TR-BDF2 stages.
 //! No solution is cached across trials and no fictitious storage is added.
 use super::{Cooling, Graph, Result, MAX_JUNCTIONS};
@@ -90,13 +90,20 @@ impl Balance {
 }
 
 impl Graph<'_> {
-    fn balance(&self, y: &[f64], air: f64, x: &Nodes, frozen: bool) -> Result<Balance> {
+    fn balance(
+        &self,
+        y: &[f64],
+        air: f64,
+        x: &Nodes,
+        charges: &Nodes,
+        frozen: bool,
+    ) -> Result<Balance> {
         let mut system = Balance {
             jac: [[0.; MAX_JUNCTIONS]; MAX_JUNCTIONS],
-            rhs: [0.; MAX_JUNCTIONS],
+            rhs: *charges,
             norm: 0.,
         };
-        let mut scale = [0.; MAX_JUNCTIONS];
+        let mut scale = charges.map(f64::abs);
         let first = self.n + 1;
         let temperature = |i: usize| {
             if i < self.n {
@@ -143,7 +150,13 @@ impl Graph<'_> {
         Ok(system)
     }
 
-    pub(super) fn equilibrate(&self, y: &[f64], air: f64, x: &mut Nodes) -> Result<()> {
+    pub(super) fn equilibrate(
+        &self,
+        y: &[f64],
+        air: f64,
+        charges: &Nodes,
+        x: &mut Nodes,
+    ) -> Result<()> {
         let m = self.junctions.len();
         let (mut low, mut high) = (air, air);
         for &t in y {
@@ -154,7 +167,15 @@ impl Graph<'_> {
             high = high.max(t);
         }
         x[..m].fill(low + (high - low) * 0.5);
-        let mut system = self.balance(y, air, x, false)?;
+        // Imposed heating permits maxima above the hottest mass. Extraction
+        // permits lower temperatures but never negative absolute values.
+        if charges[..m].iter().any(|&q| q > 0.) {
+            high = f64::MAX;
+        }
+        if charges[..m].iter().any(|&q| q < 0.) {
+            low = 0.;
+        }
+        let mut system = self.balance(y, air, x, charges, false)?;
         for _ in 0..32 {
             if system.norm <= TOLERANCE {
                 return Ok(());
@@ -167,7 +188,7 @@ impl Graph<'_> {
             for direction in [Some(system), None] {
                 let step = match direction {
                     Some(newton) => newton,
-                    None => self.balance(y, air, x, true)?,
+                    None => self.balance(y, air, x, charges, true)?,
                 };
                 let Some(step) = step.correction(m) else {
                     continue;
@@ -176,11 +197,9 @@ impl Graph<'_> {
                 for _ in 0..12 {
                     let mut trial = *x;
                     for i in 0..m {
-                        // Positive passive conductances imply the discrete
-                        // maximum principle, even with radiation and tables.
                         trial[i] = (x[i] + damping * step[i]).clamp(low, high);
                     }
-                    let next = self.balance(y, air, &trial, false)?;
+                    let next = self.balance(y, air, &trial, charges, false)?;
                     if next.norm < previous {
                         *x = trial;
                         accepted = Some(next);

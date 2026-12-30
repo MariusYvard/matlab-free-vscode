@@ -1,4 +1,5 @@
-//! Dense vectors and first non-singleton matrix dimension.
+//! Dense signal processing and operations along column-major dimensions.
+mod axis;
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
 pub(crate) mod interpolation;
@@ -160,41 +161,14 @@ fn vector(m: &M) -> Result<()> {
     Ok(())
 }
 pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
+    if matches!(name, "trapz" | "cumtrapz" | "rms" | "diff") {
+        return axis::evaluate(name, args);
+    }
     let mut a = args.remove(0).matrix()?;
     a.logical = false;
     let n = a.data.len();
     if matches!(name, "movsum" | "movmean" | "movmin" | "movmax") {
         return moving(a, args, name);
-    }
-    if name == "diff" && !args.is_empty() {
-        let order = match args.remove(0) {
-            V::Empty => 1,
-            v => count(v.number()?)?,
-        };
-        let dim = if let Some(v) = args.pop() {
-            count(v.number()?)?
-        } else if a.rows == 1 {
-            2
-        } else {
-            1
-        };
-        if dim > 2 {
-            return Err("Dimension 1 ou 2 attendue".into());
-        }
-        if order >= if dim == 1 { a.rows } else { a.cols } {
-            return Ok(V::Empty);
-        }
-        if order > 50_000_000 / n {
-            return Err("Ordre de différence trop élevé".into());
-        }
-        for _ in 0..order {
-            a = if dim == 1 {
-                M::new(a.rows - 1, a.cols, |i, j| a.get(i + 1, j) - a.get(i, j))?
-            } else {
-                M::new(a.rows, a.cols - 1, |i, j| a.get(i, j + 1) - a.get(i, j))?
-            };
-        }
-        return Ok(V::Num(a));
     }
     let m = match name {
         "kaiser" => windows::kaiser(
@@ -339,99 +313,7 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
             }
             x
         }
-        _ => {
-            let grid = if !args.is_empty() && matches!(name, "trapz" | "cumtrapz") {
-                let y = args.remove(0).matrix()?;
-                vector(&a)?;
-                Some(std::mem::replace(&mut a, y).real_data()?)
-            } else {
-                None
-            };
-            let dim = if let Some(v) = args.pop() {
-                count(v.number()?)?
-            } else if a.rows == 1 {
-                2
-            } else {
-                1
-            };
-            if dim > 2 {
-                return Err("Dimension 1 ou 2 attendue".into());
-            }
-            let (len, lines) = if dim == 1 {
-                (a.rows, a.cols)
-            } else {
-                (a.cols, a.rows)
-            };
-            if grid
-                .as_ref()
-                .is_some_and(|x| x.len() != 1 && x.len() != len)
-            {
-                return Err("Dimension de grille incompatible".into());
-            }
-            let size = match name {
-                "rms" | "trapz" => 1,
-                "diff" => len - 1,
-                _ => len,
-            };
-            if size == 0 {
-                return Ok(V::Empty);
-            }
-            let mut out = if dim == 1 {
-                M::new(size, lines, |_, _| 0.)?
-            } else {
-                M::new(lines, size, |_, _| 0.)?
-            };
-            for line in 0..lines {
-                let idx = |j: usize, l: usize| {
-                    if dim == 1 {
-                        line * l + j
-                    } else {
-                        line + lines * j
-                    }
-                };
-                let mut acc = Z::default();
-                for j in 0..len {
-                    let v = a.data[idx(j, len)];
-                    let prev = if j == 0 {
-                        Z::default()
-                    } else {
-                        a.data[idx(j - 1, len)]
-                    };
-                    match name {
-                        "rms" => acc.re += v.norm_sqr(),
-                        "diff" => {
-                            if j > 0 {
-                                out.data[idx(j - 1, size)] = v - prev
-                            }
-                            continue;
-                        }
-                        _ if j > 0 => {
-                            let dx = grid.as_ref().map_or(1., |x| {
-                                if x.len() == 1 {
-                                    x[0]
-                                } else {
-                                    x[j] - x[j - 1]
-                                }
-                            });
-                            acc += (prev + v) * (dx / 2.);
-                        }
-                        _ => {}
-                    }
-                    if matches!(name, "trapz" | "rms") {
-                        if j == len - 1 {
-                            out.data[idx(0, size)] = if name == "rms" {
-                                Z::from((acc.re / len as f64).sqrt())
-                            } else {
-                                acc
-                            }
-                        }
-                    } else {
-                        out.data[idx(j, size)] = acc
-                    }
-                }
-            }
-            out
-        }
+        _ => return Err(format!("Fonction de signal inconnue : {name}")),
     };
     Ok(V::Num(m))
 }

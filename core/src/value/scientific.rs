@@ -54,7 +54,18 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
     let mut dims = vec![1, 1];
     let mut shape = (1, 1);
     let mut inputs = Vec::new();
+    let mut complex_normal = false;
     for (i, arg) in args.into_iter().enumerate() {
+        // Logical variates are observations 0 and 1. Only a subset of
+        // distribution families accepts logical parameters as well.
+        let logical = match name {
+            "normpdf" | "normcdf" | "raylpdf" | "raylcdf" | "tpdf" | "tcdf" | "tinv"
+            | "chi2pdf" | "chi2cdf" | "chi2inv" => true,
+            "exppdf" | "expcdf" | "expinv" | "poisspdf" | "poisscdf" | "wblpdf" | "wblcdf" => {
+                i == 0
+            }
+            _ => false,
+        };
         let dim = arg.dims();
         if dim != [1, 1] {
             if dims != [1, 1] && dims != dim {
@@ -67,11 +78,14 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 shape = (0, 0);
                 continue;
             }
-            Data::Num(m) | Data::Tensor(_, m) if !m.logical => m,
+            Data::Num(m) | Data::Tensor(_, m) if !m.logical || logical => m,
             _ => return Err("Tableau dense attendu".into()),
         };
         if m.complex() && !(i == 1 && is_bessel) {
-            return Err("Argument réel attendu".into());
+            if name != "normpdf" || i >= 2 {
+                return Err("Argument réel attendu".into());
+            }
+            complex_normal = true;
         }
         if m.data.len() != 1 {
             shape = (m.rows, m.cols)
@@ -97,6 +111,15 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             "gammainc" => gamma(x, get(1).re, upper, scaled)?.into(),
             "psi" => psi(x, k)?.into(),
+            "normpdf" if complex_normal => {
+                let sigma = get(2).re;
+                if sigma <= 0. || !sigma.is_finite() {
+                    f64::NAN.into()
+                } else {
+                    let z = (get(0) - get(1)) / sigma;
+                    (z * z * -0.5).exp() / std::f64::consts::TAU.sqrt() / sigma
+                }
+            }
             _ if is_bessel => cylindrical::evaluate(name, x, get(1), kind, scaled)?,
             _ => probability::evaluate(
                 name,

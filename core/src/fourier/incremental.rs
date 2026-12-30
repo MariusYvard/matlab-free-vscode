@@ -146,6 +146,35 @@ mod tests {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn cascade_matches_the_full_dispatcher_for_all_residues() {
+        let Some(mut rows) = avx::Columns::new(4096) else {
+            return;
+        };
+        let mut x = signal(4096);
+        let mut output = vec![Z::default(); 4096];
+        assert!(rows.refresh(&x.data, &mut output, None));
+        let mut expected = vec![Z::default(); 4096];
+        for r in 0..32usize {
+            let k = r + 512 * (r % 8) + 32 * (r % 16);
+            let opposite = 4095 - k;
+            let positions = [k, k ^ 32, opposite, k];
+            let samples = [
+                Z::new(-0., 0.),
+                Z::new(f64::from_bits(3), -0.),
+                Z::new(3.75 - r as f64, r as f64 / 19.),
+                Z::new(-(r as f64), 0.125),
+            ];
+            x.data.assign(&positions, &samples, false);
+            let edits = positions.map(|i| i as u16);
+            output.fill(Z::new(f64::NAN, f64::NAN));
+            assert!(rows.refresh(&x.data, &mut output, Some(&edits)));
+            with_plan(4096, false, |p| p.read_into(&x.data, &mut expected));
+            assert!(equal_bits(&output, &expected), "column residue {r}");
+        }
+    }
+
     #[test]
     fn sparse_fft_matches_dispatcher_and_reuses_work_after_admission() {
         let mut stages = Stages::default();

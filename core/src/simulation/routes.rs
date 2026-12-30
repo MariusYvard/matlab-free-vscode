@@ -2,6 +2,8 @@
 use super::{endpoint, BTreeMap, Result, Value};
 use serde_json::json;
 use std::collections::BTreeSet;
+#[path = "bus.rs"]
+mod bus;
 
 fn width(b: &Value, key: &str) -> Result<usize> {
     let key = if b["type"] == "Concatenate" {
@@ -70,8 +72,8 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
         if ids.insert(id, b).is_some() {
             return Err("Identifiant dupliqué".into());
         }
-        if b["params"]["OutputAsBus"] == "on" || b["params"]["NonVirtualBus"] == "on" {
-            return Err("Seuls les bus virtuels à sorties séparées sont admis".into());
+        if b["params"]["NonVirtualBus"] == "on" {
+            return Err("Seuls les bus virtuels sont admis".into());
         }
     }
     for l in links {
@@ -168,8 +170,21 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             return Err("Goto ne possède aucune sortie".into());
         }
     }
+    bus::validate(&ids, &inputs)?;
     let mut groups = BTreeMap::new();
+    let mut projections = BTreeMap::new();
     for (&id, b) in &ids {
+        if bus::projected(b) {
+            let &((src, port), _) = inputs.get(&(id, 0)).ok_or("Signal groupé absent")?;
+            if port != 0
+                || !bus::producer(ids[src])
+                || inputs.keys().filter(|k| k.0 == id).count() != 1
+            {
+                return Err("Entrée de projection de bus invalide".into());
+            }
+            projections.insert(id, src);
+            continue;
+        }
         if mixed && b["type"] != "BusCreator" {
             continue;
         }
@@ -215,21 +230,32 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
     }
     // Resolve every virtual group once, regardless of block order. Each pass
     // consumes one nesting level. Bound the number of expanded scalar leaves.
-    type Channels<'a> = Vec<(String, (&'a str, usize))>;
-    let mut leaves: BTreeMap<&str, Channels<'_>> = BTreeMap::new();
+    let mut leaves: BTreeMap<&str, bus::Channels<'_>> = BTreeMap::new();
+    let mut redirect = BTreeMap::new();
     for _ in 0..8 {
         let mut ready = Vec::new();
+        let mut singles = Vec::new();
+        for (&id, &src) in &projections {
+            if leaves.contains_key(id) || redirect.contains_key(&(id, 0)) {
+                continue;
+            }
+            if let Some(signals) = leaves.get(src) {
+                match bus::project(ids[id], signals)? {
+                    bus::Projection::Leaf(pin) => singles.push(((id, 0), pin)),
+                    bus::Projection::Group(list) => ready.push((id, list)),
+                }
+            }
+        }
         for (&id, group) in &groups {
             if leaves.contains_key(id) {
                 continue;
             }
             let mut list = Vec::new();
             for &(label, source) in group {
-                if groups.contains_key(source.0) {
-                    if source.1 != 0
-                        || (ids[id]["type"] == "BusCreator")
-                            != (ids[source.0]["type"] == "BusCreator")
-                    {
+                if let Some(&pin) = redirect.get(&source) {
+                    list.push((label.to_string(), pin));
+                } else if groups.contains_key(source.0) || projections.contains_key(source.0) {
+                    if source.1 != 0 || bus::producer(ids[id]) != bus::producer(ids[source.0]) {
                         return Err("Impossible de combiner bus et vecteurs".into());
                     }
                     let Some(child) = leaves.get(source.0) else {
@@ -253,18 +279,19 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
                 ready.push((id, list));
             }
         }
-        if ready.is_empty() {
+        if ready.is_empty() && singles.is_empty() {
             break;
         }
         leaves.extend(ready);
+        redirect.extend(singles);
     }
-    if groups.len() != leaves.len() {
+    if groups.len() + projections.len() != leaves.len() + redirect.len() {
         return Err("Bus cyclique ou trop profond".into());
     }
     let groups = leaves;
-    let mut redirect = BTreeMap::new();
     for (&id, b) in &ids {
         if (mixed && b["type"] == "Demux")
+            || projections.contains_key(id)
             || !matches!(b["type"].as_str(), Some("BusSelector" | "Demux"))
         {
             continue;
@@ -277,14 +304,14 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             .get(src)
             .ok_or("Reliez directement le sélecteur au groupe")?;
         if b["type"] == "Demux" {
-            if ids[src]["type"] == "BusCreator" || width(b, "Outputs")? != signals.len() {
+            if bus::producer(ids[src]) || width(b, "Outputs")? != signals.len() {
                 return Err("Largeurs Mux et Demux différentes".into());
             }
             for (i, &(_, pin)) in signals.iter().enumerate() {
                 redirect.insert((id, i), pin);
             }
         } else {
-            if ids[src]["type"] != "BusCreator" {
+            if !bus::producer(ids[src]) {
                 return Err("BusCreator attendu".into());
             }
             let keys = b["params"]["OutputSignals"]
@@ -322,9 +349,7 @@ pub(super) fn expand(system: &Value) -> Result<Option<Value>> {
             .ok_or("Port de destination invalide")?;
         let channels = if let Some(group) = groups.get(source.0) {
             if let Some(key) = super::filter::coefficient_key(ids[dst], pin) {
-                if source.1 != 0
-                    || ids[source.0]["type"] == "BusCreator"
-                    || !(1..=17).contains(&group.len())
+                if source.1 != 0 || bus::producer(ids[source.0]) || !(1..=17).contains(&group.len())
                 {
                     return Err("Vecteur de 1 à 17 coefficients attendu".into());
                 }

@@ -1,0 +1,182 @@
+Model {
+  Name "mfv_bus069"
+  System {
+    Block {
+      BlockType Step
+      Name "Reference"
+      OutDataTypeStr "double"
+      Position [40 65 105 120]
+      Time "1"
+      Before "-2"
+      After "4"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Other"
+      OutDataTypeStr "double"
+      Position [40 160 105 215]
+      Time "2"
+      Before "1"
+      After "-3"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Mux
+      Name "Samples"
+      Position [160 95 225 150]
+      Inputs "2"
+    }
+    Block {
+      BlockType Constant
+      Name "Offset"
+      OutDataTypeStr "double"
+      Position [155 220 220 275]
+      Value "0.5"
+    }
+    Block {
+      BlockType BusCreator
+      Name "Bundle"
+      Position [240 130 265 185]
+      OutDataTypeStr "Inherit: auto"
+      NonVirtualBus "off"
+      Inputs "2"
+    }
+    Block {
+      BlockType BusSelector
+      Name "Read"
+      Position [375 130 440 185]
+      OutputSignals "Samples,Offset"
+    }
+    Block {
+      BlockType Sum
+      Name "Mix"
+      Position [500 130 565 185]
+      Inputs "+++"
+    }
+    Block {
+      BlockType UnitDelay
+      Name "Hold"
+      Position [625 260 690 315]
+      InitialCondition "0.25"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Gain
+      Name "Decay"
+      Position [495 260 560 315]
+      Gain "0.5"
+    }
+    Block {
+      BlockType Demux
+      Name "Split"
+      Position [660 130 725 185]
+      Outputs "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Y1"
+      Position [840 75 905 130]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Y2"
+      Position [840 195 905 250]
+      Port "2"
+    }
+    Block {
+      BlockType BusSelector
+      Name "Project"
+      Position [300 130 340 185]
+      OutputSignals "Offset,Samples"
+      OutputAsBus "on"
+    }
+    Line {
+      SrcBlock "Reference"
+      SrcPort 1
+      DstBlock "Samples"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Other"
+      SrcPort 1
+      DstBlock "Samples"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Samples"
+      SrcPort 1
+      DstBlock "Bundle"
+      DstPort 1
+      Name "Samples"
+    }
+    Line {
+      SrcBlock "Offset"
+      SrcPort 1
+      DstBlock "Bundle"
+      DstPort 2
+      Name "Offset"
+    }
+    Line {
+      SrcBlock "Bundle"
+      SrcPort 1
+      DstBlock "Project"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Project"
+      SrcPort 1
+      DstBlock "Read"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Read"
+      SrcPort 1
+      DstBlock "Mix"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Read"
+      SrcPort 2
+      DstBlock "Mix"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Mix"
+      SrcPort 1
+      DstBlock "Hold"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Hold"
+      SrcPort 1
+      DstBlock "Decay"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Decay"
+      SrcPort 1
+      DstBlock "Mix"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Mix"
+      SrcPort 1
+      DstBlock "Split"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Split"
+      SrcPort 1
+      DstBlock "Y1"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Split"
+      SrcPort 2
+      DstBlock "Y2"
+      DstPort 1
+    }
+  }
+}

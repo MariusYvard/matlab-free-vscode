@@ -25,6 +25,10 @@ struct Path<'a> {
 
 pub(super) struct Graph<'a> {
     paths: Vec<Path<'a>>,
+    // A prescribed source transfers heat from A to B. Both the reference
+    // and the imposed ambient are external reservoirs in the energy audit.
+    sources: Vec<(&'a str, usize, usize)>,
+    response: Option<nalgebra::DMatrix<f64>>,
     n: usize,
     pub junctions: Vec<usize>,
     // Constant contacts: T_j = T_air + W (T_mass - T_air). When even
@@ -33,10 +37,11 @@ pub(super) struct Graph<'a> {
 }
 pub(super) struct HeatRates {
     pub power: f64,
+    pub imposed: f64,
     pub external: [f64; 3],
     pub internal: f64,
     pub net: [f64; MAX_MASSES],
-    pub flux: [f64; MAX_PATHS],
+    pub flux: [f64; MAX_PATHS + circuit::MAX_SOURCES],
     pub junctions: [f64; MAX_JUNCTIONS],
 }
 
@@ -45,9 +50,10 @@ impl<'a> Graph<'a> {
         raw: Vec<(String, &'a str, &Value)>,
         pins: &BTreeMap<String, usize>,
         masses: &[usize],
-        air: usize,
+        [air, zero]: [usize; 2],
         occupied: &BTreeSet<usize>,
         bind: &Value,
+        heat: &[circuit::Heat<'a>],
     ) -> Result<Self> {
         if raw.is_empty() || raw.len() > MAX_PATHS {
             return Err(format!("Un à {MAX_PATHS} chemins thermiques attendus"));
@@ -138,6 +144,36 @@ impl<'a> Graph<'a> {
                 }
             }
         }
+        // A flow source imposes no temperature relation. Only passive
+        // paths can anchor an algebraic node to a mass or the ambient.
+        let locate = |pin| -> Result<usize> {
+            if pin == air || pin == zero {
+                return Ok(n);
+            }
+            if let Some(i) = masses.iter().position(|&x| x == pin) {
+                return Ok(i);
+            }
+            junctions
+                .iter()
+                .position(|&x| x == pin)
+                .map(|i| n + 1 + i)
+                .ok_or("Source sans chemin thermique vers une masse".into())
+        };
+        let mut sources = Vec::new();
+        let mut forced = false;
+        for src in heat {
+            let (a, b) = (locate(src.from)?, locate(src.to)?);
+            if a == b {
+                return Err("Source thermique sans effet sur le réseau".into());
+            }
+            for i in [a, b] {
+                if i > n {
+                    degree[i - n - 1] += 1;
+                    forced = true;
+                }
+            }
+            sources.push((src.id, a, b));
+        }
         if degree.iter().any(|&count| count < 2) {
             return Err("Branche thermique sans terminaison".into());
         }
@@ -165,16 +201,28 @@ impl<'a> Graph<'a> {
         if !paths.iter().any(|e| e.a == n || e.b == n) {
             return Err("Relier au moins une masse au milieu ambiant".into());
         }
+        let mut response = None;
         let weights = if nonlinear {
             None
         } else if m == 0 {
             Some(rhs)
         } else {
-            let w = lhs
+            let factor = lhs
                 .clone()
                 .cholesky()
-                .ok_or("Jonction thermique singulière")?
-                .solve(&rhs);
+                .ok_or("Jonction thermique singulière")?;
+            let w = factor.solve(&rhs);
+            // Affine elimination Tj = Ta + W(Tm - Ta) + G^-1 q.
+            // The state Jacobian remains unchanged between switch edges.
+            if forced {
+                let inv = factor.inverse();
+                if inv.iter().any(|v| !v.is_finite())
+                    || (&lhs * &inv - nalgebra::DMatrix::identity(m, m)).amax() > 1e-10
+                {
+                    return Err("Réponse thermique de jonction mal conditionnée".into());
+                }
+                response = Some(inv);
+            }
             let residual = &lhs * &w - &rhs;
             for r in 0..m {
                 if !lhs[(r, r)].is_finite()
@@ -189,6 +237,8 @@ impl<'a> Graph<'a> {
         };
         Ok(Self {
             paths,
+            sources,
+            response,
             n,
             junctions,
             weights,
@@ -198,17 +248,50 @@ impl<'a> Graph<'a> {
         self.paths
             .iter()
             .position(|path| path.id == id)
+            .or_else(|| {
+                self.sources
+                    .iter()
+                    .position(|s| s.0 == id)
+                    .map(|i| i + self.paths.len())
+            })
             .ok_or_else(|| format!("Branche thermique absente · {id}"))
     }
-    pub fn rates(&self, y: &[f64], ambient: f64, power: [f64; MAX_MASSES]) -> Result<HeatRates> {
+    pub fn rates(
+        &self,
+        y: &[f64],
+        ambient: f64,
+        power: [f64; MAX_MASSES],
+        heat: &circuit::Levels,
+    ) -> Result<HeatRates> {
         let mut rates = HeatRates {
             power: power.iter().sum(),
+            imposed: 0.,
             external: [0.; 3],
             internal: 0.,
             net: power,
-            flux: [0.; MAX_PATHS],
+            flux: [0.; MAX_PATHS + circuit::MAX_SOURCES],
             junctions: [0.; MAX_JUNCTIONS],
         };
+        let mut charges = [0.; MAX_JUNCTIONS];
+        for (k, &(_, a, b)) in self.sources.iter().enumerate() {
+            let q = heat[k];
+            if !q.is_finite() {
+                return Err("Source thermique non finie".into());
+            }
+            rates.flux[k + self.paths.len()] = q;
+            for (i, p) in [(a, -q), (b, q)] {
+                if i < self.n {
+                    rates.net[i] += p;
+                    if i == 0 && a != self.n && b != self.n {
+                        rates.internal -= p;
+                    }
+                } else if i == self.n {
+                    rates.imposed -= p;
+                } else {
+                    charges[i - self.n - 1] += p;
+                }
+            }
+        }
         if let Some(weights) = &self.weights {
             for (i, row) in weights.row_iter().enumerate() {
                 rates.junctions[i] = ambient
@@ -217,9 +300,20 @@ impl<'a> Graph<'a> {
                         .zip(y)
                         .map(|(w, t)| w * (t - ambient))
                         .sum::<f64>();
+                if let Some(response) = &self.response {
+                    rates.junctions[i] += response
+                        .row(i)
+                        .iter()
+                        .zip(&charges)
+                        .map(|(w, q)| w * q)
+                        .sum::<f64>();
+                }
+                if !rates.junctions[i].is_finite() || rates.junctions[i] < 0. {
+                    return Err("Température absolue de jonction hors domaine".into());
+                }
             }
         } else {
-            self.equilibrate(y, ambient, &mut rates.junctions)?;
+            self.equilibrate(y, ambient, &charges, &mut rates.junctions)?;
         }
         let temp = |k: usize| {
             if k < self.n {
@@ -255,6 +349,7 @@ impl<'a> Graph<'a> {
             .chain(&rates.external)
             .all(|x| x.is_finite())
             || !rates.power.is_finite()
+            || !rates.imposed.is_finite()
             || !rates.internal.is_finite()
         {
             return Err("Puissance électrothermique non finie".into());

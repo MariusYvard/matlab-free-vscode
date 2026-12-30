@@ -1,21 +1,23 @@
-//! Partial refresh for the last radix-4 stage of a NEON transform.
+//! Partial refresh for the last radix-4 stages of a NEON or SIMD128 transform.
 //! A branch is the FFT of x[4j+r], followed by multiplication by W^(rk).
 //! Recompute a changed branch from its samples, never by adding a spectral
 //! delta. This preserves the rounding of the full transform on every edit.
-#[cfg(any(test, target_arch = "aarch64"))]
 use super::{vector, vector_using, Matrix};
 use super::{with_plan, Z};
 
-#[cfg(any(test, target_arch = "aarch64"))]
 #[derive(Default)]
 pub(crate) struct Stages {
     // At most one length per session. A box keeps idle sessions compact.
     radix: Option<Box<Radix4>>,
+    // On repeated writes to one branch retain the next level of just
+    // that branch. The other three do not need additional storage.
+    inner: Option<(usize, Box<Radix4>)>,
+    #[cfg(target_arch = "wasm32")]
+    odd: Option<Box<super::incremental::Stages>>,
     ready: bool,
     disabled: bool,
 }
 
-#[cfg(any(test, target_arch = "aarch64"))]
 impl Stages {
     // Called on every replacement of the session's cached FFT. The caller
     // certifies positions relative to that cache entry, not an array name.
@@ -30,6 +32,21 @@ impl Stages {
         // or missing trace. Only a completed complex refresh rearms it.
         let valid = std::mem::take(&mut self.ready);
         let n = input.data.len();
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !n.is_multiple_of(2) {
+                self.radix = None;
+                self.inner = None;
+                return self
+                    .odd
+                    .get_or_insert_with(Default::default)
+                    .vector(input, inverse, spare, edits);
+            }
+            self.odd = None;
+            if !cfg!(target_feature = "simd128") {
+                return vector(input, inverse, spare);
+            }
+        }
         if self.disabled || inverse || !(1024..=8192).contains(&n) || !n.is_power_of_two() {
             return vector(input, inverse, spare);
         }
@@ -43,11 +60,24 @@ impl Stages {
         vector_using(input, false, spare, |src, dst| {
             let same_len = self.radix.as_ref().is_some_and(|r| r.len() == n);
             if !same_len {
+                self.inner = None;
                 self.radix = Some(Box::new(Radix4::new(n)));
             }
             let radix = self.radix.as_mut().unwrap();
             let reuse = valid && same_len;
-            let finite = radix.update(src, dst, if reuse { mask } else { 0b1111 });
+            if !reuse && (2048..=4096).contains(&n) {
+                let inner = self
+                    .inner
+                    .get_or_insert_with(|| (0, Box::new(Radix4::new(n / 4))));
+                inner.0 = mask.trailing_zeros() as usize;
+            }
+            let finite = radix.refresh(
+                src,
+                dst,
+                if reuse { mask } else { 15 },
+                self.inner.as_mut(),
+                edits.filter(|_| reuse),
+            );
             if reuse && finite {
                 radix.emit(dst);
                 self.ready = true;
@@ -65,7 +95,8 @@ impl Stages {
     }
 }
 
-// Seven quarters of n complex values, at most 224 KiB. No input, alias,
+// Seven quarters of n complex values, at most 224 KiB. A second level
+// at n<=4096 uses at most 28 KiB on top of 112 KiB. No input, alias,
 // binding or user-visible output is retained by this session-local cache.
 pub(super) struct Radix4 {
     branches: [Box<[Z]>; 4],
@@ -95,18 +126,59 @@ impl Radix4 {
     }
 
     pub(super) fn update(&mut self, src: &[Z], dst: &mut [Z], mask: u8) -> bool {
+        self.strided::<4>(src, dst, mask, 0)
+    }
+
+    fn refresh(
+        &mut self,
+        src: &[Z],
+        dst: &mut [Z],
+        mut mask: u8,
+        inner: Option<&mut (usize, Box<Radix4>)>,
+        edits: Option<&[u16]>,
+    ) -> bool {
+        if let Some((branch, child)) = inner {
+            let r = *branch;
+            if mask & (1 << r) != 0 {
+                let submask = edits.map_or(15, |indices| {
+                    indices
+                        .iter()
+                        .copied()
+                        .filter(|&i| usize::from(i) % 4 == r)
+                        .fold(0u8, |bits, i| bits | (1 << ((i / 4) % 4)))
+                });
+                if !child.strided::<16>(src, dst, submask, r) {
+                    return false;
+                }
+                child.emit(&mut self.branches[r]);
+                if r > 0 {
+                    Self::rotate(&mut self.branches[r], &self.phases[r - 1]);
+                }
+                mask &= !(1 << r);
+            }
+        }
+        mask == 0 || self.update(src, dst, mask)
+    }
+
+    fn strided<const STEP: usize>(
+        &mut self,
+        src: &[Z],
+        dst: &mut [Z],
+        mask: u8,
+        offset: usize,
+    ) -> bool {
         let q = self.len() / 4;
         // The output is still private. Use its first quarter for gathering.
         let lane = &mut dst[..q];
-        let limit = f64::MAX / (4 * self.len()) as f64;
+        let limit = f64::MAX / (4 * src.len()) as f64;
         let mut finite = true;
         with_plan(q, false, |plan| {
             for (r, spectrum) in self.branches.iter_mut().enumerate() {
                 if mask & (1 << r) == 0 {
                     continue;
                 }
-                for (to, four) in lane.iter_mut().zip(src.as_chunks::<4>().0) {
-                    let z = four[r];
+                for (to, samples) in lane.iter_mut().zip(src.as_chunks::<STEP>().0) {
+                    let z = samples[offset + r * (STEP / 4)];
                     // Leave NaN payloads, infinity and possible intermediate
                     // overflow to the ordinary full-length kernel.
                     finite &= (z.re.abs() < limit) & (z.im.abs() < limit);
@@ -117,23 +189,26 @@ impl Radix4 {
                 }
                 plan.read_into(lane, spectrum);
                 if r > 0 {
-                    for (z, w) in spectrum.iter_mut().zip(&self.phases[r - 1]) {
-                        // WebAssembly SIMD uses distinct multiplies and adds.
-                        // NEON uses two products followed by two FMAs.
-                        #[cfg(not(target_arch = "wasm32"))]
-                        let product = Z::new(
-                            (-z.im).mul_add(w.im, z.re * w.re),
-                            z.re.mul_add(w.im, z.im * w.re),
-                        );
-                        #[cfg(target_arch = "wasm32")]
-                        let product =
-                            Z::new(z.re * w.re + (-z.im) * w.im, z.im * w.re + z.re * w.im);
-                        *z = product;
-                    }
+                    Self::rotate(spectrum, &self.phases[r - 1]);
                 }
             }
         });
         finite
+    }
+
+    fn rotate(spectrum: &mut [Z], phase: &[Z]) {
+        for (z, w) in spectrum.iter_mut().zip(phase) {
+            // WebAssembly SIMD uses distinct multiplies and adds.
+            // NEON uses two products followed by two FMAs.
+            #[cfg(not(target_arch = "wasm32"))]
+            let product = Z::new(
+                (-z.im).mul_add(w.im, z.re * w.re),
+                z.re.mul_add(w.im, z.im * w.re),
+            );
+            #[cfg(target_arch = "wasm32")]
+            let product = Z::new(z.re * w.re + (-z.im) * w.im, z.im * w.re + z.re * w.im);
+            *z = product;
+        }
     }
 
     #[inline]
@@ -152,7 +227,6 @@ impl Radix4 {
             })
     }
 
-    #[cfg(any(test, target_arch = "aarch64"))]
     fn matches(&self, reference: &[Z]) -> bool {
         let q = self.len() / 4;
         self.bins().enumerate().all(|(k, bins)| {
@@ -231,6 +305,56 @@ mod tests {
     }
 
     #[test]
+    fn nested_sparse_branches_follow_exact_edits_and_retain_other_spectra() {
+        for n in [2048, 4096] {
+            let mut x = input(n);
+            let mut actual = vec![Z::default(); n];
+            let mut rebuilt = vec![Z::default(); n];
+            let mut current = Radix4::new(n);
+            let mut fresh = Radix4::new(n);
+            for r in 0..4 {
+                let mut inner = (r, Box::new(Radix4::new(n / 4)));
+                assert!(current.refresh(&x.data, &mut actual, 15, Some(&mut inner), None));
+                for j in 0..4 {
+                    let old = inner.1.branches.clone();
+                    let k = r + 4 * j + 16;
+                    let other = (r + 1) % 4;
+                    x.data[k] = Z::new((k + 1) as f64, -0.);
+                    x.data[other] = Z::new(-2., (k + 1) as f64);
+                    let changes = [k as u16, other as u16, k as u16];
+                    let mask = (1 << r) | (1 << other);
+                    assert!(current.refresh(
+                        &x.data,
+                        &mut actual,
+                        mask,
+                        Some(&mut inner),
+                        Some(&changes)
+                    ));
+                    for (i, before) in old.iter().enumerate() {
+                        if i != j {
+                            identical(&inner.1.branches[i], before);
+                        }
+                    }
+                    current.emit(&mut actual);
+                    assert!(fresh.refresh(&x.data, &mut rebuilt, 15, Some(&mut inner), None));
+                    fresh.emit(&mut rebuilt);
+                    identical(&actual, &rebuilt);
+                    let full = vector(&x, false, None).unwrap();
+                    assert!(actual
+                        .iter()
+                        .zip(full.data.iter())
+                        .all(|(a, b)| (*a - *b).norm() < 1e-8));
+                    #[cfg(any(
+                        target_arch = "aarch64",
+                        all(target_arch = "wasm32", target_feature = "simd128")
+                    ))]
+                    identical(&actual, &full.data);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn complete_and_staged_spectra_are_bitwise_equal_after_traced_writes() {
         for n in [1024, 2048, 4096, 8192] {
             let mut stages = Stages::default();
@@ -249,7 +373,10 @@ mod tests {
                 let result = stages.vector(&x, false, spare, Some(trace)).unwrap();
                 let full = vector(&x, false, None).unwrap();
                 identical(&result.data, &full.data);
-                #[cfg(target_arch = "aarch64")]
+                #[cfg(any(
+                    target_arch = "aarch64",
+                    all(target_arch = "wasm32", target_feature = "simd128")
+                ))]
                 assert!(stages.ready && !stages.disabled, "n={n}, pass={pass}");
                 spare = Some(result);
             }

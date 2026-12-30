@@ -2,9 +2,9 @@
 
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
-**0.68.0** · [Calibrate a signal with named arguments](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options068.m), simulate a vector bus with delayed feedback and measure threshold crossings in Scope. Direct algebraic feedback is supported for small, nonsingular affine systems.
+**0.69.0** · [Validate several option groups](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options069.m), simulate delayed vector feedback and [explore a saturated control loop](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop069.mdl). The physical network solver now accepts fixed and commanded heat flow sources.
 
-**0.68.0** · [Calibrez un signal avec des options nommées](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options068.m), simulez un bus vectoriel avec retour retardé et mesurez les franchissements de seuil dans le Scope. Le moteur résout les petites boucles algébriques affines non singulières.
+**0.69.0** · [Validez plusieurs groupes d’options](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/options069.m), simulez une rétroaction vectorielle retardée et [explorez une boucle avec saturation](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop069.mdl). Le solveur physique accepte désormais des sources de flux thermique fixes et commandées.
 
 **Run and format MATLAB scripts in VS Code, even offline.** Open a `.m` file, run a section and inspect variables and plots in the editor. The built-in Rust engine runs a [subset of MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md) without a separate MATLAB, Python or Rust installation.
 

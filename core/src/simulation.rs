@@ -126,6 +126,7 @@ enum Op {
     DeadZone(f64, f64),
     Sum(Vec<f64>),
     Affine(f64, Vec<f64>),
+    LimitedAffine(f64, Vec<f64>, f64, f64, f64),
     Dynamic {
         sys: State,
         start: usize,
@@ -154,6 +155,7 @@ impl Block {
             | Op::Converter(..)
             | Op::Gain(_)
             | Op::Affine(..)
+            | Op::LimitedAffine(..)
             | Op::Sum(_)
             | Op::Saturate(..)
             | Op::DeadZone(..)
@@ -1027,6 +1029,13 @@ impl Network {
                 Op::Motor(motor) => motor.output(x),
                 Op::Converter(bus, min) => bus * v[inputs[0]].clamp(*min, 1.),
                 Op::Gain(g) => v[inputs[0]] * g,
+                Op::LimitedAffine(c, weights, divisor, lo, hi) => {
+                    let u = weights
+                        .iter()
+                        .zip(inputs)
+                        .fold(*c, |v0, (w, &j)| v0 + w * v[j]);
+                    (u / divisor).clamp(*lo, *hi)
+                }
                 Op::Affine(c, weights) => weights
                     .iter()
                     .zip(inputs)

@@ -4,9 +4,23 @@ use super::*;
 use graph::MAX_MASSES;
 use nalgebra::{DMatrix, DVector};
 type Pins = BTreeMap<String, usize>;
-const MAX_SOURCES: usize = 8;
+pub(super) const MAX_SOURCES: usize = 8;
 const MAX_NODES: usize = 2 * MAX_MASSES + 1;
 pub(super) type Levels = [f64; MAX_SOURCES];
+pub(super) fn heat_source(typ: &str) -> bool {
+    matches!(
+        typ,
+        "Controlled Heat Flow Rate Source" | "Heat Flow Rate Source"
+    )
+}
+
+pub(super) struct Heat<'a> {
+    pub id: &'a str,
+    pub from: usize,
+    pub to: usize,
+    drive: Drive,
+    scale: f64,
+}
 
 struct Source<'a> {
     label: &'a str,
@@ -29,6 +43,7 @@ pub(super) struct Heater<'a> {
 }
 pub(super) struct Circuit<'a> {
     sources: Vec<Source<'a>>,
+    pub heat: Vec<Heat<'a>>,
     pub heaters: Vec<Heater<'a>>,
     nodes: Vec<usize>,
     pub commands: usize,
@@ -44,20 +59,21 @@ pub(super) struct Sample {
     pub supplied: Levels,
 }
 pub(super) fn electrical(typ: &str) -> bool {
-    matches!(
-        typ,
-        "DC Voltage Source"
-            | "Controlled Voltage Source"
-            | "DC Current Source"
-            | "Controlled Current Source"
-            | "Thermal Resistor"
-            | "Resistor"
-            | "Simulink-PS Converter"
-            | "Constant"
-            | "Step"
-            | "PulseGenerator"
-            | "DiscretePulseGenerator"
-    )
+    heat_source(typ)
+        || matches!(
+            typ,
+            "DC Voltage Source"
+                | "Controlled Voltage Source"
+                | "DC Current Source"
+                | "Controlled Current Source"
+                | "Thermal Resistor"
+                | "Resistor"
+                | "Simulink-PS Converter"
+                | "Constant"
+                | "Step"
+                | "PulseGenerator"
+                | "DiscretePulseGenerator"
+        )
 }
 fn pin(pins: &Pins, id: &str, port: &str) -> Result<usize> {
     pins.get(&endpoint(id, port))
@@ -96,6 +112,7 @@ impl<'a> Circuit<'a> {
     ) -> Result<Self> {
         let bind = &sys["bindings"];
         let mut sources = Vec::new();
+        let mut heat = Vec::new();
         let mut loads = Vec::new();
         let mut generators = BTreeMap::new();
         let mut converters = BTreeMap::new();
@@ -128,18 +145,10 @@ impl<'a> Circuit<'a> {
                 continue;
             }
             let controlled = typ.starts_with("Controlled");
+            let thermal = heat_source(&typ);
             let voltage = typ.ends_with("Voltage Source");
             let net = pin(pins, id, "lconn:1")?;
-            if pin(pins, id, if controlled { "rconn:2" } else { "rconn:1" })? != ground
-                || net == ground
-                || nodes.contains(&net)
-            {
-                return Err(
-                    "Sources sur des nœuds distincts avec retour commun à la masse attendues"
-                        .into(),
-                );
-            }
-            nodes.push(net);
+            let to = pin(pins, id, if controlled { "rconn:2" } else { "rconn:1" })?;
             let (drive, scale) = if controlled {
                 controlled_count += 1;
                 let signal = pin(pins, id, "rconn:1")?;
@@ -150,13 +159,24 @@ impl<'a> Circuit<'a> {
                 if c["params"]["FilteringAndDerivatives"] == "filter" {
                     return Err("Filtrage du convertisseur de commande non pris en charge".into());
                 }
+                let dimension = (voltage, thermal);
                 if signals
-                    .insert(signal, voltage)
-                    .is_some_and(|first| first != voltage)
+                    .insert(signal, dimension)
+                    .is_some_and(|first| first != dimension)
                 {
-                    return Err("Commande partagée entre tension et courant".into());
+                    return Err("Commande partagée entre grandeurs incompatibles".into());
                 }
-                let (_, scale) = super::super::converter_unit(&c["params"], !voltage)?;
+                let scale = if thermal {
+                    match c["params"]["Unit"].as_str().unwrap_or("inherit") {
+                        "W" | "1" | "inherit" => 1.,
+                        "mW" => 1e-3,
+                        "kW" => 1e3,
+                        "uW" | "µW" => 1e-6,
+                        _ => return Err("Commande thermique attendue en watts".into()),
+                    }
+                } else {
+                    super::super::converter_unit(&c["params"], !voltage)?.1
+                };
                 let dst = endpoint(converter, "in:1");
                 let input = sys["links"]
                     .as_array()
@@ -173,10 +193,32 @@ impl<'a> Circuit<'a> {
                     .ok_or("Une constante, un échelon ou une impulsion de commande attendu")?;
                 used_generators.insert(input);
                 (command(generator, bind, time, events)?, scale)
+            } else if thermal {
+                (Drive::Fixed(thermal::heat_flow(&b["params"], bind)?), 1.)
             } else {
                 let (key, unit) = if voltage { ("v0", "V") } else { ("i0", "A") };
                 (Drive::Fixed(number(&b["params"], key, unit, bind)?), 1.)
             };
+            if thermal {
+                if heat.len() == MAX_SOURCES || net == to {
+                    return Err("Huit sources de chaleur maximum, à bornes distinctes".into());
+                }
+                heat.push(Heat {
+                    id,
+                    from: net,
+                    to,
+                    drive,
+                    scale,
+                });
+                continue;
+            }
+            if to != ground || net == ground || nodes.contains(&net) {
+                return Err(
+                    "Sources sur des nœuds distincts avec retour commun à la masse attendues"
+                        .into(),
+                );
+            }
+            nodes.push(net);
             sources.push(Source {
                 label: b["name"].as_str().unwrap_or(id),
                 node: nodes.len() - 1,
@@ -276,11 +318,13 @@ impl<'a> Circuit<'a> {
         if reachable[..nodes.len()].contains(&false) {
             return Err("Îlot électrique flottant".into());
         }
-        let terminals = 2 * sources.len() + commands + controlled_count + 3 * heaters.len();
+        let terminals =
+            2 * (sources.len() + heat.len()) + commands + controlled_count + 3 * heaters.len();
         events.sort_by(f64::total_cmp);
         events.dedup();
         Ok(Self {
             sources,
+            heat,
             heaters,
             nodes,
             commands,
@@ -308,12 +352,16 @@ impl<'a> Circuit<'a> {
     pub fn fixed_resistance(&self) -> bool {
         self.heaters.iter().all(|h| h.alpha == 0.)
     }
-    pub fn levels(&self, t: f64) -> Levels {
+    pub fn levels(&self, t: f64) -> (Levels, Levels) {
         let mut values = [0.; MAX_SOURCES];
         for (value, src) in values.iter_mut().zip(&self.sources) {
             *value = src.drive.value(t, t) * src.scale;
         }
-        values
+        let mut watts = [0.; MAX_SOURCES];
+        for (value, src) in watts.iter_mut().zip(&self.heat) {
+            *value = src.drive.value(t, t) * src.scale;
+        }
+        (values, watts)
     }
     pub fn labels(&self) -> Vec<String> {
         if self.heaters.len() == 1 && self.sources.len() == 1 {

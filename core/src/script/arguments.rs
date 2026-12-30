@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 pub(super) struct Parameter<'a> {
     key: &'a str,
+    owner: Option<&'a str>,
     contract: validation::Contract,
     default: Option<(usize, usize)>,
 }
@@ -12,7 +13,7 @@ pub(super) struct Parameter<'a> {
 #[derive(Default)]
 pub(super) struct Signature<'a> {
     pub(super) inputs: Vec<Parameter<'a>>,
-    pub(super) options: Option<&'a str>,
+    pub(super) options: Vec<&'a str>,
     named: Vec<Parameter<'a>>,
     pub(super) repeating: Vec<Parameter<'a>>,
     pub(super) outputs: Vec<Parameter<'a>>,
@@ -69,7 +70,7 @@ impl<'a> Parser<'a> {
                 }
                 self.expect(")")?;
             }
-            if repeating && sig.options.is_some() {
+            if repeating && !sig.options.is_empty() {
                 return Err("Options avec répétition non prises en charge".into());
             }
             let index = if output { 2 } else { usize::from(repeating) };
@@ -94,17 +95,27 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 let key = self.ident()?;
-                if keys.get(params.len()) != Some(&key) || matches!(key, "varargin" | "varargout") {
+                let named = self.take(".");
+                if named && sig.options.last() != Some(&key) {
+                    if output
+                        || repeating
+                        || keys.get(params.len() + sig.options.len()) != Some(&key)
+                    {
+                        return Err("Groupe d’options hors signature".into());
+                    }
+                    sig.options.push(key);
+                }
+                if (!named && keys.get(params.len()) != Some(&key))
+                    || matches!(key, "varargin" | "varargout")
+                {
                     return Err(format!(
                         "Déclaration incompatible avec la signature · {key}"
                     ));
                 }
-                let named = self.take(".");
-                if named && (output || repeating || params.len() + 1 != keys.len() || optional) {
+                if named && (output || repeating || optional) {
                     return Err("Options attendues après les entrées obligatoires".into());
                 }
                 let key = if named {
-                    sig.options = Some(key);
                     let field = self.ident()?;
                     if sig.named.len() >= 256
                         || keys.contains(&field)
@@ -114,12 +125,17 @@ impl<'a> Parser<'a> {
                     }
                     field
                 } else {
-                    if !output && sig.options.is_some() {
+                    if !output && !sig.options.is_empty() {
                         return Err("Option attendue".into());
                     }
                     key
                 };
-                let contract = self.field_contract(if named { sig.options } else { None }, key)?;
+                let owner = if named {
+                    sig.options.last().copied()
+                } else {
+                    None
+                };
+                let contract = self.field_contract(owner, key, !repeating)?;
                 let default = if self.take("=") {
                     if output || repeating {
                         return Err(
@@ -139,6 +155,7 @@ impl<'a> Parser<'a> {
                 dest.push(Parameter {
                     key,
                     contract,
+                    owner,
                     default,
                 });
             }
@@ -149,8 +166,7 @@ impl<'a> Parser<'a> {
             }
         }
         if ((seen[0] || seen[1])
-            && sig.inputs.len() + sig.repeating.len() + usize::from(sig.options.is_some())
-                != inputs.len())
+            && sig.inputs.len() + sig.repeating.len() + sig.options.len() != inputs.len())
             || (seen[2] && sig.outputs.len() != outputs.len())
         {
             return Err("Bloc arguments incomplet".into());
@@ -159,33 +175,32 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn bind_options(&mut self, sig: &Signature<'a>) -> Result<()> {
-        let Some(key) = sig.options else {
-            return Ok(());
-        };
-        let Some(V::Record(mut fields)) = self.vars.remove(key) else {
-            return Err("Structure d’options absente".into());
-        };
-        for param in &sig.named {
-            let value = if let Some(v) = fields.remove(param.key) {
-                v
-            } else if let Some((start, stop)) = param.default {
-                let resume = self.at;
-                self.at = start;
-                let v = self.expr(0, false)?;
-                if self.at != stop {
-                    return Err(format!("Défaut d’option incorrect · {}", param.key));
-                }
-                self.at = resume;
-                v
-            } else {
-                continue;
+        for &key in &sig.options {
+            let Some(V::Record(mut fields)) = self.vars.remove(key) else {
+                return Err("Structure d’options absente".into());
             };
-            fields.insert(
-                param.key.into(),
-                param.contract.coerce(value, param.key, true)?,
-            );
+            for param in sig.named.iter().filter(|p| p.owner == Some(key)) {
+                let value = if let Some(v) = fields.remove(param.key) {
+                    v
+                } else if let Some((start, stop)) = param.default {
+                    let resume = self.at;
+                    self.at = start;
+                    let v = self.expr(0, false)?;
+                    if self.at != stop {
+                        return Err(format!("Défaut d’option incorrect · {}", param.key));
+                    }
+                    self.at = resume;
+                    v
+                } else {
+                    continue;
+                };
+                fields.insert(
+                    param.key.into(),
+                    param.contract.check_argument(self, value, param.key)?,
+                );
+            }
+            self.vars.insert(key.into(), V::Record(fields));
         }
-        self.vars.insert(key.into(), V::Record(fields));
         check(self.vars)
     }
 
@@ -206,7 +221,7 @@ impl<'a> Parser<'a> {
             } else {
                 return Err(format!("Argument ou sortie manquant · {key}"));
             };
-            let v = param.contract.coerce(value, key, true)?;
+            let v = param.contract.check_argument(self, value, key)?;
             self.vars.insert(key.into(), v);
             check(self.vars)?;
         }
@@ -215,8 +230,14 @@ impl<'a> Parser<'a> {
 }
 
 impl Signature<'_> {
-    pub(super) fn collect_options(&self, mut args: std::vec::IntoIter<V>) -> Result<V> {
-        let mut fields = Workspace::new();
+    pub(super) fn collect_options(
+        &self,
+        frame: &mut Workspace,
+        mut args: std::vec::IntoIter<V>,
+    ) -> Result<()> {
+        for &key in &self.options {
+            frame.insert(key.into(), V::Record(Workspace::new()));
+        }
         while let Some(name) = args.next() {
             let name = name.text()?;
             if name.is_empty() {
@@ -239,9 +260,12 @@ impl Signature<'_> {
                     }
                     p
                 };
+            let Some(V::Record(fields)) = frame.get_mut(p.owner.unwrap()) else {
+                return Err("Structure d’options absente".into());
+            };
             fields.insert(p.key.into(), args.next().ok_or("Valeur d’option absente")?);
         }
-        Ok(V::Record(fields))
+        Ok(())
     }
 
     pub(super) fn group(&self, frame: &mut Workspace, args: std::vec::IntoIter<V>) -> Result<()> {

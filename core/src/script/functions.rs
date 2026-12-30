@@ -598,10 +598,7 @@ impl<'a> Parser<'a> {
             return Err("Limite de récursion atteinte".into());
         }
         let variadic = f.inputs.last() == Some(&"varargin");
-        let options = f
-            .contracts
-            .as_ref()
-            .and_then(|s| s.options.map(|key| (s, key)));
+        let options = f.contracts.as_ref().filter(|s| !s.options.is_empty());
         let grouped = f.contracts.as_ref().filter(|s| !s.repeating.is_empty());
         let variable_outputs = f.outputs.last() == Some(&"varargout");
         let fixed_outputs = f.outputs.len() - usize::from(variable_outputs);
@@ -621,7 +618,8 @@ impl<'a> Parser<'a> {
         frame.insert("nargout".into(), V::scalar(nout as f64));
         let arity = (args.len(), nout);
         let fixed = f.inputs.len()
-            - usize::from(variadic || options.is_some())
+            - usize::from(variadic)
+            - options.map_or(0, |s| s.options.len())
             - grouped.map_or(0, |s| s.repeating.len());
         let mut args = args.into_iter();
         for (key, val) in f.inputs[..fixed].iter().zip(&mut args) {
@@ -629,8 +627,8 @@ impl<'a> Parser<'a> {
                 frame.insert(key.to_string(), val);
             }
         }
-        if let Some((sig, key)) = options {
-            frame.insert(key.into(), sig.collect_options(args)?);
+        if let Some(sig) = options {
+            sig.collect_options(&mut frame, args)?;
         } else if let Some(signature) = grouped {
             signature.group(&mut frame, args)?;
         } else if variadic {

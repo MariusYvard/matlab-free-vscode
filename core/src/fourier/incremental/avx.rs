@@ -1,13 +1,16 @@
 //! Decimation in frequency, N = 8 * m. A changed input at j affects
 //! exactly column j mod m before the m-point transforms. Keep those
 //! columns in row-major order so RustFFT can process all eight rows in
-//! one immutable call. Cap storage at 184 KiB for 4096 complex samples.
+//! one immutable call. At m=512 retain two extra levels to write the
+//! final bins directly, with at most 320 KiB of coefficients per session.
 use super::{phase, with_plan, Z};
+mod cascade;
 
 pub(super) struct Columns {
     rotated: Box<[Z]>,
     work: Box<[Z]>,
     phases: Box<[[Z; 7]]>,
+    cascade: Option<Box<cascade::Cascade>>,
 }
 
 impl Columns {
@@ -26,6 +29,7 @@ impl Columns {
             rotated: vec![Z::default(); n].into_boxed_slice(),
             work: vec![Z::default(); n].into_boxed_slice(),
             phases,
+            cascade: (n == 4096).then(|| Box::new(cascade::Cascade::new())),
         })
     }
 
@@ -71,6 +75,11 @@ impl Columns {
             for k in 0..m {
                 self.column(src, k);
             }
+        }
+        if let Some(cascade) = &mut self.cascade {
+            // SAFETY: Columns::new requires both AVX and FMA.
+            unsafe { cascade.refresh(&self.rotated, dst, changes) };
+            return true;
         }
         with_plan(m, false, |p| p.read_into(&self.rotated, &mut self.work));
         // Establish the eight equally sized slices once. No multiply or

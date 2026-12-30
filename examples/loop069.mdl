@@ -1,0 +1,81 @@
+Model {
+  Name "mfv_loop069"
+  System {
+    Block {
+      BlockType Step
+      Name "Reference"
+      Position [40 65 105 120]
+      Time "1"
+      Before "-2"
+      After "4"
+      SampleTime "0"
+    }
+    Block {
+      BlockType Sum
+      Name "Mix"
+      Position [220 70 285 125]
+      Inputs "+-"
+    }
+    Block {
+      BlockType Gain
+      Name "Amplify"
+      Position [380 70 445 125]
+      Gain "2"
+    }
+    Block {
+      BlockType Saturate
+      Name "Feedback"
+      Position [380 230 445 285]
+      LowerLimit "-1"
+      UpperLimit "3"
+    }
+    Block {
+      BlockType Outport
+      Name "Y1"
+      Position [840 75 905 130]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Y2"
+      Position [840 195 905 250]
+      Port "2"
+    }
+    Line {
+      SrcBlock "Reference"
+      SrcPort 1
+      DstBlock "Mix"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Mix"
+      SrcPort 1
+      DstBlock "Amplify"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Amplify"
+      SrcPort 1
+      DstBlock "Feedback"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Feedback"
+      SrcPort 1
+      DstBlock "Mix"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Amplify"
+      SrcPort 1
+      DstBlock "Y1"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Mix"
+      SrcPort 1
+      DstBlock "Y2"
+      DstPort 1
+    }
+  }
+}
