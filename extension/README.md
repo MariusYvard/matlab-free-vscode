@@ -2,9 +2,9 @@
 
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
-**0.66.1** · Numeric bounds for class properties, incremental matrix and ARM64 FFT updates, and lower allocation overhead in the native worker.
+**0.67.0** · Declare positional inputs and outputs with `arguments`, use defaults based on earlier inputs, branch with `switch`, and return extra values through `varargout`. [Try the examples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project067).
 
-**0.66.1** · Bornes numériques sur les propriétés de classes, mises à jour incrémentales des matrices et FFT ARM64, réutilisation des tampons du worker natif.
+**0.67.0** · Déclarez les entrées positionnelles et les sorties avec `arguments`, calculez les valeurs par défaut à partir des entrées précédentes, choisissez un traitement avec `switch` et renvoyez des sorties supplémentaires avec `varargout`.
 
 **Run and format MATLAB scripts in VS Code, even offline.** Open a `.m` file, run a section and inspect variables and plots in the editor. The built-in Rust engine runs a [subset of MATLAB](https://github.com/MariusYvard/matlab-free-vscode/blob/main/docs/compatibilite.md) without a separate MATLAB, Python or Rust installation.
 

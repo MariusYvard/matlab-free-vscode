@@ -1,4 +1,5 @@
 pub(crate) mod analysis;
+mod arguments;
 mod bytecode;
 mod charts;
 mod classes;
@@ -12,7 +13,9 @@ mod reorder;
 mod science;
 mod selection;
 mod sorting;
+mod switch;
 mod text;
+mod validation;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},
     value::{self, check, Data as V, MAX_CELLS},
@@ -175,6 +178,7 @@ struct Function<'a> {
     accessor: Option<(&'a str, bool)>,
     inputs: Vec<&'a str>,
     outputs: Vec<&'a str>,
+    contracts: Option<std::sync::Arc<arguments::Signature<'a>>>,
     start: usize,
     stop: usize,
 }
@@ -406,7 +410,8 @@ impl<'a> Parser<'a> {
         growth: Option<&mut (usize, usize)>,
     ) -> Result<(usize, usize, Vec<usize>)> {
         let mut level = 0;
-        if rows == 0 || cols == 0 {
+        let empty = rows == 0 || cols == 0;
+        if empty && !(brace && growth.is_some()) {
             return Err("Tableau vide".into());
         }
         let mut two = false;
@@ -425,7 +430,7 @@ impl<'a> Parser<'a> {
         let colon = self.peek() == ":";
         let (r, mut nr, mut nc) = self.indices_with_append(
             if two { rows } else { rows * cols },
-            growth.is_some() && (two || rows == 1 || cols == 1),
+            growth.is_some() && (two || empty || rows == 1 || cols == 1),
         )?;
         let out = if two {
             self.expect(",")?;
@@ -433,8 +438,8 @@ impl<'a> Parser<'a> {
             let stride = if let Some(shape) = growth {
                 shape.0 = rows.max(r.iter().max().map_or(0, |i| i + 1));
                 shape.1 = cols.max(c.iter().max().map_or(0, |i| i + 1));
-                if shape.0 > MAX_CELLS / shape.1 {
-                    return Err("Tableau d’objets trop grand".into());
+                if shape.0.saturating_mul(shape.1) > MAX_CELLS {
+                    return Err("Tableau trop grand".into());
                 }
                 shape.0
             } else {
@@ -451,7 +456,9 @@ impl<'a> Parser<'a> {
         } else {
             if let Some(shape) = growth {
                 let count = r.iter().max().map_or(0, |i| i + 1);
-                if rows == 1 {
+                if empty {
+                    *shape = (1, count);
+                } else if rows == 1 {
                     shape.1 = cols.max(count)
                 } else if cols == 1 {
                     shape.0 = rows.max(count)
@@ -777,6 +784,20 @@ impl<'a> Parser<'a> {
             }
             _ if valid_name(s) && self.take("(") => {
                 let args = self.args()?;
+                // A standalone variadic call sees nargout == 0. Only an
+                // actually assigned first output may replace ans. In a
+                // larger expression (f(x)+1, for example), request one.
+                if statement
+                    && matches!(self.peek(), "" | ";" | "," | "\n")
+                    && self
+                        .functions
+                        .get(s)
+                        .is_some_and(|f| f.outputs.last() == Some(&"varargout"))
+                {
+                    let result = self.invoke(s, args, 0)?.into_iter().next();
+                    self.depth -= 1;
+                    return Ok(result);
+                }
                 if statement {
                     if let Some(obj) = args
                         .first()
@@ -952,8 +973,12 @@ impl<'a> Parser<'a> {
                     (1., b.number()?)
                 };
                 let len = (y - x) / step;
-                if !len.is_finite() || !(0.0..MAX as f64).contains(&len) {
-                    return Err("Intervalle vide, invalide ou trop grand".into());
+                if !len.is_finite() || len >= MAX as f64 || !step.is_finite() {
+                    return Err("Intervalle invalide ou trop grand".into());
+                }
+                if len < 0. {
+                    a = V::EmptyRow;
+                    continue;
                 }
                 let n = (len + 4. * f64::EPSILON * len).floor() as usize + 1;
                 a = V::Num(self.cache.grid(x, step, n)?);
@@ -1089,6 +1114,44 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    // Both scalar and list assignments prepare a private copy. The caller
+    // only commits it after all indices and RHS values have been checked.
+    fn cell_targets(&mut self, slot: &mut V, limit: usize) -> Result<Vec<usize>> {
+        let (r, c) = slot.shape();
+        let mut shape = (r, c);
+        let (_, _, ids) = self.offsets(r, c, true, Some(&mut shape))?;
+        if ids.is_empty() || ids.len() > limit {
+            return Err(format!(
+                "Entre 1 et {limit} cellules attendues entre accolades"
+            ));
+        }
+        let (rows, cols) = shape;
+        let len = rows.saturating_mul(cols);
+        if len > MAX_CELLS || ids.iter().any(|&i| i >= len) {
+            return Err("Indice de cellule hors limites".into());
+        }
+        if matches!(slot, V::Empty) {
+            *slot = V::Cells(0, 0, vec![]);
+        }
+        let V::Cells(height, width, cells) = slot else {
+            return Err("Tableau de cellules attendu".into());
+        };
+        if len > cells.len() {
+            cells.resize(len, V::Empty);
+            // Growing the leading dimension changes every subsequent
+            // column offset. Move backwards to preserve unread values.
+            if rows > r && r != 0 {
+                for j in (1..c).rev() {
+                    for i in (0..r).rev() {
+                        cells.swap(j * r + i, j * rows + i);
+                    }
+                }
+            }
+            (*height, *width) = shape;
+        }
+        Ok(ids)
+    }
+
     fn set(&mut self, slot: &mut V, depth: usize) -> Result<()> {
         if depth > 16 {
             return Err("Affectation trop imbriquée".into());
@@ -1133,6 +1196,13 @@ impl<'a> Parser<'a> {
             }
         }
         let (r, c) = slot.shape();
+        if brace {
+            let index = self.cell_targets(slot, 1)?[0];
+            let V::Cells(.., cells) = slot else {
+                unreachable!()
+            };
+            return self.set(&mut cells[index], depth + 1);
+        }
         let (_, _, ix) = self.offsets(r, c, brace, None)?;
         match slot {
             V::Strings(_, _, items) if !brace && ix.len() == 1 => {
@@ -1144,9 +1214,6 @@ impl<'a> Parser<'a> {
                     v => V::Text(v.text()?.into()),
                 };
                 Ok(())
-            }
-            V::Cells(_, _, cells) if brace && ix.len() == 1 => {
-                self.set(&mut cells[ix[0]], depth + 1)
             }
             V::Cells(_, _, cells) if !brace => {
                 self.expect("=")?;
@@ -1181,7 +1248,7 @@ impl<'a> Parser<'a> {
                 "(" | "[" | "{" => brackets += 1,
                 ")" | "]" | "}" => brackets -= 1,
                 _ if brackets != 0 => continue,
-                "if" | "for" | "while" => nested += 1,
+                "if" | "for" | "while" | "switch" => nested += 1,
                 "function" => return Err("Fonction imbriquée ou end manquant".into()),
                 "end" if nested == 0 => return Ok((alternative, i)),
                 "end" => nested -= 1,
@@ -1284,6 +1351,10 @@ impl<'a> Parser<'a> {
             if matches!(self.peek(), "if" | "while") {
                 let keyword = self.next();
                 self.conditional(keyword, depth)?;
+            } else if self.take("switch") {
+                self.switch_block(depth, stop)?;
+            } else if matches!(self.peek(), "case" | "otherwise") {
+                return Err(format!("{} hors switch", self.peek()));
             } else if self.take("for") {
                 let id = self.next();
                 if !valid_name(id) {

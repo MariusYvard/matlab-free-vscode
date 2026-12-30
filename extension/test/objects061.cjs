@@ -98,6 +98,17 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
+        if(version==='067'){
+            root=new Uri(path.resolve(__dirname,'../../examples/project067'))
+            const file=Uri.joinPath(root,'main067.m')
+            const run=source=>session.project(source,projectResolver(file))
+            const proof=await require('./runtime067.cjs').verify({
+                session,mode,run,source:await fs.readFile(file.fsPath,'utf8'),reference:dest
+            })
+            if(dest!=='-')await fs.writeFile('runtime067-'+mode+'.json',JSON.stringify(proof,null,2)+'\n')
+            console.log(JSON.stringify(proof))
+            return
+        }
         if(version==='0661'){
             root=new Uri(path.resolve(__dirname,'../../examples/project066'))
             const file=Uri.joinPath(root,'demoLimits066.m')

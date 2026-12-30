@@ -56,6 +56,12 @@ pub fn analyze(source: &str) -> Value {
             }
             "properties" | "methods"
                 if next == "(" && !blocks.iter().any(|(s, _)| *s == "classdef") => {}
+            "arguments"
+                if matches!(next, "(" | "\n" | ";" | ",")
+                    && matches!(blocks.last(), Some(("function", _))) =>
+            {
+                blocks.push((t.s, t.line))
+            }
             "for" | "while" | "if" | "switch" | "try" | "parfor" | "classdef" | "methods"
             | "properties" => blocks.push((t.s, t.line)),
             "end" if blocks.pop().is_none() => {

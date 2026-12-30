@@ -107,3 +107,14 @@ test('compatibility • file URI takes precedence, unsaved edits, folder limits,
     assert.match(reports.join('\n'),/native.p/)
     assert.match(reports.join('\n'),/huge.m/)
 })
+
+test('0.67 • declarations, calls in defaults and unsupported options have distinct spans',()=>{
+    const source='function y=f(x,opt)\r\narguments\r\n x (1,1) double {mustBeInRange(x,0,1)} = unknownDefault(3)\r\n opt.Gain (1,1) double = 1\r\nend\r\narguments (Output)\r\n y (1,1) double\r\nend\r\ny=unknownCall(x);\r\nend'
+    const hits=scan(source,scope,true)
+    assert.deepEqual(hits.map(h=>[h.code,source.slice(h.start,h.start+h.length)]),[
+        ['MFV_UNKNOWN','unknownDefault'],['MFV_UNSUPPORTED','opt.Gain'],['MFV_UNKNOWN','unknownCall']])
+    assert.match(hits[1].message,/nom-valeur/)
+    assert.equal(scan('function y=f(x)\narguments (Output,Repeating)\ny\nend\nend',scope,false)[0].code,'MFV_UNSUPPORTED')
+    assert.deepEqual(scan('classdef C\nproperties\nValue (1,1) single {mustBeGreaterThan(Value,0)} = 2\nend\nend',scope,false),[])
+    assert.equal(scan('x=mustBeInRange(2,0,4)',scope,false)[0].code,'MFV_UNKNOWN')
+})

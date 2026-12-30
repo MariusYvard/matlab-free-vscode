@@ -94,6 +94,11 @@ impl<'a> Parser<'a> {
         if !matches!(self.peek(), "\n" | ";" | ",") {
             return Err(format!("Signature incorrecte : {name}"));
         }
+        let contracts = if prototype {
+            None
+        } else {
+            self.signature(&inputs, &outputs)?
+        };
         let start = self.at;
         let (alt, end) = if prototype {
             (None, start)
@@ -112,6 +117,7 @@ impl<'a> Parser<'a> {
                 accessor,
                 inputs,
                 outputs,
+                contracts,
                 start,
                 stop: end,
             },
@@ -589,7 +595,16 @@ impl<'a> Parser<'a> {
             return Err("Limite de récursion atteinte".into());
         }
         let variadic = f.inputs.last() == Some(&"varargin");
-        if (!variadic && args.len() > f.inputs.len()) || nout > f.outputs.len() {
+        let grouped = f.contracts.as_ref().filter(|s| !s.repeating.is_empty());
+        let variable_outputs = f.outputs.last() == Some(&"varargout");
+        let fixed_outputs = f.outputs.len() - usize::from(variable_outputs);
+        if f.outputs[..fixed_outputs].contains(&"varargout") {
+            return Err(format!("{name} : varargout doit être la dernière sortie"));
+        }
+        if (!variadic && grouped.is_none() && args.len() > f.inputs.len())
+            || nout > 64
+            || (!variable_outputs && nout > fixed_outputs)
+        {
             return Err(format!(
                 "Nombre d’arguments ou de sorties incorrect pour {name}"
             ));
@@ -598,14 +613,17 @@ impl<'a> Parser<'a> {
         frame.insert("nargin".into(), V::scalar(args.len() as f64));
         frame.insert("nargout".into(), V::scalar(nout as f64));
         let arity = (args.len(), nout);
-        let fixed = f.inputs.len() - usize::from(variadic);
+        let fixed =
+            f.inputs.len() - usize::from(variadic) - grouped.map_or(0, |s| s.repeating.len());
         let mut args = args.into_iter();
         for (key, val) in f.inputs[..fixed].iter().zip(&mut args) {
             if *key != "~" {
                 frame.insert(key.to_string(), val);
             }
         }
-        if variadic {
+        if let Some(signature) = grouped {
+            signature.group(&mut frame, args)?;
+        } else if variadic {
             let cols = args.len();
             frame.insert(
                 "varargin".into(),
@@ -624,12 +642,19 @@ impl<'a> Parser<'a> {
         let accessor = std::mem::replace(&mut self.accessor, f.accessor);
         let method = std::mem::replace(&mut self.method, f.owner.map(|_| f.name));
         let status = (|| {
+            if let Some(signature) = &f.contracts {
+                self.bind_arguments(&signature.inputs)?;
+            }
             if let Some(object) = instance {
                 let initialized = self.initialize_parent(&f, object)?;
                 self.vars.insert(f.outputs[0].into(), initialized);
                 check(self.vars)?;
             }
-            self.block(0, f.stop)
+            self.block(0, f.stop)?;
+            if let Some(signature) = &f.contracts {
+                self.bind_arguments(&signature.outputs[..nout.min(signature.outputs.len())])?;
+            }
+            Ok::<(), String>(())
         })();
         self.method = method;
         self.owner = owner;
@@ -643,26 +668,50 @@ impl<'a> Parser<'a> {
         self.end = old_end;
         let mut locals = std::mem::replace(self.vars, caller);
         status.map_err(|e| format!("{name}, ligne {line} — {e}"))?;
-        f.outputs
-            .iter()
-            .take(nout)
-            .map(|&key| {
-                locals
-                    .remove(key)
-                    .ok_or_else(|| format!("{name} : sortie {key} non affectée"))
-            })
-            .collect()
+        // varargout starts uninitialized. Extract cells only after the
+        // caller frame has been restored, moving their values in order.
+        let implicit = variable_outputs && nout == 0;
+        let requested = if implicit { 1 } else { nout };
+        let mut results = Vec::with_capacity(requested);
+        for &key in f.outputs.iter().take(requested.min(fixed_outputs)) {
+            match locals.remove(key) {
+                Some(value) => results.push(value),
+                None if implicit => return Ok(results),
+                None => return Err(format!("{name} : sortie {key} non affectée")),
+            }
+        }
+        let extra = requested.saturating_sub(fixed_outputs);
+        if extra != 0 {
+            let values = match locals.remove("varargout") {
+                Some(V::Cells(.., values)) => values,
+                Some(_) => {
+                    return Err(format!(
+                        "{name} : varargout doit être un tableau de cellules"
+                    ))
+                }
+                None if implicit => return Ok(results),
+                None => return Err(format!("{name} : sortie varargout non affectée")),
+            };
+            if values.len() < extra && !implicit {
+                return Err(format!(
+                    "{name} : sortie varargout{{{}}} non affectée",
+                    values.len() + 1
+                ));
+            }
+            results.extend(values.into_iter().take(extra));
+        }
+        Ok(results)
     }
 
     // Evaluate the entire right side before the first write. This preserves
     // permutations and lets the session roll back an error in a later setter.
     fn list_assignment(&mut self) -> Result<()> {
         let id = self.ident()?;
-        let mut target = self.vars[id].clone();
+        let mut target = self.vars.get(id).cloned().unwrap_or(V::Empty);
         let (r, c) = target.shape();
         let brace = self.take("{");
         let indices = if brace {
-            self.cell_list_indices(r, c)?
+            self.cell_targets(&mut target, 64)?
         } else if self.take("(") {
             self.offsets(r, c, false, None)?.2
         } else {
@@ -766,15 +815,13 @@ impl<'a> Parser<'a> {
 
     pub(super) fn multi(&mut self) -> Result<()> {
         self.expect("[")?;
-        if self
-            .t
-            .get(self.at + 1)
-            .is_some_and(|t| matches!(t.s, "." | "(" | "{"))
-            && self
-                .vars
-                .get(self.peek())
-                .is_some_and(|v| v.object() || matches!(v, V::Cells(..)))
-        {
+        let target = self.vars.get(self.peek());
+        let indexed = self.t.get(self.at + 1).is_some_and(|t| match t.s {
+            "{" => matches!(target, None | Some(V::Empty | V::Cells(..))),
+            "." | "(" => target.is_some_and(V::object),
+            _ => false,
+        });
+        if indexed {
             return self.list_assignment();
         }
         let ids = self.names("]")?;

@@ -106,6 +106,10 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
         if(decl)local.add(decl[1])
     }
     const findings:Finding[]=[]
+    let section:''|'properties'|'arguments'=''
+    // Only skip known declaration syntax. Keep checking calls in defaults.
+    const bounds=new Set(['mustBeInRange','mustBeGreaterThan','mustBeGreaterThanOrEqual',
+        'mustBeLessThan','mustBeLessThanOrEqual'])
     const variables=new Set<string>(), known=new Map<string,Shape>()
     const addVars=(s:string)=>{for(const n of s.match(/[a-zA-Z]\w*/g)??[]){variables.add(n);known.delete(n)}}
     for(const {s,offset} of statements(code)){
@@ -116,6 +120,24 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
             known.clear()
             addVars(decl[2]??'')
             continue
+        }
+        if(/^arguments(?:\s*\([^)]*\))?$/.test(s)){
+            section='arguments'
+            if(!/^arguments(?:\s*\(\s*(?:Input(?:\s*,\s*Repeating)?|Repeating|Output)\s*\))?$/.test(s)){
+                findings.push({start:offset,length:9,code:'MFV_UNSUPPORTED',message:select(
+                    'Attributs arguments non pris en charge. Utilisez Input, Repeating ou Output.',
+                    'Unsupported arguments attributes. Use Input, Repeating or Output.')})
+            }
+            continue
+        }
+        if(/^properties(?:\s*\([^)]*\))?$/.test(s)){section='properties';continue}
+        if(section&&s==='end'){section='';continue}
+        const field=section?/^([a-zA-Z]\w*)(\.[a-zA-Z]\w*)?/.exec(s):null
+        if(section==='arguments'&&field?.[2]){
+            findings.push({start:offset,length:field[0].length,code:'MFV_UNSUPPORTED',message:select(
+                'Les arguments nom-valeur ne sont pas pris en charge. Utilisez une entrée positionnelle.',
+                'Name-value declarations are unsupported. Use a positional input.')})
+            if(findings.length>=limit)break
         }
         if(flow.test(s))known.clear()
         if(/^classdef\b/.test(s))continue
@@ -153,6 +175,8 @@ export function analyzeCompatibility(source:string,scope:Scope,fr:boolean,limit=
         for(const match of rhs.matchAll(/\b([a-zA-Z]\w*)\s*\(/g)){
             if(findings.length>=limit)break
             const name=match[1],idx=match.index!
+            if(field&&!lhs&&(idx===0||bounds.has(name)&&rhs.slice(0,idx).includes('{')&&
+                !rhs.slice(0,idx).includes('=')))continue
             if(name.length>256||language.has(name)||variables.has(name)||params.has(name)||local.has(name))continue
             if(idx>0&&rhs[idx-1]==='.')continue
             scope.onCall?.(name)

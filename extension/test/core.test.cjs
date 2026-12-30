@@ -7,6 +7,7 @@ const path = require('node:path')
 require('./format.cjs')(bundle)
 require('./networks065.cjs')(bundle)
 require('./process0661.cjs')(bundle)
+require('./runtime067.cjs')(bundle)
 
 test('0.61 • stable scope geometry at subnormal, small and extreme amplitudes',()=>{
     const {amplitudeAxis,timeAxis}=bundle('ScopeGeometry')

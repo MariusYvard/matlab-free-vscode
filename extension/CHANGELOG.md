@@ -1,5 +1,12 @@
 # Historique
 
+## 0.67.0
+
+- Parse positional input and output validation blocks for local functions, project files and class methods. Evaluate defaults in the callee and validate requested outputs on normal and early returns.
+- Share validation between properties and arguments. Support numeric precision conversion and typed scalar properties. Repeating inputs are grouped into validated cell arrays. Named options, repeating output declarations and arbitrary custom validators remain unsupported.
+- Execute nested switch statements with lazy case evaluation and cell alternatives. Return a variable number of outputs and grow cell arrays on indexed writes.
+- Add a MATLAB reference project covering typed methods, validation failures, dispatch, outputs and recovery.
+
 ## 0.66.1
 
 - Reuse unchanged branches of eligible ARM64 complex forward FFTs after an exact check against the full transform. Fall back on missing edit history.

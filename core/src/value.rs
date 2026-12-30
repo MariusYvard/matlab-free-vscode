@@ -801,9 +801,32 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
             v => Ok(v),
         },
         ("cell", 1 | 2) => {
-            let r = count(0)?;
-            let c = if args.len() == 1 { r } else { count(1)? };
-            if r > MAX_CELLS / c {
+            // Validate axes independently: a zero product must not bypass
+            // the bounds used by the cell indexer and checkpoint reader.
+            let dimension = |x: f64| {
+                if x.fract() != 0. || !(0.0..=MAX_CELLS as f64).contains(&x) {
+                    return Err(format!(
+                        "Dimension de cellule entre 0 et {MAX_CELLS} attendue"
+                    ));
+                }
+                Ok(x as usize)
+            };
+            let (r, c) = if args.len() == 2 {
+                (
+                    dimension(args.remove(0).number()?)?,
+                    dimension(args.remove(0).number()?)?,
+                )
+            } else {
+                let size = args.remove(0).matrix()?;
+                if (size.rows, size.cols) == (1, 2) {
+                    let axes = size.real_data()?;
+                    (dimension(axes[0])?, dimension(axes[1])?)
+                } else {
+                    let n = dimension(size.number()?)?;
+                    (n, n)
+                }
+            };
+            if r.saturating_mul(c) > MAX_CELLS {
                 return Err("Trop de cellules".into());
             }
             Ok(Cells(r, c, vec![Empty; r * c]))
@@ -999,6 +1022,7 @@ fn dispatch(name: &str, mut args: Vec<Data>) -> Result<Data> {
                 return Ok(Num(Matrix::new(1, dims.len(), |_, j| dims[j] as f64)?));
             }
             Ok(Data::scalar(match name {
+                "length" if dims.contains(&0) => 0,
                 "length" => *dims.iter().max().unwrap(),
                 "numel" => dims.iter().product(),
                 _ => dims.get(count(1)? - 1).copied().unwrap_or(1),

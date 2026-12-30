@@ -27,7 +27,8 @@ new Function('module','require','__dirname',code)(mod, k=>k==='vscode'?host:requ
 const tools = new mod.exports.RustTools()
 
 const dir=process.argv[2]
-const extended=process.argv[3]==='066'
+const extended=['066','067'].includes(process.argv[3])
+const suffix=process.argv[3]==='067'?'-067.html':'-066.html'
 const list=[
  ['coupes065.m','coupes','Coupes XYZ','Les sondes et caméras sont liées. Déplacez le curseur de coupe ou cliquez sur un profil. Dans la vue 3D, pressez H pour le maximum et B pour le minimum.'],
  ['figures.m','vues-3d','Surfaces 3D','Réglez la vue en degrés avec Angles. Sélectionnez un sommet et activez Repère pour comparer deux positions.'],
@@ -68,7 +69,7 @@ async function main(){
   const inspect=slug==='coupes'?';window.addEventListener("message",e=>{if(e.data?.type==="figures"){document.querySelector("[data-action=link]").click();document.querySelector("[data-action=inspect]").click();document.querySelectorAll("[data-action=section]").forEach(b=>b.click())}});':''
   let html=panel.webview.html.replace('</head>','<meta name="viewport" content="width=device-width, initial-scale=1"><title>'+title+' · MATLAB Free</title>'+style+'</head>').replace(/<body[^>]*>/,m=>m+nav).replace(/<script nonce="[^"]*">/,m=>m+pre).replace('</script></body>',()=>run+inspect+after+'</script></body>')
   if(extended){
-    html=html.replaceAll('-065.html','-066.html').replace('MATLAB Free · 0.65.0','MATLAB Free · 0.66.1')
+    html=html.replaceAll('-065.html',suffix).replace('MATLAB Free · 0.65.0','MATLAB Free · '+require('../package.json').version)
     if(slug==='coupes'){
       const map=`;window.addEventListener('message',e=>{
         if(e.data?.type!=='figures')return
@@ -85,7 +86,7 @@ async function main(){
     }
   }
   assert.ok(html.includes(pre)&&html.includes(b64)&&!html.includes(process.cwd()))
-  fs.writeFileSync(path.join(dir,slug+(extended?'-066.html':'-065.html')),html)
+  fs.writeFileSync(path.join(dir,slug+(extended?suffix:'-065.html')),html)
   console.log(slug,html.length,(await tools.runtime()).engine)
   dispose?.()
  }
