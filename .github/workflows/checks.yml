@@ -7,7 +7,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Build on the same ABI as the Linux qualifications. ubuntu-latest
+    # moved to 26.04, introducing a libm GLIBC_2.43 dependency.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: extension
@@ -71,6 +73,16 @@ jobs:
           npm run package:native
           python ../test/check_vsix.py "$(node -p "require('./package.json').version")" linux-x64 --smoke --thermal-ring
           MFV_EXPECT=native npm run test:engines
+
+      - name: Check packaged Linux worker ABI against the 0.69 floor
+        run: |
+          set -euo pipefail
+          worker="$RUNNER_TEMP/packaged-worker"
+          unzip -p ./*-linux-x64-*.vsix extension/out/mfv-worker > "$worker"
+          readelf --version-info "$worker" > "$RUNNER_TEMP/worker-versions"
+          newest=$(grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' "$RUNNER_TEMP/worker-versions" | sort -Vu | tail -1)
+          echo "Highest required version: $newest"
+          test "$(printf '%s\n' "$newest" GLIBC_2.35 | sort -V | tail -1)" = GLIBC_2.35
 
       - name: Upload artifact (PR / push sans tag)
         uses: actions/upload-artifact@v4
