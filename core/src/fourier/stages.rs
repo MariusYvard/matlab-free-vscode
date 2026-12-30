@@ -372,10 +372,6 @@ mod tests {
         }
     }
 
-    #[cfg(any(
-        target_arch = "aarch64",
-        all(target_arch = "wasm32", target_feature = "simd128")
-    ))]
     #[test]
     fn changing_odd_real_complex_and_even_lengths_never_reuses_an_unrelated_stage() {
         let mut stages = Stages::default();
@@ -387,13 +383,22 @@ mod tests {
                     sample.im = 0.;
                 }
             }
+            // Small odd vectors acquire an edit trace only once a retired
+            // input can be reused. Exercise both the cold and the hot path.
+            let mut retired = None;
             for pass in 0..12 {
                 let k = (pass * 193 + 7) % n;
                 let old = x.clone();
+                x.data.detach_cached(&mut retired, 65536, true);
                 let imag = if n == 1025 { -0. } else { 0.25 };
                 x.data.assign(&[k], &[Z::new(pass as f64, imag)], false);
-                let edits = x.data.edits_since(&old.data).unwrap();
-                let got = stages.vector(&x, false, spare, Some(edits)).unwrap();
+                let edits = x.data.edits_since(&old.data);
+                if pass > 0 {
+                    assert_eq!(edits.unwrap(), [k as u16]);
+                } else if n % 2 == 1 {
+                    assert!(edits.is_none());
+                }
+                let got = stages.vector(&x, false, spare, edits).unwrap();
                 identical(&got.data, &vector(&x, false, None).unwrap().data);
                 spare = Some(got);
             }
