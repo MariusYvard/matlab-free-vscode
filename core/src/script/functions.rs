@@ -363,6 +363,34 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
+            // These built-ins dispatch before value::call. Reuse the dense
+            // kernels for the underlying exact 8/16/32-bit payload. Restore
+            // only selected samples, never double indices or promoted sums.
+            if matches!(args.first(), Some(V::Integer(..))) {
+                let preserve = match name {
+                    "sort" | "sortrows" | "flip" | "fliplr" | "flipud" | "circshift" | "rot90"
+                    | "permute" | "ipermute" => Some(0),
+                    "max" | "min"
+                        if args.len() == 1 || (args.len() == 3 && matches!(args[1], V::Empty)) =>
+                    {
+                        Some(0)
+                    }
+                    "find" => Some(2),
+                    "sum" | "prod" | "mean" | "any" | "all" => Some(usize::MAX),
+                    _ => None,
+                };
+                if let Some(position) = preserve {
+                    let V::Integer(kind, inner) = std::mem::replace(&mut args[0], V::Empty) else {
+                        unreachable!()
+                    };
+                    args[0] = *inner;
+                    let mut results = self.invoke_global(name, args, nout)?;
+                    if let Some(value) = results.get_mut(position) {
+                        *value = kind.wrap(std::mem::replace(value, V::Empty))?;
+                    }
+                    return Ok(results);
+                }
+            }
             if name == "exist" && nout == 1 {
                 return match args.as_slice() {
                     [V::Text(id), V::Text(kind)] if kind == "var" => {

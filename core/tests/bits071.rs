@@ -36,5 +36,5 @@ fn axes_positions_masks_and_errors() {
 #[test]
 fn integer_reductions_and_rearrangements() {
     let mut s = Session::default();
-    s.run("A=int8([3 1 2]); B=sort(A); assert(isa(B,'int8'));assert(isequal(double(B),[1 2 3]));assert(isa(sum(A),'double'));assert(sum(A)==6);assert(isequal(double(flip(A)),[2 1 3]));assert(isa(diff(A),'int8'));assert(isequal(double(diff(A)),[-2 1]));").unwrap();
+    s.run("A=int8([3 1 2]); B=sort(A); assert(isa(B,'int8'));assert(isequal(double(B),[1 2 3]));assert(isa(sum(A),'double'));assert(sum(A)==6);[D,I]=sort(A);assert(isa(D,'int8'));assert(isa(I,'double'));assert(isequal(I,[2 3 1]));[H,J]=max(A);assert(isa(H,'int8'));assert(isa(J,'double'));assert(double(H)==3);assert(isequal(double(flip(A)),[2 1 3]));assert(isa(diff(A),'int8'));assert(isequal(double(diff(A)),[-2 1]));").unwrap();
 }
