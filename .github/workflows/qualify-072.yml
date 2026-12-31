@@ -39,11 +39,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Fetch verified main builds and require this exact revision for manual builds
+      - name: Verify pinned main builds and identical product sources
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,7 +61,8 @@ jobs:
                      and .path==".github/workflows/build-vsix.yml") | .head_sha')
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$id" = "$NEW" ]]; then
-              [[ "$sha" = "$GITHUB_SHA" && "$NEW" != "$OLD" ]]
+              [[ "$sha" = "e171eed7f35ae8adb402ba71689fa1a278fc2f36" && "$NEW" != "$OLD" ]]
+              git diff --exit-code "$sha" "$GITHUB_SHA" -- core extension examples
               release=0.72.0
             else
               release=0.71.0

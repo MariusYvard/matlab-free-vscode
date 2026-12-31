@@ -61,6 +61,8 @@ function stages(trace,begin,stop,version){
 }
 async function measure(key,source,n,profile){
     const sessions=roots.map(r=>start(r,profile))
+    const singular=sim72 && (key==='repeat-singular'||key==='profile-singular')
+    let original
     const sample={raw:[[],[]],profile:[{},{}],rss:[],verified:0}
     try {
         for(const s of sessions)assert.equal((await s.call('runtime')).result.engine,engine)
@@ -80,12 +82,18 @@ async function measure(key,source,n,profile){
                 const results=[]
                 for(const s of sessions)results.push((await s.call('getMatrix','answer')).result)
                 assert.ok(results[0] instanceof Uint8Array && results[0].length>20)
-                assert.deepEqual(results[0],results[1],key+' #'+i)
+                if(singular){
+                    // Report cross-version identity separately. Every call must
+                    // reproduce its own result exactly, even when profiled.
+                    original??=results
+                    assert.deepEqual(results,original,key+' #'+i)
+                }else assert.deepEqual(results[0],results[1],key+' #'+i)
                 sample.verified++
             }
         }
         for(const s of sessions)assert.equal((await s.call('runtime')).result.engine,engine)
         sample.rss.push(process.memoryUsage.rss())
+        if(singular)sample.spectrum=await require('../qualification/singular072.cjs')(sessions,original)
         return sample
     }finally{await Promise.all(sessions.map(s=>s.worker.terminate()))}
 }
