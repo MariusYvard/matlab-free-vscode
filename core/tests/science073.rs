@@ -5,6 +5,30 @@ fn check(source: &str) {
 }
 
 #[test]
+fn dense_qr_supports_economy_and_full_outputs() {
+    check("a=[2 5;3 4;7 -2];[q,r]=qr(a,0);assert(isequal(size(q),[3 2]));assert(isequal(size(r),[2 2]));assert(norm(q*r-a,'fro')<1e-12);assert(norm(q'*q-eye(2),'fro')<1e-12);");
+    check("a=[2 5;3 4;7 -2];[q,r]=qr(a);assert(isequal(size(q),[3 3]));assert(isequal(size(r),[3 2]));assert(norm(q*r-a,'fro')<1e-12);assert(norm(q'*q-eye(3),'fro')<1e-12);assert(isequal(qr(a),r));");
+    check("a=single([1 2 3;4 5 6]);[q,r]=qr(a,'econ');assert(isa(q,'single'));assert(isa(r,'single'));assert(norm(q*r-a,'fro')<1e-5);");
+    check("a=[2+3i 5;1 2i;1-2i 6];[q,r]=qr(a,0);assert(norm(q*r-a,'fro')<1e-12);assert(norm(q'*q-eye(2),'fro')<1e-12);");
+    check(
+        "a=zeros(4,0);[q,r]=qr(a,0);assert(isequal(size(q),[4 0]));assert(isequal(size(r),[0 0]));",
+    );
+    for expr in [
+        "qr(eye(2),1)",
+        "qr(eye(2),'invalid')",
+        "qr([NaN 1])",
+        "qr(eye(257))",
+    ] {
+        assert!(Session::default().run(expr).is_err(), "{expr}");
+    }
+}
+
+#[test]
+fn qr_of_a_wide_singular_direction_keeps_both_columns() {
+    check("a=[1 2;2 4;3 6];[u,s,v]=svd(a,'econ');[q,r]=qr(flipud(v(:,2))',0);assert(isequal(size(q),[1 1]));assert(isequal(size(r),[1 2]));assert(abs(-r(2)/r(1)-2)<1e-12);");
+}
+
+#[test]
 fn companion_qr_respects_deflation_without_sorting_by_modulus() {
     check("p=[-3 -2 -1 0 1];r=roots(p);assert(abs(r(1)+0.8369540095849415)<1e-12);assert(imag(r(2))>0);assert(imag(r(3))<0);assert(max(abs(polyval(p,r)))<1e-12);");
     check("p=[0 3 3 5 5 9];r=roots(p);assert(real(r(1))>0);assert(real(r(3))<0);assert(max(abs(polyval(p,r)))<1e-11);");

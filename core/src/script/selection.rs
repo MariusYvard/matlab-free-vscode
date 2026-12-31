@@ -103,14 +103,20 @@ impl Selection {
             return;
         }
         if let Some((rows, cols)) = self.resize {
-            let mut data = vec![Z::default(); rows * cols];
-            for j in 0..m.cols {
-                data[j * rows..j * rows + m.rows]
-                    .copy_from_slice(&m.data[j * m.rows..(j + 1) * m.rows]);
+            // The common case is a contiguous extension. Preserve spare
+            // capacity across loop iterations and detach shared buffers once.
+            m.data.resize(rows * cols, Z::default());
+            if rows != m.rows && m.cols > 1 {
+                // Relocate the old columns backwards before clearing the gap
+                // below each one. The new columns already contain zeros.
+                let data = m.data.as_mut_slice();
+                for j in (0..m.cols).rev() {
+                    data.copy_within(j * m.rows..(j + 1) * m.rows, j * rows);
+                    data[j * rows + m.rows..(j + 1) * rows].fill(Z::default());
+                }
             }
             m.rows = rows;
             m.cols = cols;
-            m.data = data.into();
         }
         let rhs = if m.single && !rhs.single {
             rhs.precision(true)

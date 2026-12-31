@@ -1,57 +1,95 @@
-//! Singular values for real matrices with two columns (or two rows).
-//! Reduce once by Householder QR, then solve the 2-by-2 triangular problem.
+//! Real matrices with two columns or two rows. A single Householder step
+//! leaves a triangular 2-by-2 problem, without forming normal equations.
 use super::M;
 
-fn length(x: f64, y: f64) -> f64 {
-    let large = x.abs().max(y.abs());
-    if large == 0. {
-        return 0.;
-    }
-    let t = x.abs().min(y.abs()) / large;
-    large * (1. + t * t).sqrt()
+pub(super) struct Pair {
+    pub first: f64,
+    pub last: f64,
+    pub inverse: Option<[f64; 4]>,
 }
 
-pub(super) fn spectrum(m: &M) -> Option<Vec<f64>> {
-    let n = m.rows.max(m.cols);
-    if m.single
-        || m.rows.min(m.cols) != 2
-        || n == 2
-        || m.data
-            .iter()
-            .any(|z| z.re != 0. && !(1e-100..=1e100).contains(&z.re.abs()))
+pub(super) fn reduce(m: &M) -> Option<Pair> {
+    if m.rows.min(m.cols) != 2 {
+        return None;
+    }
+    // Squaring and taking a reciprocal are safe within these ranges.
+    let range = if m.single {
+        1e-14..=1e14
+    } else {
+        1e-100..=1e100
+    };
+    if m.data
+        .iter()
+        .any(|z| z.re != 0. && !range.contains(&z.re.abs()))
     {
         return None;
     }
-    let at = |i, j| {
-        if m.cols == 2 {
-            m.get(i, j).re
-        } else {
-            m.get(j, i).re
-        }
-    };
-    let head = at(0, 0);
-    let tail = (1..n).map(|i| at(i, 0).powi(2)).sum::<f64>().sqrt();
-    let mut second: Vec<_> = (0..n).map(|i| at(i, 1)).collect();
-    let diag = if tail == 0. {
-        head
-    } else {
-        let beta = -length(head, tail).copysign(head);
-        let tau = (beta - head) / beta;
-        let scale = 1. / (head - beta);
-        let v = |i| at(i, 0) * scale;
-        let projection = second[0] + (1..n).map(|i| v(i) * second[i]).sum::<f64>();
-        let correction = tau * projection;
-        second[0] -= correction;
-        for (i, s) in second.iter_mut().enumerate().skip(1) {
-            *s -= v(i) * correction;
-        }
-        beta
-    };
-    let off = second[0];
-    let end = second[1..].iter().fold(0.0_f64, |norm, &s| norm.hypot(s));
-    let (a, b) = (diag.abs().max(end), diag.abs().min(end));
-    let first = 0.5 * ((a + b).hypot(off) + (a - b).hypot(off));
-    // The product is |det(R)|. Form a bounded ratio first.
-    let last = if first == 0. { 0. } else { b * (a / first) };
-    Some(vec![first, last])
+    Some(if m.single { single(m) } else { double(m) })
 }
+
+// Round intermediate products in the input precision, particularly the
+// small trailing residual of a nearly dependent pair.
+macro_rules! factor {
+    ($name:ident,$ty:ty) => {
+        fn $name(m: &M) -> Pair {
+            let n = m.rows.max(m.cols);
+            let at = |i, j| {
+                if m.cols == 2 {
+                    m.get(i, j).re as $ty
+                } else {
+                    m.get(j, i).re as $ty
+                }
+            };
+            let head = at(0, 0);
+            let tail = (1..n).map(|i| at(i, 0).powi(2)).sum::<$ty>().sqrt();
+            let mut second: Vec<_> = (0..n).map(|i| at(i, 1)).collect();
+            let mut q = [1., 0., 1.];
+            let diag = if tail == 0. {
+                head
+            } else {
+                let large = head.abs().max(tail);
+                let ratio = head.abs().min(tail) / large;
+                let beta = -(large * (1. + ratio * ratio).sqrt()).copysign(head);
+                let tau = (beta - head) / beta;
+                let scale = 1. / (head - beta);
+                let v = |i| at(i, 0) * scale;
+                let projection = second[0] + (1..n).map(|i| v(i) * second[i]).sum::<$ty>();
+                let correction = tau * projection;
+                second[0] -= correction;
+                if n == 2 {
+                    // Use the fused 2-by-2 rotation for the tiny diagonal.
+                    let t = v(1);
+                    second[1] = (-correction).mul_add(t, second[1]);
+                    q = [1. - tau, -tau * t, 1. - tau * t * t];
+                } else {
+                    for (i, s) in second.iter_mut().enumerate().skip(1) {
+                        *s -= v(i) * correction;
+                    }
+                }
+                beta
+            };
+            let off = second[0];
+            let end = second[1..].iter().fold(0. as $ty, |norm, &s| norm.hypot(s));
+            let (a, b) = (diag.abs().max(end), diag.abs().min(end));
+            let first = 0.5 * ((a + b).hypot(off) + (a - b).hypot(off));
+            // The product is |det(R)|. Form a bounded ratio first.
+            let last = if first == 0. { 0. } else { b * (a / first) };
+            let inverse = if n == 2 && diag != 0. && second[1] != 0. {
+                let l = q[1] / second[1];
+                let r = q[2] / second[1];
+                let entries =
+                    [(q[0] - off * l) / diag, l, (q[1] - off * r) / diag, r].map(f64::from);
+                entries.iter().all(|z| z.is_finite()).then_some(entries)
+            } else {
+                None
+            };
+            Pair {
+                first: f64::from(first),
+                last: f64::from(last),
+                inverse,
+            }
+        }
+    };
+}
+factor!(single, f32);
+factor!(double, f64);

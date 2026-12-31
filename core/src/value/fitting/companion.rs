@@ -123,7 +123,7 @@ pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
     balance(&mut h);
     let mut roots = vec![Z::default(); n];
     let mut end = n;
-    let mut steps = 0;
+    let mut steps = 0usize;
     while end > 0 {
         let j = end - 1;
         let mut lo = j;
@@ -166,7 +166,20 @@ pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
         }
         // Complex shifts use both conjugates. For two real shifts, repeat
         // the one closest to the trailing diagonal to speed deflation.
-        let (shift, imag2) = if disc < 0. {
+        let (shift, imag2) = if steps.is_multiple_of(10) {
+            // Exceptional Francis shift breaks zero-shift cycles of even
+            // polynomials. Alternate the ends of the active block to
+            // avoid repeating the same exceptional shift on long cycles.
+            let (origin, span) = if steps.is_multiple_of(20) {
+                (d, cc.abs() + h[(i, i - 1)].abs())
+            } else {
+                (
+                    h[(lo, lo)],
+                    h[(lo + 1, lo)].abs() + h[(lo + 2, lo + 1)].abs(),
+                )
+            };
+            (origin + 0.75 * span, 0.4375 * span * span)
+        } else if disc < 0. {
             (center, -disc)
         } else {
             (center - disc.sqrt().copysign(half), 0.)

@@ -209,6 +209,17 @@ impl SpectrumCache {
         if n > 256 {
             return Err("Matrice de 256 × 256 maximum attendue".into());
         }
+        // A full-rank 2-by-2 inverse is the Moore-Penrose inverse. Preserve
+        // the spectral tolerance and use the general SVD for rank deficiency.
+        if name == "pinv" && nout == 1 && r == 2 && c == 2 && !m.complex() && args.is_empty() {
+            if let Some(pair) = pair::reduce(&m) {
+                if pair.last > tolerance(Vec::new(), 2, pair.first, m.single)? {
+                    if let Some(inv) = pair.inverse {
+                        return Ok(vec![V::Num(M::new(2, 2, |i, j| inv[i + 2 * j])?)]);
+                    }
+                }
+            }
+        }
         // A real vector needs only one Householder reflector. Construct
         // its first column before dividing by the signed singular value,
         // retaining the LAPACK rounding order at the leading coordinate.
@@ -668,8 +679,8 @@ fn dense_with_bounds(m: &M, (peak, imag): (f64, f64)) -> Result<Vec<f64>> {
         .data
         .into());
     }
-    if let Some(s) = pair::spectrum(m) {
-        return Ok(s);
+    if let Some(pair) = pair::reduce(m) {
+        return Ok(vec![pair.first, pair.last]);
     }
     if m.rows.min(m.cols) >= 12 {
         if let Some(s) = real::scaled_spectrum(m, peak) {

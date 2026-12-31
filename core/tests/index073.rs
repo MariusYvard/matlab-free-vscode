@@ -47,3 +47,11 @@ fn char_comparisons_and_formatted_assertions() {
     );
     assert!(s.run("q='abc'=='xy';").is_err());
 }
+
+#[test]
+fn repeated_growth_keeps_old_columns_and_snapshots() {
+    let mut s = Session::default();
+    s.run("v=1;for k=2:4096;v(end+1)=k;end;assert(isequal(v,1:4096));")
+        .unwrap();
+    s.run("A=reshape(1:20,4,5);saved=A;A(6,7)=100;assert(isequal(A(1:4,1:5),saved));assert(nnz(A)==21);assert(A(6,7)==100);").unwrap();
+}
