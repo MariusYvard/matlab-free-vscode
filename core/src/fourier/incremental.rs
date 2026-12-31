@@ -124,7 +124,7 @@ mod tests {
             let mut out = vec![Z::default(); n];
             assert!(cached.refresh(&input.data, &mut out, None));
             let address = cached.work().as_ptr();
-            for i in [0, 1, 2, 3, n / 2, n - 1] {
+            for i in [0, 1, 2, 3, n / 2, n - 1, 0, n / 3] {
                 input.data[i] = Z::new((i as f64 + 1.) / 8., -0.);
                 // Admission reused this area for the full reference FFT.
                 cached.work().fill(Z::new(f64::NAN, f64::INFINITY));

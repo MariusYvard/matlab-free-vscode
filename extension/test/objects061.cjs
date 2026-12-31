@@ -98,6 +98,35 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
+        if(version==='072'){
+            root=new Uri(path.resolve(__dirname,'../../examples/project072'))
+            const file=Uri.joinPath(root,'main072.m')
+            const resolve=projectResolver(file)
+            const run=source=>session.project(source,projectResolver(file))
+            const report=await session.project(await fs.readFile(file.fsPath,'utf8'),resolve)
+            assert.equal(report.missing,undefined)
+            assert.equal(resolve.locations.size,4)
+            const result=report.text.trim().split(/\s+/).map(Number)
+            assert.deepEqual(result,[3,8,15,3,15,31])
+            if(dest!=='-')assert.deepEqual(result,(await fs.readFile(dest,'utf8')).trim().split(',').map(Number))
+            await assert.rejects(run('disp(alias072.Calibration);'),/Accès interdit/)
+            await assert.rejects(run('y072=alias072.record(20);sensor072.Count=8;'),/Accès interdit/)
+            await session.worker.terminate()
+            const resumed=await run('y072=alias072.record(4);disp([sensor072.Total sensor072.Count]);')
+            assert.equal(resumed.text,'24\t4\n')
+            await session.call('run','clear;A=-1;')
+            for(let i=1;i<=1100;i++)await session.call('run','x='+i+';')
+            const info=await session.runtime()
+            if(mode==='auto')assert.ok(info.last&&info.reason.startsWith('Auto'),JSON.stringify(info))
+            else assert.equal(info.engine,mode)
+            await session.worker.terminate()
+            await session.call('run','assert(x==1100);assert(A==-1);')
+            const proof={mode,engine:info.engine,result,sources:resolve.locations.size,restarts:2,writes:1100,
+                resumed:resumed.text.trim().split(/\s+/).map(Number),matlab:dest!=='-'}
+            if(dest!=='-')await fs.writeFile('classes072-'+mode+'.json',JSON.stringify(proof,null,2)+'\n')
+            console.log(JSON.stringify(proof))
+            return
+        }
         if(version==='067'){
             root=new Uri(path.resolve(__dirname,'../../examples/project067'))
             const file=Uri.joinPath(root,'main067.m')

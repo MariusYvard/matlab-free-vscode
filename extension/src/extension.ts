@@ -10,6 +10,7 @@ import { activatePackage, browse, unload, extensionApi } from './Addons'
 import { registerLanguageTools } from './LanguageTools'
 import { RustSession } from './RustSession'
 import { RustTools,file } from './RustTools'
+import { selectedSource } from './Selection'
 
 const { window, commands } = vscode
 
@@ -97,7 +98,7 @@ export async function activate(context: vscode.ExtensionContext) {
         const editor=window.activeTextEditor
         if(!editor||editor.document.languageId!=='matlab'||advancing.has(editor)||editor.selections.length!==1)return
         const doc=editor.document,version=doc.version,selection=editor.selection
-        const source=selection.isEmpty?doc.lineAt(selection.active.line).text:doc.getText(selection)
+        const source=selectedSource(doc,selection)
         const next=selection.end.line+Number(selection.isEmpty||selection.end.character!==0)
         advancing.add(editor)
         try{
@@ -116,13 +117,12 @@ export async function activate(context: vscode.ExtensionContext) {
     register('functionHelp',()=>commands.executeCommand('editor.action.showHover'))
 
     for (const name of ['runFile','runSelection','runSection','runRust']) {
-        register(name, async () => {
+        register(name, () => {
             const editor = window.activeTextEditor
             if (!editor || editor.document.languageId !== 'matlab') return
             const doc = editor.document
             const code = name === 'runSection' ? currentSection(editor) :
-                name === 'runSelection' ? (editor.selection.isEmpty ?
-                    doc.lineAt(editor.selection.active.line).text : doc.getText(editor.selection)) : doc.getText()
+                name === 'runSelection' ? selectedSource(doc,editor.selection) : doc.getText()
             if (!code.trim()) return
             return rust.run(code, doc.uri)
         })

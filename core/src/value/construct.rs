@@ -261,6 +261,8 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                 "vander" => M::new(n, n, |i, j| {
                     if j == n - 1 {
                         Z::from(1.)
+                    } else if x[i].im == 0. {
+                        Z::from(x[i].re.powi((n - 1 - j) as i32))
                     } else {
                         x[i].powu((n - 1 - j) as u32)
                     }
@@ -288,6 +290,8 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                         if i == 0 {
                             if a.logical {
                                 x[j + 1]
+                            } else if x[j + 1].im == 0. && x[0].im == 0. {
+                                Z::from(-x[j + 1].re / x[0].re)
                             } else {
                                 -x[j + 1] / x[0]
                             }

@@ -17,7 +17,7 @@ fn polynomial(x: &M) -> Result<V> {
             return Err("Polynôme trop long".into());
         }
         let mut c = vec![Z::from(1.)];
-        for &root in x.data.iter() {
+        for &root in x.data.iter().filter(|z| z.is_finite()) {
             c.push(Z::default());
             for j in (1..c.len()).rev() {
                 let delta = root * c[j - 1];

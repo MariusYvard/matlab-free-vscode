@@ -356,7 +356,7 @@ fn integrate(
                         | Op::SampledSource(..)
                         | Op::LinearHold { .. }
                         | Op::DigitalClock(..)
-                        | Op::Delay(_)
+                        | Op::Delay(..)
                 )
         });
     let mut report = json!({"time":time,"traces":traces,"states":x.len(),"substeps":solver.accepted,"method":if stiff && !x.is_empty(){if sampled{"TR-BDF2 + échantillonnage"}else{"TR-BDF2"}}else if adaptive && !x.is_empty(){if sampled{"RK4 adaptatif + échantillonnage"}else{"RK4 adaptatif"}}else if sampled{"RK4 + échantillonnage"}else{"RK4"}});

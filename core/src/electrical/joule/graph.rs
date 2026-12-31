@@ -90,7 +90,9 @@ impl<'a> Graph<'a> {
             let a = pin("lconn:1")?;
             let b = pin("rconn:1")?;
             if a == b {
-                return Err(format!("Chemin thermique court-circuité · {id}"));
+                return Err(format!(
+                    "Chemin thermique court-circuité · nœuds confondus · {id}"
+                ));
             }
             let mut cooling = Cooling::default();
             match typ.as_str() {

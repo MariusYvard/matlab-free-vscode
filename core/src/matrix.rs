@@ -6,6 +6,23 @@ use crate::Result;
 pub(crate) use buffer::{Buffer, MAX_EDITS};
 pub use rustfft::num_complex::Complex64 as Z;
 
+// Some system math libraries lose precision reducing large angles.
+// Use the full-range libm reduction for those arguments on every target.
+pub(crate) fn real_sin(x: f64) -> f64 {
+    if x.abs() >= 1048576. {
+        libm::sin(x)
+    } else {
+        x.sin()
+    }
+}
+pub(crate) fn real_cos(x: f64) -> f64 {
+    if x.abs() >= 1048576. {
+        libm::cos(x)
+    } else {
+        x.cos()
+    }
+}
+
 // Smith's ratio form avoids squaring the divisor. Keep the arithmetic
 // in the requested precision, including the cancellation in the numerator.
 pub(crate) fn scaled_divide(x: Z, y: Z, single: bool) -> Z {
@@ -752,6 +769,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                     "isnan" => v.is_nan(),
                     "isinf" => v.is_infinite(),
                     "isfinite" => v.is_finite(),
+                    "not" if v.is_nan() => {
+                        return Err("Conversion logique de NaN impossible".into())
+                    }
                     "not" => *v == Z::default(),
                     _ => *v != Z::default(),
                 };
@@ -819,6 +839,7 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                         "any" => Z::from(v.into_iter().any(|z| z != Z::default()) as u8 as f64),
                         "all" => Z::from(v.into_iter().all(|z| z != Z::default()) as u8 as f64),
                         "mean" => v.sum::<Z>() / n as f64,
+                        "prod" if !a.complex() => Z::from(v.map(|x| x.re).product::<f64>()),
                         "prod" => v.product::<Z>(),
                         "min" => Z::from(v.map(|x| x.re).fold(f64::INFINITY, f64::min)),
                         "max" => Z::from(v.map(|x| x.re).fold(f64::NEG_INFINITY, f64::max)),
@@ -869,12 +890,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
             if matches!(name, "sin" | "cos") && a.data.len() >= 64 {
                 let sine = name == "sin";
                 for x in &mut a.data {
-                    if x.im == 0. && x.re.is_finite() {
-                        *x = Z::from(if sine { x.re.sin() } else { x.re.cos() });
+                    if x.im == 0. {
+                        *x = Z::from(if sine { real_sin(x.re) } else { real_cos(x.re) });
                     } else {
-                        if x.im == 0. {
-                            x.im = 0.;
-                        }
                         *x = if sine { x.sin() } else { x.cos() };
                     }
                 }
@@ -884,6 +902,9 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                 "sinc" => |x| {
                     if x == Z::default() {
                         Z::from(1.)
+                    } else if x.im == 0. {
+                        let t = x.re * std::f64::consts::PI;
+                        Z::from(t.sin() / t)
                     } else {
                         let t = x * std::f64::consts::PI;
                         t.sin() / t
@@ -896,30 +917,54 @@ pub fn call(name: &str, mut args: Vec<Matrix>) -> Result<Matrix> {
                         x.norm().log2().ceil()
                     })
                 },
-                "exp" => Z::exp,
+                "exp" => |x| {
+                    if x.im == 0. {
+                        Z::from(x.re.exp())
+                    } else {
+                        x.exp()
+                    }
+                },
                 "sin" => |x| {
-                    if x.im == 0. && x.re.is_finite() {
-                        Z::from(x.re.sin())
+                    if x.im == 0. {
+                        Z::from(real_sin(x.re))
                     } else {
                         x.sin()
                     }
                 },
                 "cos" => |x| {
-                    if x.im == 0. && x.re.is_finite() {
-                        Z::from(x.re.cos())
+                    if x.im == 0. {
+                        Z::from(real_cos(x.re))
                     } else {
                         x.cos()
                     }
                 },
-                "tan" => Z::tan,
+                "tan" => |x| {
+                    if x.im == 0. {
+                        Z::from(x.re.tan())
+                    } else {
+                        x.tan()
+                    }
+                },
                 "abs" => |x| Z::from(x.norm()),
                 "angle" => |x| Z::from(x.arg()),
                 "conj" => |x| x.conj(),
                 "real" => |x| Z::from(x.re),
                 "imag" => |x| Z::from(x.im),
                 "sqrt" => Z::sqrt,
-                "log" => Z::ln,
-                "log10" => |x| x.ln() / std::f64::consts::LN_10,
+                "log" => |x| {
+                    if x.im == 0. && x.re.is_nan() {
+                        Z::from(f64::NAN)
+                    } else {
+                        x.ln()
+                    }
+                },
+                "log10" => |x| {
+                    if x.im == 0. && x.re.is_nan() {
+                        Z::from(f64::NAN)
+                    } else {
+                        x.ln() / std::f64::consts::LN_10
+                    }
+                },
                 "round" => |x| Z::new(x.re.round(), x.im.round()),
                 "ceil" => |x| Z::new(x.re.ceil(), x.im.ceil()),
                 "floor" => |x| Z::new(x.re.floor(), x.im.floor()),

@@ -35,6 +35,7 @@ pub(super) struct Heater<'a> {
     pub id: &'a str,
     pub block: &'a Value,
     pub thermal: usize,
+    pub state: usize,
     pub integrated: bool,
     a: usize,
     b: usize,
@@ -58,6 +59,7 @@ pub(super) struct Sample {
     pub potential: [f64; MAX_NODES],
     pub currents: [f64; MAX_MASSES],
     pub power: [f64; MAX_MASSES],
+    pub deposits: [f64; MAX_MASSES],
     pub supplied: Levels,
 }
 pub(super) fn electrical(typ: &str) -> bool {
@@ -338,6 +340,7 @@ impl<'a> Circuit<'a> {
                 id,
                 block: b,
                 thermal,
+                state: usize::MAX,
                 integrated,
                 a,
                 b: negative,
@@ -470,7 +473,7 @@ impl<'a> Circuit<'a> {
         let v = &mut result.potential;
         let mut g = [0.; MAX_MASSES];
         for (i, h) in self.heaters.iter().enumerate() {
-            let resistance = h.r * (1. + h.alpha * (y[i] - h.reference));
+            let resistance = h.r * (1. + h.alpha * (y[h.state] - h.reference));
             if resistance <= 0. || !resistance.is_finite() {
                 return Err("Résistance hors domaine".into());
             }
@@ -519,6 +522,7 @@ impl<'a> Circuit<'a> {
             outgoing[h.a] += current;
             outgoing[h.b] -= current;
             result.power[i] = delta * current;
+            result.deposits[h.state] += result.power[i];
         }
         if !self.floating {
             for (i, src) in self.sources.iter().enumerate() {

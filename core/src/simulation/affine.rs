@@ -56,12 +56,13 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
     // Open the loop at each limiter and treat the outputs z as independent.
     // Elimination then gives its input u = bias + B*x + g*z.
     let mut limits = Vec::new();
+    let mut dead = false;
     let count = group
         .iter()
-        .filter(|&&id| matches!(blocks[id].op, Op::Saturate(..)))
+        .filter(|&&id| matches!(blocks[id].op, Op::Saturate(..) | Op::DeadZone(..)))
         .count();
     if count > MAX_LIMITS {
-        return Err("Quatre saturations au maximum par boucle algébrique".into());
+        return Err("Quatre limiteurs au maximum par boucle algébrique".into());
     }
     let last = n + 1 + ext.len();
     let mut a = vec![vec![0.; last + count]; n];
@@ -74,6 +75,14 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
                 limits.push((i, b.inputs[0], *lo, *hi));
                 a[r][r] = 1.;
                 continue;
+            }
+            Op::DeadZone(lo, hi) => {
+                // y = u - z, where z = clamp(u, lo, hi). Keep the
+                // original y as a visible wire and eliminate only z.
+                a[r][last + limits.len()] = -1.;
+                limits.push((i, b.inputs[0], *lo, *hi));
+                dead = true;
+                &[1.]
             }
             Op::Gain(k) => std::slice::from_ref(k),
             Op::Sum(w) => w,
@@ -126,7 +135,7 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
     if a.iter().flatten().any(|v| !v.is_finite()) {
         return Err("Boucle algébrique non finie".into());
     }
-    if count > 1 {
+    if count > 1 || dead {
         let mut rows = Vec::with_capacity(count);
         for &(_, input, lo, hi) in &limits {
             let k = group
@@ -140,7 +149,26 @@ fn reduce(blocks: &mut [Block], group: &[usize]) -> Result<()> {
                 hi,
             });
         }
-        let solver = std::sync::Arc::new(Bounded::compile(rows)?);
+        let mut boxed = Bounded::compile(rows)?;
+        if dead {
+            // A dead zone output is not its auxiliary clamp. Reconstruct
+            // all original signals from the same constrained solution.
+            for (j, &(id, _, _, _)) in limits.iter().enumerate() {
+                if matches!(blocks[id].op, Op::DeadZone(..)) {
+                    boxed
+                        .dead_slots
+                        .push((group.binary_search(&id).unwrap(), j));
+                }
+            }
+            boxed.recovery = a.into_iter().map(|r| r[n..].to_vec()).collect();
+            let solver = std::sync::Arc::new(boxed);
+            for (slot, &i) in group.iter().enumerate() {
+                blocks[i].op = Op::BoundedLoop(solver.clone(), slot);
+                blocks[i].inputs = ext.clone();
+            }
+            return Ok(());
+        }
+        let solver = std::sync::Arc::new(boxed);
         let mut wires = ext.clone();
         wires.extend(limits.iter().map(|l| l.0));
         for (&i, r) in group.iter().zip(&a) {
@@ -202,6 +230,8 @@ struct Row {
 pub(super) struct Bounded {
     rows: Vec<Row>,
     inverses: Vec<Inverse>,
+    recovery: Vec<Vec<f64>>,
+    dead_slots: Vec<(usize, usize)>,
 }
 
 impl Bounded {
@@ -249,7 +279,12 @@ impl Bounded {
             }
             inverses.push(inv);
         }
-        Ok(Self { rows, inverses })
+        Ok(Self {
+            rows,
+            inverses,
+            recovery: vec![],
+            dead_slots: vec![],
+        })
     }
 
     pub(super) fn eval(&self, slot: usize, inputs: &[usize], v: &[f64]) -> f64 {
@@ -287,6 +322,29 @@ impl Bounded {
                         <= 512. * f64::EPSILON * z[i].abs().max(1.)
             });
             if valid {
+                // Exact zero on an inactive dead band avoids spurious
+                // downstream edge events from cancellation in u - z.
+                if self
+                    .dead_slots
+                    .iter()
+                    .any(|&(index, j)| index == slot && free & (1 << j) != 0)
+                {
+                    return 0.;
+                }
+                if let Some(row) = self.recovery.get(slot) {
+                    let (external, internal) = row[1..].split_at(inputs.len());
+                    let value = external
+                        .iter()
+                        .zip(inputs)
+                        .fold(row[0], |a, (w, &j)| a + w * v[j]);
+                    return internal
+                        .iter()
+                        .zip(z)
+                        .zip(&self.rows)
+                        .fold(value, |a, ((w, u), limit)| {
+                            a + w * u.clamp(limit.lo, limit.hi)
+                        });
+                }
                 return z[slot].clamp(self.rows[slot].lo, self.rows[slot].hi);
             }
         }

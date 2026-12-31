@@ -1,6 +1,7 @@
 //! Decimation in frequency for 25 times an odd prime. Both radix-5 passes
 //! use input residues, so one edit changes only one column per outer band.
 //! Store the second pass in emitted digit order to avoid a second transpose.
+use super::fused;
 use super::{phase, with_plan, Z};
 
 pub(in crate::fourier::incremental) struct Quinary {
@@ -93,7 +94,7 @@ impl Quinary {
         let turn = |z: Z| Z::new(-z.im, z.re);
         let (s, t) = (turn(b - e), turn(c - d));
         let axpy = |scale: f64, w: Z, base: Z| {
-            Z::new(scale.mul_add(w.re, base.re), scale.mul_add(w.im, base.im))
+            Z::new(fused(scale, w.re, base.re), fused(scale, w.im, base.im))
         };
         let plus = axpy(v.re, q, axpy(u.re, p, a));
         let minus = axpy(u.re, q, axpy(v.re, p, a));
@@ -107,8 +108,8 @@ impl Quinary {
                 self.secondary[j * k]
             };
             *z = Z::new(
-                w.re.mul_add(z.re, -(w.im * z.im)),
-                w.re.mul_add(z.im, w.im * z.re),
+                fused(w.re, z.re, -(w.im * z.im)),
+                fused(w.re, z.im, w.im * z.re),
             );
         }
         y

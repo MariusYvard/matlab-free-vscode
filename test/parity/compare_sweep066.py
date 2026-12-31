@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-stem = "sweep071" if sys.argv[1:] == ["071"] else "sweep066"
+stem = "sweep"+sys.argv[1] if sys.argv[1:] in (["071"],["072"]) else "sweep066"
 import tempfile
 import numpy as np
 from scipy.io import loadmat, whosmat
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print(counts)
     print('Names with at least one match',len(set(r[0] for r in rows if r[3]=='match')))
     Path(f'{stem}-results.json').write_text(json.dumps(rows,ensure_ascii=False))
-    if stem == "sweep071":
+    if stem != "sweep066":
         sys.exit(0)
     baseline=json.loads(gzip.decompress((here/'contracts066.json.gz').read_bytes()))
     matches={r[2] for r in rows if r[3]=='match'}

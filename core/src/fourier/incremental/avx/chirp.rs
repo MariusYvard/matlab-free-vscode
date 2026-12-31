@@ -1,3 +1,4 @@
+use super::fused;
 use super::quinary::Quinary;
 use super::{phase, with_plan, Columns, Z};
 pub(in crate::fourier::incremental) enum Layout {
@@ -114,8 +115,8 @@ impl Chirp {
             // RustFFT's odd tail multiplies in reversed argument order.
             let (a, b) = if k + 1 == src.len() { (w, z) } else { (z, w) };
             self.padded[k] = Z::new(
-                a.re.mul_add(b.re, -(a.im * b.im)),
-                a.re.mul_add(b.im, a.im * b.re),
+                fused(a.re, b.re, -(a.im * b.im)),
+                fused(a.re, b.im, a.im * b.re),
             );
         };
         match edits {
@@ -145,8 +146,8 @@ unsafe fn multiply_conjugate(data: &mut [Z], phase: &[Z]) {
     assert_eq!(data.len(), phase.len());
     for (z, w) in data.iter_mut().zip(phase) {
         *z = Z::new(
-            z.re.mul_add(w.re, z.im * w.im),
-            z.re.mul_add(w.im, -(z.im * w.re)),
+            fused(z.re, w.re, z.im * w.im),
+            fused(z.re, w.im, -(z.im * w.re)),
         );
     }
 }
@@ -157,8 +158,8 @@ unsafe fn finish(src: &[Z], dst: &mut [Z], phase: &[Z]) {
     assert_eq!(dst.len(), phase.len());
     for ((to, z), w) in dst.iter_mut().zip(src).zip(phase) {
         *to = Z::new(
-            z.re.mul_add(w.re, z.im * w.im),
-            z.re.mul_add(w.im, -(z.im * w.re)),
+            fused(z.re, w.re, z.im * w.im),
+            fused(z.re, w.im, -(z.im * w.re)),
         );
     }
 }

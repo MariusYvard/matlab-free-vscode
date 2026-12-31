@@ -10,6 +10,11 @@ const CASTS: [&str; 5] = ["single", "double", "logical", "reshape", "complex"];
 enum Arguments {
     Constant(Vec<V>),
     Variables(Vec<String>),
+    Mixed(Vec<Argument>),
+}
+enum Argument {
+    Read(String),
+    Number(V),
 }
 pub(super) struct Call {
     target: String,
@@ -67,6 +72,21 @@ impl Plans {
                     }
                     values
                 }
+                Arguments::Mixed(parts) => {
+                    let mut values = Vec::with_capacity(parts.len());
+                    for part in parts {
+                        match part {
+                            Argument::Read(name) => {
+                                let Some(value) = vars.get(name).filter(|v| numeric(v)) else {
+                                    return (None, None);
+                                };
+                                values.push(value.clone());
+                            }
+                            Argument::Number(value) => values.push(value.clone()),
+                        }
+                    }
+                    values
+                }
             };
             return (Some((Arc::clone(call), args)), None);
         }
@@ -92,15 +112,27 @@ impl Parser<'_> {
             return;
         }
         let body = &self.t[4..self.at - 1];
-        let arguments = if body.len() == 2 * args.len() - 1
-            && body.iter().enumerate().all(|(i, t)| {
-                if i % 2 == 0 {
-                    valid_name(t.s) && self.vars.contains_key(t.s)
-                } else {
-                    t.s == ","
-                }
-            }) {
+        let direct =
+            body.len() == 2 * args.len() - 1 && body.iter().skip(1).step_by(2).all(|t| t.s == ",");
+        let reads = |name: &str| valid_name(name) && self.vars.contains_key(name);
+        let arguments = if direct && body.iter().step_by(2).all(|t| reads(t.s)) {
             Arguments::Variables(body.iter().step_by(2).map(|t| t.s.to_owned()).collect())
+        } else if direct && body.iter().step_by(2).any(|t| reads(t.s)) {
+            // A dimension or bound may be constant even when the operand
+            // changes. Never fold a free name, indexing or a subexpression.
+            let mut parts = Vec::with_capacity(args.len());
+            for (token, value) in body.iter().step_by(2).zip(args) {
+                if reads(token.s) {
+                    parts.push(Argument::Read(token.s.to_owned()));
+                } else if token.s.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                    && value.weight(0).ok() == Some(1)
+                {
+                    parts.push(Argument::Number(value.clone()));
+                } else {
+                    return;
+                }
+            }
+            Arguments::Mixed(parts)
         } else {
             // No dynamic dispatch, variable reads, division warnings, random
             // draws or clock calls inside folded argument expressions. Only
@@ -236,6 +268,21 @@ mod tests {
         let expected = s.run("y=inv(x); % ordinary path").unwrap_err();
         assert_eq!(s.run(code).unwrap_err(), expected);
         s.run("assert(isequal(y,eye(2)));").unwrap();
+    }
+
+    #[test]
+    fn mixed_reads_keep_literal_dimensions_but_refresh_live_values() {
+        let mut s = Session::default();
+        let code = "y=reshape(x,2,2);";
+        s.run("x=1:4;").unwrap();
+        warm(&mut s, code);
+        s.run("x=single(5:8);").unwrap();
+        s.run(code).unwrap();
+        s.run("assert(isa(y,'single'));assert(y(1,2)==7);x=1:3;")
+            .unwrap();
+        assert!(s.run(code).is_err());
+        s.run("assert(y(2,2)==8);clear x;").unwrap();
+        assert!(s.run(code).is_err());
     }
 
     #[test]

@@ -349,12 +349,19 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
         }
     }
     let b = b.as_ref().unwrap_or(&a);
+    let real = !x.complex() && !other.is_some_and(M::complex);
     Ok(V::Num(M::new(na, nb, |i, j| {
         let dot = a[i]
             .0
             .iter()
             .zip(&b[j].0)
-            .map(|(x, y)| x.conj() * y)
+            .map(|(x, y)| {
+                if real {
+                    Z::from(x.re * y.re)
+                } else {
+                    x.conj() * y
+                }
+            })
             .sum::<Z>();
         if cov {
             dot / (if population {
@@ -364,7 +371,7 @@ fn correlation(name: &str, args: &[V]) -> Result<V> {
             }) as f64
         } else {
             let d = a[i].1 * b[j].1;
-            if d == 0. {
+            if d == 0. || d.is_nan() && real {
                 Z::from(f64::NAN)
             } else {
                 let z = dot / d;

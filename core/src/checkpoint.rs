@@ -62,6 +62,11 @@ impl Session {
         if self.vars.len() > 128 {
             return None;
         }
+        // A real MAT plane discards the sign of a zero imaginary component.
+        // Preserve the original IEEE words without relaxing the round-trip check.
+        if self.vars.values().any(objects::needs_signed_plane) {
+            return objects::encode(self);
+        }
         if self.vars.values().any(|v| {
             matches!(
                 v,
@@ -211,6 +216,22 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preserve_negative_imaginary_zero_in_real_workspaces() {
+        for src in ["A=-1;", "A=ones(128);A(72,20)=-1;", "A=-1;label='sensor';"] {
+            let mut s = Session::default();
+            s.run(src).unwrap();
+            let bytes = s.snapshot().unwrap();
+            assert_eq!(&bytes[..8], b"MFVS0004");
+            let mut restored = Session::default();
+            restored.restore_checkpoint(&bytes).unwrap();
+            assert!(objects::needs_signed_plane(&restored.vars["A"]));
+            assert_eq!(restored.snapshot().unwrap(), bytes);
+        }
+        let mut s = Session::default();
+        s.run("A=0-1;").unwrap();
+        assert_eq!(s.snapshot(), s.checkpoint());
+    }
     #[test]
     fn tensor_alone_uses_a_replayable_snapshot() {
         for expr in ["reshape(1:12,2,3,2)", "reshape(1:12,2,3,2)>2"] {

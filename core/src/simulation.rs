@@ -45,6 +45,7 @@ pub(crate) use frames::FrameCache;
 mod rk4;
 pub(crate) use rk4::advance;
 mod affine;
+mod clocks;
 mod events;
 mod filter;
 mod lookup;
@@ -107,7 +108,7 @@ enum Op {
     Vector(Vec<f64>),
     Select(usize, usize),
     DigitalClock(usize, f64),
-    Delay(VecDeque<f64>),
+    Delay(VecDeque<f64>, usize, f64),
     Limited(LimitedPi),
     Filter(Box<filter::Filter>),
     Stop,
@@ -139,6 +140,7 @@ enum Op {
     Sink,
 }
 struct Block {
+    clock: clocks::Clock,
     log_stride: usize,
     op: Op,
     inputs: Vec<usize>,
@@ -166,7 +168,7 @@ impl Block {
             | Op::Filter(_)
             | Op::Machine(_)
             | Op::Detector(_) => true,
-            Op::Delay(q) => q.is_empty(),
+            Op::Delay(q, ..) => q.is_empty(),
             _ => false,
         }
     }
@@ -700,13 +702,14 @@ impl Network {
         }
         let mut ids = BTreeMap::new();
         let mut blocks = Vec::new();
+        let initial = state.len();
         for (i, b) in raw.iter().enumerate() {
             let id = b["id"].as_str().ok_or("Identifiant absent")?;
             if id.is_empty() || ids.insert(id, i).is_some() {
                 return Err("Identifiant vide ou dupliqué".into());
             }
             blocks.push(
-                parse(b, sys, state, input, step)
+                parse(b, sys, state, input, step, 1)
                     .map_err(|e| format!("{} · {e}", b["name"].as_str().unwrap_or(id)))?,
             );
         }
@@ -735,7 +738,7 @@ impl Network {
             } else if matches!(blocks[b].op, Op::Select(..)) {
                 return Err("Selector attend une entrée vectorielle".into());
             }
-            if let Op::Delay(ref q) = blocks[b].op {
+            if let Op::Delay(ref q, ..) = blocks[b].op {
                 if pin == 1 && !matches!(blocks[a].op,Op::Constant(n) if n==q.len() as f64) {
                     return Err(
                         "Le port de retard doit recevoir une constante égale à DelayLength".into(),
@@ -753,9 +756,39 @@ impl Network {
                 return Err("Plusieurs sources sur la même entrée".into());
             }
             *slot = a;
-            if blocks[b].feedthrough() {
-                successors[a].push(b);
-                degree[b] += 1
+        }
+        for b in &blocks {
+            if b.inputs.contains(&usize::MAX) {
+                return Err(format!("{} · entrée non connectée", b.name));
+            }
+        }
+        let clocks = clocks::resolve(&blocks)?;
+        if blocks
+            .iter()
+            .zip(&clocks)
+            .any(|(b, &k)| b.clock.needs_period() && k > 1)
+        {
+            // Period-dependent realizations (derivative, integrator and PID)
+            // must be rebuilt before topology and initial states are frozen.
+            state.truncate(initial);
+            for (i, b) in blocks.iter_mut().enumerate() {
+                let k = if b.clock.needs_period() {
+                    clocks[i].max(1)
+                } else {
+                    1
+                };
+                let mut parsed = parse(&raw[i], sys, state, input, step, k)
+                    .map_err(|e| format!("{} · {e}", b.name))?;
+                parsed.inputs = std::mem::take(&mut b.inputs);
+                *b = parsed;
+            }
+        }
+        for (i, b) in blocks.iter().enumerate() {
+            if b.feedthrough() {
+                for &src in &b.inputs {
+                    successors[src].push(i);
+                    degree[i] += 1;
+                }
             }
         }
         let conditional = conditional::Controls::compile(
@@ -794,10 +827,7 @@ impl Network {
             }
         }
         let mut ready = VecDeque::new();
-        for (i, b) in blocks.iter().enumerate() {
-            if b.inputs.contains(&usize::MAX) {
-                return Err(format!("{} · entrée non connectée", b.name));
-            }
+        for (i, _) in blocks.iter().enumerate() {
             if degree[i] == 0 {
                 ready.push_back(i)
             }
@@ -817,33 +847,6 @@ impl Network {
                 return Err("Boucle algébrique dans un modèle conditionnel".into());
             }
             order = affine::resolve(&mut blocks, &successors)?;
-        }
-        // Inherit rates from a directly connected sampled producer. For a
-        // scalar expression with no explicit clock, use the base tick.
-        for &i in &order {
-            if matches!(&blocks[i].op,Op::Detector(d) if d.stride==0) {
-                let src = blocks[i].inputs[0];
-                let stride = match &blocks[src].op {
-                    Op::SampledSource(_, k, _)
-                    | Op::DigitalClock(k, _)
-                    | Op::Dynamic { stride: k, .. } => (*k).max(1),
-                    Op::Filter(f) => f.stride,
-                    Op::Detector(d) => d.stride,
-                    Op::Step(..) => {
-                        let time = raw[src]["params"]["SampleTime"].as_str().unwrap_or("-1");
-                        let dt = if time.trim().starts_with('[') {
-                            vector(time)?[0]
-                        } else {
-                            scalar(time, &sys["bindings"])?
-                        };
-                        (dt / step).round().max(1.) as usize
-                    }
-                    _ => 1,
-                };
-                if let Op::Detector(d) = &mut blocks[i].op {
-                    d.stride = stride.max(1);
-                }
-            }
         }
         let independent = if conditional.is_none() {
             independent_linear(&blocks, &order)
@@ -989,7 +992,13 @@ impl Network {
                 Op::Formula(f) => f.apply(inputs, v),
                 Op::Limited(pi) => pi.output(inputs, v, x, tick),
                 Op::Filter(f) => f.output(inputs, v, x, tick, restarting),
-                Op::Delay(q) => q.front().copied().unwrap_or_else(|| v[inputs[0]]),
+                Op::Delay(q, stride, held) => {
+                    if tick.is_some_and(|k| k.is_multiple_of(*stride)) {
+                        q.front().copied().unwrap_or_else(|| v[inputs[0]])
+                    } else {
+                        *held
+                    }
+                }
                 Op::DigitalClock(stride, held) => {
                     if tick.is_some_and(|k| k % stride == 0) {
                         t
@@ -1151,9 +1160,12 @@ impl Network {
                 Op::DigitalClock(stride, held) if tick.is_multiple_of(*stride) => {
                     *held = self.values[i]
                 }
-                Op::Delay(q) if !q.is_empty() => {
-                    q.pop_front();
-                    q.push_back(self.values[b.inputs[0]]);
+                Op::Delay(q, stride, held) if tick.is_multiple_of(*stride) => {
+                    *held = self.values[i];
+                    if !q.is_empty() {
+                        q.pop_front();
+                        q.push_back(self.values[b.inputs[0]]);
+                    }
                 }
                 _ => {}
             }

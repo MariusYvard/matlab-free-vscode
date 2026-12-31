@@ -15,6 +15,16 @@ type Resolver=((name:string)=>Promise<string|undefined>) & {
 
 import {constantSettings,closedAssignments,closedDisplay} from './Repeat'
 
+// Only retain a private template for an exact, flat script summary. A
+// nested figure, a missing dependency or a future schema falls back to JSON.
+function summaryCopy(reply:any){
+    if(typeof reply?.text!=='string'||!Array.isArray(reply.vars)||!Array.isArray(reply.plots)||
+        reply.plots.length||!Object.keys(reply).every(k=>k==='vars'||k==='plots'||k==='text')||
+        !reply.vars.every((v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)&&
+            Object.values(v).every(x=>typeof x!=='object')))return
+    return ()=>({...reply,plots:[],vars:reply.vars.map((v:object)=>({...v}))})
+}
+
 // Serialize operations so that selections observe the last successful workspace.
 export class RustSession {
     constructor(private readonly splitFigures=false) {}
@@ -286,12 +296,17 @@ export class RustSession {
         // Scope the dictionary to the worker, including after recovery.
         // Store immutable JSON only. Clients can mutate every decoded reply.
         let receivedText:string|undefined
+        let receivedCopy:ReturnType<typeof summaryCopy>
         worker.on('message',message=>{
             if(this.worker!==worker||!this.pending)return
-            if(message===''){
+            const delta=message===''
+            if(delta){
                 if(receivedText===undefined)return this.fail(worker,Error('Réponse différentielle sans référence'))
                 message=receivedText
-            }else if(typeof message==='string'&&message.length<=8192)receivedText=message
+            }else if(typeof message==='string'&&message.length<=8192){
+                receivedText=message
+                receivedCopy=undefined
+            }
             const {result,error}=typeof message==='string'?{result:message,error:undefined}:message
             const request=this.pending
             if(this.worker!==worker||!request)return
@@ -307,7 +322,13 @@ export class RustSession {
             const op=request.operation
             if(typeof result==='string'&&(op==='run'||op==='projectSource'||op==='chartSource'||op==='sequence')){
                 try{
-                    const reply=JSON.parse(result)
+                    // A delta suppresses only duplicate bytes. The engine
+                    // has already committed the command and its journal.
+                    let reply=delta&&receivedCopy?receivedCopy():JSON.parse(result)
+                    if(delta&&!receivedCopy&&op!=='sequence'){
+                        receivedCopy=summaryCopy(reply)
+                        if(receivedCopy)reply=receivedCopy()
+                    }
                     if(request.literal && result.length<=8192 && typeof reply.text==='string' && !reply.missing && reply.plots?.length===0 && Array.isArray(reply.vars))
                         this.literals={operation:op,source:request.literal,json:result}
                     request.resolve(reply)
@@ -351,13 +372,8 @@ export class RustSession {
                 // JSON contains only primitives and a flat list of variable
                 // summaries in the common case. Keep a private parsed template
                 // and clone every level, including the first returned object.
-                if(Array.isArray(reply.vars)&&Array.isArray(reply.plots)&&!reply.plots.length&&
-                    Object.keys(reply).every(k=>k==='vars'||k==='plots'||typeof reply[k]!=='object')&&
-                    reply.vars.every((v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)&&
-                        Object.values(v).every(x=>typeof x!=='object'))){
-                    last.copy=()=>({...reply,plots:[],vars:reply.vars.map((v:object)=>({...v}))})
-                    return Promise.resolve(last.copy())
-                }
+                last.copy=summaryCopy(reply)
+                if(last.copy)return Promise.resolve(last.copy())
                 return Promise.resolve(reply)
             }
             this.excluded=last.source

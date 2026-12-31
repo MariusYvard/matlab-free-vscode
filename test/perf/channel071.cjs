@@ -32,7 +32,7 @@ async function trial(variable){
     const large='r'+readFileSync(resolve(__dirname,'large.m'),'utf8')
     let verified=0
     try{
-        assert.deepEqual(pair.map(p=>p.meta.version),['0.70.0','0.71.0'])
+        assert.deepEqual(pair.map(p=>p.meta.version),process.env.MFV_COMPARE_072==='1'?['0.71.0','0.72.0']:['0.70.0','0.71.0'])
         for(const s of pair)assert.equal((await s.send({operation:'runtime',data:''})).reply.result.engine,mode)
         for(let i=-500;i<5000;i++){
             const command=variable?'ranswer=sin((1:64)+'+(i+501)+');':large

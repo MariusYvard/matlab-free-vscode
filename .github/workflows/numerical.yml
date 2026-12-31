@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/numerical.yml'
       - 'examples/project067/*.m'
+      - 'examples/project072/*.m'
       - 'extension/test/objects061.cjs'
       - 'extension/test/runtime067.cjs'
       - 'test/parity/**'
@@ -39,10 +40,10 @@ jobs:
         with:
           release: R2025b
           products: Simulink Simscape Control_System_Toolbox Signal_Processing_Toolbox Optimization_Toolbox Image_Processing_Toolbox DSP_System_Toolbox Statistics_and_Machine_Learning_Toolbox
-      - run: python3 test/parity/sweep066.py && python3 test/parity/sweep071.py
+      - run: python3 test/parity/sweep066.py && python3 test/parity/sweep071.py && python3 test/parity/sweep072.py
       - uses: matlab-actions/run-command@v3
         with:
-          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('examples/project066'); measure066; assert(sensor.Count==4 && energy==20); clear sensor; cd('../../test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure; cd('../parity'); fft060; interp060; filter060; joule060; joule061; filter061; calcul061; objects061; index062; calcul062; objects062; joule062; filter062; library063; objects063; joule063; filter063; library064; joule064; filter064; library065; joule065; diagonals065; toolbox065; events065; science066; bounds_reference066; runtime067; differential066; sweep066; sweep071; sim066; sim068; thermal068; signal068; run(fullfile('..','..','examples','options068.m')); save('options068.mat','a068','b068','c068','-v7'); sim069; sim070; joule070; sim071; joule071; cd('../../examples/project070'); reflect070; assert(isequal(checks070,[1 1 1 0 0 0 1 1 1 1])); cd('../../test/parity'); thermal069; signal069; signal070; run(fullfile('..','..','examples','options069.m')); save('options069.mat','a069','b069','c069','-v7')
+          command: results = runtests(fullfile('examples','tests','testStructured048.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCalibration049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testFixtures049.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testCoefficients050.m')); assert(numel(results)==3 && all([results.Passed])); results = runtests(fullfile('examples','tests','testSuite050.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes051.m')); assert(numel(results)==2 && all([results.Passed])); results = runtests(fullfile('examples','tests','testTypes052.m')); assert(numel(results)==5 && all([results.Passed])); results = runtests(fullfile('examples','tests','testMissing054.m')); assert(numel(results)==2 && all([results.Passed])); cd('examples/project066'); measure066; assert(sensor.Count==4 && energy==20); clear sensor; cd('../../test/parity'); reference; sparse059; divider; multirate057; cd('../perf'); measure; cd('../parity'); fft060; interp060; filter060; joule060; joule061; filter061; calcul061; objects061; index062; calcul062; objects062; joule062; filter062; library063; objects063; joule063; filter063; library064; joule064; filter064; library065; joule065; diagonals065; toolbox065; events065; science066; bounds_reference066; runtime067; differential066; sweep066; sweep071; sweep072; sim066; sim068; thermal068; signal068; run(fullfile('..','..','examples','options068.m')); save('options068.mat','a068','b068','c068','-v7'); sim069; sim070; joule070; sim071; joule071; sim072; joule072; cd('../../examples/project072'); main072; assert(isequal(result072,[3 8 15 3 15 31])); cd('../../test/parity'); writematrix(result072,'classes072.csv'); clear cal072 sensor072 alias072; cd('../../examples/project070'); reflect070; assert(isequal(checks070,[1 1 1 0 0 0 1 1 1 1])); cd('../../test/parity'); thermal069; signal069; signal070; run(fullfile('..','..','examples','options069.m')); save('options069.mat','a069','b069','c069','-v7')
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -84,8 +85,10 @@ jobs:
           MFV_CLI=core/target/debug/mfv-core python test/parity/sim069.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/sim070.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/sim071.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/sim072.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/joule070.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/joule071.py
+          MFV_CLI=core/target/debug/mfv-core python test/parity/joule072.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/thermal068.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/thermal069.py
           MFV_CLI=core/target/debug/mfv-core python test/parity/signal068.py
@@ -105,6 +108,7 @@ jobs:
           (cd extension && npm ci && npm run package)
           python test/parity/compare_sweep066.py
           python test/parity/compare_sweep066.py 071
+          python test/parity/compare_sweep066.py 072
           node extension/test/large050.cjs test/parity
           node extension/test/nested056.cjs test/parity
           node extension/test/data057.cjs test/parity
@@ -142,8 +146,10 @@ jobs:
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/sim069.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/sim070.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/sim071.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/sim072.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/joule070.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/joule071.py
+          MFV_VSIX="$(ls extension/*.vsix)" python test/parity/joule072.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/thermal068.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/thermal069.py
           MFV_VSIX="$(ls extension/*.vsix)" python test/parity/signal068.py
@@ -190,8 +196,10 @@ jobs:
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim069.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim070.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim071.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim072.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule070.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule071.py
+          MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule072.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/thermal068.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/thermal069.py
           MFV_EXPECT=native MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/signal068.py
@@ -234,8 +242,10 @@ jobs:
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim069.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim070.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim071.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/sim072.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule070.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule071.py
+          MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/joule072.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/thermal068.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/thermal069.py
           MFV_EXPECT=auto MFV_VSIX="$(ls extension/*linux-x64*.vsix)" python test/parity/signal068.py
@@ -261,8 +271,11 @@ jobs:
           MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/limits066-status.txt 0661
           unzip -q "$portable" extension/out/worker.js extension/out/mfv_core.wasm -d "$RUNNER_TEMP/bench"
           MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/bench/extension/out" test/parity/runtime067.json 067
+          MFV_EXPECT=wasm node extension/test/objects061.cjs "$RUNNER_TEMP/bench/extension/out" test/parity/classes072.csv 072
           MFV_EXPECT=native node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/runtime067.json 067
+          MFV_EXPECT=native node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/classes072.csv 072
           MFV_EXPECT=auto node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/runtime067.json 067
+          MFV_EXPECT=auto node extension/test/objects061.cjs "$RUNNER_TEMP/native/extension/out" test/parity/classes072.csv 072
           node test/perf/worker.cjs "$RUNNER_TEMP/bench/extension/out/worker.js" test/perf test/parity/mfv_decay.slx
           node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx native
           node test/perf/worker.cjs "$RUNNER_TEMP/native/extension/out/worker.js" test/perf test/parity/mfv_decay.slx auto
@@ -283,6 +296,10 @@ jobs:
             auto-worker.json
             comparison.json
             differential066-*.json
+            test/parity/classes072.csv
+            classes072-*.json
+            sweep072-results.json
+            test/parity/sweep072-status.txt
             sweep071-results.json
             test/parity/sweep071-status.txt
             sweep066-results.json

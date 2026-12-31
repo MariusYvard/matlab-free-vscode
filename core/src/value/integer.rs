@@ -2,6 +2,7 @@
 //! buffer. Every component in this range is representable as f64. Never
 //! implicitly use this representation for 64-bit inputs or arithmetic.
 use super::{Data as V, Matrix, Result, Z};
+mod statistics;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum IntegerKind {
@@ -132,6 +133,8 @@ pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
     let op = match op {
         "/" if b.shape() == (1, 1) => "./",
         "\\" if a.shape() == (1, 1) => ".\\",
+        "\\" if a.dims().len() > 2 && b.shape() == (1, 1) => ".\\",
+        "^" if a.shape() == (1, 1) && b.shape() == (1, 1) => ".^",
         other => other,
     };
     let comparison = matches!(op, "==" | "~=" | "<" | "<=" | ">" | ">=");
@@ -169,12 +172,38 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         })
         .ok_or("Entier attendu")?;
     let preserve = match (name, args.len()) {
+        ("iqr" | "harmmean" | "cumtrapz" | "trapz" | "unwrap" | "poly" | "compan", 1) => {
+            return statistics::evaluate(name, kind, unwrap(args.remove(0)));
+        }
+        ("cov", 1) if args[0].shape() == (1, 1) => return kind.wrap(V::scalar(0.)),
+        ("roots", 1) if matches!(&args[0],V::Integer(_,v) if v.is_vacant() || v.shape()==(1,1)) => {
+            true
+        }
+        ("zscore", 1) if matches!(&args[0],V::Integer(_,v) if v.is_vacant()) => {
+            return Ok(args.remove(0))
+        }
+        ("trace", 1) | ("pdist2" | "polyarea", 2) => false,
+        ("tiedrank", 1) => {
+            let shape = args[0].dims();
+            shape.contains(&0) || shape.iter().filter(|&&n| n > 1).count() > 1
+        }
+        ("nchoosek", 2) if matches!(args[0], V::Integer(..)) && args[0].shape() != (1, 1) => true,
+        ("mpower", 2) => return binary(args.remove(0), "^", args.remove(0)),
+        ("raylpdf" | "raylcdf" | "tpdf" | "poisspdf", 2)
+            if matches!(&args[0],V::Integer(_,v) if v.is_vacant()) && args[1].shape() == (1, 1) =>
+        {
+            return Ok(args.remove(0))
+        }
+        ("poisspdf" | "poisscdf", 2)
+            if matches!(args[0], V::Integer(..)) && matches!(args[1], V::Num(_)) =>
+        {
+            true
+        }
         (
             "double" | "single" | "logical" | "isreal" | "isfinite" | "isinf" | "isnan"
             | "isnumeric" | "isempty" | "isscalar" | "length" | "numel" | "ndims" | "isrow"
             | "iscolumn" | "isvector" | "ismatrix" | "nnz" | "sum" | "prod" | "mean" | "find"
-            | "ismissing" | "rms" | "fft2" | "ifft2" | "hilbert" | "tiedrank" | "trapz" | "all"
-            | "any" | "not",
+            | "ismissing" | "rms" | "fft2" | "ifft2" | "hilbert" | "all" | "any" | "not",
             1,
         )
         | ("sum" | "prod" | "mean" | "all" | "any", 2)

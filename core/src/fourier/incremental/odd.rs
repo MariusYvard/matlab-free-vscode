@@ -178,7 +178,12 @@ impl Chirp {
             }
             15
         };
-        if !self.first.update(&self.modulated, &mut self.work, mask) {
+        // The zero padding and unchanged modulated samples were already
+        // certified. Recheck only newly modulated values after admission.
+        if !self
+            .first
+            .refresh(&self.modulated, &mut self.work, mask, None, changes)
+        {
             return false;
         }
         self.first.emit_convolution(&mut self.work, &self.kernel);

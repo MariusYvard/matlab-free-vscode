@@ -89,6 +89,32 @@ export class HorizontalPlane {
 }
 
 export interface Cell { k:number; depth:number }
+// Point probes index the original array. Sort reusable indices, rather
+// than moving vertices or making another array of all points per gesture.
+export class CloudOrder {
+    private entries:Cell[]=[]
+    private order?:DepthBuffer<Cell>
+    paint(points:readonly {depth:number}[],codes?:Uint8Array){
+        const entries=this.entries
+        let n=0
+        for(let i=0;i<points.length;i++){
+            if(codes?.[i])continue
+            const cell=entries[n]??={k:i,depth:0}
+            cell.k=i
+            cell.depth=points[i].depth
+            n++
+        }
+        entries.length=n
+        // Zoom or pan changes the visible count. Keep the histogram
+        // sized for the complete cloud instead of resizing it repeatedly.
+        if(codes){
+            entries.sort(compareDepth)
+            return entries
+        }
+        this.order=orderCells(entries,this.order,true)
+        return this.order?.sorted??entries
+    }
+}
 export interface DepthBuffer<T extends Cell>{
     offsets:Uint32Array
     cells:T[]

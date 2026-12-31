@@ -1,4 +1,4 @@
-//! Two-dimensional zero-volume arrays. Numerical kernels require nonempty
+//! Zero-volume arrays. Numerical kernels require nonempty
 //! buffers, so perform shape algebra and reductions before entering them.
 use super::{Data, Matrix, Result, MAX};
 
@@ -178,6 +178,23 @@ fn constructor(name: &str, args: &[Data]) -> Option<Result<Data>> {
         let n = v.clone().number().ok()?;
         (n >= 0. && n.fract() == 0. && n <= MAX as f64).then_some(n as usize)
     };
+    if name != "eye" {
+        let shape = match dims {
+            [Data::Num(m)] if m.rows == 1 && (2..=16).contains(&m.cols) => m
+                .real_data()
+                .ok()?
+                .into_iter()
+                .map(|n| axis(&Data::scalar(n)))
+                .collect::<Option<Vec<_>>>()?,
+            _ if (3..=16).contains(&dims.len()) => {
+                dims.iter().map(axis).collect::<Option<Vec<_>>>()?
+            }
+            _ => Vec::new(),
+        };
+        if shape.contains(&0) {
+            return Some(Data::vacant_nd(shape, kind));
+        }
+    }
     let (r, c) = match dims {
         [n] => (axis(n)?, axis(n)?),
         [r, c] => (axis(r)?, axis(c)?),
@@ -186,22 +203,102 @@ fn constructor(name: &str, args: &[Data]) -> Option<Result<Data>> {
     (r.min(c) == 0).then(|| Data::vacant(r, c, kind))
 }
 
+// Keep page axes through unary transforms. A reduction keeps its reduced
+// dimension with length one, except for empty extrema and differences.
+fn pages(name: &str, a: &Data, dims: &[usize]) -> Option<Result<Data>> {
+    let mut shape = dims.to_vec();
+    let kind = a.kind();
+    let axis = dims.iter().position(|&n| n != 1)?;
+    let out = match name {
+        "isfinite" | "isnan" | "isinf" | "logical" | "not" | "ismissing" => "logical",
+        "double" | "single" => name,
+        "isreal" => return Some(Ok(Data::boolean(!kind.starts_with("complex")))),
+        "isnumeric" | "isfloat" => return Some(Ok(Data::boolean(kind != "logical"))),
+        "islogical" => return Some(Ok(Data::boolean(kind == "logical"))),
+        "isempty" => return Some(Ok(Data::boolean(true))),
+        "ismatrix" | "isvector" | "isrow" | "iscolumn" | "isscalar" | "issparse" | "isdiag"
+        | "issymmetric" | "ishermitian" | "isinteger" => return Some(Ok(Data::boolean(false))),
+        "length" | "numel" | "nnz" => return Some(Ok(Data::scalar(0.))),
+        "ndims" => return Some(Ok(Data::scalar(dims.len() as f64))),
+        "size" => return Some(Matrix::new(1, dims.len(), |_, j| dims[j] as f64).map(Data::Num)),
+        "find" | "roots" | "nonzeros" | "unique" => {
+            return Some(Data::vacant(
+                0,
+                1,
+                if name == "find" { "double" } else { kind },
+            ))
+        }
+        "dct" | "idct" | "vander" | "hankel" => return Some(Data::vacant(0, 0, kind)),
+        "rot90" => {
+            shape.swap(0, 1);
+            kind
+        }
+        "squeeze" => {
+            shape.retain(|&n| n != 1);
+            shape.resize(shape.len().max(2), 1);
+            kind
+        }
+        "diff" => {
+            shape[axis] = shape[axis].saturating_sub(1);
+            float(a)
+        }
+        "median" | "std" | "var" | "sum" | "prod" | "mean" | "max" | "min" | "range" | "iqr"
+        | "skewness" | "kurtosis" | "geomean" | "harmmean" | "rms" | "rssq" | "peak2peak"
+        | "vecnorm" | "trapz" | "any" | "all" => {
+            if dims[axis] != 0 || !matches!(name, "max" | "min") {
+                shape[axis] = 1;
+            }
+            let ty = match name {
+                "all" | "any" => "logical",
+                "max" | "min" => kind,
+                _ => float(a),
+            };
+            if !shape.contains(&0) {
+                let neutral = match name {
+                    "prod" | "all" => 1.,
+                    "sum" | "any" | "trapz" | "vecnorm" | "rssq" => 0.,
+                    _ => f64::NAN,
+                };
+                return Some(crate::arrays::volume(&shape).and_then(|n| {
+                    let m = Matrix::new(n, 1, |_, _| neutral)?
+                        .typed(ty == "logical")
+                        .precision(ty == "single");
+                    Data::shaped(shape, m)
+                }));
+            }
+            ty
+        }
+        "sort" | "flip" | "fliplr" | "flipud" | "fftshift" | "ifftshift" | "cummin" | "cummax"
+        | "conj" => kind,
+        "abs" | "angle" | "imag" | "real" | "eps" | "nextpow2" => float(a),
+        "acos" | "acosd" | "acosh" | "acot" | "acotd" | "acoth" | "acsc" | "acscd" | "acsch"
+        | "asec" | "asecd" | "asech" | "asin" | "asind" | "asinh" | "atan" | "atand" | "atanh"
+        | "ceil" | "cos" | "cosd" | "cosh" | "cot" | "cotd" | "coth" | "csc" | "cscd" | "csch"
+        | "exp" | "expm1" | "fix" | "floor" | "log" | "log1p" | "log2" | "log10" | "round"
+        | "sec" | "secd" | "sech" | "sign" | "sin" | "sind" | "sinh" | "sqrt" | "tan" | "tand"
+        | "tanh" | "uplus" | "uminus" | "rad2deg" | "deg2rad" | "sinc" | "erf" | "erfc"
+        | "erfinv" | "erfcinv" | "erfcx" | "gamma" | "gammaln" | "psi" | "factorial"
+        | "normcdf" | "normpdf" | "norminv" | "cumsum" | "cumprod" | "fft" | "ifft" | "fft2"
+        | "ifft2" | "hilbert" | "unwrap" | "detrend" | "tiedrank" | "zscore" | "cumtrapz"
+            if kind != "logical" =>
+        {
+            kind
+        }
+        _ => return None,
+    };
+    Some(Data::vacant_nd(shape, out))
+}
+
 pub(crate) fn call(name: &str, args: &[Data]) -> Option<Result<Data>> {
     if matches!(name, "zeros" | "ones" | "eye" | "true" | "false") {
         return constructor(name, args);
     }
     let a = args.first()?;
     if let Data::Vacant(_, _, _, Some(dims)) = a {
-        return match (name, args.len()) {
-            ("double" | "logical" | "single", 1) => Some(Data::vacant_nd(dims.to_vec(), name)),
-            ("isreal", 1) => Some(Ok(Data::boolean(!a.kind().starts_with("complex")))),
-            ("isnumeric" | "isfloat", 1) => Some(Ok(Data::boolean(a.kind() != "logical"))),
-            ("islogical", 1) => Some(Ok(Data::boolean(a.kind() == "logical"))),
-            ("isempty", 1) => Some(Ok(Data::boolean(true))),
-            ("ismatrix" | "isvector" | "isrow" | "iscolumn" | "isscalar", 1) => {
-                Some(Ok(Data::boolean(false)))
-            }
-            _ => None,
+        return if args.len() == 1 {
+            pages(name, a, dims)
+        } else {
+            None
         };
     }
     let logical = a.kind() == "logical";

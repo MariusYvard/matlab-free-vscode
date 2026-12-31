@@ -150,16 +150,23 @@ pub(super) fn operation(name: &str) -> Option<Op> {
             }))
         }),
         "log2" => Unary(|v| {
-            Ok(if v.im == 0. && v.re >= 0. {
+            Ok(if v.im == 0. && (v.re >= 0. || v.re.is_nan()) {
                 Z::from(v.re.log2())
+            } else if v.im == 0. {
+                Z::new(
+                    (-v.re).log2(),
+                    std::f64::consts::PI / std::f64::consts::LN_2,
+                )
             } else {
                 v.ln() / std::f64::consts::LN_2
             })
         }),
         "expm1" => Real(f64::exp_m1),
         "log1p" => Unary(|v| {
-            Ok(if v.im == 0. && v.re >= -1. {
+            Ok(if v.im == 0. && (v.re >= -1. || v.re.is_nan()) {
                 Z::from(v.re.ln_1p())
+            } else if v.im == 0. {
+                Z::new((-1. - v.re).ln(), std::f64::consts::PI)
             } else {
                 (v + 1.).ln()
             })
@@ -195,8 +202,8 @@ pub(super) fn operation(name: &str) -> Option<Op> {
         "asech" => Real(|x| (1. / x).acosh()),
         "atanh" => Real(f64::atanh),
         "acoth" => Real(|x| (1. / x).atanh()),
-        "sec" => Real(|x| 1. / x.cos()),
-        "csc" => Real(|x| 1. / x.sin()),
+        "sec" => Real(|x| 1. / crate::matrix::real_cos(x)),
+        "csc" => Real(|x| 1. / crate::matrix::real_sin(x)),
         "cot" => Real(|x| 1. / x.tan()),
         "secd" => Real(|x| 1. / sine_pi(0.5 - x.abs() % 360. / 180.)),
         "cscd" => Real(|x| 1. / sine_pi(x % 360. / 180.)),
@@ -301,8 +308,15 @@ impl Op {
         match self {
             Self::Real(f) => {
                 for z in a.data.iter_mut() {
+                    if name == "gammaln" && z.re < 0. {
+                        return Err("gammaln attend des réels positifs ou nuls".into());
+                    }
                     let v = f(z.re);
-                    if z.im != 0. || (v.is_nan() && !z.re.is_nan()) {
+                    if z.im != 0.
+                        || (v.is_nan()
+                            && !z.re.is_nan()
+                            && (z.re.is_finite() || matches!(name, "acosh" | "asech" | "atanh")))
+                    {
                         if let Some(result) = continuation(name, *z) {
                             *z = result;
                             continue;

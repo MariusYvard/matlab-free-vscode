@@ -56,7 +56,13 @@ pub(super) fn betaln(x: f64, y: f64) -> Result<f64> {
 pub(super) fn operation(name: &str) -> Option<Op> {
     use Op::*;
     Some(match name {
-        "gamma" => Real(libm::tgamma),
+        "gamma" => Real(|x| {
+            if x == f64::NEG_INFINITY || (x <= 0. && x.fract() == 0.) {
+                f64::INFINITY
+            } else {
+                libm::tgamma(x)
+            }
+        }),
         "gammaln" => Real(|x| if x < 0.0 { f64::NAN } else { libm::lgamma(x) }),
         "erf" => Real(libm::erf),
         "erfc" => Real(libm::erfc),

@@ -99,6 +99,7 @@ pub(super) fn parse(
     state: &mut Vec<f64>,
     input: f64,
     step: f64,
+    inherited: usize,
 ) -> Result<Block> {
     let bindings = &system["bindings"];
     let mut resolved;
@@ -260,7 +261,7 @@ pub(super) fn parse(
     let boundary = matches!(kind, "Inport" | "Outport") && (sample / step - 1.).abs() < 1e-8;
     let period = if discrete {
         if sample == -1. {
-            step
+            step * inherited as f64
         } else {
             sample
         }
@@ -410,16 +411,7 @@ pub(super) fn parse(
             )
         }
         k if k.starts_with("Detect") => (
-            Op::Detector(events::Detector::parse(
-                k,
-                p,
-                bindings,
-                if sample == -1. && b["conditionId"].is_null() {
-                    0
-                } else {
-                    stride
-                },
-            )?),
+            Op::Detector(events::Detector::parse(k, p, bindings, stride)?),
             1,
         ),
         "StateMachine" => (Op::Machine(machine::Machine::parse(b)?), 1),
@@ -481,8 +473,8 @@ pub(super) fn parse(
         }
         "Delay" => {
             let length = num("DelayLength", 1.)?;
-            if !(0. ..=1024.).contains(&length) || length.fract() != 0. || stride != 1 {
-                return Err("Retard entier de 0 à 1024 pas de base attendu".into());
+            if !(0. ..=1024.).contains(&length) || length.fract() != 0. {
+                return Err("Retard entier de 0 à 1024 échantillons attendu".into());
             }
             let pins = match prop("DelayLengthSource").unwrap_or("Dialog") {
                 "Dialog" => 1,
@@ -490,10 +482,11 @@ pub(super) fn parse(
                 _ => return Err("Source de retard non gérée".into()),
             };
             (
-                Op::Delay(VecDeque::from(vec![
-                    num("InitialCondition", 0.)?;
-                    length as usize
-                ])),
+                Op::Delay(
+                    VecDeque::from(vec![num("InitialCondition", 0.)?; length as usize]),
+                    stride,
+                    0.,
+                ),
                 pins,
             )
         }
@@ -989,7 +982,14 @@ pub(super) fn parse(
     } else {
         1
     };
+    let clock = clocks::Clock::classify(
+        &op,
+        sample,
+        stride,
+        b["conditionId"].is_null() && b["type"] != "RateTransition",
+    );
     Ok(Block {
+        clock,
         log_stride,
         op,
         inputs: vec![usize::MAX; n],

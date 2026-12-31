@@ -9,6 +9,21 @@ mod cascade;
 mod chirp;
 mod quinary;
 
+// MinGW's scalar fma can double-round through extended precision when
+// the caller isn't compiled with FMA. Use the same single rounding as
+// the dispatched AVX butterflies even for a non-inlined debug call.
+#[inline(always)]
+fn fused(x: f64, y: f64, z: f64) -> f64 {
+    #[cfg(all(target_os = "windows", target_env = "gnu"))]
+    {
+        libm::fma(x, y, z)
+    }
+    #[cfg(not(all(target_os = "windows", target_env = "gnu")))]
+    {
+        x.mul_add(y, z)
+    }
+}
+
 pub(super) struct Columns {
     rotated: Box<[Z]>,
     work: Box<[Z]>,
@@ -54,8 +69,8 @@ impl Columns {
         for (r, w) in (1..8).zip(self.phases[k]) {
             let z = column[r];
             self.rotated[k + r * m] = Z::new(
-                w.re.mul_add(z.re, -(w.im * z.im)),
-                w.re.mul_add(z.im, w.im * z.re),
+                fused(w.re, z.re, -(w.im * z.im)),
+                fused(w.re, z.im, w.im * z.re),
             );
         }
     }

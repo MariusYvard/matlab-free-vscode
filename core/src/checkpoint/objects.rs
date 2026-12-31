@@ -243,6 +243,11 @@ impl Writer<'_> {
     }
 }
 
+pub(super) fn needs_signed_plane(v: &Data) -> bool {
+    matches!(v,Data::Num(m) if !m.logical && !m.single && !m.complex()
+        && m.data.iter().any(|z| z.im.to_bits() == (-0.0f64).to_bits()))
+}
+
 pub(super) fn encode(session: &Session) -> Option<Vec<u8>> {
     if session.vars.len() > ROOTS {
         return None;
@@ -262,7 +267,11 @@ pub(super) fn encode(session: &Session) -> Option<Vec<u8>> {
     if !w.object {
         // Preserve the canonical bytes of existing mixed snapshots. A bare
         // N-D double or logical cannot use the 2-D MAT recovery path.
-        if !session.vars.values().any(|v| matches!(v, Data::Tensor(..))) {
+        if !session
+            .vars
+            .values()
+            .any(|v| matches!(v, Data::Tensor(..)) || needs_signed_plane(v))
+        {
             return None;
         }
         w.extended();

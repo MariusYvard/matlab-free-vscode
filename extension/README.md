@@ -1,5 +1,9 @@
 # MATLAB Free
 
+**0.72.0** · [Run the multi-file project](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) by opening its folder and running main072.m. Three class files share a sensor, its recorder and a calibration. The last line should display 3, 8, 15, 3, 15 and 31.
+
+**0.72.0** · [Ouvrez le dossier du projet](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) et lancez main072.m. Le capteur hérite de l’enregistreur et conserve une copie de son étalonnage. Les deux variables qui désignent le capteur partagent le même total. La dernière ligne affiche 3, 8, 15, 3, 15 et 31.
+
 **0.71.0** · [Decode sensor frames](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/telemetry071.m) with masks, shifts and individual bit edits on signed and unsigned 8-, 16- and 32-bit arrays. Compare results with the assertions in the script. Full MATLAB and toolbox compatibility remains an open goal.
 
 **0.71.0** · [Décodez des trames de capteurs](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/telemetry071.m) par masquage, décalage et modification de bits sur des entiers signés ou non de 8, 16 et 32 bits. Vérifiez le résultat avec les assertions du script. La prise en charge du langage et des toolboxes reste partielle.

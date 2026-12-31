@@ -165,7 +165,7 @@ function grid(p:Chart,refs?:unknown[]) {
             }
         }
     }
-    return `<svg role="img" ${p.kind==='contour'?'':`tabindex="0" data-matrix="${bind({rows,cols,z},refs)}"`} aria-label="${p.kind} · ${rows} × ${cols}${p.kind==='contour'?'':'. Flèches pour parcourir, H et B pour les extrema. Entrée pour délimiter une zone, Échap pour la libérer.'}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
+    return `<svg role="img" ${p.kind==='contour'?'':`tabindex="0" data-matrix="${bind({rows,cols,z},refs)}"`} aria-label="${p.kind} · ${rows} × ${cols}${p.kind==='contour'?'':'. Flèches pour parcourir, H et B pour les extrema. Entrée ou Maj + flèche pour délimiter une zone, Échap pour la libérer.'}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
 function plane(p:Chart,refs?:unknown[]) {

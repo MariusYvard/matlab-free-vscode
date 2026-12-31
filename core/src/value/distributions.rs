@@ -106,6 +106,10 @@ fn discrete(f: &str, name: &str, x: f64, a: f64, b: f64, upper: bool) -> Result<
             "geo" => Ok(exponent(-(k + 1.) * (-a).ln_1p(), u)),
             "unid" => Ok(if u { a - k } else { k } / a),
             "bino" => beta(b, k + 1., a - k, !u),
+            // Above the discrete work limit, a far Poisson upper tail can
+            // already be smaller than the least positive f64. The Chernoff
+            // bound for k >= 2a is at most exp(-(ln 2 - 1/2) * k).
+            "poiss" if k > MAX_COUNT && k >= 2. * a => Ok(f64::from(!u)),
             _ if k > MAX_COUNT => Err("Indice discret au-delà de dix millions".into()),
             "poiss" => gamma(a, k + 1., !u, false),
             _ => beta(b, a, k + 1., u),
@@ -130,6 +134,9 @@ fn discrete(f: &str, name: &str, x: f64, a: f64, b: f64, upper: bool) -> Result<
         return Ok(if x >= 1. && x <= a { 1. / a } else { 0. });
     }
     if f == "bino" && x > a {
+        return Ok(0.);
+    }
+    if f == "poiss" && x > MAX_COUNT && x >= 2. * a {
         return Ok(0.);
     }
     if x > MAX_COUNT && f != "geo" {

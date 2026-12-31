@@ -1,7 +1,7 @@
 //! A single client's response storage. The next command invalidates the
 //! previous response. Keep independent slots so reading a matrix between
 //! commands does not repeatedly shrink and zero its coefficient planes.
-use crate::{dispatch, Session};
+use crate::{dispatch, value::Data, Reply, Result, Session, Workspace};
 
 pub(crate) const MAX_REUSE: usize = 1024 * 1024;
 
@@ -9,6 +9,99 @@ pub(crate) const MAX_REUSE: usize = 1024 * 1024;
 pub struct Responses {
     buffers: [Vec<u8>; 3],
     current: usize,
+    summary: Summary,
+}
+
+// Silent numeric commands expose only these fields. Keep an exact,
+// bounded description rather than a hash of the source or matrix data.
+// The engine still executes every command, including all side effects.
+#[derive(Default)]
+struct Field {
+    name: String,
+    axes: Vec<usize>,
+    class: String,
+    bytes: usize,
+}
+#[derive(Default)]
+struct Summary {
+    fields: Vec<Field>,
+    encoded: Vec<u8>,
+}
+
+impl Summary {
+    fn update(&mut self, vars: &Workspace) -> Option<bool> {
+        if vars.len() > 128 {
+            return None;
+        }
+        let mut same = !self.encoded.is_empty() && vars.len() == self.fields.len();
+        self.fields.resize_with(vars.len(), Field::default);
+        for ((name, value), field) in vars.iter().zip(&mut self.fields) {
+            let pair;
+            let axes: &[usize] = match value {
+                Data::Num(m) => {
+                    pair = [m.rows, m.cols];
+                    &pair
+                }
+                Data::Tensor(dims, _) if dims.len() <= 32 => dims,
+                _ => return None,
+            };
+            if name.len() > 63 {
+                return None;
+            }
+            let class = value.kind();
+            let bytes = value.bytes();
+            if field.name != *name
+                || field.axes != axes
+                || field.class != class
+                || field.bytes != bytes
+            {
+                same = false;
+                name.clone_into(&mut field.name);
+                axes.clone_into(&mut field.axes);
+                class.clone_into(&mut field.class);
+                field.bytes = bytes;
+            }
+        }
+        Some(same)
+    }
+
+    fn script(
+        &mut self,
+        session: &mut Session,
+        op: u32,
+        input: &[u8],
+        mut out: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        let src = std::str::from_utf8(input).map_err(|e| e.to_string())?;
+        let reply = session.execute(src, &std::collections::BTreeMap::new(), op != 0)?;
+        let mut remember = false;
+        if let Reply::Complete { text, plots, vars } = &reply {
+            if text.is_empty() && plots.is_empty() {
+                let hit = self.update(vars.0);
+                if hit == Some(true) {
+                    out.clear();
+                    out.extend_from_slice(&self.encoded);
+                    return Ok(out);
+                }
+                // Even an unsupported field may follow a changed prefix.
+                // Invalidate before any fallible serialization.
+                self.encoded.clear();
+                remember = hit.is_some();
+            }
+        }
+        if op == 32 && !remember {
+            return crate::plot_frame::project(reply, out);
+        }
+        out.clear();
+        if out.capacity() == 0 {
+            out.reserve(256);
+        }
+        serde_json::to_writer(&mut out, &reply).map_err(|e| e.to_string())?;
+        if remember && out.len() <= 16384 {
+            self.encoded.extend_from_slice(&out);
+        }
+        Ok(out)
+    }
 }
 
 impl Responses {
@@ -24,7 +117,12 @@ impl Responses {
             _ => 2,
         };
         let slot = &mut self.buffers[self.current];
-        let (success, result) = match dispatch(session, op, input, std::mem::take(slot)) {
+        let out = std::mem::take(slot);
+        let response = match op {
+            0 | 23 | 32 => self.summary.script(session, op, input, out),
+            _ => dispatch(session, op, input, out),
+        };
+        let (success, result) = match response {
             Ok(data) => (true, data),
             Err(error) => (false, error.into_bytes()),
         };
@@ -48,6 +146,37 @@ impl Responses {
 mod tests {
     use super::*;
     use crate::handle;
+
+    #[test]
+    fn summaries_match_fresh_encoding_across_changes_and_unsupported_fields() {
+        let mut reference = Session::default();
+        let mut sampled = Session::default();
+        let mut output = Responses::default();
+        for (op, source) in [
+            (0, "x=1; y=2;"),
+            (23, "x=x+1;"),
+            (32, "x=x+1;"),
+            (0, "assert(x==3);"),
+            (30, "x"),
+            (0, "x=single([1 2]); y='text';"),
+            (0, "y=3;"),
+            (23, "x=single([1;2]);"),
+            (32, "x=single([1;2i]);"),
+            (0, "x=reshape(1:8,2,2,2);"),
+            (23, "x=reshape(1:8,2,1,4);"),
+            (0, "x=0;assert(0);"),
+            (32, "plot(1:4);"),
+            (23, "disp(x);"),
+            (23, "clear y; a=4;"),
+            (0, "clear;"),
+        ] {
+            let expected = handle(&mut reference, op, source.as_bytes());
+            let n = output.process(&mut sampled, op, source.as_bytes());
+            assert_eq!(n >= 0, expected.is_ok(), "{source}");
+            let bytes = expected.unwrap_or_else(String::into_bytes);
+            assert_eq!(bytes, output.bytes(), "{source}");
+        }
+    }
 
     #[test]
     fn interleaved_frames_keep_values_names_and_rollback() {

@@ -47,6 +47,26 @@ export function gridLinks(toggle:HTMLButtonElement|null){
 }
 
 type Matrix={rows:number;cols:number;z:Series}
+// Traverse in MATLAB column order. Keep the CSV iterator for exports,
+// without allocating a row array for each sample on every pointer event.
+export function regionStats(z:Series,rows:number,r:number,s:number,c:number,d:number){
+    let n=0,lo=Infinity,hi=-Infinity,mean=0,scale=0,squares=0
+    for(let j=c;j<=d;j++)for(let i=r+j*rows,end=s+j*rows;i<=end;i++){
+        const v=z[i]
+        if(!Number.isFinite(v))continue
+        n++
+        lo=Math.min(lo,v)
+        hi=Math.max(hi,v)
+        mean=mean*((n-1)/n)+v/n
+        // Scale first so squaring large or subnormal samples is safe.
+        const a=Math.abs(v)
+        if(a>scale){
+            squares=1+squares*(scale/a)**2
+            scale=a
+        }else if(a)squares+=(a/scale)**2
+    }
+    return {n,lo,hi,mean,rms:n?scale*Math.sqrt(squares/n):NaN}
+}
 export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
     if(!rows||!cols)return
     const panel=svg.closest('.plot')!
@@ -85,15 +105,9 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
             box.setAttribute('y',String(y+height*r/rows))
             box.setAttribute('width',String(width*(d-c+1)/cols))
             box.setAttribute('height',String(height*(s-r+1)/rows))
-            let n=0,lo=Infinity,hi=-Infinity,mean=0
-            for(const [,,v] of cells([r,s,c,d]))if(Number.isFinite(v)){
-                n++
-                lo=Math.min(lo,v)
-                hi=Math.max(hi,v)
-                mean=mean*((n-1)/n)+v/n
-            }
+            const {n,lo,hi,mean,rms}=regionStats(z,rows,r,s,c,d)
             label.textContent+=' · Zone '+(s-r+1)+' × '+(d-c+1)+' · '+n+' valeurs finies'+
-                (n?' · Min '+lo+' · Moy. '+Number(mean.toPrecision(8))+' · Max '+hi:'')
+                (n?' · Min '+lo+' · Moy. '+Number(mean.toPrecision(8))+' · Max '+hi+' · RMS '+Number(rms.toPrecision(8)):'')
         }
     }
     svg.onfocus=()=>select(index)
@@ -104,8 +118,9 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
     }
     svg.onkeydown=e=>{
         const row=index%rows
+        if(anchor<0&&e.shiftKey&&/^Arrow(Up|Down|Left|Right)$/.test(e.key))toggle()
         switch(e.key.toLowerCase()){
-            case 'enter':toggle();break
+            case 'enter':if(!e.repeat)toggle();break
             case 'escape':if(anchor<0)return;toggle();e.stopPropagation();break
             case 'arrowup':select(row?index-1:index);break
             case 'arrowdown':select(row<rows-1?index+1:index);break

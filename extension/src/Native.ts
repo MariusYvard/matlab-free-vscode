@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { operations, Operation, binaryReply, scriptText } from './Core'
+import { operations, Operation, binaryReply, scriptText, SummaryText } from './Core'
 import type { ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 
@@ -117,7 +117,7 @@ export class Native {
 
     // Private to this worker. postMessage clones the report, and the engine
     // still runs every changing script, even when variable metadata is equal.
-    private compactRun?:{bytes:Buffer,text:string}
+    private compactRun?:SummaryText
     private summary?:{bytes:Buffer,report:unknown}
 
     async request(operation: Operation, input: Uint8Array|string, compact=false, compactSequence=false, trace?:number[]) {
@@ -155,18 +155,7 @@ export class Native {
         if (header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}
         if (compact&&scriptText(operation,bytes)) {
-            if(operation!=='run'||bytes.length>8192)return {result:bytes.toString()}
-            if(this.compactRun?.bytes.equals(bytes))return {result:this.compactRun.text}
-            const text=bytes.toString()
-            if(text.startsWith('{"text":"","plots":[],"vars":[')){
-                // Keep one owned buffer. The read chunk can be overwritten
-                // immediately, even when the next report has the same size.
-                const copy=this.compactRun?.bytes
-                const saved=copy?.length===bytes.length?copy:Buffer.allocUnsafe(bytes.length)
-                saved.set(bytes)
-                this.compactRun={bytes:saved,text}
-            }
-            return {result:text}
+            return {result:(this.compactRun??=new SummaryText()).decode(bytes)}
         }
         if (!binaryReply(operation,bytes)) {
             // Compare exact UTF-8 before allocating a JS string. The saved

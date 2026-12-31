@@ -118,6 +118,11 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
     private firstDrain=false
     private lastWrite=-Infinity
     private lastReveal=-Infinity
+    // A changed result after a burst of equal lines is useful immediately.
+    // Retain at most one short line and limit early drains to one per 16 ms.
+    private previousLine?:string
+    private repeats=0
+    private lastTransition=-Infinity
     private reveal(){
         const now=performance.now()
         if(now-this.lastReveal>=250 && (!this.timer || now-this.lastWrite>24)){
@@ -130,6 +135,8 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         this.timer=undefined
         if(this.buffered)this.output.append(this.buffered)
         this.buffered=''
+        this.previousLine=undefined
+        this.repeats=0
     }
     private scheduleDrain(delay:number){
         this.due=performance.now()+delay
@@ -153,13 +160,17 @@ export class RustTools implements vscode.CustomReadonlyEditorProvider {
         // 24 ms throttle after an idle gap. Never overtake queued text.
         if(this.buffered.length+text.length>65536 ||
             (this.timer && !this.buffered && now-this.lastWrite>8))this.flush()
+        const transition=this.repeats>=2 && text!==this.previousLine && now-this.lastTransition>=16
+        this.repeats=text===this.previousLine?this.repeats+1:0
+        this.previousLine=text.length<=4096?text:undefined
         this.lastWrite=now
         if(this.timer){
             this.buffered+=text
             // A sequence of resolved commands can monopolize the microtask
             // queue past a timer deadline. Drain once in order, instead of
             // waiting for an additional event-loop turn after the burst.
-            if(now>=this.due){
+            if(now>=this.due||transition){
+                if(transition)this.lastTransition=now
                 clearTimeout(this.timer)
                 this.drain()
             }

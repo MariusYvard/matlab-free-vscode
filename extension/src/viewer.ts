@@ -26,7 +26,7 @@ import { setupScope } from './Scope'
 import { signalExplorer } from './SignalPath'
 import { unpackPlots } from './PlotFrame'
 import { charts, type Series, type Chart, surfaceTone, swatches, lineColor, limits } from './Charts'
-import { drawBox, HorizontalPlane, packedEnd, clipCodes, orderCells, type DepthBuffer } from './Projection'
+import { drawBox, HorizontalPlane, packedEnd, clipCodes, orderCells, CloudOrder, type DepthBuffer } from './Projection'
 import { createGpuLayer, type GpuLayer } from './GpuScatter'
 const systems=document.querySelector<HTMLSelectElement>('#systems')
 if(systems&&document.getElementById('builder'))studio(systems)
@@ -270,7 +270,7 @@ const fmt=(n:number,digits=4)=>String(+n.toPrecision(digits))
 let patchLayer:CanvasRenderingContext2D|null=null
 type Face={k:number;color:string;depth:number}
 type Legend={height:number;lo:number;hi:number;tone:ReturnType<typeof surfaceTone>;gradient:CanvasGradient;labels:string[]}
-type Geometry={legend?:Legend;edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];order?:DepthBuffer<Face>;visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
+type Geometry={legend?:Legend;edits?:number[];recolor?:boolean;orientation?:[number,number];track?:Float64Array;faces:Face[];order?:DepthBuffer<Face>;cloud?:CloudOrder;visible:Face[];codes?:Uint8Array;gpu?:GpuLayer;fallback?:()=>void;projectProbe?:()=>void}
 function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camera,points:Point[],geometry:Geometry,range:number[],w:number,h:number) {
     const canvas=c.canvas
     geometry.projectProbe=undefined
@@ -360,8 +360,9 @@ function render(c:CanvasRenderingContext2D,model:Chart,xyz:Series[],camera:Camer
         :undefined
     if(model.kind==='scatter3'){
         if(!rendered){
-            const visible=codes?points.filter((_,i)=>!codes[i]):points.slice()
-            for(const p of visible.sort((a,b)=>b.depth-a.depth)){
+            const visible=(geometry.cloud??=new CloudOrder()).paint(points,codes)
+            for(const {k} of visible){
+                const p=points[k]
                 c.beginPath();c.arc(p.x,p.y,radius,0,Math.PI*2);c.fillStyle=shade(p.z);c.fill()
             }
         }

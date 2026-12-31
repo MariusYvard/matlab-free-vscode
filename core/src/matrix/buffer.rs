@@ -166,6 +166,12 @@ impl Buffer {
                         data.values[i] = src.values[i];
                     }
                 }
+                Layout::Rows(height) if edits.count == 1 => {
+                    let row = usize::from(edits.indices[0]);
+                    for i in (row..n).step_by(height) {
+                        data.values[i] = src.values[i];
+                    }
+                }
                 Layout::Rows(height) => {
                     for (to, from) in data
                         .values
@@ -362,6 +368,14 @@ impl Buffer {
         }
         if data.complex.get() == Some(&true) {
             data.complex.take();
+        }
+        // A single changed row is already in column order. Avoid
+        // constructing two nested short iterators per output column.
+        if let ([row], 1) = (rows, panel) {
+            for (dst, &x) in data.values[*row..].iter_mut().step_by(height).zip(updates) {
+                *dst = Z::from(x);
+            }
+            return;
         }
         for (dst, values) in data
             .values

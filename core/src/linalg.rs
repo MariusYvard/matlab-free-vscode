@@ -185,6 +185,20 @@ impl SpectrumCache {
         let (r, c) = (m.rows, m.cols);
         let p = r.min(c);
         let n = r.max(c);
+        // Never feed NaNs to iterative SVD. MATLAB still returns a shaped
+        // result for the one-output spectral functions on nonfinite data.
+        if nout == 1
+            && args.is_empty()
+            && matches!(name, "pinv" | "svd" | "cond" | "norm")
+            && m.data.iter().any(|z| z.is_nan())
+        {
+            let (rows, cols) = match name {
+                "pinv" => (c, r),
+                "svd" => (p, 1),
+                _ => (1, 1),
+            };
+            return Ok(vec![V::Num(M::new(rows, cols, |_, _| f64::NAN)?)]);
+        }
         if name == "norm" && nout == 1 {
             let order = args.pop().map(V::number).transpose()?.unwrap_or(2.);
             if p == 1 || order != 2. {
@@ -193,6 +207,36 @@ impl SpectrumCache {
         }
         if n > 256 {
             return Err("Matrice de 256 × 256 maximum attendue".into());
+        }
+        // A real vector needs only one Householder reflector. Construct
+        // its first column before dividing by the signed singular value,
+        // retaining the LAPACK rounding order at the leading coordinate.
+        if name == "pinv"
+            && nout == 1
+            && p == 1
+            && n > 1
+            && !m.complex()
+            && m.data.iter().all(|v| v.is_finite())
+        {
+            let head = m.data[0].re;
+            let tail = m.data[1..].iter().fold(0.0_f64, |norm, x| norm.hypot(x.re));
+            let beta = -head.hypot(tail).copysign(head);
+            if beta.is_finite() && (head - beta).is_finite() {
+                let tol = tolerance(args, n, beta.abs())?;
+                if beta.abs() <= tol {
+                    return Ok(vec![V::Num(M::new(c, r, |_, _| 0.)?)]);
+                }
+                let tau = (beta - head) / beta;
+                let column = M::new(c, r, |i, j| {
+                    let k = i + j;
+                    if k == 0 {
+                        (1. - tau) / beta
+                    } else {
+                        -tau * (m.data[k].re / (head - beta)) / beta
+                    }
+                })?;
+                return Ok(vec![V::Num(column)]);
+            }
         }
         let mut vector = nout == 1;
         let mut econ = false;

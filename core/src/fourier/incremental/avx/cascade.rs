@@ -2,7 +2,7 @@
 //! and 8. Store intermediates grouped by input residue. A write to j
 //! invalidates one strip j mod 32, then one strip j mod 8. The last
 //! eight-way pass writes the final frequency order without a transpose.
-use super::{four, phase, Z};
+use super::{four, fused, phase, Z};
 use std::arch::x86_64::*;
 
 pub(super) struct Cascade<const M: usize, const L: usize> {
@@ -135,8 +135,8 @@ impl<const M: usize, const L: usize> Cascade<M, L> {
 #[inline(always)]
 fn product(z: Z, w: Z) -> Z {
     Z::new(
-        z.re.mul_add(w.re, -(z.im * w.im)),
-        z.re.mul_add(w.im, z.im * w.re),
+        fused(z.re, w.re, -(z.im * w.im)),
+        fused(z.re, w.im, z.im * w.re),
     )
 }
 

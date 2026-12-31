@@ -211,7 +211,15 @@ async function main() {
                         maxAbsolute=Math.max(delta,maxAbsolute)
                         maxScaled=Math.max(scaled,maxScaled)
                     }
-                }else assert(frames[0].length > 100 && frames[0].equals(frames[1]), `${name} #${i}`)
+                }else if(frames[0].length<=100 || !frames[0].equals(frames[1])){
+                    // Only persist the deterministic benchmark matrices on failure.
+                    if(process.env.MFV_CAPTURE_MISMATCH==='1'){
+                        const report={name,i,mode,reverse,node:process.version,cpu:results.cpu,
+                            sha256:results.sha256,frames:frames.map(b=>b.toString('base64'))}
+                        fs.writeFileSync('results/first-mismatch.json',JSON.stringify(report),{flag:'wx'})
+                    }
+                    assert.fail(name+' #'+i+' frame mismatch')
+                }
                 assert.equal(frames[0].toString('ascii', 0, 4), 'MFM1')
                 const cells = frames[0].readUInt32LE(4) * frames[0].readUInt32LE(8)
                 assert.equal(frames[0].length, 80 + cells * 8 * frames[0].readUInt32LE(12))

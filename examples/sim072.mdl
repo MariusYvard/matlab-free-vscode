@@ -1,0 +1,172 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Sample"
+      Position [20, 32, 118, 74]
+      Time "1"
+      Before "0"
+      After "3"
+      SampleTime "0.5"
+    }
+    Block {
+      BlockType Gain
+      Name "Scale"
+      Position [182, 32, 280, 74]
+      Gain "2"
+    }
+    Block {
+      BlockType UnitDelay
+      Name "Buffer"
+      Position [347, 32, 445, 74]
+      SampleTime "-1"
+      InitialCondition "0"
+    }
+    Block {
+      BlockType DetectChange
+      Name "Detect"
+      Position [528, 110, 626, 152]
+      vinit "0"
+    }
+    Block {
+      BlockType Clock
+      Name "Time"
+      Position [20, 222, 118, 264]
+    }
+    Block {
+      BlockType Gain
+      Name "Slope"
+      Position [182, 222, 280, 264]
+      Gain "2"
+    }
+    Block {
+      BlockType Constant
+      Name "Offset"
+      Position [182, 307, 280, 349]
+      Value "4"
+      SampleTime "inf"
+    }
+    Block {
+      BlockType Sum
+      Name "Error"
+      Position [347, 222, 445, 264]
+      Inputs "+--"
+    }
+    Block {
+      BlockType DeadZone
+      Name "Band"
+      Position [528, 308, 626, 350]
+      LowerValue "-1"
+      UpperValue "1"
+    }
+    Block {
+      BlockType Gain
+      Name "Feedback"
+      Position [347, 393, 445, 435]
+      Gain "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Delayed"
+      Position [756, 32, 854, 74]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Event"
+      Position [756, 110, 854, 152]
+      Port "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Residual"
+      Position [756, 222, 854, 264]
+      Port "3"
+    }
+    Block {
+      BlockType Outport
+      Name "Corrected"
+      Position [756, 308, 854, 350]
+      Port "4"
+    }
+    Line {
+      SrcBlock "Sample"
+      SrcPort 1
+      DstBlock "Scale"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Scale"
+      SrcPort 1
+      DstBlock "Buffer"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Buffer"
+      SrcPort 1
+      DstBlock "Detect"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Time"
+      SrcPort 1
+      DstBlock "Slope"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Slope"
+      SrcPort 1
+      DstBlock "Error"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Offset"
+      SrcPort 1
+      DstBlock "Error"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Feedback"
+      SrcPort 1
+      DstBlock "Error"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Error"
+      SrcPort 1
+      DstBlock "Band"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Band"
+      SrcPort 1
+      DstBlock "Feedback"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Buffer"
+      SrcPort 1
+      DstBlock "Delayed"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Detect"
+      SrcPort 1
+      DstBlock "Event"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Error"
+      SrcPort 1
+      DstBlock "Residual"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Band"
+      SrcPort 1
+      DstBlock "Corrected"
+      DstPort 1
+    }
+  }
+}

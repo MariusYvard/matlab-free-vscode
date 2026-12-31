@@ -287,6 +287,20 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
         }
         return Data::shaped(dims, m);
     }
+    // The real part is the (resized) real input, exactly. Preserve it
+    // across the two transforms so that small samples next to a large
+    // transient do not acquire absolute error proportional to that peak.
+    let original: Vec<_> = m.data.iter().map(|z| z.re).collect();
+    // A missing sample contaminates its whole analytic signal. Mark both
+    // components before the transform so a mixed Inf/NaN lane cannot retain
+    // an infinite quadrature component through a radix-specific shortcut.
+    if n > 1 {
+        for column in m.data.chunks_exact_mut(n) {
+            if column.iter().any(|z| z.re.is_nan()) {
+                column.fill(Z::new(f64::NAN, f64::NAN));
+            }
+        }
+    }
     axis(&mut m.data, 1, n, false);
     for column in m.data.chunks_exact_mut(n) {
         for z in &mut column[1..n.div_ceil(2)] {
@@ -295,6 +309,13 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
         column[n / 2 + 1..].fill(Z::default());
     }
     axis(&mut m.data, 1, n, true);
+    for (column, samples) in m.data.chunks_exact_mut(n).zip(original.chunks_exact(n)) {
+        if samples.iter().all(|x| x.is_finite()) {
+            for (z, &x) in column.iter_mut().zip(samples) {
+                z.re = x;
+            }
+        }
+    }
     if row {
         dims.swap(0, 1);
     }
@@ -1335,6 +1356,23 @@ mod packed_tests {
 #[cfg(test)]
 mod spectrum_tests {
     use super::*;
+    #[test]
+    fn analytic_real_component_preserves_small_transients_and_padding() {
+        let signal: [f64; 5] = [1e20, 1., -0., 0.125, -1e20];
+        let x = Matrix::new(1, 5, |_, k| Z::from(signal[k])).unwrap();
+        let Data::Num(y) = hilbert(vec![
+            Data::Num(x),
+            Data::Num(Matrix::new(1, 1, |_, _| Z::from(9.)).unwrap()),
+        ])
+        .unwrap() else {
+            panic!()
+        };
+        for (z, expected) in y.data.iter().zip(signal.into_iter().chain([0.; 4])) {
+            assert_eq!(z.re.to_bits(), expected.to_bits());
+            assert!(z.im.is_finite());
+        }
+    }
+
     #[test]
     fn welch_matches_full_transform_with_overlap_and_padding() {
         let x: Vec<_> = (0..400).map(|k| (k as f64 * 0.17).cos()).collect();

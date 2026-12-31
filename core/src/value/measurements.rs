@@ -15,7 +15,13 @@ fn median(x: &mut [f64]) -> f64 {
     }
 }
 fn statistic(name: &str, x: &mut Vec<f64>, flag: i32) -> Result<f64> {
-    if matches!(name, "range" | "mad" | "skewness" | "kurtosis" | "iqr") {
+    if name == "geomean" && x.iter().any(|&v| v < 0.) {
+        return Err("Échantillon positif attendu".into());
+    }
+    if matches!(
+        name,
+        "range" | "peak2peak" | "mad" | "skewness" | "kurtosis" | "iqr"
+    ) {
         x.retain(|v| !v.is_nan());
     }
     if x.is_empty() || x.iter().any(|v| v.is_nan()) {
@@ -29,9 +35,6 @@ fn statistic(name: &str, x: &mut Vec<f64>, flag: i32) -> Result<f64> {
                 - x.iter().copied().fold(f64::INFINITY, f64::min)
         }
         "geomean" | "harmmean" => {
-            if x.iter().any(|&v| v < 0.) {
-                return Err("Échantillon positif attendu".into());
-            }
             if name == "geomean" {
                 (x.iter().map(|v| v.ln()).sum::<f64>() / n).exp()
             } else {
@@ -238,6 +241,10 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             let mut norm = 0.0_f64;
             let mut peak = 0.0_f64;
             for z in values {
+                if z.is_nan() {
+                    norm = f64::NAN;
+                    break;
+                }
                 let v = z.norm();
                 norm = norm.hypot(v);
                 peak = peak.max(v);
@@ -258,6 +265,8 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             for (i, &v) in values.enumerate() {
                 result.data[at + i * stride] = if sd == 0. {
                     Z::default()
+                } else if !complex {
+                    Z::from((v.re - mean.re) / sd)
                 } else {
                     (v - mean) / sd
                 };

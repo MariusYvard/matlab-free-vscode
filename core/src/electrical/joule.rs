@@ -198,7 +198,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         }
         terminals += 1;
     }
-    let circuit = circuit::Circuit::compile(&electrical, sys, pins, ground, time, &mut events)?;
+    let mut circuit = circuit::Circuit::compile(&electrical, sys, pins, ground, time, &mut events)?;
     terminals += circuit.terminals;
     for &pin in circuit
         .electrical_nodes()
@@ -210,44 +210,68 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             return Err("Nœuds électrothermiques confondus".into());
         }
     }
+    // Ideal thermal connections constrain all temperatures on the net to
+    // be equal. Sum the storage equations to cancel internal constraint
+    // flows. Keep each electrical branch and its power measurement distinct.
     let mut mass_nets = Vec::new();
-    let mut storage = Vec::new();
-    // The first state slots correspond directly to heating branches. A
-    // separate resistor takes its capacity from the mass on its H terminal.
-    for heater in &circuit.heaters {
-        if !nets.insert(heater.thermal) {
-            return Err("Nœuds de chauffages confondus".into());
-        }
-        mass_nets.push(heater.thermal);
-        storage.push(if heater.integrated {
-            Mass::integrated(&heater.block["params"], bind)?
+    let mut storage: Vec<Mass> = Vec::new();
+    let mut attach = |pin: usize, mass: Mass| -> Result<()> {
+        if let Some(i) = mass_nets.iter().position(|&n| n == pin) {
+            let existing = &mut storage[i];
+            if (existing.initial - mass.initial).abs() > 1e-10 {
+                return Err(
+                    "Températures initiales incompatibles sur un nœud thermique commun".into(),
+                );
+            }
+            existing.capacity += mass.capacity;
+            if !existing.capacity.is_finite() {
+                return Err("Capacité thermique cumulée non finie".into());
+            }
         } else {
-            let i = masses
-                .iter()
-                .position(|(id, _)| pins.get(&endpoint(id, "lconn:1")) == Some(&heater.thermal))
-                .ok_or("Relier une masse thermique à la résistance chauffante")?;
-            Mass::read(masses.remove(i).1, bind)?
-        });
-    }
-    if storage.len() + masses.len() > graph::MAX_MASSES {
-        return Err(format!(
-            "Au plus {} masses thermiques, chauffage inclus",
-            graph::MAX_MASSES
-        ));
-    }
-    let housing = match masses.as_slice() {
-        [(_, b)] if storage.len() == 1 => Some(*b),
-        _ => None,
+            if !nets.insert(pin) {
+                return Err("Nœud thermique de masse confondu avec un autre nœud".into());
+            }
+            if storage.len() == graph::MAX_MASSES {
+                return Err(format!(
+                    "Au plus {} masses thermiques, chauffage inclus",
+                    graph::MAX_MASSES
+                ));
+            }
+            mass_nets.push(pin);
+            storage.push(mass);
+        }
+        Ok(())
     };
+    for h in &circuit.heaters {
+        if h.integrated {
+            attach(h.thermal, Mass::integrated(&h.block["params"], bind)?)?;
+        }
+    }
+    let mut housing = None;
     for (id, b) in masses {
         let pin = *pins
             .get(&endpoint(id, "lconn:1"))
             .ok_or("Masse non connectée")?;
-        if !nets.insert(pin) {
-            return Err("Nœud thermique de masse confondu avec un autre nœud".into());
+        if !circuit.heaters.iter().any(|h| h.thermal == pin) {
+            housing = Some(b);
         }
-        mass_nets.push(pin);
-        storage.push(Mass::read(b, bind)?);
+        attach(pin, Mass::read(b, bind)?)?;
+    }
+    // Preserve the single-probe case/temperature convention without
+    // assuming a particular order of blocks in the source file.
+    if storage.len() == 2 && housing.is_some() {
+        if circuit.heaters[0].thermal == mass_nets[1] {
+            storage.swap(0, 1);
+            mass_nets.swap(0, 1);
+        }
+    } else {
+        housing = None;
+    }
+    for h in &mut circuit.heaters {
+        h.state = mass_nets
+            .iter()
+            .position(|&node| node == h.thermal)
+            .ok_or("Relier une masse thermique à la résistance chauffante")?;
     }
     let graph = Graph::compile(
         paths,
@@ -315,7 +339,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                 levels
             };
             let sample = circuit.sample(y, drive)?;
-            let q = graph.rates(y, ambient, sample.power, &heat)?;
+            let q = graph.rates(y, ambient, sample.deposits, &heat)?;
             for (i, mass) in storage.iter().enumerate() {
                 dx[i] = q.net[i] / mass.capacity;
             }
@@ -335,7 +359,7 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
     let mut branch_values = vec![Vec::<f64>::new(); labels.len()];
     let mut record = |t: f64, y: &[f64], (drive, heat), output: bool| -> Result<()> {
         let sample = circuit.sample(y, drive)?;
-        let q = graph.rates(y, ambient, sample.power, &heat)?;
+        let q = graph.rates(y, ambient, sample.deposits, &heat)?;
         if let Some(observer) = &mut balance {
             let stored = storage
                 .iter()

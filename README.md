@@ -1,5 +1,9 @@
 # MATLAB Free
 
+**0.72.0** · [Run the multi-file project](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) by opening its folder and running main072.m. Three class files share a sensor, its recorder and a calibration. The last line should display 3, 8, 15, 3, 15 and 31.
+
+**0.72.0** · [Ouvrez le dossier du projet](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) et lancez main072.m. Le capteur hérite de l’enregistreur et conserve une copie de son étalonnage. Les deux variables qui désignent le capteur partagent le même total. La dernière ligne affiche 3, 8, 15, 3, 15 et 31.
+
 **0.71.0 · Télémétrie, calcul et simulation hors Marketplace** · [Exemple de décodage](examples/telemetry071.m) · [Bilan](docs/version-071.md) · [Compatibilité](docs/couverture-071.md) · [Mesures](docs/performances-071.html) · [Fonctions et toolboxes](docs/produits-071.md) · [Parcours VS Code](docs/interface-071.md) · [Régressions](docs/regressions-071.md)
 
 **0.70.0 · calcul multidimensionnel, FFT et réseaux couplés, hors Marketplace** · [Prise en main](docs/moteur-070.md) · [Bilan et empreintes](docs/version-070.md) · [Mesures](docs/performances-070.md) · [Rapport interactif hors ligne](docs/performances-070.html) · [Temps face à MATLAB](docs/performances-070.md#temps-des-expressions-face-à-matlab-r2025b) · [Compatibilité](docs/couverture-070.md) · [Simulation](docs/simulation-070.md)

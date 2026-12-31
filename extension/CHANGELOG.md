@@ -1,5 +1,12 @@
 # Historique
 
+## 0.72.0
+
+- Run a multi-file sensor project with a value object, a shared handle, inheritance and protected setters. Restore signed zeros in durable session snapshots.
+- Preserve integer classes and empty shapes in more scientific expressions. Check nonfinite inputs and extreme arguments.
+- Reduce repeated command traffic and specialize single-row product updates and sparse FFT refreshes.
+- Propagate inherited sample times in supported block graphs and solve additional constrained electrothermal circuits.
+
 ## 0.71.0
 
 - Select a rectangular heatmap region with Enter and the arrow keys, inspect finite samples and export their coordinates to CSV. Press Escape to return to the whole matrix.

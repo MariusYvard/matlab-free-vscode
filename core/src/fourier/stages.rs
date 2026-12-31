@@ -126,10 +126,10 @@ impl Radix4 {
     }
 
     pub(super) fn update(&mut self, src: &[Z], dst: &mut [Z], mask: u8) -> bool {
-        self.strided::<4>(src, dst, mask, 0)
+        self.strided::<4, true>(src, dst, mask, 0)
     }
 
-    fn refresh(
+    pub(super) fn refresh(
         &mut self,
         src: &[Z],
         dst: &mut [Z],
@@ -137,6 +137,18 @@ impl Radix4 {
         inner: Option<&mut (usize, Box<Radix4>)>,
         edits: Option<&[u16]>,
     ) -> bool {
+        // Every unchanged sample was certified on admission. Validate the
+        // complete edit list before touching either level, including edits
+        // outside the cached child branch. A failed check drops readiness.
+        if let Some(indices) = edits {
+            let limit = f64::MAX / (4 * src.len()) as f64;
+            if !indices.iter().all(|&i| {
+                let z = src[usize::from(i)];
+                z.re.abs() < limit && z.im.abs() < limit
+            }) {
+                return false;
+            }
+        }
         if let Some((branch, child)) = inner {
             let r = *branch;
             if mask & (1 << r) != 0 {
@@ -147,7 +159,12 @@ impl Radix4 {
                         .filter(|&i| usize::from(i) % 4 == r)
                         .fold(0u8, |bits, i| bits | (1 << ((i / 4) % 4)))
                 });
-                if !child.strided::<16>(src, dst, submask, r) {
+                let finite = if edits.is_some() {
+                    child.strided::<16, false>(src, dst, submask, r)
+                } else {
+                    child.strided::<16, true>(src, dst, submask, r)
+                };
+                if !finite {
                     return false;
                 }
                 child.emit(&mut self.branches[r]);
@@ -157,10 +174,15 @@ impl Radix4 {
                 mask &= !(1 << r);
             }
         }
-        mask == 0 || self.update(src, dst, mask)
+        mask == 0
+            || if edits.is_some() {
+                self.strided::<4, false>(src, dst, mask, 0)
+            } else {
+                self.update(src, dst, mask)
+            }
     }
 
-    fn strided<const STEP: usize>(
+    fn strided<const STEP: usize, const CHECK: bool>(
         &mut self,
         src: &[Z],
         dst: &mut [Z],
@@ -181,7 +203,9 @@ impl Radix4 {
                     let z = samples[offset + r * (STEP / 4)];
                     // Leave NaN payloads, infinity and possible intermediate
                     // overflow to the ordinary full-length kernel.
-                    finite &= (z.re.abs() < limit) & (z.im.abs() < limit);
+                    if CHECK {
+                        finite &= (z.re.abs() < limit) & (z.im.abs() < limit);
+                    }
                     *to = z;
                 }
                 if !finite {
@@ -320,6 +344,26 @@ mod tests {
             out[n - 1].im = f64::NAN;
             assert!(!fresh.matches(&out));
         }
+    }
+
+    #[test]
+    fn unsafe_edits_outside_the_nested_branch_revoke_both_levels() {
+        let n = 2048;
+        let mut x = input(n);
+        let mut out = vec![Z::default(); n];
+        let mut cached = Radix4::new(n);
+        let mut child = (1, Box::new(Radix4::new(n / 4)));
+        assert!(cached.refresh(&x.data, &mut out, 15, Some(&mut child), None));
+        let before = child.1.branches.clone();
+        let original = x.data[3];
+        for bad in [f64::MAX, f64::NAN, f64::INFINITY] {
+            x.data[1] = Z::from(77.);
+            x.data[3] = Z::new(0., bad);
+            assert!(!cached.refresh(&x.data, &mut out, 10, Some(&mut child), Some(&[1, 3])));
+            assert_eq!(before, child.1.branches);
+        }
+        x.data[3] = original;
+        assert!(cached.refresh(&x.data, &mut out, 15, Some(&mut child), None));
     }
 
     #[test]

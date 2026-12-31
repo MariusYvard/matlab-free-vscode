@@ -49,6 +49,23 @@ export function scriptText(operation:Operation, bytes:Buffer) {
         bytes.length>=8 && bytes.length<=65536 &&
         bytes.readUInt32BE(0)===0x7b227465 && bytes.readUInt32BE(4)===0x7874223a // {"text":
 }
+// Own the bytes before retaining them. A pipe may share its read chunk,
+// and the next WASM call may overwrite or detach the current output view.
+export class SummaryText {
+    private bytes?:Buffer
+    private text=''
+    decode(data:Buffer){
+        if(data.length>8192)return data.toString()
+        if(this.bytes?.equals(data))return this.text
+        const text=data.toString()
+        if(text.startsWith('{"text":"","plots":[],"vars":[')){
+            if(this.bytes?.length!==data.length)this.bytes=Buffer.allocUnsafe(data.length)
+            this.bytes.set(data)
+            this.text=text
+        }
+        return text
+    }
+}
 export function encode(operation: Operation, data: Uint8Array | string) {
     if (!operations.includes(operation)) throw Error('Opération inconnue')
     const input = typeof data === 'string' ? Buffer.from(data) : data
@@ -80,6 +97,7 @@ export class Core {
     private inputView?:Buffer
     private outputView?:Buffer
     private summary?:{json:string,report:unknown}
+    private compactSummary?:SummaryText
     constructor(private compact=false,private splitFigures=false,private compactSequence=false,private workerOnly=false) {
         compiled ??= new WebAssembly.Module(readFileSync(join(__dirname, 'mfv_core.wasm')))
         this.api = new WebAssembly.Instance(compiled).exports as unknown as Exports
@@ -116,7 +134,7 @@ export class Core {
         }
         if (n < 0) throw Error(output.toString())
         if(this.compactSequence&&operation==='sequence'&&output.length<=65536)return output.toString()
-        if(this.compact&&scriptText(operation,output))return output.toString()
+        if(this.compact&&scriptText(operation,output))return (this.compactSummary??=new SummaryText()).decode(output)
         if(this.splitFigures&&(operation==='chartSource'||operation==='chartProject'||operation==='chartFile')&&binaryReply(operation,output)){
             // WASM owns the frame until the next call. Copy only coordinates
             // into a transferable, never the workspace header or spare memory.
