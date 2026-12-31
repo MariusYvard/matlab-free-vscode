@@ -1,5 +1,20 @@
 # Compatibilité de MATLAB Free
 
+## Ajouts de la 0.72.0
+
+| Domaine | Contrat contrôlé | Limite principale |
+|---|---|---|
+| [Entiers, tableaux vides et statistiques](calcul-072.md) | 804 nouveaux accords et trois refus rétablis sur les 815 écarts | [Huit écarts historiques et sept nouveaux](residus-072.md) sur les six éditions |
+| [Algèbre et signal](svd-072.md) | SVD sur les mêmes matrices dans les deux versions, gestion des entrées non finies et des grands angles | Arrondis des fonctions trigonométriques et ordre des racines |
+| [Commandes brèves](runtime-072.md) | Plans d’exécution, métadonnées et réutilisation des réponses silencieuses | Coûts IPC et appels dépendant du contexte |
+| [FFT](fft-072.md) et [produits](bandes-072.md) | Modification partielle des calculs et reprise d’une session de 20 020 commandes | [Hausses persistantes](regressions-072.md) sur certains quantiles et scénarios |
+| [Objets et projets](objets-072.md) | Trois classes sur disque, héritage, composition, alias et reprise après erreur et interruption | Aucun [dépôt tiers](projets-072.md) qualifié intégralement |
+| [Affichage](interface-072.md) | Sélection au clavier, valeur efficace d’une région et inspection des vues 3D | Profilage de VS Code sous Windows, régression sur la section fixe native |
+| [Simulink](simulation-072.md) | Cadences héritées, événement et rétroaction algébrique avec zone morte | Périodes commensurables et topologie bornée |
+| [Simscape](simulation-072.md) | Deux sources, température commune, bilan d’énergie et deux tensions | Modèles électrothermiques précis, sans solveur DAE général |
+
+Le [rejeu sur les six éditions](six-072.md) vérifie les trois grilles et les modèles. Le [catalogue](couverture-072.md) et la [matrice par produit](produits-072.md) distinguent reconnaissance, exécution et accords. La couverture globale de MATLAB et des toolboxes reste indéterminée.
+
 ## Ajouts de la 0.71.0
 
 | Domaine | Contrat contrôlé | Limite principale |
