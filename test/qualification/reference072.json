@@ -1,0 +1,41 @@
+{
+  "commit": "e171eed7f35ae8adb402ba71689fa1a278fc2f36",
+  "build": 52957273087,
+  "reference": 52957273028,
+  "items": {
+    "oracle": [
+      18326089153,
+      "94c7ae36c441affd91f0e6105bbcad17a151cdf2f7f774ef69db57de134dcc4a"
+    ],
+    "darwin-arm64": [
+      18326477601,
+      "b5c81559ef5c22b256acd11241fc679caaaa1a78fdc15c9a29682e1d7c75e97c",
+      "matlab-free-vscode-darwin-arm64-0.72.0.vsix"
+    ],
+    "darwin-x64": [
+      18327258638,
+      "6079840aef374fe65f0108021e6ecb7a197c517db218b903bb72cf3e9022fd2d",
+      "matlab-free-vscode-darwin-x64-0.72.0.vsix"
+    ],
+    "wasm": [
+      18326864384,
+      "00357b8bf5d517b06157e1110699c8ca85a03a63ea77a6c28111c69d7015a44e",
+      "matlab-free-vscode-0.72.0.vsix"
+    ],
+    "linux-x64": [
+      18326864384,
+      "0e646f35a0bf83e8ddb39db4ad3758079058cf6b5a5af0cc84f8ad2fd336df1e",
+      "matlab-free-vscode-linux-x64-0.72.0.vsix"
+    ],
+    "linux-arm64": [
+      18327096115,
+      "89aad682b7410b8a4e2dbdc4ae942d9e6e359843abc2d626af3b581057989752",
+      "matlab-free-vscode-linux-arm64-0.72.0.vsix"
+    ],
+    "win32-x64": [
+      18326502254,
+      "75f43adedd0279df1e15a4280462582fe03dcbf1a0bd41f96df5763db246ea53",
+      "matlab-free-vscode-win32-x64-0.72.0.vsix"
+    ]
+  }
+}
