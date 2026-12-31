@@ -5,7 +5,7 @@ const [file,root]=process.argv.slice(2)
 const mod=new WebAssembly.Module(fs.readFileSync(file))
 assert.equal(WebAssembly.Module.imports(mod).length,0)
 const api=new WebAssembly.Instance(mod).exports
-const stem=['sweep071','sweep072'].includes(process.argv[4])?process.argv[4]:'sweep066'
+const stem=['sweep071','sweep072','sweep073'].includes(process.argv[4])?process.argv[4]:'sweep066'
 const cases=JSON.parse(fs.readFileSync(path.join(__dirname,stem+'.json')))
 function call(op,src){
     const data=Buffer.from(src)
