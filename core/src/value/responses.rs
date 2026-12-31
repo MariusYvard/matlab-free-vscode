@@ -202,6 +202,9 @@ fn covariance(name: &str, args: &[V]) -> Result<V> {
     if channels > MAX / channels / samples {
         return Err("Trop de paires de voies".into());
     }
+    if name == "xcorr" && channels == 1 && y.is_none() && samples > 32_000_000 / length {
+        return crate::signal::autocorrelation(x, lag, scale).map(V::Num);
+    }
     budget(samples * channels * channels, length)?;
     let series = |src: &[Z]| {
         let mean = if name == "xcov" {

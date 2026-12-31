@@ -29,6 +29,11 @@ def cases():
     for b in ("1", "[1 2]", "[0 0 2]", "[1 2 3 4]"):
         for a in ("1", "[1 0 -0.5]", "[4 0 3 -1]"):
             yield "eqtflength", "numerator", f"eqtflength({b},{a})"
+    # Beyond the old quadratic work budget, compare all signed lags.
+    for n in (4096, 4250, 4800):
+        for x in (f"ones(1,{n})", f"ones({n},1)/2", f"sin((1:{n})/128)/4"):
+            yield "xcorr", "long", f"xcorr({x})"
+            yield "xcorr", "long-coeff", f"xcorr({x},{n-1},'coeff')"
     # Text utilities. Compare every UTF-16 code unit, including padding.
     for expr in ("[1 2 3]", "pi", "0", "42", "-7", "single(1.25)", "int32(-7)",
                  "2.220446049250313e-16", "1.2345,3", "12345,3", "pi,'%.2f'",

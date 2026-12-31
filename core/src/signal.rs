@@ -158,6 +158,56 @@ pub fn spectrum(name: &str, mut args: Vec<V>, nout: usize) -> Result<Vec<V>> {
     Ok(out)
 }
 
+// An FFT avoids the quadratic work limit for long real vectors. Short
+// vectors retain direct dot products, including exact integer accumulation.
+pub(crate) fn autocorrelation(x: &M, lag: usize, scale: &str) -> Result<M> {
+    let n = x.data.len();
+    let width = 2 * lag + 1;
+    if width > MAX || n > MAX / 2 || x.data.iter().any(|z| z.im != 0. || !z.re.is_finite()) {
+        return Err("Autocorrélation spectrale limitée aux vecteurs réels finis".into());
+    }
+    // Smooth padding also leaves a zero between the two signed lag ranges.
+    let smooth = |mut k: usize| {
+        for p in [2, 3, 5, 7] {
+            while k.is_multiple_of(p) {
+                k /= p;
+            }
+        }
+        k == 1
+    };
+    let m = (2 * n..=MAX)
+        .find(|&k| smooth(k))
+        .ok_or("Signal trop long")?;
+    let mut spectrum = vec![Z::default(); m];
+    spectrum[..n].copy_from_slice(&x.data);
+    crate::fourier::axis(&mut spectrum, 1, m, false);
+    for v in &mut spectrum {
+        *v = Z::from(v.norm().powi(2));
+        if !v.is_finite() {
+            return Err("Énergie hors plage".into());
+        }
+    }
+    crate::fourier::axis(&mut spectrum, 1, m, true);
+    let at = |i: usize| {
+        let k = i.abs_diff(lag);
+        if k >= n {
+            return 0.;
+        }
+        let value = spectrum[if i < lag { m - k } else { k }].re;
+        match scale {
+            "biased" => value / n as f64,
+            "unbiased" => value / (n - k) as f64,
+            "normalized" | "coeff" => value / spectrum[0].re,
+            _ => value,
+        }
+    };
+    if x.rows == 1 {
+        M::new(1, width, |_, j| at(j))
+    } else {
+        M::new(width, 1, |i, _| at(i))
+    }
+}
+
 fn vector(m: &M) -> Result<()> {
     if m.rows.min(m.cols) != 1 {
         return Err("Vecteur attendu".into());
@@ -271,6 +321,9 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         }
         "conv" | "xcorr" => {
             vector(&a)?;
+            if name == "xcorr" && args.is_empty() && n > 16_000_000 / n {
+                return autocorrelation(&a, n - 1, "none").map(V::Num);
+            }
             let mut b = if args.is_empty() {
                 a.clone()
             } else {

@@ -41,3 +41,11 @@ fn decibels_and_filter_specs() {
         assert!(s.run(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn spectral_lags_preserve_orientation_and_normalization() {
+    let mut s = Session::default();
+    s.run("v=xcorr(ones(1,4096));assert(isequal(size(v),[1 8191]));assert(max(abs(v-[1:4096 4095:-1:1]))<1e-8);").unwrap();
+    s.run("y=xcorr(ones(4250,1),4251,'unbiased');assert(isequal(size(y),[8503 1]));assert(y(1)==0);assert(y(end)==0);assert(max(abs(y(3:end-2)-1))<1e-8);").unwrap();
+    s.run("x=sin((1:4800)/128);r=xcorr(x,4799,'coeff');assert(abs(r(4800)-1)<1e-12);assert(abs(r(4900)-sum(x(101:end).*x(1:end-100))/sum(x.*x))<1e-11);").unwrap();
+}
