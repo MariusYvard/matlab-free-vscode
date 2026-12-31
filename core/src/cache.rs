@@ -517,12 +517,17 @@ mod tests {
         assert_eq!(values(&session, "L"), [1., 0., 0.]);
         for invalid in [
             "x(1)=0; x(2:3)=[1 2 3];",
-            "x(4)=8;",
+            "x(4)=8; x(0)=1;",
             "x(1)=unknown_variable;",
         ] {
-            assert!(session.run(invalid).is_err());
+            assert!(session.run(invalid).is_err(), "{invalid}");
             assert_eq!(values(&session, "x"), [7., 6., 1.]);
         }
+        // A write beyond the end grows the vector, but a read still fails.
+        assert!(session.run("z=x(4);").is_err());
+        session.run("x(4)=8;").unwrap();
+        assert_eq!(values(&session, "x"), [7., 6., 1., 8.]);
+        assert_eq!(values(&session, "a"), [1., 2., 3.]);
     }
 
     #[test]
