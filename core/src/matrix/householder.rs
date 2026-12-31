@@ -32,9 +32,9 @@ fn apply<T: RealField + Copy>(v: &[C<T>], tau: C<T>, x: &mut [C<T>]) {
         .zip(&x[1..])
         .fold(C::from(T::zero()), |acc, (h, z)| acc + h.conj() * *z);
     let w = tau.conj() * (x[0] + dot);
-    x[0] = x[0] - w;
+    x[0] -= w;
     for (z, h) in x[1..].iter_mut().zip(v) {
-        *z = *z - *h * w;
+        *z -= *h * w;
     }
 }
 
@@ -79,7 +79,7 @@ impl<T: RealField + Copy> Qr<T> {
             let ratio = x.im / real;
             let inv = C::new(T::one(), -ratio) / (real + x.im * ratio);
             for v in &mut col[1..] {
-                *v = *v * inv;
+                *v *= inv;
             }
             col[0] = C::from(d);
             tau.push(t);
@@ -100,7 +100,7 @@ impl<T: RealField + Copy> Qr<T> {
             let y = rhs[k] * (T::one() / self.a[k * m + k].re);
             out[self.perm[k]] = y;
             for (r, &a) in rhs[..k].iter_mut().zip(&self.a[k * m..]) {
-                *r = *r - a * y;
+                *r -= a * y;
             }
         }
     }
