@@ -395,7 +395,13 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                 _ => return Err("Tableau numérique attendu".into()),
             };
             let dims = args[0].dims();
-            let n = dims.iter().copied().find(|&n| n > 1).unwrap_or(1);
+            // Only a row vector is ranked across columns. A multidimensional
+            // array retains independent columns, including singleton rows.
+            let n = if dims.len() == 2 && dims[0] == 1 {
+                dims[1]
+            } else {
+                dims[0]
+            };
             let mut out = M::new(m.rows, m.cols, |_, _| 0.)?;
             let logical = m.logical && n != m.data.len();
             let complex = m.complex();

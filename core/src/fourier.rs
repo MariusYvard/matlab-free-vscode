@@ -296,7 +296,11 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
     // an infinite quadrature component through a radix-specific shortcut.
     if n > 1 {
         for column in m.data.chunks_exact_mut(n) {
-            if column.iter().any(|z| z.re.is_nan()) {
+            if column.iter().any(|z| !z.re.is_finite())
+                && (column.iter().any(|z| z.re.is_nan())
+                    || (column.iter().any(|z| z.re == f64::INFINITY)
+                        && column.iter().any(|z| z.re == f64::NEG_INFINITY)))
+            {
                 column.fill(Z::new(f64::NAN, f64::NAN));
             }
         }

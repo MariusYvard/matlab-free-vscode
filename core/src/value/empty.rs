@@ -221,6 +221,16 @@ fn pages(name: &str, a: &Data, dims: &[usize]) -> Option<Result<Data>> {
         "length" | "numel" | "nnz" => return Some(Ok(Data::scalar(0.))),
         "ndims" => return Some(Ok(Data::scalar(dims.len() as f64))),
         "size" => return Some(Matrix::new(1, dims.len(), |_, j| dims[j] as f64).map(Data::Num)),
+        "find" if dims[0] == 0 && dims[1] == 0 => return Some(Ok(Data::Empty)),
+        "det" if dims[0] == 0 && dims[1] == 0 && kind != "logical" => {
+            return Some(fill((1, 1), float(a), 1.))
+        }
+        "poly" if dims[0] == 1 && kind != "logical" => return Some(fill((1, 1), float(a), 1.)),
+        // A nonempty set of channels cannot be transformed with zero samples.
+        // If a trailing dimension is zero there are no channels to process.
+        "hilbert" if dims[0] == 0 && !dims[1..].contains(&0) => {
+            return Some(Err("Longueur de transformée nulle".into()))
+        }
         "find" | "roots" | "nonzeros" | "unique" => {
             return Some(Data::vacant(
                 0,
@@ -245,7 +255,7 @@ fn pages(name: &str, a: &Data, dims: &[usize]) -> Option<Result<Data>> {
         "median" | "std" | "var" | "sum" | "prod" | "mean" | "max" | "min" | "range" | "iqr"
         | "skewness" | "kurtosis" | "geomean" | "harmmean" | "rms" | "rssq" | "peak2peak"
         | "vecnorm" | "trapz" | "any" | "all" => {
-            if dims[axis] != 0 || !matches!(name, "max" | "min") {
+            if dims[axis] != 0 || !matches!(name, "max" | "min" | "range" | "peak2peak") {
                 shape[axis] = 1;
             }
             let ty = match name {

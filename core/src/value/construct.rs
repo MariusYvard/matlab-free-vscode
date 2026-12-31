@@ -281,11 +281,11 @@ pub(super) fn evaluate(name: &str, args: &[V]) -> Result<V> {
                             },
                         );
                     }
-                    if n < 2 || x[0] == Z::default() {
-                        return Err(
-                            "Polynôme non constant et coefficient dominant non nul attendus".into(),
-                        );
+                    if n < 2 {
+                        return Err("Polynôme non constant attendu".into());
                     }
+                    // A zero leading coefficient still determines the order.
+                    // Real IEEE division yields signed infinities or NaN.
                     M::new(n - 1, n - 1, |i, j| {
                         if i == 0 {
                             if a.logical {

@@ -95,6 +95,25 @@ fn roots(input: &V) -> Result<V> {
     if n > 128 || x.logical || p.iter().any(|z| !z.is_finite()) {
         return Err("Coefficients finis de degré ≤ 128 attendus".into());
     }
+    // Factor out exact powers of x before forming the companion matrix.
+    // The reduced polynomial ends in a nonzero coefficient, so this
+    // recurses at most once and preserves every zero multiplicity.
+    let zeros = p.iter().rev().take_while(|z| **z == Z::default()).count();
+    if zeros == n {
+        return Ok(V::Num(M::new(n, 1, |_, _| 0.)?));
+    }
+    if zeros > 0 {
+        let V::Num(tail) = roots(&row(&p[i..p.len() - zeros])?)? else {
+            return Err("Polynôme réduit invalide".into());
+        };
+        return Ok(V::Num(M::new(n, 1, |k, _| {
+            if k < zeros {
+                Z::default()
+            } else {
+                tail.data[k - zeros]
+            }
+        })?));
+    }
     if x.complex() {
         let c = DMatrix::from_fn(n, n, |r, j| {
             if r == 0 {

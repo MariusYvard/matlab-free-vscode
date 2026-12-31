@@ -9,6 +9,44 @@ fn output(text: &str) -> String {
 }
 
 #[test]
+fn ranks_are_columnwise_on_pages_and_vectorwise_for_real_rows() {
+    assert_eq!(
+        output("v=[4 1 4]; disp(tiedrank(v)); a=reshape(1:6,1,3,2); t=tiedrank(a); disp(size(t)); disp(sum(t(:)));"),
+        "2.5\t1\t2.5\n1\t3\t2\n6"
+    );
+    assert_eq!(
+        output("t=tiedrank(int16(reshape(1:6,1,3,2)));disp(class(t));disp(sum(t(:)));"),
+        "int16\n6"
+    );
+}
+
+#[test]
+fn a_zero_leading_coefficient_preserves_companion_order() {
+    assert_eq!(
+        output("a=compan(single([0 3 0 -2]));disp(class(a));disp(size(a));disp(a(1,1)<0);disp(isnan(a(1,2)));disp(a(1,3)>0);disp(a(3,2));"),
+        "single\n3\t3\n1\n1\n1\n1"
+    );
+    assert_eq!(output("disp(isinf(compan([0;1])));"), "1");
+}
+
+#[test]
+fn zero_sample_axes_and_empty_channels_have_distinct_shapes() {
+    assert_eq!(
+        output("a=zeros(0,4,3);disp(size(range(a)));disp(size(peak2peak(a)));disp(size(find(a)));"),
+        "0\t4\t3\n0\t4\t3\n0\t1"
+    );
+    assert!(Session::default().run("r=hilbert(zeros(0,4,3));").is_err());
+    assert_eq!(
+        output("a=zeros(0,0,3,'single');disp(size(find(a)));disp(class(det(a)));disp(det(a));disp(size(hilbert(a)));"),
+        "0\t0\nsingle\n1\n0\t0\t3"
+    );
+    assert_eq!(
+        output("a=zeros(1,2,0,3,'single');disp(class(poly(a)));disp(poly(a));"),
+        "single\n1"
+    );
+}
+
+#[test]
 fn clipping_applies_to_each_trapezoid() {
     assert_eq!(
         output("x=int8([100 100 100]);disp(trapz(x));disp(class(trapz(x)));disp(cumtrapz(x));disp(class(cumtrapz(x)));"),

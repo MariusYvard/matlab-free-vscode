@@ -221,11 +221,18 @@ impl SpectrumCache {
             let tail = m.data[1..].iter().fold(0.0_f64, |norm, x| norm.hypot(x.re));
             let beta = -head.hypot(tail).copysign(head);
             if beta.is_finite() && (head - beta).is_finite() {
-                let tol = tolerance(args, n, beta.abs())?;
+                let tol = tolerance(args, n, beta.abs(), m.single)?;
                 if beta.abs() <= tol {
                     return Ok(vec![V::Num(M::new(c, r, |_, _| 0.)?)]);
                 }
-                let tau = (beta - head) / beta;
+                // Form the reflector in the input precision before the
+                // subtraction from one. A tiny first component can disappear
+                // when tau is rounded to single, even for a finite norm.
+                let tau = if m.single {
+                    f64::from(((beta - head) / beta) as f32)
+                } else {
+                    (beta - head) / beta
+                };
                 let column = M::new(c, r, |i, j| {
                     let k = i + j;
                     if k == 0 {
@@ -273,12 +280,13 @@ impl SpectrumCache {
                     return Ok(vec![V::scalar(condition_via_inverse(&m, order)?)]);
                 }
             }
+            let single = m.single;
             let s = self.values(m)?;
             let first = s.data[0].re;
             let result = match name {
                 "norm" => V::scalar(first),
                 "rank" => {
-                    let tol = tolerance(args, n, first)?;
+                    let tol = tolerance(args, n, first, single)?;
                     V::scalar(s.data.partition_point(|z| z.re > tol) as f64)
                 }
                 "cond" => {
@@ -676,11 +684,19 @@ fn real_matrix(m: &M) -> DMatrix<f64> {
     DMatrix::from_vec(m.rows, m.cols, m.data.iter().map(|z| z.re).collect())
 }
 
-fn tolerance(mut args: Vec<V>, n: usize, first: f64) -> Result<f64> {
+fn tolerance(mut args: Vec<V>, n: usize, first: f64, single: bool) -> Result<f64> {
     // MATLAB uses max(size(A))*eps(norm(A)). At the largest finite value
     // the next larger double is infinite, so use the equal spacing below.
     let tol = if let Some(t) = args.pop() {
         t.number()?
+    } else if single && first <= f64::from(f32::MAX) {
+        let v = first as f32;
+        let spacing = if v == f32::MAX {
+            v - v.next_down()
+        } else {
+            v.next_up() - v
+        };
+        f64::from(n as f32 * spacing)
     } else if first == f64::MAX {
         n as f64 * (first - first.next_down())
     } else {
@@ -797,7 +813,7 @@ fn factors(
             }
             let s = &svd.singular_values;
             if name == "pinv" {
-                let tol = tolerance(args, n, s[0])?;
+                let tol = tolerance(args, n, s[0], m.single)?;
                 return Ok(vec![value(svd.pseudo_inverse(tol)?)]);
             }
             let u = svd.u.ok_or("U absent")?;
@@ -1170,8 +1186,19 @@ mod tests_spectrum {
     }
     #[test]
     fn rank_spacing_at_finite_extremes() {
-        assert_eq!(tolerance(vec![], 1, 0.).unwrap(), f64::from_bits(1));
-        assert_eq!(tolerance(vec![], 1, f64::MAX).unwrap(), 2f64.powi(971));
+        assert_eq!(
+            tolerance(vec![], 3, 1., true).unwrap(),
+            3. * f64::from(f32::EPSILON)
+        );
+        assert_eq!(
+            tolerance(vec![], 1, 0., true).unwrap(),
+            f64::from(f32::from_bits(1))
+        );
+        assert_eq!(tolerance(vec![], 1, 0., false).unwrap(), f64::from_bits(1));
+        assert_eq!(
+            tolerance(vec![], 1, f64::MAX, false).unwrap(),
+            2f64.powi(971)
+        );
     }
     #[test]
     fn real_spectrum_agrees_with_vectors_and_frobenius_norm() {
