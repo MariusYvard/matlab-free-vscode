@@ -107,7 +107,10 @@ impl Responses {
     /// Signed length, identical to the native and WebAssembly protocols.
     pub fn process(&mut self, session: &mut Session, op: u32, input: &[u8]) -> i32 {
         self.summary.repeated = false;
-        if !matches!(op, 0 | 23 | 32) {
+        // A matrix read has its own output slot. It can interrupt an MFV4
+        // delta chain without destroying the complete serialized summary.
+        let consecutive = self.current == 0;
+        if !matches!(op, 0 | 23 | 30 | 32) {
             self.summary.valid = false;
         }
         let prior = &mut self.buffers[self.current];
@@ -125,6 +128,8 @@ impl Responses {
             0 | 23 | 32 => self.summary.script(session, op, input, out),
             _ => dispatch(session, op, input, out),
         };
+        // Only consecutive silent commands can omit a frame on the wire.
+        self.summary.repeated &= consecutive;
         let (success, result) = match response {
             Ok(data) => (true, data),
             Err(error) => (false, error.into_bytes()),
@@ -248,6 +253,33 @@ mod tests {
                 assert!(expected[17..80].iter().all(|&x| x == 0));
             }
         }
+    }
+
+    #[test]
+    fn matrix_reads_keep_the_encoding_but_interrupt_the_delta_chain() {
+        let mut s = Session::default();
+        let mut w = Responses::default();
+        assert!(w.process(&mut s, 0, b"x=[1 2];") > 0);
+        let full = w.bytes().to_vec();
+        for name in ["x", "missing", "x"] {
+            let len = w.process(&mut s, 30, name.as_bytes());
+            assert_eq!(len > 0, name == "x");
+            assert!(w.summary.valid);
+            assert!(!w.repeated_summary());
+        }
+        assert!(w.process(&mut s, 23, b"x=x+1;") > 0);
+        assert_eq!(w.bytes(), full);
+        assert!(!w.repeated_summary());
+        assert!(w.process(&mut s, 23, b"x=x+1;") > 0);
+        assert!(w.repeated_summary());
+        assert!(w.process(&mut s, 30, b"x") > 0);
+        assert_eq!(
+            f64::from_le_bytes(w.bytes()[80..88].try_into().unwrap()),
+            3.
+        );
+        assert!(w.process(&mut s, 0, b"x=1:4;") > 0);
+        assert_ne!(w.bytes(), full);
+        assert!(!w.repeated_summary());
     }
 
     #[test]
