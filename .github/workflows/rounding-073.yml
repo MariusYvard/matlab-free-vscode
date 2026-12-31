@@ -1,0 +1,37 @@
+name: Independent MATLAB rounding probes for 0.73
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/rounding-073.yml'
+      - 'test/rounding073/*.m'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2025b
+          products: Signal_Processing_Toolbox
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: addpath('test/rounding073'); probe_db073; probe_spectra073; algebra073('probe_algebra073.mat')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rounding-073-${{ matrix.sample }}
+          path: probe_*073.mat
+          retention-days: 30
+          if-no-files-found: error
