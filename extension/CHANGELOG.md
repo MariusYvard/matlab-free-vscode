@@ -2,6 +2,11 @@
 
 ## 0.71.0
 
+- Select a rectangular heatmap region with Enter and the arrow keys, inspect finite samples and export their coordinates to CSV. Press Escape to return to the whole matrix.
+- Run the two-rate enabled subsystem and the two-source electrothermal examples within the supported simulation subset.
+- Prepare recurring numeric calls while rechecking variable bindings. Preserve tensor-only workspaces during native worker recovery.
+- Scale extreme inputs in linear detrending and complex solves, replay pivot warnings and honor project overrides of geometry functions.
+
 - Decode, update and combine fixed-width words with bitget, bitset, bitshift, bitcmp, bitand, bitor and bitxor.
 - Extend differential checks for numerical types, repeated commands and multirate simulation. Keep the historical expression corpus separate.
 

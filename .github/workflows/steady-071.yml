@@ -1,6 +1,10 @@
 name: Long series on pinned 0.71 VSIX and MATLAB R2025b
 on:
   workflow_dispatch:
+    inputs:
+      build: {required: true, description: Successful main VSIX build}
+      portable: {required: true, description: SHA256 of portable VSIX}
+      native: {required: true, description: SHA256 of Linux x64 VSIX}
 permissions:
   contents: read
   actions: read
@@ -19,13 +23,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 52935015248
-          name: matlab-free-vscode-f069d1fb90add3f8ce5f7cfee192f75b1f097d04
+          run-id: ${{ inputs.build }}
+          name: matlab-free-vscode-${{ github.sha }}
           path: build
       - name: Require exact candidate bytes
+        env:
+          NATIVE: ${{ inputs.native }}
+          PORTABLE: ${{ inputs.portable }}
         run: |
-          echo '383d67baf8901a947cc648dff2fda0ec0f7b48f24d63f42f69fba91cfb386f20  build/matlab-free-vscode-linux-x64-0.71.0.vsix' | sha256sum --check
-          echo '986d4ca8800c1f9bfa6caa77538ea5f3028fcfa376b4fb7c4fa7e100abcad85a  build/matlab-free-vscode-0.71.0.vsix' | sha256sum --check
+          [[ "$NATIVE" =~ ^[0-9a-f]{64}$ && "$PORTABLE" =~ ^[0-9a-f]{64}$ ]]
+          echo "$NATIVE  build/matlab-free-vscode-linux-x64-0.71.0.vsix" | sha256sum --check
+          echo "$PORTABLE  build/matlab-free-vscode-0.71.0.vsix" | sha256sum --check
           unzip -q build/matlab-free-vscode-linux-x64-0.71.0.vsix -d native
           chmod +x native/extension/out/mfv-worker
           unzip -q build/matlab-free-vscode-0.71.0.vsix -d wasm

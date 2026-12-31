@@ -175,6 +175,20 @@ impl Cache {
         value::call(name, args)
     }
 
+    pub(crate) fn cacheable_system(x: &Matrix, y: &Matrix) -> bool {
+        (16..=256).contains(&x.rows)
+            && x.rows == x.cols
+            && !x.single
+            && !y.single
+            && y.rows == x.rows
+            && x.data.capacity() <= 65536
+            && (x.data.capacity() + y.data.capacity()).saturating_add(x.rows.saturating_mul(y.cols))
+                <= 3 * 65536
+    }
+    pub(crate) fn division_warning(&self) -> Option<&'static str> {
+        self.elimination.as_ref()?.1.warning(false)
+    }
+
     pub fn binary(&mut self, a: Data, op: &str, b: Data) -> Result<Data> {
         if matches!(&a,Data::Num(m) if m.single) || matches!(&b,Data::Num(m) if m.single) {
             return a.binary(op, b);
@@ -316,12 +330,7 @@ impl Cache {
                     // Release them before allocating the full-product buffers.
                     self.release_dense();
                     let pair = (x.clone(), y.clone());
-                    let result = if op == "\\"
-                        && x.rows == x.cols
-                        && y.rows == x.rows
-                        && x.data.capacity() <= 65536
-                        && x.rows <= 256
-                    {
+                    let result = if op == "\\" && Self::cacheable_system(x, y) {
                         // Only the coefficient matrix determines pivot selection.
                         // A new RHS always runs both triangular substitutions.
                         if !self

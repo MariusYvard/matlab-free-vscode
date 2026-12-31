@@ -260,7 +260,12 @@ pub(super) fn encode(session: &Session) -> Option<Vec<u8>> {
     w.bytes(&store.cursor().to_le_bytes())?;
     w.fields(&session.vars, 0)?;
     if !w.object {
-        return None;
+        // Preserve the canonical bytes of existing mixed snapshots. A bare
+        // N-D double or logical cannot use the 2-D MAT recovery path.
+        if !session.vars.values().any(|v| matches!(v, Data::Tensor(..))) {
+            return None;
+        }
+        w.extended();
     }
     w.count(store.entries().len())?;
     for (id, class, fields) in store.entries() {

@@ -1031,10 +1031,16 @@ impl<'a> Parser<'a> {
         }
         // A singular factor is never cached. Replay that rare path with
         // explicit IEEE substitution and emit the warning on every call.
-        if !right && x.rows >= 16 && !x.single && !y.single {
+        if !right && crate::cache::Cache::cacheable_system(x, y) {
             match self.cache.binary(a.clone(), op, b.clone()) {
                 Err(e) if e == "Matrice singulière" => {}
-                other => return other,
+                Ok(value) => {
+                    if let Some(id) = self.cache.division_warning() {
+                        self.text.push_str(&format!("Warning: {id}\n"));
+                    }
+                    return Ok(value);
+                }
+                Err(e) => return Err(e),
             }
         }
         let (coeff, rhs) = if right { (b, a) } else { (a, b) };

@@ -4,6 +4,10 @@
 
 **0.71.0** · [Décodez des trames de capteurs](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/telemetry071.m) par masquage, décalage et modification de bits sur des entiers signés ou non de 8, 16 et 32 bits. Vérifiez le résultat avec les assertions du script. La prise en charge du langage et des toolboxes reste partielle.
 
+On a heatmap, press Enter to anchor a region and use the arrow keys to select its opposite corner. Inspect the mean or export the selection as CSV. Escape clears the selection. Try the [two-rate example](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/rates071.mdl) and [two-source circuit](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/joule071.mdl) to explore the supported model subset.
+
+Sur une carte de chaleur, appuyez sur Entrée pour fixer le premier coin puis utilisez les flèches pour sélectionner le coin opposé. Consultez la moyenne ou exportez la zone en CSV. Échap annule la sélection. Essayez les [deux cadences](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/rates071.mdl) et le [circuit à deux sources](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/joule071.mdl) pour explorer les modèles pris en charge.
+
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
 **0.70.0** · [Inspect inherited members](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project070), calculate on multidimensional arrays and [simulate two interacting limiters](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop070.mdl). The electrical network solver accepts series voltage sources in supported thermal circuits. Process complex moving windows, remove polynomial trends and preserve empty arrays in MAT files. Convert data to 8-, 16- or 32-bit integers and solve rectangular systems using pivoted QR.

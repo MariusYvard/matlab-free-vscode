@@ -246,8 +246,9 @@ impl<'a> Parser<'a> {
                 | "boundingbox"
                 | "translate"
                 | "rotate"
-        ) && (matches!(name, "ellipke" | "polyshape")
-            || args.first().is_some_and(|v| v.kind() == "polyshape"))
+        ) && !self.functions.contains_key(name)
+            && (matches!(name, "ellipke" | "polyshape")
+                || args.first().is_some_and(|v| v.kind() == "polyshape"))
         {
             return value::geometry(name, args, nout);
         }
@@ -381,7 +382,7 @@ impl<'a> Parser<'a> {
             if matches!(args.first(), Some(V::Integer(..))) {
                 let preserve = match name {
                     "sort" | "sortrows" | "flip" | "fliplr" | "flipud" | "circshift" | "rot90"
-                    | "permute" | "ipermute" => Some(0),
+                    | "permute" | "ipermute" | "triu" | "tril" => Some(0),
                     "max" | "min"
                         if args.len() == 1 || (args.len() == 3 && matches!(args[1], V::Empty)) =>
                     {

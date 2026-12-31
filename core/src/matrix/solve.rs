@@ -2,6 +2,22 @@
 //! once the decomposition succeeds, including when a session caches them.
 use super::{divide, Matrix, Result, Z};
 
+// Complex division via |pivot|² can overflow or underflow even
+// when both the multiplier and the final solution are representable.
+fn pivot_divide(x: Z, pivot: Z, scaled: bool) -> Z {
+    if pivot.im == 0. {
+        return divide(x, pivot);
+    }
+    let scale = pivot.re.abs().max(pivot.im.abs());
+    if !(1e-145..1e145).contains(&scale) && scale.is_finite() {
+        divide(x / scale, pivot / scale)
+    } else if scaled {
+        super::scaled_divide(x, pivot, false)
+    } else {
+        divide(x, pivot)
+    }
+}
+
 // Earlier columns are not permuted retroactively. Replay each swap immediately
 // before its elimination step to preserve the same operation order for every RHS.
 pub(crate) struct Elimination {
@@ -10,6 +26,26 @@ pub(crate) struct Elimination {
     singular: bool,
 }
 impl Elimination {
+    pub(crate) fn warning(&self, single: bool) -> Option<&'static str> {
+        if self.singular {
+            Some("MATLAB:singularMatrix")
+        } else {
+            let mut smallest = f64::INFINITY;
+            let mut largest: f64 = 0.;
+            for i in 0..self.factors.rows {
+                let d = self.factors.get(i, i).norm();
+                smallest = smallest.min(d);
+                largest = largest.max(d);
+            }
+            let eps = if single {
+                f32::EPSILON as f64
+            } else {
+                f64::EPSILON
+            };
+            (smallest < eps * largest).then_some("MATLAB:nearlySingularMatrix")
+        }
+    }
+
     pub(crate) fn apply(&self, mut b: Matrix) -> Matrix {
         let n = self.factors.rows;
         debug_assert_eq!(b.rows, n);
@@ -77,8 +113,11 @@ impl Elimination {
                 }
             }
             for i in (0..n).rev() {
-                let tail: Z = (i + 1..n).map(|k| a[k * n + i] * x[k]).sum();
-                x[i] = divide(x[i] - tail, a[i * n + i]);
+                let tail: Z = (i + 1..n)
+                    .filter(|&k| !self.singular || a[k * n + i] != Z::default())
+                    .map(|k| a[k * n + i] * x[k])
+                    .sum();
+                x[i] = pivot_divide(x[i] - tail, a[i * n + i], false);
             }
         }
         b
@@ -108,23 +147,7 @@ impl Matrix {
             return Err("Dimensions incompatibles pour la division matricielle".into());
         }
         let lu = a.eliminate(true, !right && !single)?;
-        let warning = if lu.singular {
-            Some("MATLAB:singularMatrix")
-        } else {
-            let mut smallest = f64::INFINITY;
-            let mut largest: f64 = 0.;
-            for i in 0..lu.factors.rows {
-                let d = lu.factors.get(i, i).norm();
-                smallest = smallest.min(d);
-                largest = largest.max(d);
-            }
-            let eps = if single {
-                f32::EPSILON as f64
-            } else {
-                f64::EPSILON
-            };
-            (smallest < eps * largest).then_some("MATLAB:nearlySingularMatrix")
-        };
+        let warning = lu.warning(single);
         let x = lu.apply(b).precision(single);
         Ok((if right { x.transpose()? } else { x }, warning))
     }
@@ -167,11 +190,7 @@ impl Matrix {
             let diagonal = col[k];
             let ratios = &mut col[k + 1..];
             for value in ratios.iter_mut() {
-                *value = if scaled && diagonal.im != 0. {
-                    super::scaled_divide(*value, diagonal, false)
-                } else {
-                    divide(*value, diagonal)
-                };
+                *value = pivot_divide(*value, diagonal, scaled);
             }
             for dst in trailing.chunks_exact_mut(n) {
                 if pivot != k {
@@ -229,7 +248,11 @@ impl Matrix {
         // extreme magnitudes, where single reflectors could overflow.
         if single
             && (1e-30..1e30).contains(&scale)
-            && b.data.iter().all(|z| z.re.abs().max(z.im.abs()) < 1e30)
+            && b.data.iter().all(|z| {
+                [z.re, z.im]
+                    .into_iter()
+                    .all(|x| x == 0. || (f32::MIN_POSITIVE as f64..1e30).contains(&x.abs()))
+            })
         {
             use rustfft::num_complex::Complex32;
             let narrow = |z: &Z| Complex32::new(z.re as f32, z.im as f32);

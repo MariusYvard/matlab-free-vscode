@@ -182,6 +182,9 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         {
             false
         }
+        ("deconv", 2) if matches!(&args[0], V::Integer(_, v) if v.is_vacant()) => {
+            return Err("deconv attend un dividende flottant ou non vide".into());
+        }
         ("cumsum" | "cumprod", 1..=4) => {
             let raw = args.into_iter().map(unwrap).collect::<Vec<_>>();
             if raw[0].is_vacant() {

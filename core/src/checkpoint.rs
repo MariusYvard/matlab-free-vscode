@@ -212,6 +212,21 @@ impl Session {
 mod tests {
     use super::*;
     #[test]
+    fn tensor_alone_uses_a_replayable_snapshot() {
+        for expr in ["reshape(1:12,2,3,2)", "reshape(1:12,2,3,2)>2"] {
+            let mut s = Session::default();
+            s.run(&format!("a={expr};")).unwrap();
+            let bytes = s.snapshot().unwrap();
+            assert_eq!(&bytes[..8], b"MFVS0004");
+            let mut restored = Session::default();
+            restored.restore_checkpoint(&bytes).unwrap();
+            assert_eq!(restored.snapshot().unwrap(), bytes);
+            restored
+                .run(&format!("assert(isequal(a,{expr}));"))
+                .unwrap();
+        }
+    }
+    #[test]
     fn typed_frame_is_atomic_and_canonical() {
         let mut s = Session::default();
         s.vars.insert(

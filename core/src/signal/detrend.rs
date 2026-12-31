@@ -38,10 +38,26 @@ fn linear(y: &mut [Z], n: usize, single: bool) {
         let mut work = vec![Z::default(); n];
         let mut fit = [Z::default(); 2];
         for col in y.chunks_exact_mut(n) {
-            work.copy_from_slice(col);
-            qr.solve(&mut work, &mut fit);
-            for (i, z) in col.iter_mut().enumerate() {
-                *z -= fit[0] + fit[1] * t(i);
+            // Q is bounded but its dot products need headroom. Normalise
+            // extreme channels separately, including the final subtraction.
+            let peak = col
+                .iter()
+                .map(|z| z.re.abs().max(z.im.abs()))
+                .fold(0., f64::max);
+            if peak > 1e290 || (peak != 0. && peak < 1e-290) {
+                for (dst, src) in work.iter_mut().zip(col.iter()) {
+                    *dst = *src / peak;
+                }
+                qr.solve(&mut work, &mut fit);
+                for (i, z) in col.iter_mut().enumerate() {
+                    *z = (*z / peak - (fit[0] + fit[1] * t(i))) * peak;
+                }
+            } else {
+                work.copy_from_slice(col);
+                qr.solve(&mut work, &mut fit);
+                for (i, z) in col.iter_mut().enumerate() {
+                    *z -= fit[0] + fit[1] * t(i);
+                }
             }
         }
     }
