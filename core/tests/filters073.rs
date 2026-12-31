@@ -45,6 +45,24 @@ fn decibels_and_filter_specs() {
 }
 
 #[test]
+fn decibel_rounding_and_dynamic_range() {
+    let mut s = Session::default();
+    for line in [
+        "x=single([0.5 2 4]);p=db(x,'power');assert(isa(p,'single'));",
+        "assert(isequal(p,single([-3.01031494140625 3.01031494140625 6.020599365234375])));",
+        "assert(isequal(db(x,'power',50),p));assert(db(single(2.8))==single(8.94317626953125));",
+        "assert(db(single(1+2^-23),'power')==0);assert(db(1+2^-23,'power')>0);",
+        "assert(db(single(1),50)==single(-16.98968505859375));",
+        "v=single([1e-30 1e30]);assert(all(isfinite(db(v,'power'))));",
+        "a=db(v);assert(all(isinf(a)));assert(a(1)<0);assert(a(2)>0);",
+        "a=db(single([0 1e-45 Inf NaN]),'power');assert(isinf(a(1)));assert(a(1)<0);",
+        "assert(isfinite(a(2)));assert(isinf(a(3)));assert(a(3)>0);assert(isnan(a(4)));",
+    ] {
+        s.run(line).unwrap_or_else(|e| panic!("{line} {e}"));
+    }
+}
+
+#[test]
 fn spectral_lags_preserve_orientation_and_normalization() {
     let mut s = Session::default();
     s.run("v=xcorr(ones(1,4096));assert(isequal(size(v),[1 8191]));assert(max(abs(v-[1:4096 4095:-1:1]))<1e-8);").unwrap();

@@ -120,11 +120,37 @@ fn frame(x: &M, n: usize, rest: &[V]) -> Result<Vec<V>> {
     Ok(vec![V::Num(y.precision(x.single))])
 }
 
+// Reconstruct log10(p) from a fraction on the same side of one as p.
+// Split log10(2) so the small remainder is added to the mantissa term
+// before the exponent term is rounded. Keep this order across targets.
+fn single_power_db(p: f32) -> f32 {
+    if p == 0. {
+        return f32::NEG_INFINITY;
+    }
+    if !p.is_finite() {
+        return p;
+    }
+    const HIGH: f32 = f32::from_bits(std::f32::consts::LOG10_2.to_bits() & !0x7f);
+    const LOW: f32 = (std::f64::consts::LOG10_2 - HIGH as f64) as f32;
+    let (fraction, exponent) = libm::frexpf(p);
+    let (m, k) = if exponent > 0 {
+        (fraction * 2., (exponent - 1) as f32)
+    } else {
+        (fraction, exponent as f32)
+    };
+    let tail = libm::log(f64::from(m)) as f32 * std::f32::consts::LOG10_E;
+    let log_power = k * HIGH + (k * LOW + tail);
+    // The independent rounding probe reproduces this translation in the
+    // input precision, including the loss of small differences near 1 W.
+    (10. * log_power + 300.) - 300.
+}
+
 fn db(x: &M, rest: &[V]) -> Result<Vec<V>> {
     let (power, r) = match rest {
         [] => (false, 1.),
         [V::Num(r)] => (false, r.number()?),
         [s] if s.text()?.eq_ignore_ascii_case("power") => (true, 1.),
+        [s, V::Num(r)] if s.text()?.eq_ignore_ascii_case("power") => (true, r.number()?),
         [s] if s.text()?.eq_ignore_ascii_case("voltage") => (false, 1.),
         [s, r] if s.text()?.eq_ignore_ascii_case("voltage") => (false, r.clone().number()?),
         _ => return Err("Mesure de tension ou de puissance attendue".into()),
@@ -135,11 +161,23 @@ fn db(x: &M, rest: &[V]) -> Result<Vec<V>> {
     let offset = 10. * r.log10();
     let y = M::new(x.rows, x.cols, |i, j| {
         let z = x.get(i, j);
-        if power {
+        if x.single {
+            // A single-precision square can overflow or underflow before
+            // the load is applied, even when the voltage itself is finite.
+            let p = if power {
+                z.re as f32
+            } else {
+                let v = z.norm() as f32;
+                v * v / r as f32
+            };
+            return f64::from(single_power_db(p));
+        }
+        let level = if power {
             10. * z.re.log10()
         } else {
             20. * z.norm().log10() - offset
-        }
+        };
+        (level + 300.) - 300.
     })?;
     Ok(vec![V::Num(y.precision(x.single))])
 }

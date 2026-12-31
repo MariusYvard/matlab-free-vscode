@@ -41,7 +41,17 @@ macro_rules! factor {
                 }
             };
             let head = at(0, 0);
-            let tail = (1..n).map(|i| at(i, 0).powi(2)).sum::<$ty>().sqrt();
+            // Normalize the tail before summing its squares. Divide each entry
+            // directly, without rounding a reciprocal to the input precision.
+            let peak = (1..n).map(|i| at(i, 0).abs()).fold(0. as $ty, <$ty>::max);
+            let tail = if peak == 0. {
+                0.
+            } else {
+                peak * (1..n)
+                    .map(|i| (at(i, 0) / peak).powi(2))
+                    .sum::<$ty>()
+                    .sqrt()
+            };
             let mut second: Vec<_> = (0..n).map(|i| at(i, 1)).collect();
             let mut q = [1., 0., 1.];
             let diag = if tail == 0. {
@@ -51,29 +61,20 @@ macro_rules! factor {
                 let ratio = head.abs().min(tail) / large;
                 let beta = -(large * (1. + ratio * ratio).sqrt()).copysign(head);
                 let tau = (beta - head) / beta;
-                let scale = 1. / (head - beta);
-                let v = |i| at(i, 0) * scale;
-                // Two independent lanes shorten the dependency chain. Keep
-                // this reduction order on scalar and SIMD targets alike.
-                let mut lanes = [second[0], 0.];
-                for (i, &s) in second.iter().enumerate().skip(1) {
-                    lanes[i % 2] += v(i) * s;
-                }
-                let correction = tau * (lanes[0] + lanes[1]);
+                let v = |i| at(i, 0) / (head - beta);
+                // MATLAB's MKL "auto" and "AVX512_E1" probes differ on
+                // dependent columns. Choose one scalar order for all hosts:
+                // adding left-to-right and rounding the rank-one product
+                // before subtraction matches the "auto" reference here.
+                let dot = (1..n).fold(second[0], |acc, i| acc + v(i) * second[i]);
+                let correction = tau * dot;
                 second[0] -= correction;
+                for (i, s) in second.iter_mut().enumerate().skip(1) {
+                    *s -= correction * v(i);
+                }
                 if n == 2 {
-                    // Use the fused 2-by-2 rotation for the tiny diagonal.
                     let t = v(1);
-                    second[1] = (-correction).mul_add(t, second[1]);
                     q = [1. - tau, -tau * t, 1. - tau * t * t];
-                } else if m.single {
-                    for (i, s) in second.iter_mut().enumerate().skip(1) {
-                        *s -= v(i) * correction;
-                    }
-                } else {
-                    for (i, s) in second.iter_mut().enumerate().skip(1) {
-                        *s = (-correction).mul_add(v(i), *s);
-                    }
                 }
                 beta
             };

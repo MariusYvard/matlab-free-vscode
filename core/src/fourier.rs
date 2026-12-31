@@ -252,6 +252,63 @@ fn resize(m: &mut Matrix, dims: &mut [usize], axis: usize, n: usize) -> Result<(
 }
 
 // Form the analytic signal column by column. A row vector remains a row.
+// The discrete Hilbert impulse response is odd. Pair opposite samples
+// before multiplication to cancel common offsets, and skip the structurally
+// zero even lags of even-length channels. A short lane uses at most 15 pairs
+// per output. Longer signals keep the O(n log n) transform.
+fn paired_quadrature(samples: &[f64], out: &mut [Z]) -> bool {
+    let n = samples.len();
+    if !(3..=32).contains(&n)
+        || !samples
+            .iter()
+            .all(|x| x.is_finite() && x.abs() < f64::MAX / 128.)
+    {
+        return false;
+    }
+    let peak = samples.iter().map(|x| x.abs()).fold(0., f64::max);
+    if peak * f64::EPSILON < 1e-10 {
+        return false;
+    }
+    let mut kernel = [0.; 15];
+    let taps = &mut kernel[..(n - 1) / 2];
+    let scale = 1. / n as f64;
+    for (j, tap) in taps.iter_mut().enumerate() {
+        let lag = j + 1;
+        let angle = std::f64::consts::PI * lag as f64 * scale;
+        *tap = if n.is_multiple_of(2) {
+            if lag.is_multiple_of(2) {
+                0.
+            } else {
+                2. * scale / angle.tan()
+            }
+        } else if lag.is_multiple_of(2) {
+            -scale * (angle * 0.5).tan()
+        } else {
+            scale / (angle * 0.5).tan()
+        };
+    }
+    for (i, z) in out.iter_mut().enumerate() {
+        let mut sum = 0_f64;
+        let mut correction = 0.;
+        for (j, &tap) in taps.iter().enumerate() {
+            if tap == 0. {
+                continue;
+            }
+            let lag = j + 1;
+            let v = tap * (samples[(i + n - lag) % n] - samples[(i + lag) % n]);
+            let t = sum + v;
+            correction += if sum.abs() >= v.abs() {
+                (sum - t) + v
+            } else {
+                (v - t) + sum
+            };
+            sum = t;
+        }
+        *z = Z::new(samples[i], sum + correction);
+    }
+    true
+}
+
 pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
     let input = args.remove(0);
     let mut dims = input.dims();
@@ -291,11 +348,28 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
     // across the two transforms so that small samples next to a large
     // transient do not acquire absolute error proportional to that peak.
     let original: Vec<_> = m.data.iter().map(|z| z.re).collect();
+    if n <= 32 && original.iter().any(|x| x.abs() * f64::EPSILON >= 1e-10) {
+        for (column, samples) in m.data.chunks_exact_mut(n).zip(original.chunks_exact(n)) {
+            if paired_quadrature(samples, column) {
+                continue;
+            }
+            analytic_columns(column, samples, n);
+        }
+    } else {
+        analytic_columns(&mut m.data, &original, n);
+    }
+    if row {
+        dims.swap(0, 1);
+    }
+    Data::shaped(dims, m)
+}
+
+fn analytic_columns(data: &mut [Z], original: &[f64], n: usize) {
     // A missing sample contaminates its whole analytic signal. Mark both
     // components before the transform so a mixed Inf/NaN lane cannot retain
     // an infinite quadrature component through a radix-specific shortcut.
     if n > 1 {
-        for column in m.data.chunks_exact_mut(n) {
+        for column in data.chunks_exact_mut(n) {
             if column.iter().any(|z| !z.re.is_finite())
                 && (column.iter().any(|z| z.re.is_nan())
                     || (column.iter().any(|z| z.re == f64::INFINITY)
@@ -305,25 +379,21 @@ pub fn hilbert(mut args: Vec<Data>) -> Result<Data> {
             }
         }
     }
-    axis(&mut m.data, 1, n, false);
-    for column in m.data.chunks_exact_mut(n) {
+    axis(data, 1, n, false);
+    for column in data.chunks_exact_mut(n) {
         for z in &mut column[1..n.div_ceil(2)] {
             *z *= 2.;
         }
         column[n / 2 + 1..].fill(Z::default());
     }
-    axis(&mut m.data, 1, n, true);
-    for (column, samples) in m.data.chunks_exact_mut(n).zip(original.chunks_exact(n)) {
+    axis(data, 1, n, true);
+    for (column, samples) in data.chunks_exact_mut(n).zip(original.chunks_exact(n)) {
         if samples.iter().all(|x| x.is_finite()) {
             for (z, &x) in column.iter_mut().zip(samples) {
                 z.re = x;
             }
         }
     }
-    if row {
-        dims.swap(0, 1);
-    }
-    Data::shaped(dims, m)
 }
 
 fn mirror_spectrum(data: &mut [Z], stride: usize, n: usize) {
@@ -1360,6 +1430,29 @@ mod packed_tests {
 #[cfg(test)]
 mod spectrum_tests {
     use super::*;
+    #[test]
+    fn short_analytic_signal_rejects_offset_and_even_lag_leakage() {
+        for n in 3..=32 {
+            let mut x = vec![1e10; n];
+            x[1] += 1.;
+            let mut y = vec![Z::default(); n];
+            assert!(paired_quadrature(&x, &mut y));
+            for (i, z) in y.iter().enumerate() {
+                let t = std::f64::consts::TAU * (i as f64 - 1.) / n as f64;
+                let expected =
+                    2. / n as f64 * (1..=(n - 1) / 2).map(|k| (t * k as f64).sin()).sum::<f64>();
+                assert!((z.im - expected).abs() < 1e-14);
+                assert_eq!(z.re, x[i]);
+            }
+        }
+        let mut y = [Z::default(); 10];
+        let mut x = [0.; 10];
+        x[0] = 2147483647.;
+        x[1] = 1.;
+        assert!(paired_quadrature(&x, &mut y));
+        assert!((y[2].im - 0.6155367074350507).abs() < 1e-15);
+    }
+
     #[test]
     fn analytic_real_component_preserves_small_transients_and_padding() {
         let signal: [f64; 5] = [1e20, 1., -0., 0.125, -1e20];

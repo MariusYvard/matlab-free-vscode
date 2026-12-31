@@ -1,6 +1,7 @@
 //! Real companion matrices are already upper Hessenberg. Preserve their
 //! structure through a Francis double shift and read roots in deflation order.
 use super::{DMatrix, Z};
+mod single;
 
 // Diagonal similarity with powers of two preserves the nonzero pattern.
 // Measure full row and column lengths, including the diagonal, so a
@@ -101,7 +102,15 @@ fn chase(h: &mut DMatrix<f64>, lo: usize, end: usize, mut v: [f64; 3]) -> Option
     Some(())
 }
 
-fn verify(c: &DMatrix<f64>, root: Z, refine: bool) -> Option<Z> {
+struct Evaluation {
+    z: Z,
+    p: Z,
+    slope: Z,
+    bound: f64,
+    reciprocal: bool,
+}
+
+fn evaluate(c: &DMatrix<f64>, root: Z) -> Option<Evaluation> {
     // Horner evaluation of p and its absolute coefficient majorant. Invert
     // outside the unit circle to avoid powers of large roots.
     let n = c.nrows();
@@ -120,7 +129,24 @@ fn verify(c: &DMatrix<f64>, root: Z, refine: bool) -> Option<Z> {
     if !root.is_finite() || !p.is_finite() || !bound.is_finite() {
         return None;
     }
-    if p.norm() <= 256. * n as f64 * f64::EPSILON * bound {
+    Some(Evaluation {
+        z,
+        p,
+        slope,
+        bound,
+        reciprocal,
+    })
+}
+
+fn verify(c: &DMatrix<f64>, root: Z, refine: bool) -> Option<Z> {
+    let Evaluation {
+        z,
+        p,
+        slope,
+        bound,
+        reciprocal,
+    } = evaluate(c, root)?;
+    if p.norm() <= 256. * c.nrows() as f64 * f64::EPSILON * bound {
         return Some(root);
     }
     // Polish a simple root after single-precision deflation. Reject a
@@ -137,15 +163,22 @@ fn verify(c: &DMatrix<f64>, root: Z, refine: bool) -> Option<Z> {
 }
 
 pub(super) fn spectrum(c: &DMatrix<f64>, single: bool) -> Option<Vec<Z>> {
-    // The input precision sets when a block can split. Keep the extra
-    // precision in the arithmetic, and retry with tighter deflation if
-    // the original polynomial's backward error check fails.
-    if single {
-        if let Some(roots) = deflate(c, f64::from(f32::EPSILON)) {
-            return Some(roots);
-        }
+    if !single {
+        return deflate(c, f64::EPSILON);
     }
-    deflate(c, f64::EPSILON)
+    // Keep extra precision for isolated roots. If rounding the coefficients
+    // can cost at least half the single significand in a root, use the
+    // input precision throughout the Francis iteration. The relative
+    // condition estimate here is bound / |z p'(z)|.
+    let roots = deflate(c, f64::from(f32::EPSILON)).or_else(|| deflate(c, f64::EPSILON));
+    let sensitive = |&r: &Z| {
+        evaluate(c, r)
+            .is_none_or(|v| v.slope.norm() * v.z.norm() <= f64::from(f32::EPSILON).sqrt() * v.bound)
+    };
+    if roots.as_ref().is_some_and(|v| !v.iter().any(sensitive)) {
+        return roots;
+    }
+    single::spectrum(c).or(roots)
 }
 
 fn deflate(c: &DMatrix<f64>, epsilon: f64) -> Option<Vec<Z>> {

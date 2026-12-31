@@ -22,11 +22,13 @@ macro_rules! bidiagonal {
             }
 
             fn left(x: &[$ty], tau: $ty, y: &mut [$ty]) {
-                let dot = x[1..].iter().zip(&y[1..]).map(|(a, b)| a * b).sum::<$ty>();
-                let update = -tau * (y[0] + dot);
+                // Keep the scalar rounding policy of pair.rs on both sides.
+                // A fused update can turn a zero pivot into a small nonzero.
+                let dot = x[1..].iter().zip(&y[1..]).fold(y[0], |s, (a, b)| s + a * b);
+                let update = -tau * dot;
                 y[0] += update;
                 for (&v, z) in x[1..].iter().zip(&mut y[1..]) {
-                    *z = update.mul_add(v, *z);
+                    *z += update * v;
                 }
             }
 
@@ -52,9 +54,9 @@ macro_rules! bidiagonal {
             let (b, t) = reflector(&mut row);
             let v = row[1];
             for i in 1..n {
-                let dot = v.mul_add(z[i], y[i]);
+                let dot = y[i] + v * z[i];
                 y[i] -= t * dot;
-                z[i] = (-t * v).mul_add(dot, z[i]);
+                z[i] -= (t * v) * dot;
             }
             let (c, t) = reflector(&mut y[1..]);
             left(&y[1..], t, &mut z[1..]);
