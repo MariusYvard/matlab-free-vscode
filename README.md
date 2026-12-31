@@ -1,5 +1,7 @@
 # MATLAB Free
 
+**0.72.0 · Hors Marketplace** · [Bilan et empreintes](docs/version-072.md) · [Calcul](docs/calcul-072.md) · [Classes et reprise](docs/objets-072.md) · [Simulink et Simscape](docs/simulation-072.md) · [Mesures](docs/performances-072.md) · [Régressions](docs/regressions-072.md) · [Couverture](docs/couverture-072.md)
+
 **0.72.0** · [Run the multi-file project](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) by opening its folder and running main072.m. Three class files share a sensor, its recorder and a calibration. The last line should display 3, 8, 15, 3, 15 and 31.
 
 **0.72.0** · [Ouvrez le dossier du projet](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) et lancez main072.m. Le capteur hérite de l’enregistreur et conserve une copie de son étalonnage. Les deux variables qui désignent le capteur partagent le même total. La dernière ligne affiche 3, 8, 15, 3, 15 et 31.

@@ -49,3 +49,21 @@ Les contrôles locaux comparent le modèle logique à la solution analytique et 
 | Plaque à 2 V | 4 004 | 1,29 × 10⁻⁷ K | 1,06 × 10⁻⁸ J |
 
 Pour une référence MathWorks, exécuter [sim072](../test/parity/sim072.m) et [joule072](../test/parity/joule072.m) dans MATLAB avec Simulink et Simscape depuis `test/parity`. Les deux générateurs enregistrent trois SLX et deux MAT. Les comparateurs [logique](../test/parity/sim072.py) et [physique](../test/parity/joule072.py) acceptent `--refs chemin/vers/les/fichiers` à la place du mode local. Le premier vérifie les événements, les instants bruts des voies discrètes et la rétroaction. Le second contrôle la grille commune, les lois de branche et l’énergie sur chaque modèle. Pour un VSIX, définir `MFV_VSIX` à la place de `MFV_CLI`, avec `MFV_EXPECT` à `native` ou `auto` pour les chemins correspondants.
+
+## Référence R2025b et preuves de la livraison
+
+Le [contrôle R2025b du 31 décembre 2026](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52957273028) a produit trois SLX et les matrices de référence sur la [révision e171eed](https://github.com/MariusYvard/matlab-free-vscode/commit/e171eed7f35ae8adb402ba71689fa1a278fc2f36). Les quatre parcours du [workflow numérique](../.github/workflows/numerical.yml) et le worker WebAssembly du [paquet portable](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52957273087) reproduisent les résultats ci-dessous.
+
+| Modèle de référence | Grille comparée | Écart maximal observé |
+|---|---|---|
+| mfv_sim072.slx | 33 instants et 4 signaux | 0 sur le retard et le détecteur, 3,331 × 10⁻¹⁶ sur la boucle |
+| mfv_joule072.slx | 1 001 instants et 3 signaux à 8 V | 3,371 × 10⁻⁷ K sur la plaque, 4,490 × 10⁻¹¹ A sur le courant |
+| mfv_joule072_cold.slx | 1 001 instants et 3 signaux à 2 V | 1,283 × 10⁻⁷ K sur la plaque, 4,278 × 10⁻¹² A sur le courant |
+
+Les 8 173 valeurs comptent le temps une fois par modèle. Les quatre parcours et la variante MDL ne multiplient pas ce total. Pour la plaque, la comparaison retient un point sur dix de la grille Simscape de 5 µs. La quadrature du moteur donne un résidu maximal de 2,775 × 10⁻⁸ J à 8 V et 1,056 × 10⁻⁸ J à 2 V.
+
+Dans le dossier **Verification** de la livraison hors ligne, ouvrir **modeles-072.html** pour parcourir les dix courbes et exporter les séries. Les fichiers de contrôle sont regroupés ainsi.
+
+- **exemples-072.zip** contient les trois SLX, les MAT, les exemples, les générateurs et les comparateurs. Les données affichées figurent dans **modeles-072.json**. Le fichier **modeles-072-verification.json** consigne les empreintes, les identifiants CI et les écarts. Le sous-dossier **laboratoire/** contient le script de contrôle, le reçu **checks.json** et les captures à 390 et 1 440 pixels. Chromium hors connexion a relu 20 exports, soit 6 138 lignes par largeur.
+- **projects-072.zip** documente séparément les projets MATLAB publics. **README.md** décrit l’isolation et les limites, **engines.json** identifie les deux versions, **evidence-071.json** et **evidence-072.json** détaillent les observations et **checks.json** recense les huit contrôles de l’interface. Les sources tierces ne sont pas redistribuées. Le rapport **projets-072.html** distingue les 63 scripts avec sortie sur 419 des 44 appels numériquement conformes sur 52. Ces essais couvrent 139 dépôts distincts et ne qualifient aucun projet entier. Les statuts sont identiques dans les deux versions.
+- **scientific-references.zip** conserve les fichiers de référence de la campagne numérique. Le périmètre des simulations vérifiées se limite aux paramètres, composants et grilles indiqués ci-dessus.
