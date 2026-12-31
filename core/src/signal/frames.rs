@@ -85,6 +85,9 @@ fn frame(x: &M, n: usize, rest: &[V]) -> Result<Vec<V>> {
             lead = 0;
         } else if let V::Num(m) = opt {
             vector(m)?;
+            if m.single != x.single || m.logical != x.logical {
+                return Err("Le préfixe et le signal doivent avoir le même type".into());
+            }
             if m.data.len() != lead {
                 return Err("Taille de préfixe incompatible".into());
             }

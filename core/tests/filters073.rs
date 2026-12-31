@@ -17,6 +17,8 @@ fn reshape_and_radix_reversal() {
         "buffer(1:5,3,3)",
         "buffer(1:5,3,1,[1 2])",
         "buffer(1:5,3,-1,2)",
+        "buffer(single(1:5),3,2,[1 2])",
+        "buffer(1:5,3,2,single([1 2]))",
     ] {
         assert!(s.run(bad).is_err(), "{bad}");
     }
