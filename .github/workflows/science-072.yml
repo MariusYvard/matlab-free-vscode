@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.24.0'
-      - run: python -m pip install --only-binary=:all: numpy scipy
+      - run: "python -m pip install --only-binary=:all: numpy scipy"
       - name: Save worker outputs for independent MAT comparison and verify model traces
         env:
           GH_TOKEN: ${{ github.token }}
