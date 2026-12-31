@@ -94,9 +94,23 @@ fn lex(mut src: &str) -> Result<Vec<Token<'_>>> {
         let quote = c == b'"'
             || c == b'\''
                 && (space
-                    || out
-                        .last()
-                        .is_none_or(|t| matches!(t.s, "(" | "{" | "[" | "," | ";" | "=" | "\n")));
+                    || out.last().is_none_or(|t| {
+                        matches!(
+                            t.s,
+                            "(" | "{"
+                                | "["
+                                | ","
+                                | ";"
+                                | "="
+                                | "\n"
+                                | "=="
+                                | "~="
+                                | "<"
+                                | ">"
+                                | "<="
+                                | ">="
+                        )
+                    }));
         if quote {
             loop {
                 if n == x.len() || x[n] == b'\n' {
@@ -278,14 +292,14 @@ impl<'a> Parser<'a> {
         self.expect(")")?;
         Ok(args)
     }
-    fn indices(&mut self, n: usize) -> Result<(Vec<usize>, usize, usize)> {
-        self.indices_with_append(n, false)
-    }
     fn indices_with_append(
         &mut self,
         n: usize,
         append: bool,
     ) -> Result<(Vec<usize>, usize, usize)> {
+        self.indices_with_limit(n, if append { MAX_CELLS } else { n })
+    }
+    fn indices_with_limit(&mut self, n: usize, limit: usize) -> Result<(Vec<usize>, usize, usize)> {
         if self.take(":") {
             if n > MAX {
                 return Err("Trop d’indices".into());
@@ -318,7 +332,7 @@ impl<'a> Parser<'a> {
                     return Err("Indice entier positif attendu".into());
                 }
                 let k = v.re as usize;
-                if k > if append { MAX_CELLS } else { n } {
+                if k > limit {
                     Err(format!("Indice {k} hors limites (1 à {n})"))
                 } else {
                     Ok(k - 1)
@@ -1009,6 +1023,10 @@ impl<'a> Parser<'a> {
                     self.operator(op, vec![a, b])?
                 } else if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
                     text::binary(a, op, b)?
+                } else if matches!((&a, &b), (V::Text(_), V::Text(_)))
+                    && matches!(op, "==" | "~=" | "<" | ">" | "<=" | ">=")
+                {
+                    text::compare_chars(a.text()?, op, b.text()?)?
                 } else if matches!(op, "/" | "\\") {
                     self.division(a, op, b)?
                 } else {
@@ -1138,8 +1156,22 @@ impl<'a> Parser<'a> {
             *slot = self.fill_objects(initial, items)?;
             return Ok(());
         }
-        if two && records.is_empty() {
-            return Err("Indice hors tableau de structures".into());
+        if records.is_empty() {
+            // First indexed write to a previously undefined numeric variable.
+            // RHS is evaluated once, before committing the new array.
+            if let V::Num(ref x) = item {
+                if x.data.len() != 1 {
+                    return Err("Affectation scalaire attendue".into());
+                }
+                let mut m = M::new(initial.0, initial.1, |_, _| 0.)?.typed(x.logical);
+                m.single = x.single;
+                m.data.as_mut_slice()[i] = x.data[0];
+                *slot = V::Num(m);
+                return Ok(());
+            }
+            if two {
+                return Err("Indice hors tableau de structures".into());
+            }
         }
         let V::Record(mut item) = item else {
             return Err("Structure attendue".into());
@@ -1498,9 +1530,24 @@ impl<'a> Parser<'a> {
                 let (condition, message) = match args.as_slice() {
                     [condition] => (condition, "Échec de l’assertion".to_string()),
                     [condition, message] => (condition, message.text()?.to_owned()),
-                    [condition, id, message] if id.text()?.contains(':') => {
-                        (condition, format!("{} — {}", id.text()?, message.text()?))
+                    [condition, id, message, values @ ..]
+                        if id.text()?.contains(':') && !id.text()?.contains('%') =>
+                    {
+                        let description = if values.is_empty() {
+                            message.text()?.to_owned()
+                        } else {
+                            text::format_text(message.text()?, values)?
+                                .text()?
+                                .to_owned()
+                        };
+                        (condition, format!("{} — {}", id.text()?, description))
                     }
+                    [condition, message, values @ ..] => (
+                        condition,
+                        text::format_text(message.text()?, values)?
+                            .text()?
+                            .to_owned(),
+                    ),
                     _ => return Err("assert attend une condition et un message facultatif".into()),
                 };
                 let V::Num(m) = condition else {
@@ -1803,7 +1850,7 @@ pub(crate) fn run(
         }
     }
     p.at = start_script;
-    if let Err(e) = p.block(0, stop) {
+    if let Err(e) = p.update_handles().and_then(|_| p.block(0, stop)) {
         if let Some(name) = p.missing {
             return Ok(Output::Missing {
                 missing: name,

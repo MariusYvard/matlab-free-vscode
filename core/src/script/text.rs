@@ -7,6 +7,14 @@ pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
         return a.join_objects(b, vertical);
     }
     match (a, b) {
+        (V::Empty, x @ (V::Num(_) | V::EmptyRow | V::Empty))
+        | (x @ (V::Num(_) | V::EmptyRow), V::Empty) => Ok(x),
+        (V::EmptyRow, x @ V::Num(_)) | (x @ V::Num(_), V::EmptyRow)
+            if !vertical && x.shape().0 == 1 =>
+        {
+            Ok(x)
+        }
+        (V::EmptyRow, V::EmptyRow) if !vertical => Ok(V::EmptyRow),
         (a @ V::Strings(..), V::Missing) => {
             join_literal(a, V::Strings(1, 1, vec![V::Missing]), vertical)
         }
@@ -40,6 +48,38 @@ pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
         }
         (a, b) => Ok(V::Num(M::join(a.matrix()?, b.matrix()?, vertical)?)),
     }
+}
+
+// MATLAB char vectors compare UTF-16 code units element by element,
+// whereas string scalars compare the entire string.
+pub(super) fn compare_chars(a: &str, op: &str, b: &str) -> Result<V> {
+    let x: Vec<_> = a.encode_utf16().collect();
+    let y: Vec<_> = b.encode_utf16().collect();
+    let n = if x.len() == 1 {
+        y.len()
+    } else if y.len() == 1 || x.len() == y.len() {
+        x.len()
+    } else {
+        return Err("Dimensions de caractères incompatibles".into());
+    };
+    if n == 0 {
+        return V::vacant(1, 0, "logical");
+    }
+    Ok(V::Num(
+        M::new(1, n, |_, i| {
+            let (l, r) = (x[i % x.len()], y[i % y.len()]);
+            f64::from(match op {
+                "==" => l == r,
+                "~=" => l != r,
+                "<" => l < r,
+                ">" => l > r,
+                "<=" => l <= r,
+                ">=" => l >= r,
+                _ => unreachable!(),
+            })
+        })?
+        .typed(true),
+    ))
 }
 
 pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
@@ -500,7 +540,7 @@ pub(super) fn split(args: &[V], nout: usize) -> Result<Vec<V>> {
 
 // Deliberately bounded subset. Never interpret a user format as a native
 // format string or cast non-integral values for a decimal conversion.
-fn format_text(fmt: &str, values: &[V]) -> Result<V> {
+pub(super) fn format_text(fmt: &str, values: &[V]) -> Result<V> {
     let mut args = values.iter();
     let mut out = String::new();
     let mut chars = fmt.chars().peekable();

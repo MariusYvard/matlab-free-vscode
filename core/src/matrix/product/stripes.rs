@@ -217,8 +217,25 @@ impl Matrix {
         }
 
         let packed = panel.get_or_insert_with(|| RowPanel::new(rhs));
-        let recompute = |row: usize, line: &mut [f64]| {
-            let mut input = [0.; MAX_DIM];
+        // Avoid zeroing the maximum scratch space for small matrices.
+        // Reuse the gathered row across all dirty rows in this transaction.
+        if k <= 32 && n <= 32 {
+            self.recompute_rows::<32>(packed, out, &rows[..count])
+        } else if k <= 128 && n <= 128 {
+            self.recompute_rows::<128>(packed, out, &rows[..count])
+        } else {
+            self.recompute_rows::<MAX_DIM>(packed, out, &rows[..count])
+        }
+    }
+    fn recompute_rows<const CAP: usize>(
+        &self,
+        packed: &RowPanel,
+        out: &mut Self,
+        rows: &[usize],
+    ) -> bool {
+        let (m, k, n, count) = (self.rows, self.cols, out.cols, rows.len());
+        let mut input = [0.; CAP];
+        let mut recompute = |row: usize, line: &mut [f64]| {
             for (x, col) in input[..k].iter_mut().zip(self.data.chunks_exact(m)) {
                 *x = col[row].re;
             }
@@ -228,7 +245,7 @@ impl Matrix {
             }
             RowPanel::valid(line)
         };
-        let mut values = [0.; MAX_DIM];
+        let mut values = [0.; CAP];
         let line = &mut values[..n];
         if count == 1 {
             if !recompute(rows[0], line) {
@@ -237,8 +254,8 @@ impl Matrix {
             out.data.scatter_rows(m, &rows[..1], 1, line);
             return true;
         }
-        let mut output = [0.; MAX_DIM * MAX_ROWS];
-        let updates = &mut output[..count * n];
+        let mut output = [[0.; CAP]; MAX_ROWS];
+        let updates = &mut output.as_flattened_mut()[..count * n];
         for (r, &row) in rows[..count].iter().enumerate() {
             if !recompute(row, line) {
                 return false;

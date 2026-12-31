@@ -291,6 +291,9 @@ fn integrate(
         let tick = ((t / step - sample as f64).abs() < 1e-8).then_some(sample);
         model.eval(t, t, &x, tick);
         if let Some(i) = tick.filter(|_| model.independent.is_none() && model.coupled.is_none()) {
+            if let Some(locator) = &mut relays {
+                locator.observe(model, t)?;
+            }
             model.latch(&mut x, i, t)
         }
         if !model.values.iter().chain(&x).all(|v| v.is_finite()) {
@@ -364,6 +367,9 @@ fn integrate(
     // The sample at t=0 initializes the network without advancing time.
     if system["stepCounts"] == true {
         report["stepCounts"] = json!({"idle":idle,"active":count - 1 - idle});
+    }
+    if let Some(locator) = relays {
+        report["relayEvents"] = Value::Array(locator.changes);
     }
     Ok(report)
 }

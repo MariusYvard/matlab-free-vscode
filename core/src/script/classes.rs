@@ -485,6 +485,51 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    // Updates run only after the declarations have been parsed, in the
+    // transaction's identity table. A missing parent goes back to the resolver.
+    // Never call a constructor, setter or getter while applying a definition.
+    pub(super) fn update_handles(&mut self) -> Result<()> {
+        if self.classes.is_empty() {
+            return Ok(());
+        }
+        let loaded: BTreeSet<_> = self
+            .references
+            .entries()
+            .filter_map(|(_, name, _)| self.classes.get_key_value(name).map(|(&key, _)| key))
+            .collect();
+        for name in loaded {
+            let chain = self.lineage(name)?;
+            self.validate_overrides(&chain)?;
+            if !chain.iter().any(|owner| self.classes[owner].handle) {
+                return Err(format!(
+                    "Changement de classe handle en valeur interdit · {name}"
+                ));
+            }
+            let mut fields = BTreeMap::new();
+            for owner in chain {
+                for (&key, prop) in &self.classes[owner].fields {
+                    if !prop.attributes.abstract_member && fields.insert(key, prop).is_some() {
+                        return Err(format!("Propriété héritée redéfinie · {key}"));
+                    }
+                }
+            }
+            self.references.update_class(name, |old| {
+                let mut next = Workspace::new();
+                for (&key, prop) in &fields {
+                    let value = match old.get(key) {
+                        Some(v) if !prop.attributes.constant && !prop.attributes.dependent => {
+                            prop.contract.coerce(v.clone(), key, false)?
+                        }
+                        _ => prop.initial.clone(),
+                    };
+                    next.insert(key.to_owned(), value);
+                }
+                Ok(next)
+            })?;
+        }
+        Ok(())
+    }
+
     pub(super) fn construct(&mut self, name: &str, args: Vec<V>, nout: usize) -> Result<Vec<V>> {
         if nout != 1 {
             return Err("Un constructeur renvoie un objet".into());

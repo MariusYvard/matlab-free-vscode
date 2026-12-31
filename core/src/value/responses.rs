@@ -160,6 +160,7 @@ fn response(name: &str, a: &[Z], b: &[Z], args: &[V]) -> Result<V> {
     Ok(V::Num(out))
 }
 fn covariance(name: &str, args: &[V]) -> Result<V> {
+    use crate::signal::exact;
     let x = dense(&args[0])?;
     let mut tail = &args[1..];
     let channels = if x.rows == 1 { 1 } else { x.cols };
@@ -210,13 +211,18 @@ fn covariance(name: &str, args: &[V]) -> Result<V> {
         };
         let mut v = src.iter().map(|&z| z - mean).collect::<Vec<_>>();
         let norm = v.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+        let peak = if name == "xcorr" {
+            exact::peak(&v)
+        } else {
+            None
+        };
         v.resize(length, Z::default());
-        (v, norm)
+        (v, norm, peak)
     };
     let waves = x.data.chunks_exact(n).map(series).collect::<Vec<_>>();
     let rhs = y.map(series);
     let at = |i: usize, j: usize| {
-        let ((a, pa), (b, pb)) = (
+        let ((a, pa, ma), (b, pb, mb)) = (
             &waves[j / channels],
             rhs.as_ref().unwrap_or(&waves[j % channels]),
         );
@@ -229,7 +235,11 @@ fn covariance(name: &str, args: &[V]) -> Result<V> {
         } else {
             (&a[..], &b[dt..])
         };
-        let sum = u.iter().zip(v).map(|(&s, &t)| s * t.conj()).sum::<Z>();
+        let sum = if exact::needed(*ma, *mb, u.len().min(v.len())) {
+            exact::product(u.iter().zip(v))
+        } else {
+            u.iter().zip(v).map(|(&s, &t)| s * t.conj()).sum::<Z>()
+        };
         match scale {
             "biased" => sum / length as f64,
             "unbiased" => sum / (length - dt) as f64,

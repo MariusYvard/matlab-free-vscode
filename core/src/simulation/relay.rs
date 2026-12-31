@@ -3,6 +3,51 @@
 //! differences and rejected adaptive trials all use a frozen branch.
 use super::{Network, Op, Result, Value};
 use crate::adaptive::Integrator;
+use serde_json::json;
+
+// For affine combinations of same-frequency signals, compute the exact
+// turning points of the combination, not the extrema of each input.
+#[derive(Clone, Copy, Default)]
+struct Harmonic {
+    frequency: f64,
+    sine: f64,
+    cosine: f64,
+}
+impl Harmonic {
+    fn add(mut self, a: f64, term: Self) -> Option<Self> {
+        if term.frequency > 0. {
+            if self.frequency > 0. && self.frequency != term.frequency {
+                return None;
+            }
+            self.frequency = term.frequency;
+        }
+        self.sine += a * term.sine;
+        self.cosine += a * term.cosine;
+        Some(self)
+    }
+}
+fn harmonics(net: &Network) -> Vec<Option<Harmonic>> {
+    let mut terms = vec![None; net.blocks.len()];
+    for &i in &net.order {
+        let b = &net.blocks[i];
+        let zero = Harmonic::default();
+        terms[i] = match &b.op {
+            Op::Constant(_) => Some(zero),
+            Op::Sine(a, w, p, _) => Some(Harmonic {
+                frequency: w.abs(),
+                sine: a * w.signum() * p.cos(),
+                cosine: a * p.sin(),
+            }),
+            Op::Gain(a) => terms[b.inputs[0]].and_then(|v| zero.add(*a, v)),
+            Op::Sum(weights) => weights
+                .iter()
+                .zip(&b.inputs)
+                .try_fold(zero, |acc, (&a, &j)| acc.add(a, terms[j]?)),
+            _ => None,
+        };
+    }
+    terms
+}
 
 pub(super) fn next(u: f64, active: bool, on: f64, off: f64) -> bool {
     u >= on || (active && u > off)
@@ -15,6 +60,7 @@ pub(super) struct Locator {
     stiff: bool,
     adaptive: bool,
     probes: usize,
+    pub(super) changes: Vec<Value>,
 }
 
 impl Locator {
@@ -30,21 +76,39 @@ impl Locator {
             return Ok(None);
         }
         let mut relays = vec![];
+        if !net
+            .blocks
+            .iter()
+            .any(|b| matches!(b.op, Op::Relay { locate: true, .. }))
+        {
+            return Ok(None);
+        }
+        let terms = harmonics(net);
         let mut sources = std::collections::BTreeSet::new();
         for &i in &net.order {
             if !matches!(net.blocks[i].op, Op::Relay { locate: true, .. }) {
                 continue;
             }
             relays.push(i);
-            let input = net.blocks[i].inputs[0];
-            // A whole sine period may fall inside one output step. Bracket
-            // direct sine inputs on monotonic pieces, including negative w.
-            if let Op::Sine(_, w, phase, _) = net.blocks[input].op {
+            let mut input = net.blocks[i].inputs[0];
+            // Monotone scalar projections preserve monotone intervals.
+            for _ in 0..net.blocks.len() {
+                if !matches!(
+                    net.blocks[input].op,
+                    Op::Gain(_) | Op::Saturate(..) | Op::DeadZone(..)
+                ) {
+                    break;
+                }
+                input = net.blocks[input].inputs[0];
+            }
+            if let Some(term) = terms[input] {
+                let w = term.frequency;
                 if w == 0. || !sources.insert(input) {
                     continue;
                 }
-                let half = std::f64::consts::PI / w.abs();
-                let first = (0.5 - phase * w.signum() / std::f64::consts::PI).rem_euclid(1.) * half;
+                let half = std::f64::consts::PI / w;
+                let phase = term.cosine.atan2(term.sine);
+                let first = (0.5 - phase / std::f64::consts::PI).rem_euclid(1.) * half;
                 if duration / half > 20_000. {
                     return Err("Trop de périodes du relais".into());
                 }
@@ -66,7 +130,41 @@ impl Locator {
             stiff: solver == "stiff",
             adaptive: solver == "adaptive",
             probes: 0,
+            changes: Vec::new(),
         }))
+    }
+
+    fn record(
+        changes: &mut Vec<Value>,
+        net: &Network,
+        i: usize,
+        t: f64,
+        active: bool,
+    ) -> Result<()> {
+        if changes.len() >= 20000 {
+            return Err("Trop de commutations à enregistrer".into());
+        }
+        changes.push(json!({"block":net.blocks[i].name,"index":i,"time":t,"active":active}));
+        Ok(())
+    }
+    // Discontinuities right on a sample are committed by Network::latch.
+    // The branch at t=0 is an initial condition, not a transition.
+    pub(super) fn observe(&mut self, net: &Network, t: f64) -> Result<()> {
+        if t == 0. {
+            return Ok(());
+        }
+        for &i in &self.relays {
+            let b = &net.blocks[i];
+            if let Op::Relay {
+                active, on, off, ..
+            } = b.op
+            {
+                if active != next(net.values[b.inputs[0]], active, on, off) {
+                    Self::record(&mut self.changes, net, i, t, !active)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn crossing(
@@ -122,6 +220,8 @@ impl Locator {
                 }
                 if let Op::Relay { active, .. } = &mut net.blocks[i].op {
                     *active = !*active;
+                    let branch = *active;
+                    Self::record(&mut self.changes, net, i, a, branch)?;
                 }
             }
             // A threshold reached exactly at the end of a monotone

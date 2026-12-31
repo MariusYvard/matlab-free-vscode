@@ -3,6 +3,7 @@ mod axis;
 pub(crate) mod calculus;
 pub(crate) mod cumulative;
 mod detrend;
+pub(crate) mod exact;
 pub(crate) mod interpolation;
 pub(crate) mod library;
 mod moving;
@@ -294,11 +295,15 @@ pub fn call(name: &str, mut args: Vec<V>) -> Result<V> {
                 "valid" => return Ok(V::Empty),
                 _ => return Err("Forme de convolution inconnue".into()),
             };
+            let exact = name == "xcorr"
+                && exact::needed(exact::peak(&a.data), exact::peak(&b.data), len.min(k));
             let value = |i: usize| {
                 let j = i + start;
-                (j.saturating_sub(k - 1)..=j.min(len - 1))
-                    .map(|l| a.data[l] * b.data[j - l])
-                    .sum::<Z>()
+                let overlap = j.saturating_sub(k - 1)..=j.min(len - 1);
+                if exact {
+                    return exact::product(overlap.map(|l| (&a.data[l], &b.data[j - l])));
+                }
+                overlap.map(|l| a.data[l] * b.data[j - l]).sum::<Z>()
             };
             if a.rows == 1 && (name == "xcorr" || shape != "full" || b.rows == 1) {
                 M::new(1, size, |_, j| value(j))?

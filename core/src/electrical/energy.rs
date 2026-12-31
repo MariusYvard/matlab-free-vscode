@@ -1,4 +1,4 @@
-//! Energy accounting on linear RLC networks and translated rotational networks.
+//! Energy accounting on linear RLC networks and translated mechanical networks.
 //! Samples at the same time replace the power after a discontinuity. They
 //! never add work, and adaptive trial steps never reach this observer.
 use super::{json, Branch, DVector, Element, Result, Value};
@@ -52,6 +52,7 @@ impl Balance {
                     inductive += 0.5 * l * branch.state * branch.state;
                     loss += r * current * current;
                 }
+                Element::Damper { .. } => loss += branch.voltage(solution) * current,
                 Element::Resistor(r) => loss += branch.voltage(solution).powi(2) / r,
                 Element::Controlled { .. }
                 | Element::FixedVoltage(_)

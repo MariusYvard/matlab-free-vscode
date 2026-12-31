@@ -17,7 +17,12 @@ async function main(){
         fs.writeFileSync(args[1],await call('save',''),{flag:'wx'})
     }else if(operation==='simulate'){
         const {systems}=await call('diagram',bytes)
-        const result=await call('simulate',JSON.stringify([systems[0],Number(args[0]),Number(args[1]),1]))
+        for(const option of args.slice(3)){
+            const solver=/^solver=(adaptive|fixed|stiff)$/.exec(option)
+            if(!solver) throw Error('Unsupported simulation option')
+            systems[0].solver=solver[1]
+        }
+        const result=await call('simulate',JSON.stringify([systems[0],Number(args[0]),Number(args[1]),Number(args[2]??1)]))
         process.stdout.write(JSON.stringify(result))
     }else throw Error('Unsupported parity command')
     const info = await call('runtime')

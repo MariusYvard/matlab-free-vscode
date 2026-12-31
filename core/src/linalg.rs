@@ -9,6 +9,8 @@ use nalgebra::{
 };
 
 pub(crate) mod functions;
+mod pair;
+pub(crate) mod qr;
 mod real;
 pub(crate) mod systems;
 
@@ -665,6 +667,9 @@ fn dense_with_bounds(m: &M, (peak, imag): (f64, f64)) -> Result<Vec<f64>> {
         .singular_values
         .data
         .into());
+    }
+    if let Some(s) = pair::spectrum(m) {
+        return Ok(s);
     }
     if m.rows.min(m.cols) >= 12 {
         if let Some(s) = real::scaled_spectrum(m, peak) {

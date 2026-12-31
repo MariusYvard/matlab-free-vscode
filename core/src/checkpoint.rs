@@ -217,6 +217,33 @@ impl Session {
 mod tests {
     use super::*;
     #[test]
+    fn updated_handle_definition_after_restoring_previous_snapshot() {
+        let mut files = BTreeMap::from([(
+            "sensor.Counter".to_string(),
+            "classdef Counter < handle\n properties\n Value=0\n end\n end".to_string(),
+        )]);
+        let mut s = Session::default();
+        s.project("a=sensor.Counter();a.Value=19;b=a;", &files)
+            .unwrap();
+        let original = s.snapshot().unwrap();
+        let mut restored = Session::default();
+        restored.restore_checkpoint(&original).unwrap();
+        let name = "sensor.Counter";
+        files.insert(
+            name.into(),
+            files[name].replace("Value=0", "Value=0\n Factor=3"),
+        );
+        assert!(restored
+            .project("b.Factor=9;assert(false);", &files)
+            .is_err());
+        assert_eq!(original, restored.snapshot().unwrap());
+        let reply = restored
+            .project("disp(b.Factor);a.Factor=5;disp(b.Factor*a.Value);", &files)
+            .unwrap();
+        assert_eq!(reply["text"], "3\n95\n", "{reply}");
+    }
+
+    #[test]
     fn preserve_negative_imaginary_zero_in_real_workspaces() {
         for src in ["A=-1;", "A=ones(128);A(72,20)=-1;", "A=-1;label='sensor';"] {
             let mut s = Session::default();

@@ -1,5 +1,9 @@
 # MATLAB Free
 
+**0.73.0** · [Run the five-file project](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project073) by opening its root folder and executing main073.m. The sensor inherits its recorder across packages. Look for 3, 8, 15, 3, 15 and 31. See the [shifted clocks](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/sim073.mdl) and [mechanical coupling](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/mechanical073.mdl) examples for the supported model subsets.
+
+**0.73.0** · [Ouvrez le dossier complet](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project073) et exécutez main073.m. Le capteur hérite de son enregistreur dans un autre paquet. Vérifiez la suite 3, 8, 15, 3, 15 et 31. Les exemples de [cadences déphasées](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/sim073.mdl) et de [couplage mécanique](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/mechanical073.mdl) illustrent les modèles pris en charge.
+
 **0.72.0 · Hors Marketplace** · [Bilan et empreintes](docs/version-072.md) · [Calcul](docs/calcul-072.md) · [Classes et reprise](docs/objets-072.md) · [Simulink et Simscape](docs/simulation-072.md) · [Mesures](docs/performances-072.md) · [Régressions](docs/regressions-072.md) · [Couverture](docs/couverture-072.md)
 
 **0.72.0** · [Run the multi-file project](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project072) by opening its folder and running main072.m. Three class files share a sensor, its recorder and a calibration. The last line should display 3, 8, 15, 3, 15 and 31.

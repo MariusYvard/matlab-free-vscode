@@ -235,14 +235,16 @@ pub(super) fn parse(
 
     let pulse = matches!(kind, "DiscretePulseGenerator" | "PulseGenerator");
     let timed = pulse && prop("PulseType").unwrap_or("Time based") == "Time based";
+    let mut phase = 0.;
     let sample = if fixed_constant || timed {
         -1.
     } else if let Some(s) = prop("OutPortSampleTime").or_else(|| prop("SampleTime")) {
         if s.trim().starts_with('[') {
             let pair = vector(s)?;
-            if pair.len() != 2 || pair[1] != 0. {
-                return Err("Décalage d’échantillonnage non pris en charge".into());
+            if pair.len() != 2 {
+                return Err("SampleTime attend [période décalage]".into());
             }
+            phase = pair[1];
             pair[0]
         } else {
             scalar(s, bindings)?
@@ -273,6 +275,21 @@ pub(super) fn parse(
         return Err("La période doit être un multiple entier positif du pas".into());
     }
     let stride = ratio.round() as usize;
+    let offset = (phase / step).round() as usize;
+    if phase != 0.
+        && (offset == 0
+            || offset >= stride
+            || (phase / step - offset as f64).abs() > 1e-8
+            || sample <= 0.
+            || !b["conditionId"].is_null()
+            || b["type"] == "RateTransition"
+            || !(matches!(
+                kind,
+                "ZeroOrderHold" | "DigitalClock" | "Step" | "UnitDelay" | "Delay" | "FromWorkspace"
+            ) || kind.starts_with("Detect")))
+    {
+        return Err("Décalage SampleTime attendu sur la grille, entre zéro inclus et la période exclue, pour un bloc discret pris en charge".into());
+    }
     if !discrete && !boundary && !matches!(sample, -1. | 0.) {
         return Err("Période explicite sur un bloc sans traitement discret".into());
     }
@@ -655,8 +672,8 @@ pub(super) fn parse(
                     if discrete {
                         // Form the time from the integer base tick, as the
                         // scheduler does. 24 * 0.05 is just above 120 * 0.01.
-                        let hit = (t / period - 1e-10).ceil().max(0.);
-                        hit * stride as f64 * step
+                        let hit = ((t - phase) / period - 1e-10).ceil().max(0.);
+                        (offset as f64 + hit * stride as f64) * step
                     } else {
                         t
                     }
@@ -989,6 +1006,7 @@ pub(super) fn parse(
         b["conditionId"].is_null() && b["type"] != "RateTransition",
     );
     Ok(Block {
+        offset,
         clock,
         log_stride,
         op,

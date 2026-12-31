@@ -22,7 +22,7 @@ function summaryCopy(reply:any){
         reply.plots.length||!Object.keys(reply).every(k=>k==='vars'||k==='plots'||k==='text')||
         !reply.vars.every((v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)&&
             Object.values(v).every(x=>typeof x!=='object')))return
-    return ()=>({...reply,plots:[],vars:reply.vars.map((v:object)=>({...v}))})
+    return (text=reply.text)=>({text,plots:[],vars:reply.vars.map((v:object)=>({...v}))})
 }
 
 // Serialize operations so that selections observe the last successful workspace.
@@ -281,9 +281,12 @@ export class RustSession {
         }
     }
 
+    private sentOperation?:Operation
+    private sentSource?:string
     private start(){
+        this.sentSource=undefined
         const worker=new Worker(join(__dirname,'worker.js'),{
-            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true,compactSequence:true,deltaText:true}
+            workerData:{wasm:RustSession.preferWasm(),auto:RustSession.automatic(),scriptText:true,splitFigures:this.splitFigures,shortSource:true,compactSequence:true,deltaText:true,sourceRefs:true}
         })
         worker.on('error',error=>this.fail(worker,error))
         worker.once('exit',()=>this.fail(worker,Error('Arrêt du moteur')))
@@ -297,15 +300,25 @@ export class RustSession {
         // Store immutable JSON only. Clients can mutate every decoded reply.
         let receivedText:string|undefined
         let receivedCopy:ReturnType<typeof summaryCopy>
+        let display:string|undefined
         worker.on('message',message=>{
             if(this.worker!==worker||!this.pending)return
-            const delta=message===''
+            const changed=typeof message==='string' && message[0]==='"'
+            const delta=message===''||changed
             if(delta){
                 if(receivedText===undefined)return this.fail(worker,Error('Réponse différentielle sans référence'))
+                if(changed){
+                    const end=receivedText.indexOf(',"plots":[],"vars":[',9)
+                    if(end<10)return this.fail(worker,Error('Métadonnées de script absentes'))
+                    try{display=JSON.parse(message)}
+                    catch{return this.fail(worker,Error('Texte différentiel incorrect'))}
+                    receivedText='{"text":'+message+receivedText.slice(end)
+                }
                 message=receivedText
             }else if(typeof message==='string'&&message.length<=8192){
                 receivedText=message
                 receivedCopy=undefined
+                display=undefined
             }
             const {result,error}=typeof message==='string'?{result:message,error:undefined}:message
             const request=this.pending
@@ -324,7 +337,7 @@ export class RustSession {
                 try{
                     // A delta suppresses only duplicate bytes. The engine
                     // has already committed the command and its journal.
-                    let reply=delta&&receivedCopy?receivedCopy():JSON.parse(result)
+                    let reply=delta&&receivedCopy?receivedCopy(display):JSON.parse(result)
                     if(delta&&!receivedCopy&&op!=='sequence'){
                         receivedCopy=summaryCopy(reply)
                         if(receivedCopy)reply=receivedCopy()
@@ -463,7 +476,12 @@ export class RustSession {
                     (operation==='run'||operation==='projectSource'||operation==='chartSource')){
                     if(data.length<=512 && data!==this.excluded && (data.trimEnd().endsWith(';')||data.includes('disp')))
                         this.pending.literal=data
-                    worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
+                    if(this.sentOperation===operation && this.sentSource===data)worker.postMessage('!')
+                    else{
+                        worker.postMessage((operation==='run'?'r':operation==='projectSource'?'p':'c')+data)
+                        this.sentOperation=operation
+                        this.sentSource=data
+                    }
                 }else if(transfer&&data instanceof Uint8Array&&data.buffer instanceof ArrayBuffer)
                     worker.postMessage({operation,data},[data.buffer])
                 else worker.postMessage({operation,data})

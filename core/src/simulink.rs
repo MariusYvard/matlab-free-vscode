@@ -12,6 +12,8 @@ mod export;
 pub use export::save_slx;
 const PARAMETERS: &[&str] = &[
     "EnergyBalance",
+    "B_min",
+    "B_min_unit",
     "NumberOfTableDimensions",
     "Table",
     "BreakpointsForDimension1",

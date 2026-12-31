@@ -460,6 +460,9 @@ impl<'a> Parser<'a> {
             if name == "vecnorm" {
                 return crate::linalg::vecnorm(args, nout);
             }
+            if name == "qr" {
+                return crate::linalg::qr::decompose(args, nout);
+            }
             if name == "normalize" {
                 return crate::linalg::normalize(args, nout);
             }

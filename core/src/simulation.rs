@@ -141,6 +141,7 @@ enum Op {
 }
 struct Block {
     clock: clocks::Clock,
+    offset: usize,
     log_stride: usize,
     op: Op,
     inputs: Vec<usize>,
@@ -766,19 +767,22 @@ impl Network {
         if blocks
             .iter()
             .zip(&clocks)
-            .any(|(b, &k)| b.clock.needs_period() && k > 1)
+            .any(|(b, &k)| b.clock.needs_period() && k.period > 1)
         {
             // Period-dependent realizations (derivative, integrator and PID)
             // must be rebuilt before topology and initial states are frozen.
             state.truncate(initial);
             for (i, b) in blocks.iter_mut().enumerate() {
                 let k = if b.clock.needs_period() {
-                    clocks[i].max(1)
+                    clocks[i].period.max(1)
                 } else {
                     1
                 };
                 let mut parsed = parse(&raw[i], sys, state, input, step, k)
                     .map_err(|e| format!("{} · {e}", b.name))?;
+                if b.clock.needs_period() {
+                    parsed.offset = clocks[i].phase;
+                }
                 parsed.inputs = std::mem::take(&mut b.inputs);
                 *b = parsed;
             }
@@ -913,6 +917,7 @@ impl Network {
                     }
                 }
             }
+            let tick = tick.and_then(|k| k.checked_sub(self.blocks[i].offset));
             v[i] = match op {
                 Op::SampledSource(s, stride, held) => {
                     if tick.is_some_and(|k| k % stride == 0) {
@@ -1120,6 +1125,9 @@ impl Network {
                     }
                 }
             }
+            let Some(tick) = tick.checked_sub(b.offset) else {
+                continue;
+            };
             match &mut b.op {
                 Op::LinearHold {
                     previous,

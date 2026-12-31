@@ -158,6 +158,30 @@ impl Store {
             .ok_or_else(|| format!("Objet {class} supprimé ou invalide"))
     }
 
+    pub(super) fn update_class(
+        &mut self,
+        class: &str,
+        build: impl Fn(&Workspace) -> Result<Workspace>,
+    ) -> Result<()> {
+        for entry in self.entries.values_mut().filter(|e| e.class == class) {
+            let fields = build(&entry.fields)?;
+            let weight = fields
+                .values()
+                .try_fold(8 * fields.len() + 1, |sum, v| v.weight(0).map(|w| sum + w))?;
+            let total = self.weight - entry.weight + weight;
+            if total > 2 * MAX {
+                return Err("Budget des objets handle dépassé".into());
+            }
+            *entry = Arc::new(Entry {
+                class: class.to_owned(),
+                fields,
+                weight,
+            });
+            self.weight = total;
+        }
+        Ok(())
+    }
+
     pub(super) fn write(&mut self, class: &str, id: u64, key: &str, value: V) -> Result<()> {
         let old = self
             .fields(class, id)?

@@ -4,6 +4,7 @@ use super::{
     Data as V, Matrix as M, Result, Z,
 };
 use nalgebra::{linalg::Schur, DMatrix, DVector};
+mod companion;
 
 fn row(values: &[Z]) -> Result<V> {
     Ok(V::Num(M::new(1, values.len(), |_, i| values[i])?))
@@ -176,6 +177,9 @@ fn roots(input: &V) -> Result<V> {
     });
     if c.iter().any(|v| !v.is_finite()) {
         return Err("Coefficient non représentable".into());
+    }
+    if let Some(z) = companion::spectrum(&c) {
+        return Ok(V::Num(M::new(n, 1, |k, _| z[k])?));
     }
     let z = Schur::try_new(c, f64::EPSILON, 10000)
         .ok_or("Calcul des racines non convergent")?

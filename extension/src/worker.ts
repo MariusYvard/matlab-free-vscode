@@ -13,14 +13,21 @@ const shortSource=workerData?.shortSource===true
 // Only the negotiated compact channel uses it to reference the most recent
 // bounded string. This is reply compression, never command deduplication.
 const deltaText=workerData?.deltaText===true && shortSource && compact
+const sourceRefs=workerData?.sourceRefs===true && deltaText && !profile
 let sentText:string|undefined
+let sourceRef:Request|undefined
 const compactSequence=workerData?.compactSequence===true
 type Message=Request|{operation:'runtime',data?:string}
 function unpack(message:Message|string):Message{
     if(typeof message!=='string')return message
+    // One dictionary per port. Keep the operation as part of the key.
+    // In particular a reference is not a request to repeat a result.
+    if(sourceRefs && message==='!' && sourceRef)return sourceRef
     if(compactSequence&&message[0]==='s')return {operation:'sequence',data:message.slice(1)}
     if(!shortSource||!['r','p','c'].includes(message[0]))throw Error('Commande texte inconnue')
-    return {operation:message[0]==='r'?'run':message[0]==='p'?'projectSource':'chartSource',data:message.slice(1)}
+    const request:Request={operation:message[0]==='r'?'run':message[0]==='p'?'projectSource':'chartSource',data:message.slice(1)}
+    if(sourceRefs)sourceRef=message.length<=4097?request:undefined
+    return request
 }
 const splitFigures=workerData?.splitFigures===true
 let native: Native | undefined
@@ -220,7 +227,17 @@ function respond(reply: { result?: unknown, error?: string },trace?:number[]) {
     if(!trace && shortSource && typeof data==='string'){
         if(deltaText && data.length>0 && data.length<=8192){
             if(data===sentText)return parentPort!.postMessage('')
-            parentPort!.postMessage(data)
+            // Only a quoted JSON text value is sent if every byte after
+            // it is identical. JSON escaping excludes the literal marker
+            // inside text, even when the caller prints JSON itself.
+            let payload=data
+            if(sourceRefs && sentText?.startsWith('{"text":"') && data.startsWith('{"text":"')){
+                const marker=',"plots":[],"vars":['
+                const end=data.indexOf(marker,9)
+                if(end>9 && sentText.length-sentText.indexOf(marker,9)===data.length-end &&
+                    sentText.endsWith(data.slice(end)))payload=data.slice(8,end)
+            }
+            parentPort!.postMessage(payload)
             sentText=data
         }else parentPort!.postMessage(data)
     }else if (splitFigures && data && typeof data==='object' && 'figureHeader' in data &&
@@ -267,7 +284,7 @@ if (!MFV_TARGET || workerData?.wasm) {
     parentPort!.on('message', message => {
         try {
             const trace=profile?[performance.now()]:undefined
-            if(!trace && previous?.eligible && message.snapshot===undefined &&
+            if(!sourceRefs && !trace && previous?.eligible && message.snapshot===undefined &&
                 (typeof message==='string' ? shortSource && message[0]==='r' && message.slice(1)===previous.source :
                     message.operation==='run' && message.data===previous.source)){
                 respond(previous.reply)
@@ -307,7 +324,7 @@ if (!MFV_TARGET || workerData?.wasm) {
         }
         // An idle, validated cache hit does not need an async frame.
         // Never bypass older queued work or a session import.
-        if(!trace && previous?.eligible && !native?.stopped && message.snapshot===undefined &&
+        if(!sourceRefs && !trace && previous?.eligible && !native?.stopped && message.snapshot===undefined &&
             (typeof message==='string' ? shortSource && message[0]==='r' && message.slice(1)===previous.source :
                 message.operation==='run' && message.data===previous.source)){
             respond(previous.reply)

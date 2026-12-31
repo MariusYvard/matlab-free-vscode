@@ -24,12 +24,15 @@ if(phase)assert.ok(['fft-4096-complex','fft-997-complex','fft-1025-real'].includ
 if(phase)assert.ok(['AB','BA','rotate'].includes(phase))
 if(cross)assert.equal(mode,'native')
 const rotate=phase==='rotate'||(!phase&&process.env.MFV_BALANCED==='1')
+// A separate run only. Resource counters refer to the Node process
+// (including WASM). They never measure the native child directly.
+const trace=process.env.MFV_SCHEDULE==='1'
 const stamps=[[],[]],events=[]
 const {PerformanceObserver}=require('node:perf_hooks')
 const observer=new PerformanceObserver(entries=>{
     for(const entry of entries.getEntries())events.push([entry.startTime,entry.startTime+entry.duration,entry.detail.kind])
 })
-if(phase)observer.observe({entryTypes:['gc']})
+if(phase||trace)observer.observe({entryTypes:['gc']})
 
 async function open(root) {
     const dir = path.join(root, 'extension', 'out')
@@ -179,6 +182,8 @@ async function main() {
             if(critical&&!['shape-32x32x32','shape-256x256x256','shape-384x64x32','shape-512x64x32','rows-3-auto','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(process.env.MFV_TAILS==='1'&&!['shape-384x64x32','fft-1025-real','fft-997-complex','fft-4096-complex'].includes(name))continue
             if(phase&&name!==target)continue
+            if(trace&&!['shape-32x32x32','shape-256x256x256','rows-3-auto','fft-4096-complex'].includes(name))continue
+            const counters=trace?[[],[]]:undefined
             const digest = sha(), times = [[], []]
             const beforeLoad=critical&&resources()
             for (const e of engines) await e.call(0, Buffer.from(setup))
@@ -189,10 +194,19 @@ async function main() {
                 for (const j of (i%2)^invert ? [1, 0] : [0, 1]) {
                     // Evict the one-entry product cache outside the measurement.
                     if (force) await engines[j].call(0, Buffer.from('dummy=tiny*tiny;'))
+                    const previous=trace&&i>=warmup&&process.resourceUsage()
                     const start = performance.now()
                     await engines[j].call(0, input)
                     const ms = performance.now() - start
                     if (i >= warmup) {
+                        if(previous){
+                            const now=process.resourceUsage()
+                            counters[j].push([start,
+                                now.userCPUTime-previous.userCPUTime,now.systemCPUTime-previous.systemCPUTime,
+                                now.voluntaryContextSwitches-previous.voluntaryContextSwitches,
+                                now.involuntaryContextSwitches-previous.involuntaryContextSwitches,
+                                now.minorPageFault-previous.minorPageFault,now.majorPageFault-previous.majorPageFault])
+                        }
                         times[j].push(ms)
                         if(phase)stamps[j].push([start,start+ms])
                     }
@@ -229,6 +243,7 @@ async function main() {
                 digest.update(frames[0])
             }
             results.cases[name] = {digest: digest.digest('hex'), ms: times.map(summarize)}
+            if(trace)results.cases[name].schedule=counters
             if(critical)results.cases[name].resources=[beforeLoad,resources()]
         }
         // In reversed schedules the control may be recorded last.
@@ -239,6 +254,12 @@ async function main() {
         if(critical)results.freeAfter=os.freemem()
         if(cross)results.cross={mismatch,maxAbsolute,maxScaled}
         results.order=phase||(rotate?'rotate':'AB')
+        if(trace){
+            await new Promise(resolve=>setTimeout(resolve,60))
+            observer.disconnect()
+            results.events=events
+            results.columns=['startMs','userUs','systemUs','voluntary','involuntary','minorFault','majorFault']
+        }
         if(phase){
             await new Promise(resolve=>setTimeout(resolve,60))
             observer.disconnect()

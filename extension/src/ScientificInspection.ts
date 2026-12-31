@@ -2,9 +2,9 @@ import { axisUnit, type Chart, type Series } from './Charts'
 import { measurements } from './Measurements'
 
 export function extreme(z:Series,high:boolean){
-    let best=0
-    for(let i=1;i<z.length;i++)if(high?z[i]>z[best]:z[i]<z[best])best=i
-    return best
+    let best=-1
+    for(let i=0;i<z.length;i++)if(Number.isFinite(z[i])&&(best<0||(high?z[i]>z[best]:z[i]<z[best])))best=i
+    return Math.max(best,0)
 }
 
 export function sameXY(a:Chart,b:Chart){
@@ -50,22 +50,29 @@ type Matrix={rows:number;cols:number;z:Series}
 // Traverse in MATLAB column order. Keep the CSV iterator for exports,
 // without allocating a row array for each sample on every pointer event.
 export function regionStats(z:Series,rows:number,r:number,s:number,c:number,d:number){
-    let n=0,lo=Infinity,hi=-Infinity,mean=0,scale=0,squares=0
+    let n=0,lo=Infinity,hi=-Infinity,mean=0,scale=0,squares=0,m2=0
     for(let j=c;j<=d;j++)for(let i=r+j*rows,end=s+j*rows;i<=end;i++){
         const v=z[i]
         if(!Number.isFinite(v))continue
         n++
         lo=Math.min(lo,v)
         hi=Math.max(hi,v)
-        mean=mean*((n-1)/n)+v/n
-        // Scale first so squaring large or subnormal samples is safe.
+        // Maintain dimensionless moments. Rebase the running mean and
+        // centered sum when the scale changes, before taking differences.
         const a=Math.abs(v)
         if(a>scale){
-            squares=1+squares*(scale/a)**2
+            const ratio=scale/a
+            squares=1+squares*ratio*ratio
+            mean*=ratio
+            m2*=ratio*ratio
             scale=a
         }else if(a)squares+=(a/scale)**2
+        const x=scale?v/scale:0,delta=x-mean
+        mean+=delta/n
+        m2+=delta*(x-mean)
     }
-    return {n,lo,hi,mean,rms:n?scale*Math.sqrt(squares/n):NaN}
+    const std=n?scale*Math.sqrt(Math.max(0,m2)/Math.max(1,n-1)):NaN
+    return {n,lo,hi,mean:mean*scale,rms:n?scale*Math.sqrt(squares/n):NaN,std}
 }
 export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
     if(!rows||!cols)return
@@ -88,6 +95,14 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
         select(index,true)
     }
     pin.onclick=()=>{toggle();svg.focus()}
+    function selectAll(){
+        anchor=0
+        pin.setAttribute('aria-pressed','true')
+        svg.append(box)
+        select(z.length-1,true)
+    }
+    const all=panel.querySelector<HTMLButtonElement>('[data-action=wholeMatrix]')
+    if(all)all.onclick=()=>{selectAll();svg.focus()}
     svg.onclick=toggle
     function select(i:number,force=false){
         if(i===index&&previous&&!force)return
@@ -105,9 +120,10 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
             box.setAttribute('y',String(y+height*r/rows))
             box.setAttribute('width',String(width*(d-c+1)/cols))
             box.setAttribute('height',String(height*(s-r+1)/rows))
-            const {n,lo,hi,mean,rms}=regionStats(z,rows,r,s,c,d)
+            const {n,lo,hi,mean,rms,std}=regionStats(z,rows,r,s,c,d)
             label.textContent+=' · Zone '+(s-r+1)+' × '+(d-c+1)+' · '+n+' valeurs finies'+
-                (n?' · Min '+lo+' · Moy. '+Number(mean.toPrecision(8))+' · Max '+hi+' · RMS '+Number(rms.toPrecision(8)):'')
+                (n?' · Min '+lo+' · Moy. '+Number(mean.toPrecision(8))+' · Max '+hi+' · RMS '+Number(rms.toPrecision(8))+
+                    ' · Écart type (n − 1) '+Number(std.toPrecision(8)):'')
         }
     }
     svg.onfocus=()=>select(index)
@@ -120,6 +136,7 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
         const row=index%rows
         if(anchor<0&&e.shiftKey&&/^Arrow(Up|Down|Left|Right)$/.test(e.key))toggle()
         switch(e.key.toLowerCase()){
+            case 'a':if(e.ctrlKey||e.altKey||e.metaKey)return;selectAll();break
             case 'enter':if(!e.repeat)toggle();break
             case 'escape':if(anchor<0)return;toggle();e.stopPropagation();break
             case 'arrowup':select(row?index-1:index);break

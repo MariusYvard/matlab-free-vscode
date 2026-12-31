@@ -6,6 +6,7 @@ import type { Readable, Writable } from 'node:stream'
 declare const MFV_TARGET: string
 type Pipe = ChildProcessByStdio<Writable, Readable, null>
 type Pending = { resolve: (value: Buffer) => void, reject: (error: Error) => void }
+const empty=Buffer.alloc(0)
 
 // One request in flight. Pipe reads can split either the header or the payload.
 export class Native {
@@ -19,12 +20,16 @@ export class Native {
     private offset = 0
     private timer?: NodeJS.Timeout
     private closed = false
+    private delta=false
+    private priorOp?:Operation
+    private source?:string
+    private previous?:string
 
     static async open(profile=false) {
         if (!MFV_TARGET || MFV_TARGET !== process.platform + '-' + process.arch) return
         const { spawn } = require('node:child_process') as typeof import('node:child_process')
         const exe = join(__dirname, process.platform === 'win32' ? 'mfv-worker.exe' : 'mfv-worker')
-        const pipe = spawn(exe, profile ? ['--profile-v2'] : [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
+        const pipe = spawn(exe, [profile ? '--profile-v2' : '--delta-v4'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, cwd: __dirname })
         const native = new Native(pipe,profile)
         await native.wait(5000)
         return native
@@ -90,13 +95,20 @@ export class Native {
             if (this.offset < dst.length) return
             this.offset = 0
             if (!this.ready) {
-                if (dst.toString() !== (this.profile?'MFV2':'MFV1')) return this.close()
+                const magic=dst.toString()
+                this.delta=!this.profile && magic==='MFV4'
+                if (!this.delta && magic !== (this.profile?'MFV2':'MFV1')) return this.close()
                 clearTimeout(this.timer)
                 this.timer=undefined
                 this.ready = true
                 if(this.profile)this.header=Buffer.alloc(12)
             } else if (!this.body) {
                 const size = Math.abs(dst.readInt32LE(this.profile?8:0))
+                if(!size && this.delta && this.previous!==undefined){
+                    this.pending.resolve(empty)
+                    this.pending=undefined
+                    continue
+                }
                 if (!size || size > 256 * 1024 * 1024) return this.close()
                 // Small frames usually arrive in one read. Keep a view until
                 // decoding finishes instead of allocating and copying the body.
@@ -126,7 +138,12 @@ export class Native {
         if(index<0)throw Error('Opération inconnue')
         if(this.pending)throw Error('Requête native en cours')
         if(typeof input==='string' && input.length>4096)throw Error('Source courte attendue')
-        const length=typeof input==='string'?Buffer.byteLength(input):input.length
+        const source=this.delta && typeof input==='string' && (operation==='run'||operation==='chartSource'||operation==='projectSource')
+            ? input : undefined
+        const repeat=source!==undefined && operation===this.priorOp && source===this.source
+        this.source=source
+        this.priorOp=operation
+        const length=repeat?0:typeof input==='string'?Buffer.byteLength(input):input.length
         // Avoid copying large MAT, XLSX or SLX payloads into a second frame.
         const separate = typeof input!=='string' && length >= 65536
         // A reply acknowledges consumption of the entire request by Rust.
@@ -140,9 +157,9 @@ export class Native {
             const prior=this.frames[slot]
             frame=prior?.length===size ? prior : (this.frames[slot]=Buffer.allocUnsafe(size))
         }else frame=Buffer.allocUnsafe(size)
-        frame.writeUInt32LE(index)
+        frame.writeUInt32LE(repeat?0x80000000+index:index)
         frame.writeUInt32LE(length, 4)
-        if (typeof input==='string') frame.write(input,8)
+        if (typeof input==='string') { if(!repeat)frame.write(input,8) }
         else if (!separate) frame.set(input, 8)
         trace?.push(performance.now())
         const reply = this.wait(8500)
@@ -151,6 +168,21 @@ export class Native {
         const bytes = await reply
         const header=this.inlineHeader??this.header
         this.inlineHeader=undefined
+        if(this.delta){
+            // A header-only reply acknowledges a new execution. Only the
+            // bounded metadata are identical. Never expose a mutable template.
+            if(!bytes.length){
+                if(this.previous===undefined||!(operation==='run'||operation==='projectSource'||operation==='chartSource'))
+                    throw Error('Réponse native différentielle sans référence')
+                return {result:compact?this.previous:JSON.parse(this.previous)}
+            }
+            this.previous=undefined
+            if(header.readInt32LE()>=0 && bytes.length<=8192 && scriptText(operation,bytes)){
+                const text=bytes.toString()
+                if(text.startsWith('{"text":"","plots":[],"vars":['))this.previous=text
+                return {result:compact?text:JSON.parse(text)}
+            }
+        }
         if(trace && this.profile)trace.push(performance.now(),Number(header.readBigUInt64LE())/1e6)
         if (header.readInt32LE(this.profile?8:0) < 0) return { error: bytes.toString() }
         if (compactSequence && operation==='sequence' && bytes.length<=65536) return {result:bytes.toString()}

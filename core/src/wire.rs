@@ -25,7 +25,8 @@ struct Field {
 #[derive(Default)]
 struct Summary {
     fields: Vec<Field>,
-    encoded: Vec<u8>,
+    valid: bool,
+    repeated: bool,
 }
 
 impl Summary {
@@ -33,7 +34,7 @@ impl Summary {
         if vars.len() > 128 {
             return None;
         }
-        let mut same = !self.encoded.is_empty() && vars.len() == self.fields.len();
+        let mut same = vars.len() == self.fields.len();
         self.fields.resize_with(vars.len(), Field::default);
         for ((name, value), field) in vars.iter().zip(&mut self.fields) {
             let pair;
@@ -72,20 +73,20 @@ impl Summary {
         input: &[u8],
         mut out: Vec<u8>,
     ) -> Result<Vec<u8>> {
+        // The script slot itself owns the last encoding. Invalidate before
+        // executing, even for an error or an unsupported field after a hit.
+        let valid = std::mem::take(&mut self.valid);
         let src = std::str::from_utf8(input).map_err(|e| e.to_string())?;
         let reply = session.execute(src, &std::collections::BTreeMap::new(), op != 0)?;
         let mut remember = false;
         if let Reply::Complete { text, plots, vars } = &reply {
             if text.is_empty() && plots.is_empty() {
                 let hit = self.update(vars.0);
-                if hit == Some(true) {
-                    out.clear();
-                    out.extend_from_slice(&self.encoded);
+                if valid && hit == Some(true) {
+                    self.valid = true;
+                    self.repeated = true;
                     return Ok(out);
                 }
-                // Even an unsupported field may follow a changed prefix.
-                // Invalidate before any fallible serialization.
-                self.encoded.clear();
                 remember = hit.is_some();
             }
         }
@@ -97,9 +98,7 @@ impl Summary {
             out.reserve(256);
         }
         serde_json::to_writer(&mut out, &reply).map_err(|e| e.to_string())?;
-        if remember && out.len() <= 16384 {
-            self.encoded.extend_from_slice(&out);
-        }
+        self.valid = remember && out.len() <= 8192 && out.capacity() <= MAX_REUSE;
         Ok(out)
     }
 }
@@ -107,6 +106,10 @@ impl Summary {
 impl Responses {
     /// Signed length, identical to the native and WebAssembly protocols.
     pub fn process(&mut self, session: &mut Session, op: u32, input: &[u8]) -> i32 {
+        self.summary.repeated = false;
+        if !matches!(op, 0 | 23 | 32) {
+            self.summary.valid = false;
+        }
         let prior = &mut self.buffers[self.current];
         if self.current == 2 || prior.capacity() > MAX_REUSE {
             *prior = Vec::new();
@@ -140,12 +143,40 @@ impl Responses {
     pub fn bytes(&self) -> &[u8] {
         &self.buffers[self.current]
     }
+
+    /// Only MFV4 may omit an exactly repeated, consecutive silent report.
+    pub fn repeated_summary(&self) -> bool {
+        self.summary.repeated
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::handle;
+
+    #[test]
+    fn summary_deltas_are_consecutive_and_never_replay_the_computation() {
+        let mut session = Session::default();
+        let mut w = Responses::default();
+        for (op, text, repeated) in [
+            (0, "x=1;", false),
+            (23, "x=x+1;", true),
+            (32, "x=x+1;", true),
+            (0, "assert(x==3);disp(x);", false),
+            (0, "x=x+1;", false),
+            (0, "x=0;assert(0);", false),
+            (0, "x=x+1;", false),
+            (30, "x", false),
+            (32, "x=x+1;", false),
+            (0, "assert(x==6);", true),
+            (0, "x=ones(2);", false),
+        ] {
+            let n = w.process(&mut session, op, text.as_bytes());
+            assert_eq!(n > 0, !text.contains("assert(0)"), "{text}");
+            assert_eq!(w.repeated_summary(), repeated, "{text}");
+        }
+    }
 
     #[test]
     fn summaries_match_fresh_encoding_across_changes_and_unsupported_fields() {

@@ -98,11 +98,11 @@ async function main(){
     RustSession.automatic=()=>mode==='auto'
     const session=new RustSession(true)
     try{
-        if(version==='072'){
-            root=new Uri(path.resolve(__dirname,'../../examples/project072'))
-            const file=Uri.joinPath(root,'main072.m')
+        if(version==='072'||version==='073'){
+            root=new Uri(path.resolve(__dirname,'../../examples/project'+version))
+            const file=Uri.joinPath(root,'main'+version+'.m')
             const resolve=projectResolver(file)
-            const run=source=>session.project(source,projectResolver(file))
+            const run=source=>session.project(source.replaceAll('072',version),projectResolver(file))
             const report=await session.project(await fs.readFile(file.fsPath,'utf8'),resolve)
             assert.equal(report.missing,undefined)
             assert.equal(resolve.locations.size,4)
@@ -114,6 +114,21 @@ async function main(){
             await session.worker.terminate()
             const resumed=await run('y072=alias072.record(4);disp([sensor072.Total sensor072.Count]);')
             assert.equal(resumed.text,'24\t4\n')
+            let evolved
+            if(version==='073'){
+                // Simulate editing the parent on disk while preserving the original fixture.
+                const read=host.workspace.fs.readFile
+                host.workspace.fs.readFile=async uri=>{
+                    const data=await read(uri)
+                    if(path.basename(uri.fsPath)!=='Recorder073.m')return data
+                    return Buffer.from(data.toString().replace('Count = 0','Count = 0\n        Offset = 7'))
+                }
+                try{
+                    const changed=await run('disp([alias073.Offset sensor073.Total alias073.Count]);')
+                    evolved=changed.text.trim().split(/\s+/).map(Number)
+                    assert.deepEqual(evolved,[7,24,4])
+                }finally{host.workspace.fs.readFile=read}
+            }
             await session.call('run','clear;A=-1;')
             for(let i=1;i<=1100;i++)await session.call('run','x='+i+';')
             const info=await session.runtime()
@@ -121,9 +136,9 @@ async function main(){
             else assert.equal(info.engine,mode)
             await session.worker.terminate()
             await session.call('run','assert(x==1100);assert(A==-1);')
-            const proof={mode,engine:info.engine,result,sources:resolve.locations.size,restarts:2,writes:1100,
+            const proof={mode,evolved,engine:info.engine,result,sources:resolve.locations.size,restarts:2,writes:1100,
                 resumed:resumed.text.trim().split(/\s+/).map(Number),matlab:dest!=='-'}
-            if(dest!=='-')await fs.writeFile('classes072-'+mode+'.json',JSON.stringify(proof,null,2)+'\n')
+            if(dest!=='-')await fs.writeFile('classes'+version+'-'+mode+'.json',JSON.stringify(proof,null,2)+'\n')
             console.log(JSON.stringify(proof))
             return
         }

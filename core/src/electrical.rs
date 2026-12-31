@@ -41,6 +41,11 @@ impl Drive {
 #[derive(Clone)]
 enum Element {
     Resistor(f64),
+    Damper {
+        before: f64,
+        after: f64,
+        edge: f64,
+    },
     Radiation(f64),
     Wall(thermal::Table),
     Mosfet {
@@ -102,6 +107,7 @@ impl Branch {
         // a * (Vp - Vn) + b * I = rhs. Every branch is oriented from + to -.
         match self.kind {
             Element::Resistor(r) => (1., -r, 0.),
+            Element::Damper { before, .. } => (before, -1., 0.),
             // Tangent at equal temperatures of 300 K. Only used as the
             // initial linear solve. Radiation::solve enforces the full law.
             Element::Radiation(gain) => (gain * 4. * 300f64.powi(3), -1., 0.),
@@ -162,6 +168,7 @@ fn inverse(branches: &[Branch], nodes: usize, h: f64, mask: u64) -> Result<DMatr
     for (i, b) in branches.iter().enumerate() {
         let row = nodes + i;
         let (a, k, _) = match b.kind {
+            Element::Damper { after, .. } if mask & (1u64 << i) != 0 => (after, -1., 0.),
             Element::Diode { ron, .. } | Element::Mosfet { ron, .. } if mask & (1u64 << i) != 0 => {
                 (1., -ron, 0.)
             }
@@ -193,7 +200,15 @@ fn solve(
     if let Some(radiation) = &inv.radiation {
         return radiation.solve(&inv.off * &rhs);
     }
-    let mut mask = 0u64;
+    // A prescribed edge changes the matrix, including at a zero damping
+    // coefficient. Select its topology before iterating the unknown modes.
+    let mut prescribed = 0u64;
+    for (i, b) in branches.iter().enumerate() {
+        if matches!(b.kind,Element::Damper {edge,..} if event_time>=edge) {
+            prescribed |= 1u64 << i;
+        }
+    }
+    let mut mask = prescribed;
     let mut seen = Vec::new();
     for _ in 0..32 {
         let v = if mask == 0 {
@@ -211,7 +226,7 @@ fn solve(
         if !v.iter().all(|v| v.is_finite()) {
             return Err("Solution électrique non finie".into());
         }
-        let mut next = 0u64;
+        let mut next = prescribed;
         for (i, b) in branches.iter().enumerate() {
             if let Element::Mosfet {
                 gate,
@@ -330,6 +345,8 @@ fn kind(block: &Value) -> String {
 #[derive(Clone, Copy, PartialEq)]
 enum Observation {
     Plain,
+    Mechanical,
+    TranslationBalance,
     RotationBalance,
     Thermal,
 }
@@ -377,7 +394,14 @@ fn simulate_inner(
     {
         return Err("Bilan électrique limité aux réseaux RLC linéaires".into());
     }
-    let audit = observation == Observation::RotationBalance || electrical_balance;
+    let mechanical = matches!(
+        observation,
+        Observation::TranslationBalance | Observation::RotationBalance | Observation::Mechanical
+    );
+    let audit = matches!(
+        observation,
+        Observation::RotationBalance | Observation::TranslationBalance
+    ) || electrical_balance;
     if electrothermal {
         return joule::simulate(sys, time, &pins);
     }
@@ -605,9 +629,12 @@ fn simulate_inner(
                 // and add the leakage paths, respecting terminal orientation.
                 // Sensors keep their own branch indices. A series resistance
                 // gives a separate internal voltage, so never merge it.
-                if observation == Observation::Plain && r == 0. {
+                if (observation == Observation::Plain || mechanical) && r == 0. {
                     let (a, b) = (pin(id, pos)?, pin(id, neg)?);
                     if a == b {
+                        if mechanical {
+                            return Err("Masse ou inertie reliée à la référence".into());
+                        }
                         return Err("Condensateur idéal court-circuité".into());
                     }
                     if let Some(branch) = branches.iter_mut().find(|branch| {
@@ -616,6 +643,12 @@ fn simulate_inner(
                     }) {
                         let oriented = if branch.p == a { initial } else { -initial };
                         if branch.state != oriented {
+                            if mechanical {
+                                return Err(
+                                    "Vitesses initiales incompatibles sur le même nœud mécanique"
+                                        .into(),
+                                );
+                            }
                             return Err("Tensions initiales incompatibles sur des condensateurs en parallèle".into());
                         }
                         if let Element::Capacitor {
@@ -727,7 +760,12 @@ fn simulate_inner(
                 }
                 (Element::FixedCurrent(get(key, 0.)?), 0.)
             }
-            "Controlled Voltage Source" | "Controlled Current Source" => {
+            "Controlled Voltage Source" | "Controlled Current Source" | "Damping port" => {
+                let damping = kind(b) == "Damping port";
+                if damping && !mechanical {
+                    return Err("Amortissement hors domaine mécanique".into());
+                }
+                let minimum = if damping { get("B_min", 0.)? } else { 0. };
                 let port = net(id, "rconn:1")?;
                 let converter = blocks
                     .iter()
@@ -782,14 +820,41 @@ fn simulate_inner(
                     _ => {}
                 }
                 neg = "rconn:2";
-                (
-                    Element::Controlled {
-                        current: kind(b) == "Controlled Current Source",
-                        signal: drive,
-                        scale,
-                    },
-                    0.,
-                )
+                if damping {
+                    let (edge, before, after) =
+                        match drive {
+                            Drive::Step(at, a, b)
+                                if matches!(read("SampleTime", 0.)?, -1. | 0.) && at > 0. =>
+                            {
+                                (at, a, b)
+                            }
+                            Drive::Step(_, _, b) if matches!(read("SampleTime", 0.)?, -1. | 0.) => {
+                                (f64::INFINITY, b, b)
+                            }
+                            Drive::Fixed(v) => (f64::INFINITY, v, v),
+                            _ => return Err(
+                                "Commande d’amortissement constante ou échelon continu attendue"
+                                    .into(),
+                            ),
+                        };
+                    (
+                        Element::Damper {
+                            before: before.max(minimum),
+                            after: after.max(minimum),
+                            edge,
+                        },
+                        0.,
+                    )
+                } else {
+                    (
+                        Element::Controlled {
+                            current: kind(b) == "Controlled Current Source",
+                            signal: drive,
+                            scale,
+                        },
+                        0.,
+                    )
+                }
             }
             other => return Err(format!("Composant physique non pris en charge · {other}")),
         };
@@ -864,6 +929,7 @@ fn simulate_inner(
         matches!(
             b.kind,
             Element::Diode { .. }
+                | Element::Damper { .. }
                 | Element::Mosfet { .. }
                 | Element::Radiation(_)
                 | Element::Wall(_)

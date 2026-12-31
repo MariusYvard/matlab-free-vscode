@@ -16,9 +16,12 @@ export const isolated: ReadonlySet<Operation> = new Set(standalone)
 // Keep the original byte budgets and a separate bound on replay work.
 export type JournalItem={operation:Operation,data:string|Uint8Array,copies?:number}
 export function repeated(items:JournalItem[],operation:Operation,data:string|Uint8Array){
-    if(items.length<=128||operation!=='run'||typeof data!=='string'||data.length>4096)return false
+    // Consecutive interactive sections have already resolved without any
+    // dependency. Keep the checkpoint interval below 1024 executions.
+    const section=operation==='chartSource'||operation==='projectSource'
+    if((section?!items.length:items.length<=128||operation!=='run')||typeof data!=='string'||data.length>4096)return false
     const last=items[items.length-1]
-    if(last.operation!==operation||last.data!==data||(last.copies??1)>=64)return false
+    if(last.operation!==operation||last.data!==data||(last.copies??1)>=(section?8:64))return false
     last.copies=(last.copies??1)+1
     return true
 }

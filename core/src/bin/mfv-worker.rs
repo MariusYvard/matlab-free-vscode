@@ -8,6 +8,7 @@ const LAST_OPERATION: u32 = 35;
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Standard,
+    Delta,
     Profile,
     Transport(usize),
 }
@@ -33,6 +34,7 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
     let normal = if cfg!(unix) { 8 } else { 66 };
     let (magic, capacity) = match mode {
         Mode::Standard => (b"MFV1", normal),
+        Mode::Delta => (b"MFV4", normal),
         Mode::Profile => (b"MFV2", normal),
         Mode::Transport(kib) => (b"MFV3", kib),
     };
@@ -47,25 +49,43 @@ fn serve(mut input: impl Read, output: impl Write, mode: Mode) -> io::Result<()>
     let mut responses = Responses::default();
     let mut header = [0; 8];
     let mut buf = Vec::new();
+    let mut previous = None;
+    let timed = mode == Mode::Profile || transport;
     let mut previous_write = 0u64;
     let mut waiting = transport.then(std::time::Instant::now);
     while input.read(&mut header[..1])? != 0 {
         let woke = transport.then(std::time::Instant::now);
         input.read_exact(&mut header[1..])?;
-        let op = u32::from_le_bytes(header[..4].try_into().unwrap());
+        let raw = u32::from_le_bytes(header[..4].try_into().unwrap());
+        let repeat = mode == Mode::Delta && raw & (1 << 31) != 0;
+        let op = if repeat { raw & !(1 << 31) } else { raw };
         let len = u32::from_le_bytes(header[4..].try_into().unwrap()) as usize;
         let limit = if op == 17 { 128 } else { 32 };
         if op > LAST_OPERATION || len > limit * 1024 * 1024 || (op == 26 && len > 1024 * 1024) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        buf.resize(len, 0);
-        input.read_exact(&mut buf)?;
+        // A source reference consumes no body and still invokes process().
+        // Only the immediately preceding short script of the same kind
+        // can be referenced. A new process starts with no reference.
+        if repeat {
+            if len != 0 || previous != Some(op) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        } else {
+            buf.resize(len, 0);
+            input.read_exact(&mut buf)?;
+            previous = (matches!(op, 0 | 23 | 32) && len <= 16384).then_some(op);
+        }
         // Signed response length mirrors the WASM ABI. Negative means a script error.
-        let start = (mode != Mode::Standard).then(std::time::Instant::now);
+        let start = timed.then(std::time::Instant::now);
         let size = responses.process(&mut session, op, &buf);
-        let bytes = responses.bytes();
+        let (size, bytes) = if mode == Mode::Delta && responses.repeated_summary() {
+            (0i32, &[][..])
+        } else {
+            (size, responses.bytes())
+        };
         // V2 is opt-in. Time only the dispatcher, never pipe writes.
-        let writing = (mode != Mode::Standard).then(std::time::Instant::now);
+        let writing = timed.then(std::time::Instant::now);
         let mut header_bytes = [0; 36];
         let mut head = &mut header_bytes[..];
         if let (Some(start), Some(end)) = (start, writing) {
@@ -139,6 +159,7 @@ fn main() -> io::Result<()> {
             .and_then(|a| a.to_str())
         {
             Some("--profile-v2") => Mode::Profile,
+            Some("--delta-v4") => Mode::Delta,
             Some("--transport-8") => Mode::Transport(8),
             Some("--transport-66") => Mode::Transport(66),
             _ => Mode::Standard,
@@ -223,9 +244,53 @@ mod tests {
         assert!(rest.is_empty());
     }
     #[test]
+    fn delta_frames_run_every_command_and_require_consecutive_sources() {
+        let frame = |op: u32, text: &str| {
+            let mut data = op.to_le_bytes().to_vec();
+            data.extend((text.len() as u32).to_le_bytes());
+            data.extend(text.as_bytes());
+            data
+        };
+        let source = frame(0, "x=x+1;");
+        let again = frame(1 << 31, "");
+        for invalid in [
+            again.clone(),
+            [source.clone(), frame((1 << 31) | 23, "")].concat(),
+            [source.clone(), frame(1 << 31, "x=1;")].concat(),
+            [frame(30, "x"), frame((1 << 31) | 30, "")].concat(),
+        ] {
+            assert!(serve(&invalid[..], io::sink(), Mode::Delta).is_err());
+        }
+        let input = [
+            frame(0, "x=1;"),
+            source,
+            again.clone(),
+            again,
+            frame(0, "disp(x)"),
+            frame(0, "assert(0);"),
+            frame(0, "x=x+1;"),
+        ]
+        .concat();
+        let mut output = Vec::new();
+        serve(&input[..], &mut output, Mode::Delta).unwrap();
+        assert_eq!(&output[..4], b"MFV4");
+        let mut rest = &output[4..];
+        for i in 0..7 {
+            let n = i32::from_le_bytes(rest[..4].try_into().unwrap());
+            assert_eq!(n.signum(), [1, 0, 0, 0, 1, -1, 1][i]);
+            if i == 4 {
+                assert!(rest[4..].starts_with(br#"{"text":"4\n""#));
+            }
+            rest = &rest[4 + n.unsigned_abs() as usize..];
+        }
+        assert!(rest.is_empty());
+    }
+
+    #[test]
     fn checkpoint_errors_are_framed_in_all_protocols() {
         for (mode, magic, offset) in [
             (Mode::Standard, b"MFV1", 4),
+            (Mode::Delta, b"MFV4", 4),
             (Mode::Profile, b"MFV2", 12),
             (Mode::Transport(8), b"MFV3", 36),
             (Mode::Transport(66), b"MFV3", 36),

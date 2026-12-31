@@ -34,7 +34,7 @@ pub(super) fn simulate(
         Translation => ("Translation", "m/s", "N"),
         Rotation => ("Rotation", "rad/s", "N*m"),
     };
-    let mut inertias = BTreeMap::new();
+    let mut damping = BTreeMap::new();
     let mut audit = false;
     let mut model = sys.clone();
     let mut links = vec![];
@@ -94,7 +94,7 @@ pub(super) fn simulate(
                 if domain == Rotation && !pins.contains_key(&terminal) {
                     return Err("Référence mécanique de rotation non reliée".into());
                 }
-                if domain == Rotation {
+                if domain != Thermal {
                     match p.get("EnergyBalance") {
                         Some(value) if value == "on" => audit = true,
                         Some(value) if value != "off" => {
@@ -152,19 +152,27 @@ pub(super) fn simulate(
                     Some("rpm") => initial("InitialSpeed", "rpm")? * (std::f64::consts::TAU / 60.),
                     _ => initial("InitialSpeed", "rad/s")?,
                 };
-                let node = pins.get(&terminal).ok_or("Inertie non reliée")?;
-                if let Some(previous) = inertias.insert(*node, speed) {
-                    if previous != speed {
-                        return Err("Vitesses initiales incompatibles sur le même arbre".into());
-                    }
-                    return Err(
-                        "Regrouper les inerties du même arbre en une inertie équivalente".into(),
-                    );
-                }
                 (
                     "Capacitor",
                     json!({"c":inertia.to_string(),"vc":speed.to_string()}),
                 )
+            }
+            (Translation, "Variable Translational Damper")
+            | (Rotation, "Variable Rotational Damper") => {
+                let unit = if domain == Rotation {
+                    "N*m/(rad/s)"
+                } else {
+                    "N*s/m"
+                };
+                let port = *pins
+                    .get(&signal)
+                    .ok_or("Commande de l’amortisseur absente")?;
+                damping.insert(port, unit);
+                let min = initial("B_min", unit)?;
+                if min < 0. {
+                    return Err("B_min doit être positif ou nul".into());
+                }
+                ("Damping port", json!({"B_min":min.to_string()}))
             }
             (Rotation, "Rotational Damper") => (
                 "Resistor",
@@ -247,7 +255,12 @@ pub(super) fn simulate(
     let root = root.ok_or("Référence du domaine physique manquante")?;
     for b in blocks {
         let expected = match kind(b).as_str() {
-            "Simulink-PS Converter" => through,
+            "Simulink-PS Converter" => {
+                let port = pins.get(&endpoint(b["id"].as_str().unwrap(), "rconn:1"));
+                port.and_then(|k| damping.get(k))
+                    .copied()
+                    .unwrap_or(through)
+            }
             "PS-Simulink Converter" => {
                 let pin = pins
                     .get(&endpoint(b["id"].as_str().unwrap(), "lconn:1"))
@@ -274,13 +287,14 @@ pub(super) fn simulate(
     let observation = match domain {
         Thermal => Observation::Thermal,
         Rotation if audit => Observation::RotationBalance,
-        _ => Observation::Plain,
+        Translation if audit => Observation::TranslationBalance,
+        _ => Observation::Mechanical,
     };
     let mut result = super::simulate_inner(&model, time, h, input, observation).map_err(
         |error| match domain {
             Rotation => error.replace("électrique", "mécanique en rotation"),
             Thermal => error.replace("électrique", "thermique"),
-            Translation => error,
+            Translation => error.replace("électrique", "mécanique en translation"),
         },
     )?;
     result["method"] = json!(result["method"]
@@ -288,6 +302,9 @@ pub(super) fn simulate(
         .unwrap()
         .replace("Électrique", label));
     for trace in result["traces"].as_array_mut().unwrap() {
+        if domain == Translation && trace["scope"] == "Bilan de rotation" {
+            trace["scope"] = json!("Bilan de translation");
+        }
         let name = trace["source"].as_str().unwrap();
         let (label, unit) = if let Some(label) = name.strip_suffix(" (V)") {
             (label, across)

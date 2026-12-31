@@ -96,11 +96,13 @@ impl Stages {
 }
 
 // Seven quarters of n complex values, at most 224 KiB. A second level
-// at n<=4096 uses at most 28 KiB on top of 112 KiB. No input, alias,
-// binding or user-visible output is retained by this session-local cache.
+// at n<=4096 uses at most 28 KiB plus 4 KiB of samples. No binding, alias,
+// or user-visible output is retained by this session-local cache.
 pub(super) struct Radix4 {
     branches: [Box<[Z]>; 4],
     phases: [Box<[Z]>; 3],
+    // Only the most recently edited inner lane (at most 4 KiB).
+    gathered: Option<(usize, Box<[Z]>)>,
 }
 
 impl Radix4 {
@@ -118,6 +120,7 @@ impl Radix4 {
         Self {
             branches: std::array::from_fn(|_| vec![Z::default(); q].into_boxed_slice()),
             phases,
+            gathered: None,
         }
     }
 
@@ -159,9 +162,10 @@ impl Radix4 {
                         .filter(|&i| usize::from(i) % 4 == r)
                         .fold(0u8, |bits, i| bits | (1 << ((i / 4) % 4)))
                 });
-                let finite = if edits.is_some() {
-                    child.strided::<16, false>(src, dst, submask, r)
+                let finite = if let Some(indices) = edits {
+                    child.inner_update(src, dst, submask, r, indices)
                 } else {
+                    child.gathered = None;
                     child.strided::<16, true>(src, dst, submask, r)
                 };
                 if !finite {
@@ -180,6 +184,48 @@ impl Radix4 {
             } else {
                 self.update(src, dst, mask)
             }
+    }
+
+    // A second-level butterfly reads every sixteenth complex sample.
+    // Repeated edits to the same lane can patch that immutable FFT input
+    // directly. Never update a spectrum by adding rounded deltas.
+    fn inner_update(
+        &mut self,
+        src: &[Z],
+        dst: &mut [Z],
+        mask: u8,
+        offset: usize,
+        edits: &[u16],
+    ) -> bool {
+        if mask.count_ones() != 1 {
+            self.gathered = None;
+            return self.strided::<16, false>(src, dst, mask, offset);
+        }
+        let r = mask.trailing_zeros() as usize;
+        let start = offset + 4 * r;
+        let q = self.len() / 4;
+        let (previous, lane) = self
+            .gathered
+            .get_or_insert_with(|| (usize::MAX, vec![Z::default(); q].into_boxed_slice()));
+        if *previous == start {
+            for &index in edits {
+                let i = usize::from(index);
+                if i % 16 == start {
+                    lane[i / 16] = src[i];
+                }
+            }
+        } else {
+            for (to, samples) in lane.iter_mut().zip(src.as_chunks::<16>().0) {
+                *to = samples[start];
+            }
+            *previous = start;
+        }
+        let output = &mut self.branches[r];
+        with_plan(q, false, |plan| plan.read_into(lane, output));
+        if r > 0 {
+            Self::rotate(output, &self.phases[r - 1]);
+        }
+        true
     }
 
     fn strided<const STEP: usize, const CHECK: bool>(
@@ -311,6 +357,39 @@ mod tests {
         for (i, (x, y)) in a.iter().zip(b).enumerate() {
             assert_eq!(x.re.to_bits(), y.re.to_bits(), "real part at {i}");
             assert_eq!(x.im.to_bits(), y.im.to_bits(), "imaginary part at {i}");
+        }
+    }
+
+    #[test]
+    fn repeated_lane_reloads_after_multi_lane_changes_and_readmission() {
+        let n = 4096;
+        let mut x = input(n);
+        let mut current = Radix4::new(n);
+        let mut inner = (1, Box::new(Radix4::new(n / 4)));
+        let mut actual = vec![Z::default(); n];
+        assert!(current.refresh(&x.data, &mut actual, 15, Some(&mut inner), None));
+        for indices in [
+            &[1u16][..],
+            &[17, 49, 21],
+            &[17],
+            &[81, 33],
+            &[1, 2],
+            &[5],
+            &[1],
+        ] {
+            let mut mask = 0;
+            for &index in indices {
+                x.data[index as usize].re += 1.;
+                mask |= 1 << (index % 4);
+            }
+            assert!(current.refresh(&x.data, &mut actual, mask, Some(&mut inner), Some(indices)));
+            current.emit(&mut actual);
+            let mut fresh = Radix4::new(n);
+            let mut check = vec![Z::default(); n];
+            let mut nested = (1, Box::new(Radix4::new(n / 4)));
+            assert!(fresh.refresh(&x.data, &mut check, 15, Some(&mut nested), None));
+            fresh.emit(&mut check);
+            identical(&actual, &check);
         }
     }
 

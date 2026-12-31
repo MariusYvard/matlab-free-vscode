@@ -1,0 +1,144 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Clock
+      Name "Time"
+      Position [20, 40, 111, 85]
+    }
+    Block {
+      BlockType ZeroOrderHold
+      Name "Sample"
+      Position [170, 40, 261, 85]
+      SampleTime "[0.5 0.125]"
+    }
+    Block {
+      BlockType Gain
+      Name "Scale"
+      Position [320, 40, 411, 85]
+      Gain "2"
+    }
+    Block {
+      BlockType UnitDelay
+      Name "Buffer"
+      Position [470, 40, 561, 85]
+      SampleTime "-1"
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Sin
+      Name "Carrier"
+      Position [20, 220, 111, 265]
+      SampleTime "0"
+      Frequency "50.26548245743669"
+      Amplitude "1"
+      Bias "0"
+      Phase "0"
+    }
+    Block {
+      BlockType Gain
+      Name "Amplifier"
+      Position [170, 220, 261, 265]
+      Gain "2"
+    }
+    Block {
+      BlockType Relay
+      Name "Latch"
+      Position [320, 220, 411, 265]
+      OnSwitchValue "1"
+      OffSwitchValue "-1"
+      OnOutputValue "1"
+      OffOutputValue "0"
+    }
+    Block {
+      BlockType Integrator
+      Name "Charge"
+      Position [470, 305, 561, 350]
+      InitialCondition "0"
+    }
+    Block {
+      BlockType Outport
+      Name "Delayed"
+      Position [670, 40, 761, 85]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Sampled"
+      Position [670, 130, 761, 175]
+      Port "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Contact"
+      Position [670, 220, 761, 265]
+      Port "3"
+    }
+    Block {
+      BlockType Outport
+      Name "Integral"
+      Position [670, 310, 761, 355]
+      Port "4"
+    }
+    Line {
+      SrcBlock "Time"
+      SrcPort 1
+      DstBlock "Sample"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Sample"
+      SrcPort 1
+      DstBlock "Scale"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Scale"
+      SrcPort 1
+      DstBlock "Buffer"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Carrier"
+      SrcPort 1
+      DstBlock "Amplifier"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Amplifier"
+      SrcPort 1
+      DstBlock "Latch"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Latch"
+      SrcPort 1
+      DstBlock "Charge"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Buffer"
+      SrcPort 1
+      DstBlock "Delayed"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Sample"
+      SrcPort 1
+      DstBlock "Sampled"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Latch"
+      SrcPort 1
+      DstBlock "Contact"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Charge"
+      SrcPort 1
+      DstBlock "Integral"
+      DstPort 1
+    }
+  }
+}

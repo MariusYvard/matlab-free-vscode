@@ -1,4 +1,4 @@
-//! Forward inheritance on a zero-offset integer grid. A constant imposes
+//! Forward inheritance on an integer grid with phase offsets. A constant imposes
 //! no rate. A continuous or unsupported producer forces the base period.
 //! Compute the GCD of all reachable clocks, including paths around delays.
 use super::{Block, Op, Result};
@@ -41,12 +41,40 @@ fn gcd(mut a: usize, mut b: usize) -> usize {
     }
     a
 }
-pub(super) fn resolve(blocks: &[Block]) -> Result<Vec<usize>> {
+#[derive(Clone, Copy, PartialEq, Default)]
+pub(super) struct Rate {
+    pub period: usize,
+    pub phase: usize,
+}
+impl Rate {
+    // Smallest regular clock containing both arithmetic progressions.
+    // Including their origin difference is essential even for equal rates.
+    fn merge(self, other: Self) -> Self {
+        if self.period == 0 {
+            return other;
+        }
+        if other.period == 0 {
+            return self;
+        }
+        let period = gcd(
+            gcd(self.period, other.period),
+            self.phase.abs_diff(other.phase),
+        );
+        Self {
+            period,
+            phase: self.phase % period,
+        }
+    }
+}
+pub(super) fn resolve(blocks: &[Block]) -> Result<Vec<Rate>> {
     let mut ticks: Vec<_> = blocks
         .iter()
         .map(|b| match b.clock {
-            Clock::Fixed(k) => k,
-            _ => 0,
+            Clock::Fixed(period) => Rate {
+                period,
+                phase: b.offset,
+            },
+            _ => Rate::default(),
         })
         .collect();
     // Every reachable source contributes along a simple path of length < N.
@@ -59,7 +87,7 @@ pub(super) fn resolve(blocks: &[Block]) -> Result<Vec<usize>> {
             let new = b
                 .inputs
                 .iter()
-                .fold(ticks[i], |step, &j| gcd(step, ticks[j]));
+                .fold(ticks[i], |step, &j| step.merge(ticks[j]));
             if new != ticks[i] {
                 ticks[i] = new;
                 changed = true;

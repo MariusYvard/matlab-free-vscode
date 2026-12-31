@@ -27,6 +27,7 @@ impl Axis {
 pub(super) struct Selection {
     shape: Vec<usize>,
     linear: bool,
+    resize: Option<(usize, usize)>,
     count: usize,
     base: usize,
     width: usize,
@@ -35,7 +36,7 @@ pub(super) struct Selection {
 
 impl Selection {
     pub(super) fn single_cell(&self) -> bool {
-        self.count == 1 && self.axes.is_empty()
+        self.count == 1 && self.axes.is_empty() && self.resize.is_none()
     }
 
     fn push(&mut self, axis: Axis, stride: usize) -> Result<()> {
@@ -100,6 +101,16 @@ impl Selection {
     pub(super) fn apply(self, m: &mut M, rhs: M) {
         if self.count == 0 {
             return;
+        }
+        if let Some((rows, cols)) = self.resize {
+            let mut data = vec![Z::default(); rows * cols];
+            for j in 0..m.cols {
+                data[j * rows..j * rows + m.rows]
+                    .copy_from_slice(&m.data[j * m.rows..(j + 1) * m.rows]);
+            }
+            m.rows = rows;
+            m.cols = cols;
+            m.data = data.into();
         }
         let rhs = if m.single && !rhs.single {
             rhs.precision(true)
@@ -167,6 +178,10 @@ impl Selection {
 
 impl Parser<'_> {
     pub(super) fn selection(&mut self, dims: &[usize]) -> Result<Selection> {
+        self.select_numeric(dims, false)
+    }
+
+    fn select_numeric(&mut self, dims: &[usize], assignment: bool) -> Result<Selection> {
         let mut depth = 0;
         let mut axes = 1;
         for token in &self.t[self.at..] {
@@ -184,11 +199,16 @@ impl Parser<'_> {
         let mut result = Selection {
             shape: Vec::with_capacity(axes.max(2)),
             linear: axes == 1,
+            resize: None,
             count: 1,
             base: 0,
             width: 1,
             axes: Vec::new(),
         };
+        // Preserve the original value of end on each axis. Grow only dense
+        // matrices in two dimensions and unambiguous linear vectors.
+        let grow = assignment && dims.len() == 2 && (axes == 2 || axes == 1 && dims.contains(&1));
+        let mut target = (dims[0], dims[1]);
         let mut stride = 1;
         for axis in 0..axes {
             if axis > 0 {
@@ -203,7 +223,18 @@ impl Parser<'_> {
             let (idx, mut r, mut c) = if colon {
                 (Axis::All(n), n, 1)
             } else {
-                let (ids, r, c) = self.indices(n)?;
+                let (ids, r, c) = self.indices_with_limit(n, if grow { MAX } else { n })?;
+                if grow {
+                    let required = ids.iter().max().map_or(n, |i| n.max(i + 1));
+                    if axes == 2 && axis == 0 || axes == 1 && dims[0] > 1 {
+                        target.0 = required;
+                    } else {
+                        target.1 = required;
+                    }
+                    if target.0.saturating_mul(target.1) > MAX {
+                        return Err("Matrice agrandie trop grande".into());
+                    }
+                }
                 (Axis::List(ids), r, c)
             };
             if axes == 1 {
@@ -222,7 +253,10 @@ impl Parser<'_> {
                 result.shape.push(idx.len());
             }
             result.push(idx, stride)?;
-            stride *= n;
+            stride *= if grow && axis == 0 { target.0 } else { n };
+        }
+        if grow && result.count > 0 && target != (dims[0], dims[1]) {
+            result.resize = Some(target);
         }
         self.expect(")")?;
         Ok(result)
@@ -233,7 +267,7 @@ impl Parser<'_> {
         dims: &[usize],
         logical: bool,
     ) -> Result<(Selection, M)> {
-        let selection = self.selection(dims)?;
+        let selection = self.select_numeric(dims, true)?;
         self.expect("=")?;
         let rhs = self.expr(0, false)?;
         let compatible = |shape: &[usize]| {

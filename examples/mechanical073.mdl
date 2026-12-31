@@ -1,0 +1,192 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Reference
+      Name "Carriage"
+      SID "1"
+      Position [30, 45, 160, 109]
+      SourceType "Mass"
+      mass "1"
+      v "1"
+    }
+    Block {
+      BlockType Reference
+      Name "Cargo"
+      SID "2"
+      Position [30, 155, 160, 219]
+      SourceType "Mass"
+      mass "1"
+      v "1"
+    }
+    Block {
+      BlockType Reference
+      Name "Trailer"
+      SID "3"
+      Position [30, 450, 160, 514]
+      SourceType "Mass"
+      mass "1"
+      v "0"
+    }
+    Block {
+      BlockType Reference
+      Name "Spring"
+      SID "4"
+      Position [230, 50, 360, 114]
+      SourceType "Translational Spring"
+      spr_rate "6"
+      x "0"
+    }
+    Block {
+      BlockType Reference
+      Name "Damper"
+      SID "5"
+      Position [230, 200, 360, 264]
+      SourceType "Variable Translational Damper"
+      B_min "0"
+      B_min_unit "N*s/m"
+    }
+    Block {
+      BlockType Reference
+      Name "Ground"
+      SID "6"
+      Position [390, 460, 520, 524]
+      SourceType "Mechanical Translational Reference"
+      EnergyBalance "on"
+    }
+    Block {
+      BlockType Reference
+      Name "Front"
+      SID "7"
+      Position [490, 90, 620, 154]
+      SourceType "Ideal Translational Motion Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "Rear"
+      SID "8"
+      Position [490, 300, 620, 364]
+      SourceType "Ideal Translational Motion Sensor"
+    }
+    Block {
+      BlockType Reference
+      Name "ReadA"
+      SID "9"
+      Position [680, 90, 810, 154]
+      SourceType "PS-Simulink Converter"
+      Unit "m/s"
+    }
+    Block {
+      BlockType Reference
+      Name "ReadB"
+      SID "10"
+      Position [680, 300, 810, 364]
+      SourceType "PS-Simulink Converter"
+      Unit "m/s"
+    }
+    Block {
+      BlockType Outport
+      Name "SpeedA"
+      SID "11"
+      Position [860, 90, 990, 154]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "SpeedB"
+      SID "12"
+      Position [860, 300, 990, 364]
+      Port "2"
+    }
+    Block {
+      BlockType Step
+      Name "Coupling"
+      SID "13"
+      Position [30, 310, 160, 374]
+      Time "0.375"
+      Before "0"
+      After "3"
+      SampleTime "0"
+    }
+    Block {
+      BlockType Reference
+      Name "Command"
+      SID "14"
+      Position [230, 330, 360, 394]
+      SourceType "Simulink-PS Converter"
+      Unit "N*s/m"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "2#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "4#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "5#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "1#lconn:1"
+      Dst "7#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "4#rconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "5#rconn:2"
+    }
+    Line {
+      LineType "Connection"
+      Src "3#lconn:1"
+      Dst "8#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "7#rconn:2"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:2"
+      Dst "6#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "7#rconn:1"
+      Dst "9#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "8#rconn:1"
+      Dst "10#lconn:1"
+    }
+    Line {
+      LineType "Connection"
+      Src "14#rconn:1"
+      Dst "5#rconn:1"
+    }
+    Line {
+      Src "9#out:1"
+      Dst "11#in:1"
+    }
+    Line {
+      Src "10#out:1"
+      Dst "12#in:1"
+    }
+    Line {
+      Src "13#out:1"
+      Dst "14#in:1"
+    }
+  }
+}

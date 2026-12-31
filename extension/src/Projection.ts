@@ -107,11 +107,7 @@ export class CloudOrder {
         entries.length=n
         // Zoom or pan changes the visible count. Keep the histogram
         // sized for the complete cloud instead of resizing it repeatedly.
-        if(codes){
-            entries.sort(compareDepth)
-            return entries
-        }
-        this.order=orderCells(entries,this.order,true)
+        this.order=orderCells(entries,this.order,true,Infinity,-Infinity,points.length)
         return this.order?.sorted??entries
     }
 }
@@ -127,7 +123,7 @@ const compareDepth=(a:Cell,b:Cell)=>b.depth-a.depth||a.k-b.k
 // then order adjacent cells using the original doubles and column-major ID.
 // The histogram never quantizes the actual depths or changes tie-breaking.
 export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>,borrow=false,
-    min=Infinity,max=-Infinity){
+    min=Infinity,max=-Infinity,capacity=cells.length){
     // On any fallback the source is sorted in place. Never return the
     // partially distributed or previously sorted buffer as a valid order.
     if(scratch)scratch.sorted=undefined
@@ -140,14 +136,15 @@ export function orderCells<T extends Cell>(cells:T[],scratch?:DepthBuffer<T>,bor
         if(depth<min)min=depth
         if(depth>max)max=depth
     }
-    const bins=Math.min(32768,n)
+    const bins=Math.min(32768,capacity)
     const scale=(bins-1)/(max-min)
     // Flat surfaces and exceptional ranges take the comparison path.
     if(!Number.isFinite(scale)||!scale){cells.sort(compareDepth);return scratch}
-    if(!scratch||scratch.offsets.length!==bins||scratch.cells.length!==n){
+    if(!scratch||scratch.offsets.length!==bins){
         scratch={offsets:new Uint32Array(bins),cells:new Array<T>(n)}
     }
     const {offsets,cells:ordered}=scratch
+    if(ordered.length!==n)ordered.length=n
     offsets.fill(0)
     for(let i=0;i<n;i++)offsets[(max-cells[i].depth)*scale|0]++
     let count=0

@@ -1,5 +1,12 @@
 # Historique
 
+## 0.73.0
+
+- Run classes across nested packages, preserve handle aliases when properties change and resume from a checkpoint.
+- Reuse small native response frames and gathered FFT samples. Compare shifted sample times, relay events and a mechanical network with switched damping.
+- Exécutez des classes réparties entre paquets et reprenez les objets partagés après modification d’une propriété. Les réponses natives répétées et les calculs incrémentaux réutilisent davantage de données.
+- Testez des horloges déphasées, un relais à seuil et un réseau mécanique à amortissement commuté. La couverture des outils MathWorks reste partielle.
+
 ## 0.72.0
 
 - Run a multi-file sensor project with a value object, a shared handle, inheritance and protected setters. Restore signed zeros in durable session snapshots.
