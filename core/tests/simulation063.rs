@@ -77,13 +77,48 @@ fn current_drive_and_prescribed_potential_can_share_the_same_return() {
 }
 
 #[test]
+fn shared_heater_temperatures_keep_separate_power_and_one_combined_capacity() {
+    let mut m = circuit();
+    m["blocks"][22]["params"]["EnergyBalance"] = json!("on");
+    let separate = simulate(&m, 0.01, 0.00005, 0.).unwrap();
+    assert_eq!(separate["states"], 5);
+    assert!((sample(&separate, 0, 200) - sample(&separate, 10, 200)).abs() > 0.1);
+
+    // Directly joining two H ports imposes a common temperature. There
+    // is no intervening thermal resistance between these two heaters.
+    m["links"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"from":"5#rconn:2","to":"50#rconn:2","physical":true}));
+    let shared = simulate(&m, 0.01, 0.00005, 0.).unwrap();
+    assert_eq!(shared["states"], 4);
+    for k in 0..=200 {
+        let v = |i| sample(&shared, i, k);
+        assert_eq!(v(0), v(10));
+        assert!((v(26) - v(8) * v(1)).abs() < 1e-10);
+        assert!((v(27) - v(14) * v(12) * 1e-3).abs() < 1e-10);
+        let stored = 0.02 * (v(0) - 300.)
+            + 0.01 * (v(11) - 300.)
+            + 0.02 * (v(3) - 300.)
+            + 0.03 * (v(4) - 300.);
+        assert!((v(22) - stored).abs() < 1e-10);
+        assert!(v(23).abs() < 3.2e-6);
+    }
+    m["blocks"][49]["params"]["T"] = json!("299");
+    assert!(simulate(&m, 0.01, 0.001, 0.)
+        .unwrap_err()
+        .contains("initiales incompatibles"));
+}
+
+#[test]
 fn malformed_sources_thermal_shorts_and_floating_loads_are_rejected() {
     let mut m = circuit();
     m["blocks"][47]["params"]["Unit"] = json!("mA");
     assert!(simulate(&m, 0.01, 0.001, 0.).is_err());
     for (a, b) in [
         ("3#lconn:1", "49#lconn:1"),
-        ("5#rconn:2", "50#rconn:2"),
+        // Short the actual thermal resistance (block 55) from common to B.
+        ("51#rconn:2", "50#rconn:2"),
         ("51#lconn:1", "51#rconn:1"),
     ] {
         let mut m = circuit();

@@ -31,11 +31,17 @@ expected = {
     "complexCondition": [[np.linalg.cond(b)]],
     "diagonalSpectrum": [[5], [2]],
     "thresholdRank": [[np.count_nonzero(np.array([1.9, 6e-16]) > 2 * np.spacing(1.9))]],
+    "nonfiniteSvd": np.full((2, 1), np.nan),
+    "nonfiniteSingle": np.full((2, 1), np.nan, dtype=np.float32),
+    "afterNonfinite": svdvals(updated)[:, None],
 }
 with tempfile.TemporaryDirectory() as tmp:
     dest = Path(tmp) / "svd_forms.mat"
     subprocess.run([cli, "run", here / "svd_forms.m", "--save", dest], check=True, timeout=30)
     actual = loadmat(dest)
     for key, values in expected.items():
-        np.testing.assert_allclose(actual[key], values, rtol=1e-11, atol=1e-11, err_msg=key)
+        if key in ("nonfiniteSvd", "nonfiniteSingle"):
+            assert actual[key].dtype == values.dtype, (key, actual[key].dtype)
+            assert actual[key].shape == values.shape, (key, actual[key].shape)
+        np.testing.assert_allclose(actual[key], values, rtol=1e-11, atol=1e-11, equal_nan=True, err_msg=key)
     print(f"{len(expected)} outputs, {sum(np.size(v) for v in expected.values())} values checked")

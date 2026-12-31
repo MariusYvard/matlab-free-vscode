@@ -17,3 +17,6 @@ wideEcon=svd(B','econ','matrix');
 complexCondition=cond(B);
 diagonalSpectrum=svd([3+4i 0 0;0 -2i 0]);
 thresholdRank=rank([1.9 0;0 6e-16]);
+nonfiniteSvd=svd([NaN 0;0 1]);
+nonfiniteSingle=svd(single([Inf 0 0;0 1 0]));
+afterNonfinite=svd(A);

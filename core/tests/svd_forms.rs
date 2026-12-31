@@ -46,11 +46,34 @@ fn invalid_options_cannot_reuse_a_cached_result() {
         "rank(A,-1)",
         "cond(A,3)",
         "cond(A,'other')",
-        "svd([NaN 0;0 1])",
+        "svd([NaN 0;0 1],'invalid')",
+        "svd([Inf 0;0 1],'matrix','vector')",
+        "svd(Inf*eye(257))",
         "svd(eye(257))",
     ] {
         assert!(s.run(expr).is_err(), "{expr}");
     }
+}
+
+#[test]
+fn nonfinite_spectrum_does_not_read_or_poison_the_finite_cache() {
+    let mut s = Session::default();
+    s.run("A=eye(8); x=svd(A);").unwrap();
+    assert_eq!(
+        s.run("y=svd([NaN 0;0 1]);disp(size(y));disp(isnan(y));disp(class(y));")
+            .unwrap()["text"],
+        "2\t1\n1\n1\ndouble\n"
+    );
+    assert_eq!(
+        s.run("y=svd(single([Inf 0 0;0 1 0]));disp(size(y));disp(isnan(y));disp(class(y));")
+            .unwrap()["text"],
+        "2\t1\n1\n1\nsingle\n"
+    );
+    assert_eq!(
+        s.run("A(1,1)=-Inf;disp(all(isnan(svd(A,'econ','vector'))));A(1,1)=1;disp(sum(svd(A)));")
+            .unwrap()["text"],
+        "1\n8\n"
+    );
 }
 
 #[test]

@@ -185,16 +185,15 @@ impl SpectrumCache {
         let (r, c) = (m.rows, m.cols);
         let p = r.min(c);
         let n = r.max(c);
-        // Never feed NaNs to iterative SVD. MATLAB still returns a shaped
-        // result for the one-output spectral functions on nonfinite data.
+        // Keep the size guard for decompositions, including nonfinite inputs.
         if nout == 1
+            && (n <= 256 || (name == "norm" && p == 1))
             && args.is_empty()
-            && matches!(name, "pinv" | "svd" | "cond" | "norm")
+            && matches!(name, "pinv" | "cond" | "norm")
             && m.data.iter().any(|z| z.is_nan())
         {
             let (rows, cols) = match name {
                 "pinv" => (c, r),
-                "svd" => (p, 1),
                 _ => (1, 1),
             };
             return Ok(vec![V::Num(M::new(rows, cols, |_, _| f64::NAN)?)]);
@@ -253,6 +252,16 @@ impl SpectrumCache {
                 [V::Num(z)] if z.number()? == 0. => r > c,
                 _ => return Err("Option svd attendue · econ ou 0 puis vector ou matrix".into()),
             };
+            // Since R2021b, a single spectrum from nonfinite input contains
+            // NaNs. Validate the options first and leave the finite cache intact.
+            if nout == 1 && m.data.iter().any(|z| !z.is_finite()) {
+                let values = if vector {
+                    M::new(p, 1, |_, _| f64::NAN)?
+                } else {
+                    diagonal(r, c, econ, |_| f64::NAN)?
+                };
+                return Ok(vec![V::Num(values)]);
+            }
         }
         if nout == 1 && matches!(name, "svd" | "rank" | "cond" | "norm") {
             if name == "cond" && !args.is_empty() {
