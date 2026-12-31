@@ -53,17 +53,26 @@ macro_rules! factor {
                 let tau = (beta - head) / beta;
                 let scale = 1. / (head - beta);
                 let v = |i| at(i, 0) * scale;
-                let projection = second[0] + (1..n).map(|i| v(i) * second[i]).sum::<$ty>();
-                let correction = tau * projection;
+                // Two independent lanes shorten the dependency chain. Keep
+                // this reduction order on scalar and SIMD targets alike.
+                let mut lanes = [second[0], 0.];
+                for (i, &s) in second.iter().enumerate().skip(1) {
+                    lanes[i % 2] += v(i) * s;
+                }
+                let correction = tau * (lanes[0] + lanes[1]);
                 second[0] -= correction;
                 if n == 2 {
                     // Use the fused 2-by-2 rotation for the tiny diagonal.
                     let t = v(1);
                     second[1] = (-correction).mul_add(t, second[1]);
                     q = [1. - tau, -tau * t, 1. - tau * t * t];
-                } else {
+                } else if m.single {
                     for (i, s) in second.iter_mut().enumerate().skip(1) {
                         *s -= v(i) * correction;
+                    }
+                } else {
+                    for (i, s) in second.iter_mut().enumerate().skip(1) {
+                        *s = (-correction).mul_add(v(i), *s);
                     }
                 }
                 beta

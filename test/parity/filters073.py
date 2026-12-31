@@ -29,6 +29,17 @@ def cases():
     for b in ("1", "[1 2]", "[0 0 2]", "[1 2 3 4]"):
         for a in ("1", "[1 0 -0.5]", "[4 0 3 -1]"):
             yield "eqtflength", "numerator", f"eqtflength({b},{a})"
+    # Text utilities. Compare every UTF-16 code unit, including padding.
+    for expr in ("[1 2 3]", "pi", "0", "42", "-7", "single(1.25)", "int32(-7)",
+                 "2.220446049250313e-16", "1.2345,3", "12345,3", "pi,'%.2f'",
+                 "[1 2 3],'%02d'", "[0.5 2.5],'%.2f '", "[10 15 20],'%d,'"):
+        yield "num2str", "text", f"double(num2str({expr}))"
+    for expr in ("'%d:%d;', [1 2; 3 4]", "'%04d',[1 2]", "'%+06.2f%%',-1.25",
+                 "'%5s:%-4s!','abc','x'", "'%.2e',0.001", "'%.3G',12345",
+                 "'%g',1.5", "'%g',0.00001", "'%g,%g',[1.5 4]", "'%d x %d',3,4",
+                 "'%s=%g','gain',2", "'%i',int32(-7)", "'%u',uint16(32)",
+                 "'%d\\t%d\\n',[1 2;3 4]"):
+        yield "sprintf", "text", f"double(sprintf({expr}))"
 
 
 if __name__ == "__main__":

@@ -50,9 +50,24 @@ fn companion_qr_preserves_scaling_and_conjugates() {
 
 #[test]
 fn rectangular_spectrum_retains_small_singular_values() {
-    check("a=[1 2;2 4;4 8];s=svd(a);assert(s(2)>0);assert(abs(cond(a)/2.307408182562973e16-1)<1e-12);assert(rank(a)==1);assert(cond(a)==cond(a'));");
+    check("a=[1 2;2 4;4 8];s=svd(a);assert(s(2)>0);assert(abs(cond(a)/1.7868813025847252e16-1)<1e-12);assert(rank(a)==1);assert(cond(a)==cond(a'));");
     check("a=[3 0;0 4;0 0];assert(isequal(svd(a),[4;3]));assert(cond(a)==4/3);assert(isinf(cond([1 0;0 0;0 0])));");
     check("a=[1 2;3 -5;7 9;4 7];s=svd(a);assert(abs(sum(s.^2)-sum(a(:).^2))<1e-10);assert(max(abs(s-svd(a')))<1e-12);");
+}
+
+#[test]
+fn short_bidiagonal_spectrum_separates_roundoff_from_numerical_rank() {
+    check("a=single([1 -1;2 -2;4 -4;8 -8]);s=svd(a);assert(isa(s,'single'));assert(rank(a)==1);assert(abs(s(2)/7.72564476e-7-1)<1e-6);");
+    check("a=[3 6 9;1 2 3;4 8 12];s=svd(a);assert(s(3)>0);assert(rank(a)==1);assert(abs(cond(a)/7.648733109103758e32-1)<1e-11);");
+    check("a=single([3 6 9;1 2 3;4 8 12]);s=svd(a);assert(rank(a)==1);assert(abs(s(2)/1.03732441e-6-1)<1e-6);assert(abs(s(3)/5.17882517e-14-1)<1e-6);");
+    check("a=[1 4 2;2 -5 1;3 4 6;4 1 -3];s=svd(a);assert(max(abs(s-svd(a')))<1e-12);assert(abs(sum(s.^2)-sum(a(:).^2))<1e-10);");
+    check("a=[3 0 0;0 2 0;0 0 0];assert(isequal(svd(a),[3;2;0]));assert(isinf(cond(a)));assert(rank(a)==2);");
+}
+
+#[test]
+fn single_deflation_and_repeated_roots_preserve_the_polynomial() {
+    check("a=single([1 -3 1 4 -2 1 4 -8]);r=roots(a);assert(isa(r,'single'));assert(real(r(1))>0);assert(real(r(3))<0);assert(max(abs(poly(r)-a))<1e-5);");
+    check("p=[1 -4 6 -4 1];r=roots(p);assert(max(abs(polyval(p,r)))<1e-12);assert(max(abs(poly(r)-p))<1e-11);");
 }
 
 #[test]

@@ -337,6 +337,13 @@ impl<'a> Parser<'a> {
         }
         let Some(f) = self.functions.get(name).cloned() else {
             let mut args = args;
+            // Only a char vector denotes UTF-16 codes. Test before option
+            // normalization so a scalar string does not enter this branch.
+            if name == "double" && nout == 1 {
+                if let [V::Text(s)] = args.as_slice() {
+                    return super::text::codes(s).map(|v| vec![v]);
+                }
+            }
             // Keep MATLAB option names compatible with both quote styles.
             if args.iter().any(|arg| matches!(arg, V::Strings(1, 1, _))) {
                 match name {

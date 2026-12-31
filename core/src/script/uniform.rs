@@ -52,8 +52,10 @@ impl Twister {
     pub(crate) fn decode(raw: &[u8]) -> Option<(Arc<Self>, &[u8])> {
         let (data, rest) = raw.split_at_checked(4 * (N + 1))?;
         let mut values = data
-            .chunks_exact(4)
-            .map(|p| u32::from_le_bytes(p.try_into().unwrap()));
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&bytes| u32::from_le_bytes(bytes));
         let index = values.next()? as usize;
         if index == 0 || index > N || !index.is_multiple_of(2) {
             return None;

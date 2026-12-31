@@ -13,6 +13,7 @@ mod pair;
 pub(crate) mod qr;
 mod real;
 pub(crate) mod systems;
+mod triple;
 
 // Each pair owns a copy-on-write snapshot. Bound both the number of entries
 // and the total coefficient storage, including singular values.
@@ -681,6 +682,9 @@ fn dense_with_bounds(m: &M, (peak, imag): (f64, f64)) -> Result<Vec<f64>> {
     }
     if let Some(pair) = pair::reduce(m) {
         return Ok(vec![pair.first, pair.last]);
+    }
+    if let Some(s) = triple::spectrum(m) {
+        return Ok(s);
     }
     if m.rows.min(m.cols) >= 12 {
         if let Some(s) = real::scaled_spectrum(m, peak) {

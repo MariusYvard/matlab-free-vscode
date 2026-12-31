@@ -104,7 +104,9 @@ fn roots(input: &V) -> Result<V> {
         return Ok(V::Num(M::new(n, 1, |_, _| 0.)?));
     }
     if zeros > 0 {
-        let V::Num(tail) = roots(&row(&p[i..p.len() - zeros])?)? else {
+        let mut reduced = M::new(1, n - zeros + 1, |_, j| p[i + j])?;
+        reduced.single = x.single;
+        let V::Num(tail) = roots(&V::Num(reduced))? else {
             return Err("Polynôme réduit invalide".into());
         };
         return Ok(V::Num(M::new(n, 1, |k, _| {
@@ -178,7 +180,7 @@ fn roots(input: &V) -> Result<V> {
     if c.iter().any(|v| !v.is_finite()) {
         return Err("Coefficient non représentable".into());
     }
-    if let Some(z) = companion::spectrum(&c) {
+    if let Some(z) = companion::spectrum(&c, x.single) {
         return Ok(V::Num(M::new(n, 1, |k, _| z[k])?));
     }
     let z = Schur::try_new(c, f64::EPSILON, 10000)

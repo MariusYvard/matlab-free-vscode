@@ -1,12 +1,20 @@
 //! Text scalars and cell arrays of character vectors. Text stays in UTF-8
 //! internally but MATLAB character positions count UTF-16 code units.
 use super::{Result, M, MAX, V};
+mod format;
 
 pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
     if a.object() || b.object() {
         return a.join_objects(b, vertical);
     }
     match (a, b) {
+        (V::Text(mut a), V::Text(b)) if !vertical => {
+            if a.len() + b.len() > 2 * MAX {
+                return Err("Texte trop long".into());
+            }
+            a.push_str(&b);
+            Ok(V::Text(a))
+        }
         (V::Empty, x @ (V::Num(_) | V::EmptyRow | V::Empty))
         | (x @ (V::Num(_) | V::EmptyRow), V::Empty) => Ok(x),
         (V::EmptyRow, x @ V::Num(_)) | (x @ V::Num(_), V::EmptyRow)
@@ -48,6 +56,17 @@ pub(super) fn join_literal(a: V, b: V, vertical: bool) -> Result<V> {
         }
         (a, b) => Ok(V::Num(M::join(a.matrix()?, b.matrix()?, vertical)?)),
     }
+}
+
+pub(super) fn codes(s: &str) -> Result<V> {
+    let n = s.encode_utf16().count();
+    if n == 0 {
+        return Ok(V::Empty);
+    }
+    let mut codes = s.encode_utf16();
+    Ok(V::Num(M::new(1, n, |_, _| {
+        f64::from(codes.next().unwrap())
+    })?))
 }
 
 // MATLAB char vectors compare UTF-16 code units element by element,
@@ -336,6 +355,7 @@ fn call_text(name: &str, args: &[V]) -> Result<V> {
             Ok(V::Cells(n, 1, parts))
         }
         ("sprintf", [V::Text(fmt), values @ ..]) => format_text(fmt, values),
+        ("num2str", values) => format::num2str(values),
         ("lower", [x]) => transform(x, str::to_lowercase),
         ("upper", [x]) => transform(x, str::to_uppercase),
         ("strtrim", [x]) => transform(x, |s| s.trim().to_owned()),
@@ -541,67 +561,5 @@ pub(super) fn split(args: &[V], nout: usize) -> Result<Vec<V>> {
 // Deliberately bounded subset. Never interpret a user format as a native
 // format string or cast non-integral values for a decimal conversion.
 pub(super) fn format_text(fmt: &str, values: &[V]) -> Result<V> {
-    let mut args = values.iter();
-    let mut out = String::new();
-    let mut chars = fmt.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => out.push(match chars.next() {
-                Some('n') => '\n',
-                Some('t') => '\t',
-                Some('r') => '\r',
-                Some('\\') => '\\',
-                _ => return Err("Échappement non pris en charge".into()),
-            }),
-            '%' if chars.peek() == Some(&'%') => {
-                chars.next();
-                out.push('%');
-            }
-            '%' => {
-                let mut precision = None;
-                if chars.peek() == Some(&'.') {
-                    chars.next();
-                    let mut n = chars
-                        .next()
-                        .and_then(|x| x.to_digit(10))
-                        .ok_or("Précision attendue")?;
-                    while let Some(d) = chars.peek().and_then(|x| x.to_digit(10)) {
-                        n = 10 * n + d;
-                        if n > 16 {
-                            return Err("Précision maximale 16".into());
-                        }
-                        chars.next();
-                    }
-                    precision = Some(n as usize);
-                }
-                let arg = args.next().ok_or("Valeur manquante pour sprintf")?;
-                match chars.next() {
-                    Some('s') if precision.is_none() => out.push_str(arg.text()?),
-                    Some('d') if precision.is_none() => {
-                        let x = arg.clone().number()?;
-                        if x.fract() != 0. {
-                            return Err("Entier attendu pour %d".into());
-                        }
-                        out.push_str(&format!("{:.0}", x + 0.));
-                    }
-                    Some('f') => {
-                        let x = arg.clone().number()?;
-                        if !x.is_finite() {
-                            return Err("Nombre fini attendu".into());
-                        }
-                        out.push_str(&format!("{:.*}", precision.unwrap_or(6), x));
-                    }
-                    _ => return Err("Format sprintf non pris en charge".into()),
-                }
-            }
-            _ => out.push(c),
-        }
-        if out.len() > 2 * MAX {
-            return Err("Texte trop long".into());
-        }
-    }
-    if args.next().is_some() {
-        return Err("Répétition de format non prise en charge".into());
-    }
-    Ok(V::Text(out))
+    format::printf(fmt, values)
 }

@@ -3,7 +3,8 @@
 use super::{DMatrix, Z};
 
 // Diagonal similarity with powers of two preserves the nonzero pattern.
-// Ignore the diagonal since the transformation leaves it unchanged.
+// Measure full row and column lengths, including the diagonal, so a
+// dominant diagonal does not cause repeated scaling of small entries.
 fn balance(h: &mut DMatrix<f64>) {
     let n = h.nrows();
     for _ in 0..32 {
@@ -12,10 +13,8 @@ fn balance(h: &mut DMatrix<f64>) {
             let mut row = 0.0_f64;
             let mut col = 0.0_f64;
             for j in 0..n {
-                if i != j {
-                    row = row.hypot(h[(i, j)]);
-                    col = col.hypot(h[(j, i)]);
-                }
+                row = row.hypot(h[(i, j)]);
+                col = col.hypot(h[(j, i)]);
             }
             if row == 0. || col == 0. || !(row + col).is_finite() {
                 continue;
@@ -59,16 +58,22 @@ fn chase(h: &mut DMatrix<f64>, lo: usize, end: usize, mut v: [f64; 3]) -> Option
             }
         }
         let v = &mut v[..len];
-        let norm = v.iter().fold(0.0_f64, |s, &x| s.hypot(x));
-        if !norm.is_finite() || norm == 0. {
+        let tail = v[1..].iter().map(|x| x * x).sum::<f64>().sqrt();
+        if tail == 0. {
+            continue;
+        }
+        let large = v[0].abs().max(tail);
+        let ratio = v[0].abs().min(tail) / large;
+        let norm = large * (1. + ratio * ratio).sqrt();
+        if !norm.is_finite() {
             return None;
         }
         let beta = -norm.copysign(v[0]);
         let tau = (beta - v[0]) / beta;
-        let divisor = v[0] - beta;
+        let scale = 1. / (v[0] - beta);
         v[0] = 1.;
         for x in &mut v[1..] {
-            *x /= divisor;
+            *x *= scale;
         }
         if k != lo {
             h[(k, k - 1)] = beta;
@@ -76,40 +81,74 @@ fn chase(h: &mut DMatrix<f64>, lo: usize, end: usize, mut v: [f64; 3]) -> Option
                 h[(k + t, k - 1)] = 0.;
             }
         }
+        let mut weights = [0.; 3];
+        for t in 0..len {
+            weights[t] = tau * v[t];
+        }
         for j in k..end {
-            let s = tau * (0..len).map(|t| v[t] * h[(k + t, j)]).sum::<f64>();
+            let s = (0..len).map(|t| v[t] * h[(k + t, j)]).sum::<f64>();
             for t in 0..len {
-                h[(k + t, j)] -= s * v[t];
+                h[(k + t, j)] -= s * weights[t];
             }
         }
         for i in lo..end.min(k + len + 1) {
-            let s = tau * (0..len).map(|t| h[(i, k + t)] * v[t]).sum::<f64>();
+            let s = (0..len).map(|t| h[(i, k + t)] * v[t]).sum::<f64>();
             for t in 0..len {
-                h[(i, k + t)] -= s * v[t];
+                h[(i, k + t)] -= s * weights[t];
             }
         }
     }
     Some(())
 }
 
-fn residual(c: &DMatrix<f64>, root: Z) -> bool {
+fn verify(c: &DMatrix<f64>, root: Z, refine: bool) -> Option<Z> {
     // Horner evaluation of p and its absolute coefficient majorant. Invert
     // outside the unit circle to avoid powers of large roots.
     let n = c.nrows();
     let reciprocal = root.norm() > 1.;
     let z = if reciprocal { Z::from(1.) / root } else { root };
     let mut p = Z::default();
+    let mut slope = Z::default();
     let mut bound = 0.;
     for i in 0..=n {
         let j = if reciprocal { n - i } else { i };
         let a = if j == 0 { 1. } else { -c[(0, j - 1)] };
+        slope = slope * z + p;
         p = p * z + a;
         bound = bound * z.norm() + a.abs();
     }
-    p.is_finite() && bound.is_finite() && p.norm() <= 256. * n as f64 * f64::EPSILON * bound
+    if !root.is_finite() || !p.is_finite() || !bound.is_finite() {
+        return None;
+    }
+    if p.norm() <= 256. * n as f64 * f64::EPSILON * bound {
+        return Some(root);
+    }
+    // Polish a simple root after single-precision deflation. Reject a
+    // large Newton step or any result still failing the original check.
+    if !refine || slope == Z::default() {
+        return None;
+    }
+    let step = p / slope;
+    if step.norm() > 8. * f64::from(f32::EPSILON) * z.norm() {
+        return None;
+    }
+    let next = z - step;
+    verify(c, if reciprocal { Z::from(1.) / next } else { next }, false)
 }
 
-pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
+pub(super) fn spectrum(c: &DMatrix<f64>, single: bool) -> Option<Vec<Z>> {
+    // The input precision sets when a block can split. Keep the extra
+    // precision in the arithmetic, and retry with tighter deflation if
+    // the original polynomial's backward error check fails.
+    if single {
+        if let Some(roots) = deflate(c, f64::from(f32::EPSILON)) {
+            return Some(roots);
+        }
+    }
+    deflate(c, f64::EPSILON)
+}
+
+fn deflate(c: &DMatrix<f64>, epsilon: f64) -> Option<Vec<Z>> {
     let n = c.nrows();
     // Use the general Schur path for extreme coefficients or when a
     // deflation stalls. No partial decomposition ever escapes this routine.
@@ -129,7 +168,7 @@ pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
         let mut lo = j;
         while lo > 0 {
             let scale = h[(lo - 1, lo - 1)].abs() + h[(lo, lo)].abs();
-            if h[(lo, lo - 1)].abs() <= f64::EPSILON * scale {
+            if h[(lo, lo - 1)].abs() <= epsilon * scale {
                 h[(lo, lo - 1)] = 0.;
                 break;
             }
@@ -166,7 +205,7 @@ pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
         }
         // Complex shifts use both conjugates. For two real shifts, repeat
         // the one closest to the trailing diagonal to speed deflation.
-        let (shift, imag2) = if steps.is_multiple_of(10) {
+        let block = if steps.is_multiple_of(10) {
             // Exceptional Francis shift breaks zero-shift cycles of even
             // polynomials. Alternate the ends of the active block to
             // avoid repeating the same exceptional shift on long cycles.
@@ -178,23 +217,52 @@ pub(super) fn spectrum(c: &DMatrix<f64>) -> Option<Vec<Z>> {
                     h[(lo + 1, lo)].abs() + h[(lo + 2, lo + 1)].abs(),
                 )
             };
-            (origin + 0.75 * span, 0.4375 * span * span)
-        } else if disc < 0. {
-            (center, -disc)
+            let offset = origin + 0.75 * span;
+            [offset, -0.4375 * span, span, offset]
         } else {
-            (center - disc.sqrt().copysign(half), 0.)
+            [a, b, cc, d]
+        };
+        // Normalize the trailing block and the first Householder vector
+        // separately to avoid squaring the full dynamic range.
+        let size = block.iter().map(|x| x.abs()).sum::<f64>();
+        let [a, b, c0, d] = if size == 0. {
+            [0.; 4]
+        } else {
+            block.map(|x| x / size)
+        };
+        let middle = (a + d) * 0.5;
+        let det = (a - middle) * (d - middle) - b * c0;
+        let width = det.abs().sqrt();
+        let (shift, imag) = if det >= 0. {
+            (middle * size, width * size)
+        } else {
+            let (left, right) = (middle - width, middle + width);
+            (
+                size * if (left - d).abs() < (right - d).abs() {
+                    left
+                } else {
+                    right
+                },
+                0.,
+            )
         };
         let x = h[(lo, lo)] - shift;
         let y = h[(lo + 1, lo)];
+        let scale = x.abs() + imag + y.abs();
+        let y = y / scale;
         let first = [
-            x * x + imag2 + h[(lo, lo + 1)] * y,
-            y * (x + (h[(lo + 1, lo + 1)] - shift)),
+            h[(lo, lo + 1)] * y + x * (x / scale) + imag * (imag / scale),
+            y * (h[(lo, lo)] + h[(lo + 1, lo + 1)] - shift - shift),
             y * h[(lo + 2, lo + 1)],
         ];
-        chase(&mut h, lo, end, first)?;
+        let scale = first.iter().map(|x| x.abs()).sum::<f64>();
+        if scale == 0. || !scale.is_finite() {
+            return None;
+        }
+        chase(&mut h, lo, end, first.map(|x| x / scale))?;
     }
     roots
-        .iter()
-        .all(|&r| r.is_finite() && residual(c, r))
-        .then_some(roots)
+        .into_iter()
+        .map(|z| verify(c, z, epsilon > f64::EPSILON))
+        .collect()
 }
