@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use value::Data;
 
+const RANDOM: &[u8] = b"MFVR0001";
 const PREFIX: &[u8] = b"MFVS0002";
 const LIMIT: usize = 2 * 1024 * 1024;
 
@@ -22,6 +23,13 @@ impl Session {
     // Only compact the recovery log when the MAT round-trip is lossless.
     // This is an in-memory operation, with no path or filesystem access.
     pub(super) fn checkpoint(&self) -> Option<Vec<u8>> {
+        // A legacy MAT-only recovery frame cannot restore the draw cursor.
+        if self.references.random.is_some() {
+            return None;
+        }
+        self.numeric_frame()
+    }
+    fn numeric_frame(&self) -> Option<Vec<u8>> {
         use value::Data;
         let mut budget = 65536usize;
         if self.vars.len() > 128 {
@@ -59,6 +67,21 @@ impl Session {
     }
 
     pub(super) fn snapshot(&self) -> Option<Vec<u8>> {
+        let Some(stream) = &self.references.random else {
+            return self.workspace_frame();
+        };
+        let mut result = RANDOM.to_vec();
+        stream.encode(&mut result);
+        let payload = if self.vars.is_empty() {
+            Vec::new()
+        } else {
+            self.workspace_frame()?
+        };
+        result.extend((payload.len() as u32).to_le_bytes());
+        result.extend(payload);
+        (result.len() <= LIMIT).then_some(result)
+    }
+    fn workspace_frame(&self) -> Option<Vec<u8>> {
         if self.vars.len() > 128 {
             return None;
         }
@@ -80,7 +103,7 @@ impl Session {
             return objects::encode(self);
         }
         if self.vars.values().all(|v| matches!(v, Data::Num(_))) {
-            return self.checkpoint();
+            return self.numeric_frame();
         }
         if self.vars.values().any(|v| {
             matches!(
@@ -152,6 +175,17 @@ impl Session {
         if bytes.len() > LIMIT {
             return None;
         }
+        let original = bytes;
+        let (random, bytes) = if let Some(raw) = bytes.strip_prefix(RANDOM) {
+            let (rng, rest) = crate::script::uniform::Twister::decode(raw)?;
+            let (len, body) = rest.split_at_checked(4)?;
+            if u32::from_le_bytes(len.try_into().ok()?) as usize != body.len() {
+                return None;
+            }
+            (Some(rng), body)
+        } else {
+            (None, bytes)
+        };
         let mut candidate = Self::default();
         let mut response = serde_json::json!({"entries":[]});
         if let Some(raw) = bytes
@@ -194,7 +228,7 @@ impl Session {
                     return None;
                 }
             }
-        } else {
+        } else if !bytes.is_empty() || random.is_none() {
             if bytes.len() < 128 {
                 return None;
             }
@@ -202,10 +236,11 @@ impl Session {
         }
         // Reject noncanonical frames, duplicate keys and lossy round trips.
         response["vars"] = summary(&candidate.vars);
-        (candidate.snapshot()?.as_slice() == bytes).then_some((candidate, response))
+        candidate.references.random = random;
+        (candidate.snapshot()?.as_slice() == original).then_some((candidate, response))
     }
     pub(super) fn restore_checkpoint(&mut self, bytes: &[u8]) -> Result<Value> {
-        if !self.vars.is_empty() {
+        if !self.vars.is_empty() || self.references.random.is_some() {
             return Err("MFV_NOT_EMPTY".into());
         }
         let (candidate, response) = Self::decode(bytes).ok_or("MFV_INVALID_CHECKPOINT")?;
@@ -216,6 +251,38 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn random_state_survives_rollback_recovery_and_mixed_frames() {
+        for script in [
+            "rng default;",
+            "rng(1);a=rand(1,317);",
+            "rng(23);b=rand(4);t='test';",
+        ] {
+            let mut s = Session::default();
+            s.run(script).unwrap();
+            let frame = s.snapshot().unwrap();
+            assert!(s.checkpoint().is_none());
+            assert!(s.run("z=rand(5);error('rollback');").is_err());
+            assert_eq!(frame, s.snapshot().unwrap());
+            let mut restored = Session::default();
+            restored.restore_checkpoint(&frame).unwrap();
+            assert_eq!(frame, restored.snapshot().unwrap());
+            assert_eq!(
+                s.run("z=rand(1,7);disp(z)").unwrap(),
+                restored.run("z=rand(1,7);disp(z)").unwrap()
+            );
+            assert!(Session::default()
+                .restore_checkpoint(&frame[..frame.len() - 1])
+                .is_err());
+            let mut broken = frame.clone();
+            broken[8..12].fill(0);
+            assert!(Session::default().restore_checkpoint(&broken).is_err());
+            assert!(Session::default()
+                .restore_checkpoint(&frame[..2400])
+                .is_err());
+        }
+    }
+
     #[test]
     fn updated_handle_definition_after_restoring_previous_snapshot() {
         let mut files = BTreeMap::from([(

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-stem = "sweep"+sys.argv[1] if sys.argv[1:] in (["071"],["072"],["073"]) else "sweep066"
+stem = "filters073" if sys.argv[1:]==["filters073"] else "sweep"+sys.argv[1] if sys.argv[1:] in (["071"],["072"],["073"]) else "sweep066"
 import tempfile
 import numpy as np
 from scipy.io import loadmat, whosmat

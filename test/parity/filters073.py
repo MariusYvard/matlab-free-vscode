@@ -1,0 +1,39 @@
+"""Signal processing APIs absent in 0.72. Hold this corpus separate from the four grids."""
+import json
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+
+def cases():
+    for length in (4, 8, 16, 32, 64):
+        for x in (f"1:{length}", f"(1:{length})'", f"reshape(1:{2*length},{length},2)"):
+            yield "bitrevorder", "binary", f"bitrevorder({x})"
+    for radix in (2, 3, 4, 5, 6, 8, 10, 12, 16, 36):
+        n = radix**2
+        for x in (f"1:{n}", f"(1:{n})'", f"single(1:{n})", f"reshape(1:{2*n},{n},2)"):
+            yield "digitrevorder", f"radix{radix}", f"digitrevorder({x},{radix})"
+    for x in ("[0 0.1 1 10]", "[2;3;5]", "single([0.5 2 4])", "[1 2;3 4]", "1:30", "1e-8", "[2+3i 1-i]", "[-1 1]"):
+        for option in ("", ",'voltage'", ",50", ",'voltage',75", ",'power'"):
+            if option == ",'power'" and ("i " in x or "-" in x):
+                continue
+            yield "db", "measure", f"db({x}{option})"
+    for x in ("1:17", "(1:22)'", "single(1:24)", "1:64", "[2 4 1 5 7 3 6 8]"):
+        for n in (3, 4, 7, 8):
+            for option in ("", ",0", ",1", ",2,'nodelay'", ",2,[1 2]", ",-1", ",-3,1"):
+                yield "buffer", f"frame{n}", f"buffer({x},{n}{option})"
+    for p,s in ((.08,.3),(.3,.08),(.2,.25),(.7,.5),(.1,.8),(.2,.4),(.45,.55),(.8,.3)):
+        for ripple,atten in ((1,20),(3,60),(.1,40),(2,30)):
+            yield "buttord", "digital", f"buttord({p},{s},{ripple},{atten})"
+            yield "buttord", "analog", f"buttord({p},{s},{ripple},{atten},'s')"
+    for b in ("1", "[1 2]", "[0 0 2]", "[1 2 3 4]"):
+        for a in ("1", "[1 0 -0.5]", "[4 0 3 -1]"):
+            yield "eqtflength", "numerator", f"eqtflength({b},{a})"
+
+
+if __name__ == "__main__":
+    rows = list(cases())
+    assert len(set(row[2] for row in rows)) == len(rows)
+    (HERE/"filters073.json").write_text(json.dumps(rows))
+    (HERE/"filters073.txt").write_text("".join(row[2]+"\n" for row in rows))
+    print(len(rows))

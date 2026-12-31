@@ -1,5 +1,6 @@
 use super::*;
 mod membership;
+mod subscripts;
 
 impl<'a> Parser<'a> {
     pub(super) fn ident(&mut self) -> Result<&'a str> {
@@ -404,6 +405,56 @@ impl<'a> Parser<'a> {
                     return Ok(results);
                 }
             }
+            if matches!(name, "rand" | "randi") && nout == 1 {
+                return Ok(vec![uniform::draw(
+                    &mut self.references.random,
+                    name,
+                    args,
+                )?]);
+            }
+            if matches!(name, "sub2ind" | "ind2sub") {
+                return subscripts::convert(name, &args, nout);
+            }
+            if name == "accumarray" && nout == 1 {
+                if let Some(V::Handle(h)) = args.get(3) {
+                    if matches!(&**h,value::Handle::Named(k) if self.functions.contains_key(k.as_str()))
+                    {
+                        return Err("Réduction intégrée attendue".into());
+                    }
+                }
+                return Ok(vec![subscripts::accumulate(&args)?]);
+            }
+            if name == "bsxfun" && nout == 1 && args.len() == 3 {
+                let b = args.pop().unwrap();
+                let a = args.pop().unwrap();
+                let V::Handle(f) = &args[0] else {
+                    return Err("Fonction attendue pour bsxfun".into());
+                };
+                let value::Handle::Named(key) = f.as_ref() else {
+                    return Err("Fonction binaire nommée attendue pour bsxfun".into());
+                };
+                if self.functions.contains_key(key.as_str()) {
+                    return Err("Opérateur intégré attendu pour bsxfun".into());
+                }
+                let op = match key.as_str() {
+                    "plus" => "+",
+                    "minus" => "-",
+                    "times" => ".*",
+                    "rdivide" => "./",
+                    "ldivide" => ".\\",
+                    "power" => ".^",
+                    "eq" => "==",
+                    "ne" => "~=",
+                    "lt" => "<",
+                    "gt" => ">",
+                    "le" => "<=",
+                    "ge" => ">=",
+                    "and" => "&",
+                    "or" => "|",
+                    _ => return Err("Opérateur bsxfun non pris en charge".into()),
+                };
+                return Ok(vec![self.cache.binary(a, op, b)?]);
+            }
             if name == "exist" && nout == 1 {
                 return match args.as_slice() {
                     [V::Text(id), V::Text(kind)] if kind == "var" => {
@@ -566,6 +617,12 @@ impl<'a> Parser<'a> {
             if matches!(name, "fir1" | "filtfilt") {
                 return crate::dsp::call(name, args, nout);
             }
+            if matches!(
+                name,
+                "bitrevorder" | "digitrevorder" | "buffer" | "db" | "buttord" | "eqtflength"
+            ) {
+                return crate::signal::frames::call(name, &args, nout);
+            }
             if name == "butter" {
                 return crate::signal::butter(args, nout);
             }
@@ -592,6 +649,7 @@ impl<'a> Parser<'a> {
                         | "split"
                         | "str2double"
                         | "sprintf"
+                        | "num2str"
                         | "strtrim"
                         | "extractBefore"
                         | "extractAfter"

@@ -4,6 +4,7 @@ pub(crate) mod calculus;
 pub(crate) mod cumulative;
 mod detrend;
 pub(crate) mod exact;
+pub(crate) mod frames;
 pub(crate) mod interpolation;
 pub(crate) mod library;
 mod moving;

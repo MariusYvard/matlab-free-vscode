@@ -26,3 +26,5 @@ extension/LICENSE
 __pycache__/
 test/parity/sweep071.json
 test/parity/sweep071.txt
+test/parity/filters073.json
+test/parity/filters073.txt

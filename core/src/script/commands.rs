@@ -7,7 +7,7 @@ impl Parser<'_> {
         let cmd = self.peek();
         if !matches!(
             cmd,
-            "clearvars" | "clc" | "close" | "narginchk" | "nargoutchk"
+            "rng" | "clearvars" | "clc" | "close" | "narginchk" | "nargoutchk"
         ) || self.vars.contains_key(cmd)
             || self.functions.contains_key(cmd)
             || self.t[self.at + 1].s == "="
@@ -20,6 +20,15 @@ impl Parser<'_> {
         }
         self.next();
         match cmd {
+            "rng" => {
+                let args = if self.take("(") {
+                    self.args()?
+                } else {
+                    self.expect("default")?;
+                    vec![V::Text("default".into())]
+                };
+                self.references.random = Some(uniform::configure(&args)?);
+            }
             "clearvars" => self.clear_variables()?,
             "clc" => {
                 if self.take("(") {

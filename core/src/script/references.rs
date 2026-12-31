@@ -14,6 +14,8 @@ struct Entry {
 
 #[derive(Clone, Default)]
 pub(crate) struct Store {
+    // The generator has the same lifetime and rollback policy as handles.
+    pub(crate) random: Option<Arc<super::uniform::Twister>>,
     next: u64,
     entries: BTreeMap<u64, Arc<Entry>>,
     weight: usize,

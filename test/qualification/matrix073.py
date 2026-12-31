@@ -47,11 +47,13 @@ with zipfile.ZipFile(download("BUILD", "build-vsix", f"matlab-free-vscode{group}
     Path(name).write_bytes(package)
 oracle = download("ORACLE", "numerical", "reference-" + commit)
 with zipfile.ZipFile(oracle) as z:
-    for source in ("mfv_sim073.mat", "mfv_sim073.slx", "mfv_mechanical073.mat", "mfv_mechanical073.slx"):
+    for source in ("mfv_sim073.mat", "mfv_sim073.slx", "mfv_mechanical073.mat", "mfv_mechanical073.slx", "index073.mat"):
         (parity / source).write_bytes(z.read("test/parity/" + source))
 
 env = dict(os.environ, MFV_EXPECT=mode, MFV_VSIX=name)
 env.pop("GH_TOKEN", None)
+# Keep the two simulation receipts unchanged. Array and stream results go to the CI log.
+sp.run([sys.executable, parity / "index073.py"], check=True, env=env)
 for model in ("sim073", "mechanical073"):
     report = sp.check_output([sys.executable, parity / (model + ".py")], env=env)
     print(report.decode())
@@ -66,7 +68,7 @@ with zipfile.ZipFile(env["MFV_VSIX"]) as vsix:
         if item.startswith("mfv-worker"):
             Path(item).chmod(0o700)
 
-for stem in ("sweep066", "sweep071", "sweep072", "sweep073"):
+for stem in ("sweep066", "sweep071", "sweep072", "sweep073", "filters073"):
     folder = output / stem
     folder.mkdir()
     sp.run([sys.executable, parity / (stem + ".py")], check=True, env=env)

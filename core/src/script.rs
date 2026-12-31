@@ -16,6 +16,7 @@ mod selection;
 mod sorting;
 mod switch;
 mod text;
+pub(crate) mod uniform;
 mod validation;
 use crate::{
     matrix::{self, Matrix as M, MAX, Z},
@@ -851,6 +852,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.invoke(s, args, 1)?.remove(0)
+            }
+            "rand" if !self.functions.contains_key("rand") => {
+                self.invoke("rand", vec![], 1)?.remove(0)
             }
             "missing" => V::Missing,
             "pi" => V::scalar(std::f64::consts::PI),
