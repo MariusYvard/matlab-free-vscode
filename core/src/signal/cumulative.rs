@@ -28,7 +28,15 @@ fn extreme(a: Z, b: Z, maximum: bool, complex: bool, omit: bool) -> Z {
     }
 }
 
-pub(crate) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
+pub(crate) fn call(name: &str, args: Vec<V>) -> Result<V> {
+    scan(name, args, None)
+}
+
+pub(crate) fn scan(
+    name: &str,
+    mut args: Vec<V>,
+    integer: Option<crate::value::IntegerKind>,
+) -> Result<V> {
     let input = args.remove(0);
     let dims = input.dims();
     let axis = if matches!(args.first(), Some(V::Num(_))) {
@@ -74,11 +82,19 @@ pub(crate) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
             }
         }
     }
-    let combine = |a: Z, b: Z| match name {
-        "cumsum" => a + b,
-        "cumprod" if complex => a * b,
-        "cumprod" => Z::from(a.re * b.re),
-        _ => extreme(a, b, name == "cummax", complex, omit),
+    let combine = |a: Z, b: Z| {
+        let z = match name {
+            "cumsum" => a + b,
+            "cumprod" if complex => a * b,
+            "cumprod" => Z::from(a.re * b.re),
+            _ => extreme(a, b, name == "cummax", complex, omit),
+        };
+        // Integer scans saturate at every step. A later negative increment
+        // must use the previously saturated value, not a floating prefix sum.
+        match integer {
+            Some(k) => Z::new(k.component(z.re), k.component(z.im)),
+            None => z,
+        }
     };
     // Scan adjacent slabs in memory order. The previous slab already holds
     // the partial results, so no additional lane accumulators are needed.

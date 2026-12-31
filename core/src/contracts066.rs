@@ -88,3 +88,6 @@ contract!(r13133_detrend, "13133");
 contract!(r13192_mldivide, "13192");
 contract!(r13552_detrend, "13552");
 contract!(r13733_raylcdf, "13733");
+// Regressions found during the first R2025b run of this release (52932389371).
+contract!(r11876_detrend, "11876");
+contract!(r12295_detrend, "12295");

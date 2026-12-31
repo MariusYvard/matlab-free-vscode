@@ -1,6 +1,7 @@
 // Secondary measurement of the actual short-source RustSession wire format.
 // Legacy worker trials still run separately, without any protocol changes.
 'use strict'
+const os=require('node:os')
 const {Worker}=require('node:worker_threads')
 const {resolve}=require('node:path')
 const {readFileSync}=require('node:fs')
@@ -60,9 +61,46 @@ async function trial(variable){
         return {raw,bytes,tokens,verified,digest:digest.digest('hex'),meta:pair.map(s=>s.meta)}
     }finally{await Promise.all(pair.map(s=>s.worker.terminate()))}
 }
+// Independent of the historical suites. Alternate assignment targets so
+// closed-script reply replay cannot stand in for repeated execution.
+async function short(source){
+    const pair=[open(old),open(current)]
+    const raw=[[],[]],digest=createHash('sha256')
+    let verified=0
+    try{
+        for(const s of pair)assert.equal((await s.send({operation:'runtime',data:''})).reply.result.engine,mode)
+        for(let i=0;i<5500;i++){
+            const name=i%2?'answer':'second'
+            const code='r'+name+'='+source(i)+';'
+            let previous
+            for(const h of (i+Number(reverse))&1?[1,0]:[0,1]){
+                const begin=performance.now()
+                const r=await pair[h].send(code)
+                if(i>=500)raw[h].push((r.stop-begin)*1000)
+                assert.equal(typeof r.reply,'string')
+                if(previous!==undefined)assert.equal(r.reply,previous)
+                previous=r.reply
+            }
+            if(i%100===0||i===5499){
+                const frames=[]
+                for(const s of pair)frames.push((await s.send({operation:'getMatrix',data:name})).reply.result)
+                assert.ok(frames[0].length>=88)
+                assert.deepEqual(frames[0],frames[1])
+                digest.update(frames[0]);verified++
+            }
+        }
+        return {raw,verified,digest:digest.digest('hex')}
+    }finally{await Promise.all(pair.map(s=>s.worker.terminate()))}
+}
 async function run(){
     const report={mode,reverse,node:process.version,platform:process.platform,arch:process.arch,unit:'us'}
     for(const k of reverse?['changing','repeat']:['repeat','changing'])report[k]=await trial(k==='changing')
+    report.v8=process.versions.v8
+    report.cpu=os.cpus()[0].model
+    report.free=os.freemem()
+    report.load=os.loadavg()
+    const sources={matrix:()=> 'sin([1 2;3 4])',nd:()=> 'sum(reshape(1:12,2,3,2),3)',unique:i=>'sin([1 2;3 '+(i+4)+'])'}
+    for(const key of (reverse?Object.keys(sources).reverse():Object.keys(sources)))report[key]=await short(sources[key])
     console.log(JSON.stringify(report))
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

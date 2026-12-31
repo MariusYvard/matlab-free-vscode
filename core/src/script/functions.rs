@@ -363,6 +363,18 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
+            if matches!(name, "isequaln" | "ismember")
+                && args.iter().any(|v| matches!(v, V::Integer(..)))
+            {
+                for v in &mut args {
+                    if matches!(v, V::Integer(..)) {
+                        let V::Integer(_, inner) = std::mem::replace(v, V::Empty) else {
+                            unreachable!()
+                        };
+                        *v = *inner;
+                    }
+                }
+            }
             // These built-ins dispatch before value::call. Reuse the dense
             // kernels for the underlying exact 8/16/32-bit payload. Restore
             // only selected samples, never double indices or promoted sums.
@@ -376,7 +388,7 @@ impl<'a> Parser<'a> {
                         Some(0)
                     }
                     "find" => Some(2),
-                    "sum" | "prod" | "mean" | "any" | "all" => Some(usize::MAX),
+                    "fft" | "ifft" | "sum" | "prod" | "mean" | "any" | "all" => Some(usize::MAX),
                     _ => None,
                 };
                 if let Some(position) = preserve {

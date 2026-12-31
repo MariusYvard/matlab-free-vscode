@@ -57,7 +57,7 @@ impl IntegerKind {
             (0., size - 1.)
         }
     }
-    fn component(self, x: f64) -> f64 {
+    pub(crate) fn component(self, x: f64) -> f64 {
         let (lo, hi) = self.bounds();
         if x.is_nan() {
             0.
@@ -125,10 +125,18 @@ fn kind_of(a: &V, b: &V) -> Result<IntegerKind> {
     }
 }
 pub(super) fn binary(a: V, op: &str, b: V) -> Result<V> {
+    if matches!(op, "&" | "|" | "xor") {
+        return unwrap(a).binary(op, unwrap(b));
+    }
     let kind = kind_of(&a, &b)?;
+    let op = match op {
+        "/" if b.shape() == (1, 1) => "./",
+        "\\" if a.shape() == (1, 1) => ".\\",
+        other => other,
+    };
     let comparison = matches!(op, "==" | "~=" | "<" | "<=" | ">" | ">=");
     if !comparison {
-        if !matches!(op, "+" | "-" | ".*" | "*")
+        if !matches!(op, "+" | "-" | ".*" | "*" | "./" | ".\\" | ".^")
             || op == "*" && a.shape() != (1, 1) && b.shape() != (1, 1)
         {
             return Err(
@@ -164,16 +172,37 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         (
             "double" | "single" | "logical" | "isreal" | "isfinite" | "isinf" | "isnan"
             | "isnumeric" | "isempty" | "isscalar" | "length" | "numel" | "ndims" | "isrow"
-            | "iscolumn" | "isvector" | "ismatrix" | "nnz" | "sum" | "prod" | "mean" | "std"
-            | "var" | "cumsum" | "cumprod" | "find" | "isdiag" | "issymmetric" | "ishermitian"
-            | "all" | "any" | "not",
+            | "iscolumn" | "isvector" | "ismatrix" | "nnz" | "sum" | "prod" | "mean" | "find"
+            | "ismissing" | "rms" | "fft2" | "ifft2" | "hilbert" | "tiedrank" | "trapz" | "all"
+            | "any" | "not",
             1,
         )
-        | ("sum" | "prod" | "mean" | "cumsum" | "cumprod" | "all" | "any", 2)
+        | ("sum" | "prod" | "mean" | "all" | "any", 2)
             if args.len() == 1 || matches!(args[1], V::Num(_)) =>
         {
             false
         }
+        ("cumsum" | "cumprod", 1..=4) => {
+            let raw = args.into_iter().map(unwrap).collect::<Vec<_>>();
+            if raw[0].is_vacant() {
+                return kind.wrap(super::call(name, raw)?);
+            }
+            return kind.wrap(crate::signal::cumulative::scan(name, raw, Some(kind))?);
+        }
+        (
+            "and" | "or" | "xor" | "conv" | "conv2" | "deconv" | "xcorr" | "chi2pdf" | "chi2cdf"
+            | "chi2inv",
+            2,
+        ) => false,
+        (
+            "mod" | "rem" | "complex" | "kron" | "blkdiag" | "union" | "intersect" | "setdiff"
+            | "setxor",
+            2,
+        ) => {
+            kind_of(&args[0], &args[1])?;
+            true
+        }
+        ("nextpow2" | "factorial" | "peak2peak" | "vander" | "toeplitz" | "hankel", 1) => true,
         ("size", 1 | 2) | ("isequal", 2..) => false,
         ("isfloat" | "islogical" | "issparse", 1) => return Ok(V::boolean(false)),
         ("isinteger", 1) => return Ok(V::boolean(true)),
@@ -197,12 +226,19 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
             kind_of(&args[0], &args[1])?;
             true
         }
-        ("plus" | "minus" | "times" | "mtimes" | "eq" | "ne" | "lt" | "le" | "gt" | "ge", 2) => {
+        (
+            "plus" | "minus" | "times" | "mtimes" | "power" | "rdivide" | "ldivide" | "eq" | "ne"
+            | "lt" | "le" | "gt" | "ge",
+            2,
+        ) => {
             let op = match name {
                 "plus" => "+",
                 "minus" => "-",
                 "times" => ".*",
                 "mtimes" => "*",
+                "rdivide" => "./",
+                "ldivide" => ".\\",
+                "power" => ".^",
                 "eq" => "==",
                 "ne" => "~=",
                 "lt" => "<",

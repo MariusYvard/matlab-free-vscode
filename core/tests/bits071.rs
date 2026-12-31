@@ -38,3 +38,13 @@ fn integer_reductions_and_rearrangements() {
     let mut s = Session::default();
     s.run("A=int8([3 1 2]); B=sort(A); assert(isa(B,'int8'));assert(isequal(double(B),[1 2 3]));assert(isa(sum(A),'double'));assert(sum(A)==6);[D,I]=sort(A);assert(isa(D,'int8'));assert(isa(I,'double'));assert(isequal(I,[2 3 1]));[H,J]=max(A);assert(isa(H,'int8'));assert(isa(J,'double'));assert(double(H)==3);assert(isequal(double(flip(A)),[2 1 3]));assert(isa(diff(A),'int8'));assert(isequal(double(diff(A)),[-2 1]));").unwrap();
 }
+
+#[test]
+fn integer_scans_saturate_before_the_next_operation() {
+    let mut s = Session::default();
+    s.run("A=int8([120 30 -10]);B=cumsum(A);assert(isa(B,'int8'));assert(isequal(double(B),[120 127 117]));C=cumprod(int8([-128 -2 -1]));assert(isequal(double(C),[-128 127 -127]));assert(isequal(double(cumsum(A,2,'reverse')),[127 20 -10]));").unwrap();
+    s.run("B=uint8([1 2 3]);assert(isequal(double(B./2),[1 1 2]));assert(isequal(double(power(B,2)),[1 4 9]));assert(isequal(double(mod(B,2)),[1 0 1]));assert(isequaln(B,B));assert(isequal(double(bitxor(B,2)),[3 0 1]));").unwrap();
+    for name in ["std", "var", "isdiag", "issymmetric", "ishermitian"] {
+        assert!(s.run(&format!("v={name}(B);")).is_err());
+    }
+}

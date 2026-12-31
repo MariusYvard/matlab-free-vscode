@@ -72,7 +72,10 @@ impl<T: RealField + Copy> Qr<T> {
                 tau.push(C::from(T::zero()));
                 continue;
             }
-            let d = -largest.copysign(x.re);
+            // Compute the reflector from its leading value and the norm of
+            // the tail (xLARFG convention). Keep pivot selection separate.
+            let tail = norm(&col[1..]);
+            let d = -norm(&[x, C::from(tail)]).copysign(x.re);
             let t = (C::from(d) - x) / d;
             // |Re(x)-d| >= |Im(x)|, so this ratio stays bounded.
             let real = x.re - d;
