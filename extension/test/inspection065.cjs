@@ -135,10 +135,19 @@ async function main(){
         assert.match(await page.locator('.cell-readout').innerText(),/Z = 6/)
         await matrix.press('b')
         assert.match(await page.locator('.cell-readout').innerText(),/Z = 1/)
+        await matrix.press('Enter')
+        await matrix.press('ArrowDown')
+        await matrix.press('ArrowRight')
+        assert.match(await page.locator('.cell-readout').innerText(),/Zone 2 × 2 · 4 valeurs finies · Min 1 · Moy. 3 · Max 5/)
+        await shot('region')
+        const [roi]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action=exportData]').click()])
+        assert.deepEqual(fs.readFileSync(await roi.path(),'utf8').trim().split(/\r?\n/).slice(1),['1,1,1','2,1,4','1,2,2','2,2,5'])
+        await matrix.press('Escape')
+        assert.equal(await page.locator('.matrix-region').count(),0)
         const [cells]=await Promise.all([page.waitForEvent('download'),page.locator('[data-action=exportData]').click()])
         assert.match(fs.readFileSync(await cells.path(),'utf8'),/1,1,1\r\n2,1,4\r\n1,2,2/)
         assert.deepEqual(errors,[])
-        report.tests=['palette and reset','linked cameras and probes','row and column profile','CSV column and matrix','keyboard extrema','390 px','mutable frame','incompatible XY','interaction invalidation']
+        report.tests=['matrix region and CSV','palette and reset','linked cameras and probes','row and column profile','CSV column and matrix','keyboard extrema','390 px','mutable frame','incompatible XY','interaction invalidation']
         fs.writeFileSync(path.join(dir,'inspection065.json'),JSON.stringify(report,null,2))
         console.log('PASS',report.tests)
     }catch(e){console.error(e);process.exitCode=1}

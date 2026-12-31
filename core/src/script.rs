@@ -7,6 +7,7 @@ mod commands;
 mod functions;
 mod handles;
 mod object_arrays;
+pub(crate) mod prepared;
 mod reductions;
 pub(crate) mod references;
 mod reorder;
@@ -190,6 +191,7 @@ enum LoopFlow {
 }
 
 struct Parser<'a> {
+    record_call: Option<usize>,
     method: Option<&'a str>,
     grants: Vec<Vec<String>>,
     references: &'a mut references::Store,
@@ -797,7 +799,13 @@ impl<'a> Parser<'a> {
                 }
             }
             _ if valid_name(s) && self.take("(") => {
+                let direct = self.at == 4 && self.depth == 1;
                 let args = self.args()?;
+                if direct {
+                    if let Some(slot) = self.record_call {
+                        self.prepare_call(slot, &args);
+                    }
+                }
                 // A standalone variadic call sees nargout == 0. Only an
                 // actually assigned first output may replace ans. In a
                 // larger expression (f(x)+1, for example), request one.
@@ -1001,6 +1009,8 @@ impl<'a> Parser<'a> {
                     self.operator(op, vec![a, b])?
                 } else if matches!(a, V::Strings(..)) || matches!(b, V::Strings(..)) {
                     text::binary(a, op, b)?
+                } else if matches!(op, "/" | "\\") {
+                    self.division(a, op, b)?
                 } else {
                     self.cache.binary(a, op, b)?
                 }
@@ -1008,6 +1018,31 @@ impl<'a> Parser<'a> {
         }
         self.depth -= 1;
         Ok(Some(a))
+    }
+
+    fn division(&mut self, a: V, op: &str, b: V) -> Result<V> {
+        let right = op == "/";
+        let (V::Num(x), V::Num(y)) = (&a, &b) else {
+            return self.cache.binary(a, op, b);
+        };
+        let coeff = if right { y } else { x };
+        if coeff.rows != coeff.cols || coeff.rows <= 1 {
+            return self.cache.binary(a, op, b);
+        }
+        // A singular factor is never cached. Replay that rare path with
+        // explicit IEEE substitution and emit the warning on every call.
+        if !right && x.rows >= 16 && !x.single && !y.single {
+            match self.cache.binary(a.clone(), op, b.clone()) {
+                Err(e) if e == "Matrice singulière" => {}
+                other => return other,
+            }
+        }
+        let (coeff, rhs) = if right { (b, a) } else { (a, b) };
+        let (answer, warning) = coeff.matrix()?.square_division(rhs.matrix()?, right)?;
+        if let Some(id) = warning {
+            self.text.push_str(&format!("Warning: {id}\n"));
+        }
+        Ok(V::Num(answer))
     }
 
     // A skipped short-circuit operand must not resolve variables or call functions.
@@ -1634,7 +1669,13 @@ pub(crate) fn run(
     cache: &mut crate::cache::Cache,
     references: &mut references::Store,
 ) -> Result<Output> {
+    let (plan, record_call) = if files.is_empty() {
+        cache.calls.lookup(src, vars)
+    } else {
+        (None, None)
+    };
     let mut p = Parser {
+        record_call,
         method: None,
         grants: Vec::new(),
         references,
@@ -1644,7 +1685,11 @@ pub(crate) fn run(
         public_routes: files.get(":").and_then(|s| s.strip_prefix("v2\n")),
         imports: Vec::new(),
         cache,
-        t: lex(src.trim_start_matches('\u{feff}'))?,
+        t: if plan.is_some() {
+            Vec::new()
+        } else {
+            lex(src.trim_start_matches('\u{feff}'))?
+        },
         functions: BTreeMap::new(),
         classes: BTreeMap::new(),
         mex: BTreeMap::new(),
@@ -1663,6 +1708,9 @@ pub(crate) fn run(
         plots: Vec::new(),
         layout: None,
     };
+    if let Some((call, args)) = plan {
+        return p.run_prepared(&call, args);
+    }
     let stop = p.definitions()?;
     let start_script = p.leading_imports()?;
     if !p.imports.is_empty() && !p.functions.is_empty() {

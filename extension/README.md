@@ -1,5 +1,9 @@
 # MATLAB Free
 
+**0.71.0** · [Decode sensor frames](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/telemetry071.m) with masks, shifts and individual bit edits on signed and unsigned 8-, 16- and 32-bit arrays. Compare results with the assertions in the script. Full MATLAB and toolbox compatibility remains an open goal.
+
+**0.71.0** · [Décodez des trames de capteurs](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/telemetry071.m) par masquage, décalage et modification de bits sur des entiers signés ou non de 8, 16 et 32 bits. Vérifiez le résultat avec les assertions du script. La prise en charge du langage et des toolboxes reste partielle.
+
 [English](#english) · [Français](#guide-fr) · [Examples / Exemples](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples)
 
 **0.70.0** · [Inspect inherited members](https://github.com/MariusYvard/matlab-free-vscode/tree/main/examples/project070), calculate on multidimensional arrays and [simulate two interacting limiters](https://github.com/MariusYvard/matlab-free-vscode/blob/main/examples/loop070.mdl). The electrical network solver accepts series voltage sources in supported thermal circuits. Process complex moving windows, remove polynomial trends and preserve empty arrays in MAT files. Convert data to 8-, 16- or 32-bit integers and solve rectangular systems using pivoted QR.

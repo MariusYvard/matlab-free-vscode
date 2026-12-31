@@ -6,6 +6,31 @@ use crate::Result;
 pub(crate) use buffer::{Buffer, MAX_EDITS};
 pub use rustfft::num_complex::Complex64 as Z;
 
+// Smith's ratio form avoids squaring the divisor. Keep the arithmetic
+// in the requested precision, including the cancellation in the numerator.
+pub(crate) fn scaled_divide(x: Z, y: Z, single: bool) -> Z {
+    macro_rules! quotient {
+        ($t:ty) => {{
+            let (a, b, c, d) = (x.re as $t, x.im as $t, y.re as $t, y.im as $t);
+            let (real, imag) = if c.abs() >= d.abs() {
+                let t = d / c;
+                let den = c + t * d;
+                ((a + t * b) / den, (b - t * a) / den)
+            } else {
+                let t = c / d;
+                let den = d + t * c;
+                ((b + t * a) / den, (t * b - a) / den)
+            };
+            Z::new(real as f64, imag as f64)
+        }};
+    }
+    if single {
+        quotient!(f32)
+    } else {
+        quotient!(f64)
+    }
+}
+
 fn complex_extreme(x: Z, y: Z, maximum: bool) -> Z {
     if x.is_nan() {
         return y;
@@ -57,6 +82,7 @@ pub struct Matrix {
     pub data: Buffer, // MATLAB column order
 }
 
+pub(crate) mod householder;
 mod solve;
 pub(crate) use solve::Elimination;
 

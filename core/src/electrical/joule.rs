@@ -298,14 +298,22 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
         _ => return Err("EnergyBalance attend on ou off".into()),
     };
     let ambient = thermal::absolute(&get("Temperature Source")?.1["params"], "temperature", bind)?;
-    let supply = |t| circuit.levels(t);
+    let varying = circuit.varies_within_step();
+    let supply = |t| circuit.levels(t, t);
     let mut implicit = if circuit.fixed_resistance() {
-        graph.linear(&storage)
+        graph.linear(&storage, !varying)
     } else {
         None
     };
-    let mut evolve = |state: &mut [f64], a, b, (drive, heat)| {
-        let mut rhs = |_: f64, y: &[f64], dx: &mut [f64]| {
+    let mut evolve = |state: &mut [f64], a, b, (midpoint, levels)| {
+        let mut rhs = |at: f64, y: &[f64], dx: &mut [f64]| {
+            // Evaluate smooth controls at the implicit stage. Even on retries,
+            // switched controls use the same side of the discontinuity.
+            let (drive, heat) = if varying {
+                circuit.levels(at, midpoint)
+            } else {
+                levels
+            };
             let sample = circuit.sample(y, drive)?;
             let q = graph.rates(y, ambient, sample.power, &heat)?;
             for (i, mass) in storage.iter().enumerate() {
@@ -364,7 +372,8 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
             if end <= start {
                 continue;
             }
-            let level = supply(start + (end - start) / 2.);
+            let midpoint = start + (end - start) / 2.;
+            let level = (midpoint, supply(midpoint));
             if adaptive {
                 integrator.advance(
                     &mut state,
@@ -377,8 +386,13 @@ pub(super) fn simulate(sys: &Value, time: &[f64], pins: &BTreeMap<String, usize>
                 evolve(&mut state, start, end, level)?;
             }
             let right = supply(end);
-            if right != level {
-                record(end, &state, level, false)?;
+            let left = if varying {
+                circuit.levels(end, midpoint)
+            } else {
+                level.1
+            };
+            if right != left {
+                record(end, &state, left, false)?;
             }
             record(end, &state, right, end == t)?;
             start = end;

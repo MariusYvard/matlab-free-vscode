@@ -201,6 +201,7 @@ pub(super) fn complex_scale(
     scale: super::Z,
     k: f64,
     upper: bool,
+    single: bool,
 ) -> Result<super::Z> {
     use super::Z;
     if !x.is_finite() || !scale.is_finite() || !k.is_finite() {
@@ -213,7 +214,27 @@ pub(super) fn complex_scale(
         return Ok(Z::from(if upper { 1. } else { 0. }));
     }
     let z = x / scale;
-    let (power, rate) = if name.starts_with("rayl") {
+    let (power, rate) = if name == "raylcdf" {
+        // Evaluate x²/(2*b²) before expm1. Squaring the quotient first
+        // loses the imaginary remainder of the complex division.
+        let num = x * x;
+        let den = scale * scale;
+        let safe = |v: Z| {
+            let peak = v.re.abs().max(v.im.abs());
+            if single {
+                (f32::MIN_POSITIVE as f64..f32::MAX as f64 / 2.).contains(&peak)
+            } else {
+                (f64::MIN_POSITIVE..f64::MAX / 2.).contains(&peak)
+            }
+        };
+        let power = if safe(num) && safe(den) {
+            crate::matrix::scaled_divide(num, den, single) * 0.5
+        } else {
+            let ratio = crate::matrix::scaled_divide(x, scale, false);
+            ratio * ratio * 0.5
+        };
+        (power, Z::default())
+    } else if name.starts_with("rayl") {
         (z * z * 0.5, z / scale)
     } else if k == 1. {
         (z, Z::from(1.) / scale)

@@ -1,0 +1,230 @@
+Model {
+  Name "MATLABFreeDiagram"
+  System {
+    Block {
+      BlockType Step
+      Name "Edge1"
+      Position [20, 40, 115, 82]
+      Time "1.25"
+      Before "1"
+      After "0"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Edge2"
+      Position [20, 110, 115, 152]
+      Time "2.75"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Edge3"
+      Position [20, 180, 115, 222]
+      Time "5.125"
+      Before "0"
+      After "-1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Step
+      Name "Edge4"
+      Position [20, 250, 115, 292]
+      Time "6.25"
+      Before "0"
+      After "1"
+      SampleTime "0.125"
+    }
+    Block {
+      BlockType Sum
+      Name "Gate"
+      Position [190, 130, 285, 172]
+      Inputs "4"
+    }
+    Block {
+      BlockType SubSystem
+      Name "Counters"
+      Position [385, 280, 480, 322]
+      System {
+        Block {
+          BlockType EnablePort
+          Name "Run"
+          Position [210, 15, 305, 57]
+          StatesWhenEnabling "held"
+        }
+        Block {
+          BlockType Constant
+          Name "IncrementFast"
+          Position [25, 110, 120, 152]
+          Value "1"
+          SampleTime "inf"
+        }
+        Block {
+          BlockType Sum
+          Name "AddFast"
+          Position [180, 110, 275, 152]
+          Inputs "++"
+        }
+        Block {
+          BlockType UnitDelay
+          Name "HoldFast"
+          Position [340, 110, 435, 152]
+          SampleTime "0.125"
+          InitialCondition "2"
+        }
+        Block {
+          BlockType Outport
+          Name "OutputFast"
+          Position [510, 110, 605, 152]
+          Port "1"
+          InitialOutput "0"
+          OutputWhenDisabled "held"
+        }
+        Line {
+          SrcBlock "IncrementFast"
+          SrcPort 1
+          DstBlock "AddFast"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "HoldFast"
+          SrcPort 1
+          DstBlock "AddFast"
+          DstPort 2
+        }
+        Line {
+          SrcBlock "AddFast"
+          SrcPort 1
+          DstBlock "HoldFast"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "HoldFast"
+          SrcPort 1
+          DstBlock "OutputFast"
+          DstPort 1
+        }
+        Block {
+          BlockType Constant
+          Name "IncrementSlow"
+          Position [25, 280, 120, 322]
+          Value "3"
+          SampleTime "inf"
+        }
+        Block {
+          BlockType Sum
+          Name "AddSlow"
+          Position [180, 280, 275, 322]
+          Inputs "++"
+        }
+        Block {
+          BlockType UnitDelay
+          Name "HoldSlow"
+          Position [340, 280, 435, 322]
+          SampleTime "0.5"
+          InitialCondition "-3"
+        }
+        Block {
+          BlockType Outport
+          Name "OutputSlow"
+          Position [510, 280, 605, 322]
+          Port "2"
+          InitialOutput "0"
+          OutputWhenDisabled "held"
+        }
+        Line {
+          SrcBlock "IncrementSlow"
+          SrcPort 1
+          DstBlock "AddSlow"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "HoldSlow"
+          SrcPort 1
+          DstBlock "AddSlow"
+          DstPort 2
+        }
+        Line {
+          SrcBlock "AddSlow"
+          SrcPort 1
+          DstBlock "HoldSlow"
+          DstPort 1
+        }
+        Line {
+          SrcBlock "HoldSlow"
+          SrcPort 1
+          DstBlock "OutputSlow"
+          DstPort 1
+        }
+      }
+    }
+    Block {
+      BlockType Outport
+      Name "Fast"
+      Position [655, 255, 750, 297]
+      Port "1"
+    }
+    Block {
+      BlockType Outport
+      Name "Slow"
+      Position [655, 335, 750, 377]
+      Port "2"
+    }
+    Block {
+      BlockType Outport
+      Name "Enabled"
+      Position [655, 415, 750, 457]
+      Port "3"
+    }
+    Line {
+      SrcBlock "Edge1"
+      SrcPort 1
+      DstBlock "Gate"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Edge2"
+      SrcPort 1
+      DstBlock "Gate"
+      DstPort 2
+    }
+    Line {
+      SrcBlock "Edge3"
+      SrcPort 1
+      DstBlock "Gate"
+      DstPort 3
+    }
+    Line {
+      SrcBlock "Edge4"
+      SrcPort 1
+      DstBlock "Gate"
+      DstPort 4
+    }
+    Line {
+      SrcBlock "Gate"
+      SrcPort 1
+      DstBlock "Counters"
+      DstPort "enable"
+    }
+    Line {
+      SrcBlock "Gate"
+      SrcPort 1
+      DstBlock "Enabled"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Counters"
+      SrcPort 1
+      DstBlock "Fast"
+      DstPort 1
+    }
+    Line {
+      SrcBlock "Counters"
+      SrcPort 2
+      DstBlock "Slow"
+      DstPort 1
+    }
+  }
+}

@@ -5,7 +5,7 @@ const [file,root]=process.argv.slice(2)
 const mod=new WebAssembly.Module(fs.readFileSync(file))
 assert.equal(WebAssembly.Module.imports(mod).length,0)
 const api=new WebAssembly.Instance(mod).exports
-const cases=JSON.parse(fs.readFileSync(path.join(__dirname,'sweep066.json')))
+const cases=JSON.parse(fs.readFileSync(path.join(__dirname,process.argv[4]==='sweep071'?'sweep071.json':'sweep066.json')))
 function call(op,src){
     const data=Buffer.from(src)
     const p=api.reserve(data.length)

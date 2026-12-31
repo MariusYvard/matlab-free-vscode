@@ -57,7 +57,9 @@ fn invalid_or_numerically_unreliable_inputs_are_rejected() {
         "expm([1 2 3])",
         "sqrtm([0 1;0 0])",
         "logm([1 0;0 0])",
-        "mldivide([1 1;1 1],[1;1])",
+        // Ordinary square division now emits a warning and returns IEEE
+        // values (see parity071). Negative matrix powers remain strict.
+        "[1 1;1 1]^(-1)",
         "mldivide(zeros(2,3),[1;1])",
         "mrdivide([1 2 3],[1 2])",
     ] {

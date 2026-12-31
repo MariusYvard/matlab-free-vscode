@@ -13,8 +13,9 @@ const next=process.env.MFV_COMPARE_067==='1'
 const sim=process.env.MFV_COMPARE_068==='1'
 const sim69=process.env.MFV_COMPARE_069==='1'
 const sim70=process.env.MFV_COMPARE_070==='1'
-const revisions=sim70||sim69||sim||next||patch||process.env.MFV_COMPARE_R2_R3==='1'
-assert.deepEqual(versions,sim70?['0.69.0','0.70.0']:sim69?['0.68.0','0.69.0']:sim?['0.67.0','0.68.0']:next?['0.66.1','0.67.0']:patch?['0.66.0','0.66.1']:revisions?['0.66.0','0.66.0']:versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:versions[0]==='0.62.0'?['0.62.0','0.63.0']:versions[0]==='0.63.0'?['0.63.0','0.64.0']:versions[0]==='0.64.0'?['0.64.0','0.65.0']:['0.65.0','0.66.0'])
+const sim71=process.env.MFV_COMPARE_071==='1'
+const revisions=sim71||sim70||sim69||sim||next||patch||process.env.MFV_COMPARE_R2_R3==='1'
+assert.deepEqual(versions,sim71?['0.70.0','0.71.0']:sim70?['0.69.0','0.70.0']:sim69?['0.68.0','0.69.0']:sim?['0.67.0','0.68.0']:next?['0.66.1','0.67.0']:patch?['0.66.0','0.66.1']:revisions?['0.66.0','0.66.0']:versions[0]==='0.55.0'?['0.55.0','0.56.0']:versions[0]==='0.56.0'?['0.56.0','0.57.0']:versions[0]==='0.57.0'?['0.57.0','0.58.0']:versions[0]==='0.58.0'?['0.58.0','0.59.0']:versions[0]==='0.59.0'?['0.59.0','0.60.0']:versions[0]==='0.60.0'?['0.60.0','0.61.0']:versions[0]==='0.61.0'?['0.61.0','0.62.0']:versions[0]==='0.62.0'?['0.62.0','0.63.0']:versions[0]==='0.63.0'?['0.63.0','0.64.0']:versions[0]==='0.64.0'?['0.64.0','0.65.0']:['0.65.0','0.66.0'])
 const report={engine,versions,cpu:os.cpus()[0].model,os:os.platform(),arch:os.arch(),
     node:process.version,memory:os.totalmem(),cases:{}}
 if(revisions){

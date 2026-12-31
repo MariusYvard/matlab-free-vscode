@@ -116,11 +116,19 @@ impl Controls {
             {
                 return Err("Commande invalide".into());
             }
+            // The global sample clock runs even while an enable is low.
+            // Filter / Dynamic / Detector already test their own hits both
+            // before evaluating and before committing. A triggered owner has
+            // no periodic clock and cannot inherit this schedule.
+            let gate = c.gates[k].as_ref().unwrap();
+            let held_enable =
+                matches!(gate.mode, Mode::Enable) && !gate.reset && raw[k]["conditionId"].is_null();
             match blocks[i].op {
-                Op::Filter(ref f) if f.stride == 1 => {}
-                Op::Detector(ref d) if d.stride <= 1 => {}
-                Op::Dynamic { stride: 1, .. }
-                | Op::Gain(_)
+                Op::Filter(ref f) if f.stride == 1 || held_enable => {}
+                Op::Detector(ref d) if d.stride <= 1 || held_enable => {}
+                Op::Dynamic { stride, .. } if stride == 1 || (stride > 0 && held_enable) => {}
+                Op::DigitalClock(..) | Op::SampledSource(..) if held_enable => {}
+                Op::Gain(_)
                 | Op::Vector(_)
                 | Op::Constant(_)
                 | Op::Sum(_)

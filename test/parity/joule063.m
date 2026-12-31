@@ -1,9 +1,11 @@
-function joule063(stacked)
+function joule063(stacked,alternating)
 if nargin<1, stacked=false; end
+if nargin<2, alternating=false; end
 % Build and run the reference directly from Simscape Foundation components.
 % No MATLAB Free model, solver, temperature law or energy output is loaded.
 mdl = 'mfv_joule063';
 if stacked, mdl='mfv_joule070'; end
+if alternating, mdl='mfv_joule071'; end
 new_system(mdl);
 cleanup = onCleanup(@() close_system(mdl,0));
 set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','5e-6', ...
@@ -13,8 +15,14 @@ set_param(mdl,'SolverType','Fixed-step','Solver','ode14x','FixedStep','5e-6', ..
 
 electrical = 'fl_lib/Electrical/';
 thermal = 'fl_lib/Thermal/';
-step = add_block('simulink/Sources/Step',[mdl '/Voltage step'],'Time','0.012525', ...
-    'Before','2','After','8','SampleTime','5e-6','Position',[40 720 120 760]);
+if alternating
+    step = add_block('simulink/Sources/Sine Wave',[mdl '/Excitation'], ...
+        'Frequency','80','Bias','2','Amplitude','1','Phase','0', ...
+        'SampleTime','0','Position',[40 720 120 760]);
+else
+    step = add_block('simulink/Sources/Step',[mdl '/Voltage step'],'Time','0.012525', ...
+        'Before','2','After','8','SampleTime','5e-6','Position',[40 720 120 760]);
+end
 input = add_block('nesl_utility/Simulink-PS Converter',[mdl '/Command'], ...
     'Unit','V','FilteringAndDerivatives','zero','Position',[220 720 310 760]);
 supply = add_block([electrical 'Electrical Sources/Controlled Voltage Source'],[mdl '/Voltage']);
@@ -173,10 +181,17 @@ assert(max(abs(MESH063(:,3)+MESH063(:,14)*1e-3-MESH063(:,15)))<1e-6);
 if ~stacked, assert(MESH063(1,14)>0 && MESH063(end,14)<0); end
 v1 = MESH063(:,10)+MESH063(:,17)*1e-3;
 v2 = MESH063(:,16)+MESH063(:,17)*1e-3;
-assert(abs(v1(1)-2)<1e-6 && abs(v1(end)-8)<1e-6);
+if alternating
+    assert(max(abs(v1-2-sin(80*MESH063(:,1))))<1e-6);
+else
+    assert(abs(v1(1)-2)<1e-6 && abs(v1(end)-8)<1e-6);
+end
 if stacked, v2=v2-v1; end
 assert(abs(v2(1)-6)<1e-6 && abs(v2(end)-3)<1e-6);
-if stacked
+if alternating
+    MESH071=MESH063;
+    save('joule071.mat','MESH071','-v7');
+elseif stacked
     MESH070=MESH063;
     save('joule070.mat','MESH070','-v7');
 else

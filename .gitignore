@@ -24,3 +24,5 @@ extension/runtime/
 extension/LICENSE
 
 __pycache__/
+test/parity/sweep071.json
+test/parity/sweep071.txt

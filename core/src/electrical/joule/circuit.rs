@@ -73,6 +73,9 @@ pub(super) fn electrical(typ: &str) -> bool {
                 | "Simulink-PS Converter"
                 | "Constant"
                 | "Step"
+                | "Ramp"
+                | "Sin"
+                | "SineWave"
                 | "PulseGenerator"
                 | "DiscretePulseGenerator"
         )
@@ -85,9 +88,38 @@ fn pin(pins: &Pins, id: &str, port: &str) -> Result<usize> {
 fn command(generator: &Value, bind: &Value, time: &[f64], events: &mut Vec<f64>) -> Result<Drive> {
     let p = &generator["params"];
     let duration = time[time.len() - 1];
-    if kind(generator) == "Constant" {
+    let read = |key, default| super::super::param(p, key, default, bind);
+    let kind = kind(generator);
+    if matches!(kind.as_str(), "Sin" | "SineWave" | "Ramp") {
+        if !matches!(read("SampleTime", 0.)?, -1. | 0.) {
+            return Err("Commande électrothermique continue attendue".into());
+        }
+        if kind == "Ramp" {
+            let at = read("start", 0.)?;
+            if at > 0. && at < duration {
+                events.push(at);
+            }
+            return Ok(Drive::Ramp(
+                at,
+                read("slope", 1.)?,
+                read("InitialOutput", 0.)?,
+            ));
+        }
+        if p["SineType"].as_str().unwrap_or("Time based") != "Time based"
+            || p["TimeSource"].as_str().unwrap_or("Use simulation time") != "Use simulation time"
+        {
+            return Err("Sinusoïde fonction du temps de simulation attendue".into());
+        }
+        return Ok(Drive::Sine(
+            read("Amplitude", 1.)?,
+            read("Frequency", 1.)?,
+            read("Phase", 0.)?,
+            read("Bias", 0.)?,
+        ));
+    }
+    if kind == "Constant" {
         Ok(Drive::Fixed(super::super::param(p, "Value", 1., bind)?))
-    } else if kind(generator) == "Step" {
+    } else if kind == "Step" {
         let at = super::super::param(p, "Time", 1., bind)?;
         if at > 0. && at < duration {
             events.push(at);
@@ -125,7 +157,13 @@ impl<'a> Circuit<'a> {
         for &(id, b) in blocks {
             match kind(b).as_str() {
                 "Thermal Resistor" | "Resistor" => loads.push((id, b)),
-                "Constant" | "Step" | "PulseGenerator" | "DiscretePulseGenerator" => {
+                "Constant"
+                | "Step"
+                | "Ramp"
+                | "Sin"
+                | "SineWave"
+                | "PulseGenerator"
+                | "DiscretePulseGenerator" => {
                     generators.insert(endpoint(id, "out:1"), b);
                 }
                 "Simulink-PS Converter" => {
@@ -192,7 +230,7 @@ impl<'a> Circuit<'a> {
                 let generator = generators
                     .get(input)
                     .copied()
-                    .ok_or("Une constante, un échelon ou une impulsion de commande attendu")?;
+                    .ok_or("Commande électrothermique absente ou non prise en charge")?;
                 used_generators.insert(input);
                 (command(generator, bind, time, events)?, scale)
             } else if thermal {
@@ -385,14 +423,21 @@ impl<'a> Circuit<'a> {
     pub fn fixed_resistance(&self) -> bool {
         self.heaters.iter().all(|h| h.alpha == 0.)
     }
-    pub fn levels(&self, t: f64) -> (Levels, Levels) {
+    pub fn varies_within_step(&self) -> bool {
+        self.sources
+            .iter()
+            .map(|s| s.drive)
+            .chain(self.heat.iter().map(|s| s.drive))
+            .any(|d| matches!(d, Drive::Ramp(..) | Drive::Sine(..)))
+    }
+    pub fn levels(&self, t: f64, event_time: f64) -> (Levels, Levels) {
         let mut values = [0.; MAX_SOURCES];
         for (value, src) in values.iter_mut().zip(&self.sources) {
-            *value = src.drive.value(t, t) * src.scale;
+            *value = src.drive.value(t, event_time) * src.scale;
         }
         let mut watts = [0.; MAX_SOURCES];
         for (value, src) in watts.iter_mut().zip(&self.heat) {
-            *value = src.drive.value(t, t) * src.scale;
+            *value = src.drive.value(t, event_time) * src.scale;
         }
         (values, watts)
     }

@@ -1,0 +1,65 @@
+name: Expression timings vs MATLAB R2025b on Linux x64
+on:
+  workflow_dispatch:
+    inputs:
+      build: {required: true, description: Successful main VSIX build}
+      oracle: {required: true, description: Successful numerical run}
+      portable: {required: true, description: SHA256 of portable VSIX}
+      native: {required: true, description: SHA256 of Linux x64 VSIX}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build }}
+          name: matlab-free-vscode-${{ github.sha }}
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.oracle }}
+          name: reference-${{ github.sha }}
+          path: oracle
+      - name: Pin both extension packages and regenerate the corpus
+        env:
+          PORTABLE_SHA: ${{ inputs.portable }}
+          NATIVE_SHA: ${{ inputs.native }}
+        run: |
+          python -m pip install numpy scipy
+          python test/parity/sweep066.py
+          python test/expressions070/prepare.py 071
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2025b
+          products: Signal_Processing_Toolbox Statistics_and_Machine_Learning_Toolbox DSP_System_Toolbox Control_System_Toolbox Optimization_Toolbox Image_Processing_Toolbox
+      - uses: matlab-actions/run-command@v3
+        with:
+          command: addpath('test/expressions070'); measure070
+      - name: Alternate native and portable sessions and verify each output
+        run: |
+          node test/expressions070/workers.cjs
+          python test/expressions070/validate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expressions-071
+          path: |
+            measure/*.json
+            measure/*.csv
+          retention-days: 14

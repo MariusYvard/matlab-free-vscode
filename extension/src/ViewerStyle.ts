@@ -334,6 +334,7 @@ body:is(.vscode-dark,.vscode-high-contrast,.dark) :is(.figures,.models){--trace:
 .slice svg{display:block;width:100%;height:64px;margin-top:5px;color:var(--accent);background:var(--wash);cursor:crosshair}
 .slice .extent,.cell-readout{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .raster:focus-visible,.slice input:focus-visible{outline:2px solid var(--accent)}
+.raster .matrix-region{fill:rgba(255,255,255,.13);stroke:var(--ink);stroke-width:3;stroke-dasharray:6 3;vector-effect:non-scaling-stroke}
 .raster [data-current]{stroke:var(--ink);stroke-width:3;vector-effect:non-scaling-stroke;paint-order:stroke}
 @media(max-width:850px){.topbar [data-action=inspect] span{display:none}}
 @media(max-width:680px){.figures .topbar{height:auto;min-height:48px;flex-wrap:wrap;padding-block:4px}.figures .topbar .actions{flex-wrap:wrap;max-width:100%}}

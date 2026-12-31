@@ -1,5 +1,7 @@
 """Preserve original indices. Generate source locally, never evaluate artifact text."""
 import hashlib
+import os
+import sys
 import json
 from pathlib import Path
 import zipfile
@@ -23,6 +25,9 @@ for mode, suffix, digest in [
     ("native", "-linux-x64", "9f26d5d4dbd76af8287720998838efe8bbc3e192fc0682546213594294669b2c")
 ]:
     package = Path("build", f"matlab-free-vscode{suffix}-0.70.0.vsix")
+    if sys.argv[1:] == ["071"]:
+        package = package.with_name(package.name.replace("0.70.0","0.71.0"))
+        digest = os.environ["PORTABLE_SHA" if mode == "wasm" else "NATIVE_SHA"]
     assert hashlib.sha256(package.read_bytes()).hexdigest() == digest
     with zipfile.ZipFile(package) as z:
         for entry in ["worker.js", "mfv_core.wasm"] + (["mfv-worker"] if mode=="native" else []):

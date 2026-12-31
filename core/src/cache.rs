@@ -1,6 +1,6 @@
 //! At most one dense operation, one elementwise product and one transform per session, in addition
-//! to the bounded SVD cache, two regular grids, one scaled axis and two trigonometric arrays. Never cache source
-//! or bindings.
+//! to the bounded SVD cache, two regular grids, one scaled axis and two trigonometric arrays.
+//! Short call plans are separate from these numerical caches and never capture bindings.
 use crate::{
     linalg::SpectrumCache,
     matrix::{Buffer, Matrix},
@@ -14,6 +14,7 @@ const RETIRED_CAPACITY: usize = u16::MAX as usize + 1;
 
 #[derive(Default)]
 pub(crate) struct Cache {
+    pub calls: crate::script::prepared::Plans,
     pub singular: SpectrumCache,
     dense: Option<(String, Matrix, Matrix, Data)>,
     // Narrow simultaneous edits can retain both prepared sides. Broad

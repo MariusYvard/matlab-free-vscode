@@ -143,7 +143,14 @@ pub(super) fn evaluate(name: &str, mut args: Vec<Data>) -> Result<Data> {
             }
             "exppdf" | "expcdf" | "raylpdf" | "raylcdf" | "wblpdf" | "wblcdf" if complex_input => {
                 let k = if arity == 3 { get(2).re } else { 1. };
-                probability::complex_scale(name, get(0), get(1), k, upper)?
+                probability::complex_scale(
+                    name,
+                    get(0),
+                    get(1),
+                    k,
+                    upper,
+                    inputs.iter().any(|m| m.single),
+                )?
             }
             "normpdf" if complex_input => {
                 let sigma = get(2).re;

@@ -164,17 +164,39 @@ pub(super) fn call(name: &str, mut args: Vec<V>) -> Result<V> {
         (
             "double" | "single" | "logical" | "isreal" | "isfinite" | "isinf" | "isnan"
             | "isnumeric" | "isempty" | "isscalar" | "length" | "numel" | "ndims" | "isrow"
-            | "iscolumn" | "isvector" | "ismatrix" | "nnz",
+            | "iscolumn" | "isvector" | "ismatrix" | "nnz" | "sum" | "prod" | "mean" | "std"
+            | "var" | "cumsum" | "cumprod" | "find" | "isdiag" | "issymmetric" | "ishermitian"
+            | "all" | "any" | "not",
             1,
         )
-        | ("size", 1 | 2)
-        | ("isequal", 2..) => false,
+        | ("sum" | "prod" | "mean" | "cumsum" | "cumprod" | "all" | "any", 2)
+            if args.len() == 1 || matches!(args[1], V::Num(_)) =>
+        {
+            false
+        }
+        ("size", 1 | 2) | ("isequal", 2..) => false,
         ("isfloat" | "islogical" | "issparse", 1) => return Ok(V::boolean(false)),
         ("isinteger", 1) => return Ok(V::boolean(true)),
         ("isa", 2) => return Ok(V::boolean(args[1].text()? == kind.name())),
         ("class", 1) => return Ok(V::Text(kind.name().into())),
         ("real" | "imag" | "transpose" | "ctranspose" | "abs" | "conj" | "uminus" | "uplus", 1)
+        | (
+            "flip" | "fliplr" | "flipud" | "squeeze" | "sort" | "rot90" | "triu" | "tril" | "diag"
+            | "diff" | "max" | "min" | "cummax" | "cummin" | "nonzeros" | "unique" | "fftshift"
+            | "ifftshift" | "sign" | "median" | "range",
+            1,
+        )
         | ("reshape", 2..) => true,
+        ("floor" | "ceil" | "round" | "fix", 1) => return Ok(args.remove(0)),
+        (
+            "flip" | "sort" | "rot90" | "triu" | "tril" | "diag" | "diff" | "fftshift"
+            | "ifftshift" | "circshift",
+            2,
+        ) if matches!(args[1], V::Num(_)) => true,
+        ("max" | "min", 2) => {
+            kind_of(&args[0], &args[1])?;
+            true
+        }
         ("plus" | "minus" | "times" | "mtimes" | "eq" | "ne" | "lt" | "le" | "gt" | "ge", 2) => {
             let op = match name {
                 "plus" => "+",

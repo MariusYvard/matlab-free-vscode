@@ -2,7 +2,50 @@
 //! continuous or independent segments. No normal equations or n-by-n
 //! projection matrix are formed.
 use super::{vector, Result, V, Z};
+use crate::matrix::householder::Qr;
 use nalgebra::DMatrix;
+use rustfft::num_complex::Complex32;
+
+// For an unbroken straight line, solve on [0,1] and subtract the
+// reconstructed trend. Avoid materialising Q and rounding Q*Q' twice.
+// The same two-column basis serves every channel, including N-D pages.
+fn linear(y: &mut [Z], n: usize, single: bool) {
+    let t = |i: usize| i as f64 / (n - 1) as f64;
+    if single {
+        let basis = (0..n)
+            .map(|_| Complex32::from(1.))
+            .chain((0..n).map(|i| Complex32::from(t(i) as f32)))
+            .collect();
+        let qr = Qr::new(n, basis, f32::EPSILON * n as f32);
+        let mut work = vec![Complex32::default(); n];
+        let mut fit = [Complex32::default(); 2];
+        for col in y.chunks_exact_mut(n) {
+            for (dst, src) in work.iter_mut().zip(col.iter()) {
+                *dst = Complex32::new(src.re as f32, src.im as f32);
+            }
+            qr.solve(&mut work, &mut fit);
+            for (i, z) in col.iter_mut().enumerate() {
+                let trend = fit[0] + fit[1] * (t(i) as f32);
+                *z -= Z::new(trend.re as f64, trend.im as f64);
+            }
+        }
+    } else {
+        let basis = (0..n)
+            .map(|_| Z::from(1.))
+            .chain((0..n).map(|i| Z::from(t(i))))
+            .collect();
+        let qr = Qr::new(n, basis, f64::EPSILON * n as f64);
+        let mut work = vec![Z::default(); n];
+        let mut fit = [Z::default(); 2];
+        for col in y.chunks_exact_mut(n) {
+            work.copy_from_slice(col);
+            qr.solve(&mut work, &mut fit);
+            for (i, z) in col.iter_mut().enumerate() {
+                *z -= fit[0] + fit[1] * t(i);
+            }
+        }
+    }
+}
 
 fn degree(value: &V) -> Result<usize> {
     match value {
@@ -129,6 +172,17 @@ pub(super) fn evaluate(mut args: Vec<V>) -> Result<V> {
             }
             _ => return Err("Option detrend non prise en charge".into()),
         }
+    }
+    if n > 1
+        && order == 1
+        && bp.is_none()
+        && points.is_none()
+        && m.data
+            .iter()
+            .all(|z| z.is_finite() && (!m.single || z.norm() < 1e30))
+    {
+        linear(m.data.as_mut_slice(), n, m.single);
+        return V::shaped(dims, m);
     }
     let mut axis = points.unwrap_or_else(|| (1..=n).map(|k| k as f64).collect());
     let mut knots = Vec::new();

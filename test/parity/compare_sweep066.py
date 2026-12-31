@@ -4,13 +4,15 @@ import gzip
 import json
 from pathlib import Path
 import subprocess
+import sys
+stem = "sweep071" if sys.argv[1:] == ["071"] else "sweep066"
 import tempfile
 import numpy as np
 from scipy.io import loadmat, whosmat
 
 here = Path(__file__).resolve().parent
-cases=json.loads((here/'sweep066.json').read_text())
-ref=(here/'sweep066-status.txt').read_text().splitlines()
+cases=json.loads((here/f'{stem}.json').read_text())
+ref=(here/f'{stem}-status.txt').read_text().splitlines()
 
 
 def read(path):
@@ -37,19 +39,21 @@ def compare(i):
 
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
-    subprocess.run(['node',here/'sweep066.cjs','extension/out/mfv_core.wasm',root],check=True)
+    subprocess.run(['node',here/'sweep066.cjs','extension/out/mfv_core.wasm',root,stem],check=True)
     seen=json.loads((root/'status.json').read_text())
     assert len(ref)==len(cases)==len(seen)
     rows=[]
     for i,case in enumerate(cases):
         if i%128==0:
-            expected,types=read(here/f'sweep066_{i+1}.mat')
+            expected,types=read(here/f'{stem}_{i+1}.mat')
             observed,kinds=read(root/f'actual{i+1}.mat')
         rows.append([*case,compare(i),ref[i],seen[i]])
     counts=Counter(r[3] for r in rows)
     print(counts)
     print('Names with at least one match',len(set(r[0] for r in rows if r[3]=='match')))
-    Path('sweep066-results.json').write_text(json.dumps(rows,ensure_ascii=False))
+    Path(f'{stem}-results.json').write_text(json.dumps(rows,ensure_ascii=False))
+    if stem == "sweep071":
+        sys.exit(0)
     baseline=json.loads(gzip.decompress((here/'contracts066.json.gz').read_bytes()))
     matches={r[2] for r in rows if r[3]=='match'}
     lost=[case[0] for case in baseline if case[0] not in matches]

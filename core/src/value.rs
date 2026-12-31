@@ -455,6 +455,7 @@ fn field_path(mut args: Vec<Data>, value: Option<Data>) -> Result<Data> {
     Ok(root)
 }
 
+mod bits;
 mod construct;
 mod cylindrical;
 mod distributions;
@@ -479,6 +480,12 @@ pub(crate) use sections::sections;
 
 pub fn call(name: &str, mut args: Vec<Data>) -> Result<Data> {
     use Data::*;
+    if matches!(
+        name,
+        "bitand" | "bitor" | "bitxor" | "bitcmp" | "bitget" | "bitset" | "bitshift"
+    ) {
+        return bits::call(name, args);
+    }
     if let Some(k) = IntegerKind::from_name(name) {
         if args.len() != 1 {
             return Err("Un argument numérique attendu".into());

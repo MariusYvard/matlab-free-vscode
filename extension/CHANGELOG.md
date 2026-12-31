@@ -1,5 +1,10 @@
 # Historique
 
+## 0.71.0
+
+- Decode, update and combine fixed-width words with bitget, bitset, bitshift, bitcmp, bitand, bitor and bitxor.
+- Extend differential checks for numerical types, repeated commands and multirate simulation. Keep the historical expression corpus separate.
+
 ## 0.70.0
 
 - Add signed and unsigned 8-, 16- and 32-bit conversions, rectangular solves, matrix functions and page-wise reductions.

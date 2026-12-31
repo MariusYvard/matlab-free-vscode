@@ -598,7 +598,14 @@ impl<'a> Parser<'a> {
                 self.missing = Some(name.into());
                 return Err(format!("Nombre de sorties incorrect pour {name}"));
             }
-            let result = if matches!(name, "fft" | "ifft") {
+            let result = if matches!(name, "mldivide" | "mrdivide") && args.len() == 2 {
+                let b = args.pop().unwrap();
+                self.division(
+                    args.pop().unwrap(),
+                    if name == "mldivide" { "\\" } else { "/" },
+                    b,
+                )
+            } else if matches!(name, "fft" | "ifft") {
                 self.cache.transform(name, args)
             } else if matches!(name, "sin" | "cos") {
                 self.cache.trig(name, args)

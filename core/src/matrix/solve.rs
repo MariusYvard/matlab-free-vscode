@@ -7,6 +7,7 @@ use super::{divide, Matrix, Result, Z};
 pub(crate) struct Elimination {
     factors: Matrix,
     pivots: Vec<usize>,
+    singular: bool,
 }
 impl Elimination {
     pub(crate) fn apply(&self, mut b: Matrix) -> Matrix {
@@ -17,6 +18,28 @@ impl Elimination {
             return b;
         }
         let a = self.factors.data.as_slice();
+        // IEEE real division distinguishes inconsistent and dependent RHS.
+        // A complex product with an infinite real component would create
+        // a spurious imaginary NaN through 0 * Inf.
+        if self.singular && !self.factors.complex() && !b.complex() {
+            for x in b.data.chunks_exact_mut(n) {
+                for (k, &pivot) in self.pivots.iter().enumerate() {
+                    x.swap(k, pivot);
+                    let top = x[k].re;
+                    for (v, r) in x[k + 1..].iter_mut().zip(&a[k * n + k + 1..(k + 1) * n]) {
+                        v.re -= r.re * top;
+                    }
+                }
+                for i in (0..n).rev() {
+                    let tail: f64 = (i + 1..n)
+                        .filter(|&k| a[k * n + i].re != 0.)
+                        .map(|k| a[k * n + i].re * x[k].re)
+                        .sum();
+                    x[i].re = (x[i].re - tail) / a[i * n + i].re;
+                }
+            }
+            return b;
+        }
         // Preserve the pivot and dot-product order. Retry the original
         // complex path on overflow, without modifying the input vector.
         if n <= 256 && b.cols == 1 && !self.factors.complex() && !b.complex() {
@@ -68,7 +91,49 @@ impl Matrix {
         }
         Ok(self.factor()?.apply(b))
     }
-    pub(crate) fn factor(mut self) -> Result<Elimination> {
+    // Interactive / and \ retain a result and a diagnostic on exact zero
+    // pivots. Inverses, negative powers and cached LU remain strict.
+    pub(crate) fn square_division(
+        self,
+        rhs: Self,
+        right: bool,
+    ) -> Result<(Self, Option<&'static str>)> {
+        let single = self.single || rhs.single;
+        let (a, b) = if right {
+            (self.transpose()?, rhs.transpose()?)
+        } else {
+            (self, rhs)
+        };
+        if a.rows != b.rows {
+            return Err("Dimensions incompatibles pour la division matricielle".into());
+        }
+        let lu = a.eliminate(true, !right && !single)?;
+        let warning = if lu.singular {
+            Some("MATLAB:singularMatrix")
+        } else {
+            let mut smallest = f64::INFINITY;
+            let mut largest: f64 = 0.;
+            for i in 0..lu.factors.rows {
+                let d = lu.factors.get(i, i).norm();
+                smallest = smallest.min(d);
+                largest = largest.max(d);
+            }
+            let eps = if single {
+                f32::EPSILON as f64
+            } else {
+                f64::EPSILON
+            };
+            (smallest < eps * largest).then_some("MATLAB:nearlySingularMatrix")
+        };
+        let x = lu.apply(b).precision(single);
+        Ok((if right { x.transpose()? } else { x }, warning))
+    }
+
+    pub(crate) fn factor(self) -> Result<Elimination> {
+        self.eliminate(false, true)
+    }
+
+    fn eliminate(mut self, allow_zero: bool, scaled: bool) -> Result<Elimination> {
         let n = self.rows;
         if self.cols != n || n > 512 {
             return Err("Résolution limitée aux systèmes carrés de taille ≤ 512".into());
@@ -77,6 +142,7 @@ impl Matrix {
         // the diagonal, then update each column with contiguous accesses.
         let a = self.data.as_mut_slice();
         let mut pivots = Vec::with_capacity(n);
+        let mut singular = false;
         for k in 0..n {
             let base = k * n;
             let mut pivot = k;
@@ -86,7 +152,13 @@ impl Matrix {
                 }
             }
             if a[base + pivot] == Z::default() {
-                return Err("Matrice singulière".into());
+                if !allow_zero {
+                    return Err("Matrice singulière".into());
+                }
+                // Every entry below this pivot is also zero.
+                singular = true;
+                pivots.push(k);
+                continue;
             }
             pivots.push(pivot);
             let (left, trailing) = a.split_at_mut(base + n);
@@ -95,7 +167,11 @@ impl Matrix {
             let diagonal = col[k];
             let ratios = &mut col[k + 1..];
             for value in ratios.iter_mut() {
-                *value = divide(*value, diagonal);
+                *value = if scaled && diagonal.im != 0. {
+                    super::scaled_divide(*value, diagonal, false)
+                } else {
+                    divide(*value, diagonal)
+                };
             }
             for dst in trailing.chunks_exact_mut(n) {
                 if pivot != k {
@@ -110,6 +186,7 @@ impl Matrix {
         Ok(Elimination {
             factors: self,
             pivots,
+            singular,
         })
     }
 }
@@ -147,6 +224,42 @@ impl Matrix {
             .fold(0., f64::max);
         if scale == 0. {
             return Err("Système rectangulaire de rang nul".into());
+        }
+        // Compute in working precision. Keep the scaled f64 path for
+        // extreme magnitudes, where single reflectors could overflow.
+        if single
+            && (1e-30..1e30).contains(&scale)
+            && b.data.iter().all(|z| z.re.abs().max(z.im.abs()) < 1e30)
+        {
+            use rustfft::num_complex::Complex32;
+            let narrow = |z: &Z| Complex32::new(z.re as f32, z.im as f32);
+            let qr = super::householder::Qr::new(
+                m,
+                a.data.iter().map(narrow).collect(),
+                f32::EPSILON * m.max(n) as f32,
+            );
+            let mut work = vec![Complex32::default(); m];
+            let mut col = vec![Complex32::default(); n];
+            let mut out = Self::new(n, p, |_, _| 0.)?;
+            for (src, dst) in b.data.chunks_exact(m).zip(out.data.chunks_exact_mut(n)) {
+                for (z, r) in work.iter_mut().zip(src) {
+                    *z = narrow(r);
+                }
+                qr.solve(&mut work, &mut col);
+                for (z, r) in dst.iter_mut().zip(&col) {
+                    *z = Z::new(r.re as f64, r.im as f64);
+                }
+            }
+            if out.data.iter().all(|z| z.is_finite()) {
+                if right {
+                    out = out.transpose()?;
+                }
+                out.single = true;
+                if complex {
+                    out.data.mark_complex();
+                }
+                return Ok(out);
+            }
         }
         let a = a.data.as_mut_slice();
         let b = b.data.as_mut_slice();

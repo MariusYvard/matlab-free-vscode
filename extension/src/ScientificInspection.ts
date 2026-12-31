@@ -51,9 +51,26 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
     if(!rows||!cols)return
     const panel=svg.closest('.plot')!
     const label=panel.querySelector<HTMLElement>('.cell-readout')!
-    let index=0,previous:Element|undefined
-    function select(i:number){
-        if(i===index&&previous)return
+    let index=0,previous:Element|undefined,anchor=-1
+    const pin=panel.querySelector<HTMLButtonElement>('[data-action=pin]')!
+    const box=document.createElementNS('http://www.w3.org/2000/svg','rect')
+    box.setAttribute('class','matrix-region')
+    box.setAttribute('pointer-events','none')
+    const bounds=()=>[
+        Math.min(anchor%rows,index%rows),Math.max(anchor%rows,index%rows),
+        Math.floor(Math.min(anchor,index)/rows),Math.floor(Math.max(anchor,index)/rows)
+    ]
+    function toggle(){
+        anchor=anchor<0?index:-1
+        pin.setAttribute('aria-pressed',String(anchor>=0))
+        if(anchor<0)box.remove()
+        else svg.append(box)
+        select(index,true)
+    }
+    pin.onclick=()=>{toggle();svg.focus()}
+    svg.onclick=toggle
+    function select(i:number,force=false){
+        if(i===index&&previous&&!force)return
         index=i
         const row=i%rows,col=Math.floor(i/rows)
         previous?.removeAttribute('data-current')
@@ -61,6 +78,23 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
         previous=svg.children[row*cols+col]
         previous.setAttribute('data-current','')
         label.textContent='Ligne '+(row+1)+' · Colonne '+(col+1)+' · Z = '+z[i]
+        if(anchor>=0){
+            const [r,s,c,d]=bounds()
+            const {x,y,width,height}=svg.viewBox.baseVal
+            box.setAttribute('x',String(x+width*c/cols))
+            box.setAttribute('y',String(y+height*r/rows))
+            box.setAttribute('width',String(width*(d-c+1)/cols))
+            box.setAttribute('height',String(height*(s-r+1)/rows))
+            let n=0,lo=Infinity,hi=-Infinity,mean=0
+            for(const [,,v] of cells([r,s,c,d]))if(Number.isFinite(v)){
+                n++
+                lo=Math.min(lo,v)
+                hi=Math.max(hi,v)
+                mean=mean*((n-1)/n)+v/n
+            }
+            label.textContent+=' · Zone '+(s-r+1)+' × '+(d-c+1)+' · '+n+' valeurs finies'+
+                (n?' · Min '+lo+' · Moy. '+Number(mean.toPrecision(8))+' · Max '+hi:'')
+        }
     }
     svg.onfocus=()=>select(index)
     svg.onpointermove=e=>{
@@ -71,6 +105,8 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
     svg.onkeydown=e=>{
         const row=index%rows
         switch(e.key.toLowerCase()){
+            case 'enter':toggle();break
+            case 'escape':if(anchor<0)return;toggle();e.stopPropagation();break
             case 'arrowup':select(row?index-1:index);break
             case 'arrowdown':select(row<rows-1?index+1:index);break
             case 'arrowleft':select(index>=rows?index-rows:index);break
@@ -82,10 +118,11 @@ export function bindMatrix(svg:SVGSVGElement,{rows,cols,z}:Matrix){
         }
         e.preventDefault()
     }
-    function* cells(){
-        for(let i=0;i<z.length;i++)yield [i%rows+1,Math.floor(i/rows)+1,z[i]]
+    // Snapshot bounds when export starts, before asynchronous CSV requests.
+    function* cells([r,s,c,d]:number[]){
+        for(let j=c;j<=d;j++)for(let i=r;i<=s;i++)yield [i+1,j+1,z[i+j*rows]]
     }
-    panel.querySelector<HTMLButtonElement>('[data-action=exportData]')!.onclick=()=>measurements('matrice',['Ligne','Colonne','Z'],cells())
+    panel.querySelector<HTMLButtonElement>('[data-action=exportData]')!.onclick=()=>measurements('matrice',['Ligne','Colonne','Z'],cells(anchor<0?[0,rows-1,0,cols-1]:bounds()))
 }
 
 // A section is ordered by matrix index, including on deformed meshes.

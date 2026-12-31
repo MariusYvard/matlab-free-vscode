@@ -356,7 +356,7 @@ impl<'a> Graph<'a> {
         }
         Ok(rates)
     }
-    pub fn linear(&self, masses: &[Mass]) -> Option<crate::stiff::Linear> {
+    pub fn linear(&self, masses: &[Mass], held_input: bool) -> Option<crate::stiff::Linear> {
         let weights = self.weights.as_ref()?;
         let mut matrix = nalgebra::DMatrix::<f64>::zeros(self.n, self.n);
         for path in &self.paths {
@@ -382,6 +382,6 @@ impl<'a> Graph<'a> {
         matrix
             .iter()
             .all(|v| v.is_finite())
-            .then(|| crate::stiff::Linear::new(matrix, true))
+            .then(|| crate::stiff::Linear::new(matrix, held_input))
     }
 }

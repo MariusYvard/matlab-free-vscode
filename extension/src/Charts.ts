@@ -165,7 +165,7 @@ function grid(p:Chart,refs?:unknown[]) {
             }
         }
     }
-    return `<svg role="img" ${p.kind==='contour'?'':`tabindex="0" data-matrix="${bind({rows,cols,z},refs)}"`} aria-label="${p.kind} · ${rows} × ${cols}${p.kind==='contour'?'':'. Flèches pour parcourir, H et B pour les extrema.'}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
+    return `<svg role="img" ${p.kind==='contour'?'':`tabindex="0" data-matrix="${bind({rows,cols,z},refs)}"`} aria-label="${p.kind} · ${rows} × ${cols}${p.kind==='contour'?'':'. Flèches pour parcourir, H et B pour les extrema. Entrée pour délimiter une zone, Échap pour la libérer.'}" class="raster" preserveAspectRatio="none" viewBox="40 10 660 320">${shapes.join('')}</svg>
     <div class="scale">Z ${label(a)}<i style="background:${a===b?color(.5):`linear-gradient(to right,${ramp.join(',')})`}"></i>${label(b)}</div>`
 }
 function plane(p:Chart,refs?:unknown[]) {
@@ -305,7 +305,7 @@ export function charts(plots:Chart[], file='', reconstructed=false, refs?:unknow
         ${button('pin','Fixer ou libérer le point A (Entrée)','Mesurer','aria-pressed="false"')}${button('units','Unités de lecture (sans conversion)','','aria-expanded="false"')}
         ${button('exportData','Exporter les échantillons visibles en CSV')}
         <span class="factor">100 %</span></div>
-        <div class="units" hidden><label>X <input maxlength="12" value="${html(axisUnit(p.xlabel))}" placeholder="s"></label><label>Y <input maxlength="12" value="${html(axisUnit(p.ylabel))}" placeholder="V"></label>${linkable>1?'<label>Groupe Y <select class="y-group" title="Partager les limites Y du groupe si les unités et les échelles correspondent"><option>A</option><option>B</option><option>C</option><option value="">Aucun</option></select></label>':''}<small>Libellés seuls</small></div>`:raster&&p.kind!=='contour'?`<div class="axis-tools">${button('exportData','Exporter les cellules en CSV','CSV')}<span role="status" class="cell-readout">Flèches pour parcourir · H max · B min</span></div>`:''}
+        <div class="units" hidden><label>X <input maxlength="12" value="${html(axisUnit(p.xlabel))}" placeholder="s"></label><label>Y <input maxlength="12" value="${html(axisUnit(p.ylabel))}" placeholder="V"></label>${linkable>1?'<label>Groupe Y <select class="y-group" title="Partager les limites Y du groupe si les unités et les échelles correspondent"><option>A</option><option>B</option><option>C</option><option value="">Aucun</option></select></label>':''}<small>Libellés seuls</small></div>`:raster&&p.kind!=='contour'?`<div class="axis-tools">${button('pin','Délimiter une zone (Entrée)','Zone','aria-pressed="false"')}${button('exportData','Exporter la matrice ou la zone en CSV','CSV')}<span role="status" class="cell-readout">Flèches pour parcourir · H max · B min</span></div>`:''}
         ${field?'<div class="slice" hidden></div>':''}
         ${is3D(p)?interactive(p,refs):`<div class="plane${raster?' matrix':''}">${raster?grid(p,refs):plane(p,refs)}</div>${caption?`<footer>${caption}</footer>`:''}`}
         </section>`
