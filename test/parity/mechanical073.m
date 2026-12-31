@@ -12,7 +12,10 @@ elements='fl_lib/Mechanical/Translational Elements/';
 sensor='fl_lib/Mechanical/Mechanical Sensors/Ideal Translational Motion Sensor';
 front=add_block([elements 'Mass'],[mdl '/Carriage'],'mass','1', ...
     'v','1','v_specify','on','v_priority','High');
-cargo=add_block([elements 'Mass'],[mdl '/Cargo'],'mass','1');
+% The default velocity target on a new Mass is not compatible with the
+% common moving node. Give both masses the same target, one high priority.
+cargo=add_block([elements 'Mass'],[mdl '/Cargo'],'mass','1', ...
+    'v','1','v_specify','on','v_priority','Low');
 rear=add_block([elements 'Mass'],[mdl '/Trailer'],'mass','1', ...
     'v','0','v_specify','on','v_priority','High');
 spring=add_block([elements 'Translational Spring'],[mdl '/Spring'],'spr_rate','6', ...
@@ -66,9 +69,13 @@ end
 save_system(mdl,fullfile(pwd,[mdl '.slx']));
 out=sim(mdl,'ReturnWorkspaceOutputs','on');
 motion=[out.get('tout') out.get('yout')];
-assert(isequal(size(motion),[20001 3]) && all(isfinite(motion),'all'));
-assert(max(abs(2*motion(:,2)+motion(:,3)-2))<1e-7);
 save([mdl '.mat'],'motion','-v7');
+fprintf('Simscape %s, %d rows by %d columns\n',mdl,size(motion,1),size(motion,2));
+assert(isequal(size(motion),[20001 3]) && all(isfinite(motion),'all'));
+residual=max(abs(2*motion(:,2)+motion(:,3)-2));
+fprintf('Speeds at t=0 (%.12g, %.12g), t=1 (%.12g, %.12g), max momentum residual %.12g\n', ...
+    motion(1,2),motion(1,3),motion(end,2),motion(end,3),residual);
+assert(residual<1e-7);
 end
 
 function name=singlePort(block)
