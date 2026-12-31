@@ -29,3 +29,15 @@ cargo test --manifest-path core/Cargo.toml --test sim071
 Le [comparateur logique](../test/parity/sim071.py) calcule indépendamment le nombre de fronts actifs à chaque cadence. Sur le CLI Windows local, les 65 instants et trois sorties correspondent exactement, soit 260 valeurs. Le [comparateur thermique](../test/parity/joule071.py) utilise le [modèle analytique du nœud commun](../test/parity/joule063.py) et DOP853. Sur 17 017 valeurs, l’écart maximal de température est de 1,271 × 10⁻⁵ K. Les 6 000 mesures énergétiques dérivées donnent un écart maximal de 1,353 × 10⁻⁷ J et un résidu maximal de 1,434 × 10⁻⁷ J. Ces chiffres proviennent du contrôle local indépendant.
 
 Pour les références MathWorks, exécuter [sim071](../test/parity/sim071.m) et [joule071](../test/parity/joule071.m) depuis `test/parity` avec Simulink et Simscape. Les générateurs produisent deux modèles SLX et les matrices MAT associées. Les instants bruts de chaque compteur sont conservés avant maintien sur la grille commune. Relancer les deux comparateurs avec `--refs chemin/vers/les/fichiers` à la place de `--local` ou `--scipy`. Pour le contrôle d’un paquet, remplacer `MFV_CLI` par `MFV_VSIX` et définir `MFV_EXPECT` sur `native` ou `auto` pour les modes correspondants. Voir aussi les [tests de cadence, de conservation et de refus](../core/tests/sim071.rs).
+
+## Confrontation aux modèles MathWorks
+
+Le [contrôle R2025b du 31 décembre](https://github.com/MariusYvard/matlab-free-vscode/actions/runs/52941387729) construit les modèles, exporte les références et confronte les sorties du moteur sur quatre chemins. Les nombres ci-dessous ne sont pas multipliés par quatre.
+
+| Modèle | Observable | Résultat par parcours |
+|---|---|---|
+| rates071 | 65 instants et trois sorties, MDL puis SLX | 260 valeurs par format, écart maximal nul |
+| joule071 | Temps et 16 grandeurs sur la grille commune du SLX | 17 017 valeurs, écart maximal de température de 1,27092 × 10⁻⁵ K sur Temp2 |
+| joule071 | Bilans sur six canaux | 6 000 valeurs dérivées, différence maximale de 1,352367 × 10⁻⁷ J et résidu maximal de 1,433669 × 10⁻⁷ J |
+
+Le laboratoire de la livraison affiche les courbes issues du worker WebAssembly distribué et les références sur la même grille. Les bilans énergétiques sont calculés à partir des séries. Ce sont deux modèles de test générés avec les produits réels. La réussite sur ces topologies ne valide pas les modèles industriels arbitraires, les réseaux physiques multi-domaines ou les bibliothèques liées.

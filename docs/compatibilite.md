@@ -1,5 +1,17 @@
 # Compatibilité de MATLAB Free
 
+## Ajouts de la 0.71.0
+
+| Domaine | Contrat contrôlé | Limite principale |
+|---|---|---|
+| [Entiers et bits](moteur-071.md) | Masques, décalages et écritures, réorganisation et scans typés | Stockage entier 8 à 32 bits, diffusion selon l’opérateur |
+| [Calcul](calcul-071.md) | QR pivotée, tendances et divisions singulières, loi de Rayleigh | Sensibilité à l’arrondi, avertissements partiels |
+| [Exécution](runtime-071.md) | Préparation réversible de petits appels numériques en session | Repli interprété pour les projets et expressions non admissibles |
+| [Inspection](interface-071.md) | Région de matrice, coordonnées et statistiques, CSV | Parcours Windows et navigateur à distinguer |
+| [Simulation](simulation-071.md) | Horloges en sous-système activé et deux sources variables | Topologies et solveurs bornés |
+
+Consulter le [catalogue](couverture-071.md), les [signatures](signatures-071.md) et les [résultats sur projets](projets-071.md). Les limites indiquées ci-dessous sont datées de chaque version.
+
 ## Ajouts de la 0.70.0
 
 | Domaine | Cas pris en charge | Limite principale |

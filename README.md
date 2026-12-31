@@ -1,6 +1,6 @@
 # MATLAB Free
 
-**0.71.0 · Télémétrie, calcul et simulation hors Marketplace** · [Exemple de décodage](examples/telemetry071.m) · [Bilan](docs/version-071.md) · [Compatibilité](docs/couverture-071.md) · [Mesures](docs/performances-071.html)
+**0.71.0 · Télémétrie, calcul et simulation hors Marketplace** · [Exemple de décodage](examples/telemetry071.m) · [Bilan](docs/version-071.md) · [Compatibilité](docs/couverture-071.md) · [Mesures](docs/performances-071.html) · [Fonctions et toolboxes](docs/produits-071.md) · [Parcours VS Code](docs/interface-071.md) · [Régressions](docs/regressions-071.md)
 
 **0.70.0 · calcul multidimensionnel, FFT et réseaux couplés, hors Marketplace** · [Prise en main](docs/moteur-070.md) · [Bilan et empreintes](docs/version-070.md) · [Mesures](docs/performances-070.md) · [Rapport interactif hors ligne](docs/performances-070.html) · [Temps face à MATLAB](docs/performances-070.md#temps-des-expressions-face-à-matlab-r2025b) · [Compatibilité](docs/couverture-070.md) · [Simulation](docs/simulation-070.md)
 
